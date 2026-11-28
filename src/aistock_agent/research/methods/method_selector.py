@@ -15,7 +15,7 @@ from typing import Any
 
 import yaml
 
-from aistock_agent.brain_v4.learning.candidates import MethodCandidate
+from aistock_agent.iterate.candidates import MethodCandidate
 
 _METHODS_DIR = Path(__file__).resolve().parents[2] / "prompts" / "methods"
 

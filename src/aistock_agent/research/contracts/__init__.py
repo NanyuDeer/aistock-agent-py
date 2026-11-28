@@ -1,17 +1,26 @@
-"""研究内核契约桥接包（import 不复制）。
+"""研究内核契约（层2 编排 / 层4 状态契约）—— 实体内核，不再桥接 brain_v4。
 
-brain_v4 已冻结。这里只 re-export brain_v4/contracts 的公共契约，供主代码库
-在假设版本化回改（RevisionEvent/Hypothesis）、充分性（ResearchGap）等场景复用，
-不复制任何实现。
-
-契约统一约束（继承 brain_v4/contracts）：
-- 全部 extra="forbid"；
-- 时间边界 as_of / data_cutoff / snapshot_id 由调用方显式传入；
+来源：brain_v4/contracts 的公共契约（2026-11-28 实体化，brain_v4 后续删除）。
+契约统一约束：
+- 全部 `extra="forbid"`，未知字段必须报错；
+- 时间边界 `as_of` / `data_cutoff` / `snapshot_id` 由调用方显式传入；
 - 任何字段不得默认取系统当前时间。
+
+顺序敏感：V4Contract 必须先在**本文件**定义，子模块用 ``from . import V4Contract``
+取它；若把子模块 import 提到定义之前会触发循环导入。
 """
 
-from aistock_agent.brain_v4.contracts import V4Contract
-from aistock_agent.brain_v4.contracts.deliberation import (
+from pydantic import BaseModel, ConfigDict
+
+
+class V4Contract(BaseModel):
+    """契约基类：拒绝未知字段，避免静默吞掉上游新增字段。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+# ---- 子模块 re-export（必须在 V4Contract 定义之后）----
+from .deliberation import (  # noqa: E402
     AgendaItem,
     BeliefUpdate,
     CaseFile,
@@ -26,14 +35,14 @@ from aistock_agent.brain_v4.contracts.deliberation import (
     Rebuttal,
     RevisionProposal,
 )
-from aistock_agent.brain_v4.contracts.evidence import (
+from .evidence import (  # noqa: E402
     EvidenceItem,
-    EvidenceLedger,
     EvidenceKind,
+    EvidenceLedger,
     QualityLevel,
 )
-from aistock_agent.brain_v4.contracts.judgment import V4Judgment
-from aistock_agent.brain_v4.contracts.research import (
+from .judgment import V4Judgment  # noqa: E402
+from .research import (  # noqa: E402
     CausalEdge,
     EdgeType,
     GapType,

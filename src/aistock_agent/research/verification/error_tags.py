@@ -1,8 +1,8 @@
-"""错误标签接入层 —— 复用 brain_v4 的 ``classify_error``，映射到 iterate 归因评分。
+"""错误标签接入层 —— 复用层6 ``verification.error_tags`` 的 ``classify_error``，映射到 iterate 归因评分。
 
-约束（north-star / brain-v4 README）：
-- **只 import 不复制** brain_v4 代码，分类逻辑以 ``brain_v4/verification/error_tags.py``
-  为准（冻结）。
+约束：
+- **只 import 不复制**分类逻辑，唯一实现是 ``verification/error_tags.py``
+  （2026-11-28 从 brain_v4 实体化；brain_v4 后续删除）。
 - P2 只落地 3 个核心标签：direction_wrong / cause_wrong / overconfidence。
   十类对齐口径（timing/magnitude/missed_variable/…）待讨论后扩展，不照搬 7 标签。
 
@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from aistock_agent.brain_v4.verification.error_tags import (
+from aistock_agent.verification.error_tags import (
     ErrorTag,
     classify_error,
     ordered_tags,

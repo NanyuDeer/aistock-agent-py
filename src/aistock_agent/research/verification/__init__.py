@@ -16,13 +16,13 @@ from aistock_agent.research.verification.error_tags import (
 # P4 到期验证桥接（import 不复制）：brain_v4 的 verify_judgment / Verifier /
 # ObservedOutcome / VerificationRecord，供验证学习闭环复用。与上方 P2 的错误标签
 # 接入层并列，不互相覆盖。
-from aistock_agent.brain_v4.verification import (
+from aistock_agent.verification import (
     ObservedOutcome,
     VerificationRecord,
     Verifier,
     verify_judgment,
 )
-from aistock_agent.brain_v4.verification.verifier import VerificationVerdict
+from aistock_agent.verification.verifier import VerificationVerdict
 
 # 口径 5（2026-11-28 定案）：RAG 双路检索式错误反思（方向轴 + 自由诊断 + 方法卡召回）。
 from aistock_agent.research.verification.error_retrieval import (

@@ -18,7 +18,7 @@ import datetime
 
 import pytest
 
-from aistock_agent.brain_v4.learning.candidates import (
+from aistock_agent.iterate.candidates import (
     MethodCandidate,
     create_candidate,
     record_replay,
