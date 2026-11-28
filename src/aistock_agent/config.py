@@ -518,6 +518,11 @@ class Settings(BaseSettings):
     # run 级回改预算（单假设 ≤2 次由 research.controller.revision 管）
     review_local_revision_max_per_run: int = 4
 
+    # ===== 北极星 §3.8：token 记账与预算 =====
+    # 0 = 只记账不设限（先观测真实分布）；>0 时按 1.2 倍硬上限，超限结构化降级。
+    # 取不到用量时记 unknown（不虚报 0）——这是 P12 踩过的坑。
+    review_token_budget: int = 0
+
     # ===== 研究内核 P2：prediction 改造为「预见 agent」（长远眼光分析）=====
     # 默认 False 走旧链路（单次 LLM 推理、禁止工具、影响持续性推演）；灰度切 True 后，
     # run_predict 改为多轮 ReAct + 自由选工具（按需搜索历史溯源/政策/新闻/产业数据），

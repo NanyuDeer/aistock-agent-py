@@ -46,6 +46,13 @@ from aistock_agent.research.judgment_writer import judgment_writer
 from aistock_agent.research.local_revision import apply_local_revision
 from aistock_agent.research.on_demand_search import EvidenceLedger, run_research_loop
 from aistock_agent.research.risk_override import risk_override
+from aistock_agent.research.token_meter import (
+    TokenMeter,
+    activate,
+    deactivate,
+    meter_kwargs,
+    phase_scope,
+)
 from aistock_agent.schemas.market_trace import (
     CandidateExplanation,
     DetectedPhenomenon,
@@ -226,7 +233,7 @@ async def _generate_trace_with_retry(
     last_error: Exception | None = None
     for attempt in range(2):
         try:
-            ai_message = await llm.ainvoke(messages)  # type: ignore[attr-defined]
+            ai_message = await llm.ainvoke(messages, **meter_kwargs())  # type: ignore[attr-defined]
             raw_text = (
                 ai_message.content
                 if isinstance(ai_message.content, str)
@@ -317,12 +324,15 @@ async def _run_review_research(
     也丢），再按 ``published_at`` 精确到时刻复核——不再靠猜正文日期。
     """
     # 函数内 import：避免 review（agents 层）与 tools 注册表在模块加载期互相牵制
-    from aistock_agent.research.on_demand_search import as_of_date
+    from aistock_agent.research.on_demand_search import as_of_date, build_read_source_tool
     from aistock_agent.tools.news_tools import latest_news, search_stock_news
     from aistock_agent.tools.registry import get_tools
     from aistock_agent.tools.search_tools import search_finance_news
 
     tools = [tool for tool in get_tools("advisor") if tool.name in _RESEARCH_TOOL_NAMES]
+    # 研究阶段上下文用「事实全量 + 来源索引」省 token；read_source 让被压缩的正文
+    # 一次调用可取回（不占检索预算，也不进账本——它读的是冻结快照）
+    read_source = build_read_source_tool(snapshot)
     window_end = as_of_date(snapshot.captured_at).isoformat()
 
     async def _tavily_pit(**kwargs: object) -> dict[str, object]:
@@ -346,7 +356,8 @@ async def _run_review_research(
         llm,
         tools=tools,
         system_prompt=REVIEW_RESEARCH_PROMPT,
-        human_content=snapshot.model_dump_json(indent=2),
+        human_content=json.dumps(snapshot.research_view(), ensure_ascii=False, indent=2),
+        side_tools=[read_source],
         as_of=snapshot.captured_at,
         structured_searches={
             "tavily_finance_search": _tavily_pit,
@@ -357,6 +368,20 @@ async def _run_review_research(
 
 
 async def _generate_trace_entry(
+    llm: object,
+    snapshot: MarketTraceSnapshot,
+) -> tuple[MarketTraceResult, EvidenceLedger | None]:
+    """计量外壳：一次 run 的研究 + 裁决合并记账（北极星 §3.8 按阶段记账）。"""
+    meter = TokenMeter(name="review_generate", budget=settings.review_token_budget)
+    activate(meter)
+    try:
+        return await _generate_trace_entry_inner(llm, snapshot)
+    finally:
+        deactivate()
+        logger.info("review_tokens", **meter.summary())
+
+
+async def _generate_trace_entry_inner(
     llm: object,
     snapshot: MarketTraceSnapshot,
 ) -> tuple[MarketTraceResult, EvidenceLedger | None]:
@@ -381,21 +406,25 @@ async def _generate_trace_entry(
         HumanMessage(content=snapshot_json),
     ]
     if not settings.review_on_demand_search:
-        return await _generate_validated_trace(llm, messages, snapshot), None
+        with phase_scope("synthesis"):
+            return await _generate_validated_trace(llm, messages, snapshot), None
 
     try:
-        memo, ledger = await _run_review_research(llm, snapshot)
+        with phase_scope("research"):
+            memo, ledger = await _run_review_research(llm, snapshot)
     except Exception as e:  # noqa: BLE001
         logger.warning(
             "review_on_demand_research_failed",
             error=str(e),
             exc_info=True,
         )
-        return await _generate_validated_trace(llm, messages, snapshot), None
+        with phase_scope("synthesis"):
+            return await _generate_validated_trace(llm, messages, snapshot), None
 
     if not ledger.entries:
         logger.info("review_on_demand_search_no_search")
-        return await _generate_validated_trace(llm, messages, snapshot), None
+        with phase_scope("synthesis"):
+            return await _generate_validated_trace(llm, messages, snapshot), None
 
     # 证据登记表：检索证据拿到稳定 ID（SEARCH_xx_yy），汇总裁决可**引用**它们，
     # 校验按登记表核对（模型只能选，不能造）；快照本身不被改写。
@@ -411,9 +440,10 @@ async def _generate_trace_entry(
             )
         ),
     ]
-    trace = await _generate_validated_trace(
-        llm, synthesis_messages, snapshot, extra_sources=search_sources
-    )
+    with phase_scope("synthesis"):
+        trace = await _generate_validated_trace(
+            llm, synthesis_messages, snapshot, extra_sources=search_sources
+        )
     logger.info(
         "review_on_demand_search_applied",
         searches=len(ledger.entries),
@@ -464,6 +494,31 @@ async def _maybe_collaborate(
 
 
 async def _enhance_trace_v4(
+    trace: MarketTraceResult,
+    snapshot: MarketTraceSnapshot,
+    llm: object,
+    *,
+    extra_sources: Mapping[str, SourceRecord] | None = None,
+    revision_sink: list[dict[str, object]] | None = None,
+) -> MarketTraceResult:
+    """计量外壳：反证 / 回改 / 协作 / 裁决各阶段的用量单独记账（北极星 §3.8）。"""
+    meter = TokenMeter(name="review_enhance", budget=settings.review_token_budget)
+    activate(meter)
+    try:
+        with meter.phase("enhance"):
+            return await _enhance_trace_v4_inner(
+                trace,
+                snapshot,
+                llm,
+                extra_sources=extra_sources,
+                revision_sink=revision_sink,
+            )
+    finally:
+        deactivate()
+        logger.info("review_tokens", **meter.summary())
+
+
+async def _enhance_trace_v4_inner(
     trace: MarketTraceResult,
     snapshot: MarketTraceSnapshot,
     llm: object,

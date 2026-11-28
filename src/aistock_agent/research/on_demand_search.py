@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Any
@@ -44,6 +44,13 @@ from zoneinfo import ZoneInfo
 import structlog
 from langchain.agents.middleware import AgentMiddleware, ModelCallLimitMiddleware
 from langchain_core.tools import BaseTool, StructuredTool
+
+from aistock_agent.research.token_meter import (
+    TokenBudgetExceededError,
+    meter_config,
+    meter_kwargs,
+)
+from aistock_agent.schemas.market_trace import MarketTraceSnapshot, SourceRecord
 
 logger = structlog.get_logger()
 
@@ -55,7 +62,11 @@ logger = structlog.get_logger()
 DEFAULT_MAX_SEARCHES = 3
 # 每次 run 的总轮次上限（agent 回合数 = 模型调用次数）。由 ModelCallLimitMiddleware
 # 硬终止；LangGraph 的 recursion_limit 只作最后保险。
-DEFAULT_MAX_ROUNDS = 6
+#
+# 为什么是「检索预算 + 1」：第 k 轮只有两种结局——模型要工具（消耗检索预算）或不要
+# 工具（图直接结束）。检索 N 次 ⇒ 最多 N 个"要工具"的轮次 + 1 个"写小结"的轮次；
+# 第 N+2 轮起必然拿不到新证据，属结构性空转（北极星 §3.8：只压重复、不压深度）。
+DEFAULT_MAX_ROUNDS = DEFAULT_MAX_SEARCHES + 1
 # 单次检索入账的结果条数上限（provider 一次通常返回 5 条）
 MAX_ITEMS_PER_SEARCH = 5
 # 单条结果入账时的字符上限（原文可能上千字，不截断会撑爆裁决上下文）
@@ -457,7 +468,6 @@ class EvidenceLedger:
         domestic，unknown 一律 peripheral——不能让无法判定的外媒稿去支撑境内政策。
         """
         from aistock_agent.domain.event.event_origin import derive_event_origin
-        from aistock_agent.schemas.market_trace import SourceRecord
 
         records: dict[str, object] = {}
         for entry in self._entries:
@@ -628,6 +638,55 @@ def wrap_evidence_tool(
     )
 
 
+def build_read_source_tool(
+    snapshot: MarketTraceSnapshot,
+    *,
+    max_calls: int = 6,
+    max_chars: int = 1200,
+) -> BaseTool:
+    """研究阶段专用：按 source_id 读冻结快照里某条来源的正文（不联网）。
+
+    为什么必须有它：研究阶段的上下文用"事实全量 + 来源索引"（正文只留前 120 字）
+    以省 token；若模型看到 `NEWS_003` 觉得关键却读不到全文，那就是**砍深度**。
+    这个工具把被压缩的正文变成"一次调用可取回"，是压缩成立的前提（北极星 §3.8）。
+
+    它不消耗检索预算（不联网、不产生新证据），但有自己的读取次数/长度上限，
+    避免变成"用读全文代替搜索"的新浪费。
+    """
+    state = {"calls": 0}
+
+    async def _read(source_id: str) -> str:
+        source = snapshot.sources.get(source_id)
+        if source is None:
+            return f"（source_id {source_id} 不存在于冻结快照，请改用索引里的 id）"
+        if state["calls"] >= max_calls:
+            return (
+                f"（读全文次数已用完 {state['calls']}/{max_calls}）"
+                "请基于已有证据与索引完成分析，直接输出研究小结。"
+            )
+        state["calls"] += 1
+        stamp = (
+            source.occurred_at.astimezone(_SHANGHAI).strftime("%Y-%m-%d %H:%M")
+            if source.occurred_at
+            else "时间未知"
+        )
+        return (
+            f"[{stamp}] {source.title}\n"
+            f"来源: {source.provider} | {source.url or '无 URL'} | origin={source.origin or 'unknown'}\n"
+            f"{source.content[:max_chars]}"
+        )
+
+    return StructuredTool.from_function(
+        coroutine=_read,
+        name="read_source",
+        description=(
+            "读取冻结快照里某条来源的正文（研究阶段用）。"
+            "参数 source_id 形如 NEWS_003；快照索引只给了正文前 120 字，"
+            "要判断细节时用它取全文。不消耗检索预算。"
+        ),
+    )
+
+
 # ============================================================================
 # 研究循环
 # ============================================================================
@@ -707,7 +766,8 @@ async def _fallback_memo(llm: object, ledger: EvidenceLedger) -> str:
             [
                 SystemMessage(content="你是 A 股收盘溯源分析师，正在收尾研究阶段。"),
                 HumanMessage(content=prompt),
-            ]
+            ],
+            **meter_kwargs(),
         )
         content = getattr(message, "content", "")
         text = content if isinstance(content, str) else str(content)
@@ -725,6 +785,7 @@ async def run_research_loop(
     human_content: str,
     as_of: datetime,
     structured_searches: dict[str, StructuredSearch] | None = None,
+    side_tools: Sequence[BaseTool] | None = None,
     budget: SearchBudget | None = None,
 ) -> tuple[str, EvidenceLedger]:
     """跑一轮「发现缺口 → 搜索 → 继续分析」的研究循环，返回 (研究小结, 证据账本)。
@@ -742,7 +803,9 @@ async def run_research_loop(
     其它异常（provider 全挂等）向上抛，由调用方降级回旧链路。
 
     Args:
-        budget: 预算（默认按 spec 决策 3：搜索 ≤3 / 轮次 ≤6）；注入点便于测试与灰度调参
+        side_tools: 只读型辅助工具（如 ``read_source``）——**不参与**预算与账本包装：
+            它们读的是冻结快照，不产生新证据，也不该消耗检索配额。
+        budget: 预算（默认：搜索 ≤3 / 轮次 = 搜索+1）；注入点便于测试与灰度调参
     """
     from langchain.agents import create_agent
     from langchain_core.messages import HumanMessage, SystemMessage
@@ -757,6 +820,7 @@ async def run_research_loop(
         )
         for tool in tools
     ]
+    wrapped.extend(side_tools or [])
     agent = create_agent(
         model=llm,
         tools=wrapped,
@@ -775,11 +839,19 @@ async def run_research_loop(
                     HumanMessage(content=human_content),
                 ]
             },
-            config={"recursion_limit": budget.recursion_limit},
+            config={**meter_config(), "recursion_limit": budget.recursion_limit},
             stream_mode="values",
         ):
             if isinstance(chunk, dict):
                 state = chunk
+    except TokenBudgetExceededError as e:
+        # 预算到顶：保留已有证据收尾，不当作失败（北极星 §3.8 第 2 条：结构化降级）
+        logger.warning(
+            "on_demand_search_token_budget_exhausted",
+            max_rounds=budget.max_rounds,
+            searches=budget.searches,
+            error=str(e),
+        )
     except GraphRecursionError:
         logger.warning(
             "on_demand_search_recursion_limit",

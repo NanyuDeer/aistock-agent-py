@@ -239,6 +239,21 @@ class MarketTraceSnapshot(BaseModel):
     # review 会重算 discovery 并与快照比对，输入若来自实时查询就无法复现。
     phenomenon_rarity: dict[str, float] = Field(default_factory=dict)
     data_availability: dict[str, DataAvailability] = Field(default_factory=dict)
+
+    def research_view(self, *, content_chars: int = 120) -> dict[str, object]:
+        """研究阶段用的快照视图：事实全量 + 来源索引（只压正文，不减条目）。
+
+        为什么要压：研究循环每一轮都要重发整份快照，来源正文是大头（实测 14 条源
+        约 5k 字符 / 每轮）。压正文不动 id，配合 ``read_source`` 按需取全文，
+        保证「可达性不降」——这是北极星 §3.8 第 5 条的要求。
+        """
+        data = self.model_dump(mode="json")
+        sources = data.get("sources")
+        if isinstance(sources, dict):
+            for entry in sources.values():
+                if isinstance(entry, dict):
+                    entry["content"] = str(entry.get("content") or "")[:content_chars]
+        return data
     collection_status: dict[str, SourceCollectionStatus] = Field(default_factory=dict)
     # 早报预测（增量字段，默认 None 兼容旧缓存）
     morning_forecast: MorningForecast | None = None

@@ -47,6 +47,7 @@ from aistock_agent.research.controller.revision import (
     build_revision_event,
     revise,
 )
+from aistock_agent.research.token_meter import meter_kwargs
 from aistock_agent.schemas.market_trace import (
     CandidateExplanation,
     MarketTraceResult,
@@ -364,7 +365,8 @@ async def draft_revision(
             [
                 SystemMessage(content=_DRAFT_PROMPT),
                 HumanMessage(content=json.dumps(context, ensure_ascii=False)),
-            ]
+            ],
+            **meter_kwargs(),
         )
         raw = message.content if isinstance(message.content, str) else str(message.content)
         parsed = parse_llm_json(raw)

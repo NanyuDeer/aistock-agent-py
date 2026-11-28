@@ -19,6 +19,7 @@ import structlog
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from aistock_agent.research import parse_llm_json
+from aistock_agent.research.token_meter import meter_kwargs
 from aistock_agent.schemas.market_trace import (
     MarketTraceResult,
     MarketTraceSnapshot,
@@ -107,7 +108,8 @@ async def debate_gate(
             [
                 SystemMessage(content=_DEBATE_GATE_PROMPT),
                 HumanMessage(content=json.dumps(context, ensure_ascii=False)),
-            ]
+            ],
+            **meter_kwargs(),
         )
         raw = result.content if isinstance(result.content, str) else str(result.content)
         parsed = parse_llm_json(raw)

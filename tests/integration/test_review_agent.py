@@ -400,7 +400,7 @@ async def test_review_freezes_snapshot_before_single_structured_llm_call(mocker)
     # set_cached_review 必须返回 True，否则严格失败顺序会返回降级文本
     mocker.patch.object(review_agent, "set_cached_review", new=AsyncMock(return_value=True))
     llm = AsyncMock()
-    llm.ainvoke.side_effect = lambda _messages: (
+    llm.ainvoke.side_effect = lambda _messages, **_kwargs: (
         order.append("llm") or AIMessage(content=VALID_TRACE_JSON)
     )
     mocker.patch.object(review_agent, "get_deep_think", return_value=llm)
@@ -1244,7 +1244,7 @@ async def test_markdown_archive_failure_blocks_redis_and_db(mocker):
     mocker.patch.object(review_agent, "build_market_trace_snapshot", build_snapshot)
     mocker.patch.object(review_agent, "archive_market_trace_snapshot")
     llm = AsyncMock()
-    llm.ainvoke.side_effect = lambda _msgs: (
+    llm.ainvoke.side_effect = lambda _msgs, **_kwargs: (
         order.append("llm") or AIMessage(content=VALID_TRACE_JSON)
     )
     mocker.patch.object(review_agent, "get_deep_think", return_value=llm)
@@ -1276,7 +1276,7 @@ async def test_redis_cache_failure_blocks_db_persistence(mocker):
     mocker.patch.object(review_agent, "build_market_trace_snapshot", build_snapshot)
     mocker.patch.object(review_agent, "archive_market_trace_snapshot")
     llm = AsyncMock()
-    llm.ainvoke.side_effect = lambda _msgs: (
+    llm.ainvoke.side_effect = lambda _msgs, **_kwargs: (
         order.append("llm") or AIMessage(content=VALID_TRACE_JSON)
     )
     mocker.patch.object(review_agent, "get_deep_think", return_value=llm)
@@ -1322,7 +1322,7 @@ async def test_full_success_sequence_is_snapshot_facts_llm_markdown_redis_db(moc
         side_effect=lambda _snap: order.append("facts_archive"),
     )
     llm = AsyncMock()
-    llm.ainvoke.side_effect = lambda _msgs: (
+    llm.ainvoke.side_effect = lambda _msgs, **_kwargs: (
         order.append("llm") or AIMessage(content=VALID_TRACE_JSON)
     )
     mocker.patch.object(review_agent, "get_deep_think", return_value=llm)
