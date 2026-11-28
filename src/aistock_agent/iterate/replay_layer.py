@@ -60,43 +60,43 @@ _REPLAY_PATCH_TARGETS: dict[str, str] = {
 #   直接 `result = TavilyService.search(...)` 无 await），必须同步替换，
 #   返回切片语料（受限"可搜索"语料），不发网络请求。
 _SERVICE_ISOLATION_TARGETS: dict[str, str] = {
-    "aistock_agent.services.data_client.NodeApiClient.get": "node_read",
-    "aistock_agent.services.data_client.NodeApiClient.get_list": "node_read",
-    "aistock_agent.services.data_client.NodeApiClient.post": "node_noop",
+    "aistock_agent.tools.data.data_client.NodeApiClient.get": "node_read",
+    "aistock_agent.tools.data.data_client.NodeApiClient.get_list": "node_read",
+    "aistock_agent.tools.data.data_client.NodeApiClient.post": "node_noop",
     # 直接 httpx 的读方法（B4 修复）：报告/行情类读返回 None（隔离），行业图谱返回 degraded
-    "aistock_agent.services.data_client.NodeApiClient.get_industry_chain": "industry_chain",
-    "aistock_agent.services.data_client.NodeApiClient.get_industry_graph_full": "industry_graph",
-    "aistock_agent.services.data_client.NodeApiClient.get_analysis_report_quiet": "report_read",
-    "aistock_agent.services.data_client.NodeApiClient.get_review_analysis_report": "report_read",
-    "aistock_agent.services.data_client.NodeApiClient.get_hot_burst_data": "report_read",
+    "aistock_agent.tools.data.data_client.NodeApiClient.get_industry_chain": "industry_chain",
+    "aistock_agent.tools.data.data_client.NodeApiClient.get_industry_graph_full": "industry_graph",
+    "aistock_agent.tools.data.data_client.NodeApiClient.get_analysis_report_quiet": "report_read",
+    "aistock_agent.tools.data.data_client.NodeApiClient.get_review_analysis_report": "report_read",
+    "aistock_agent.tools.data.data_client.NodeApiClient.get_hot_burst_data": "report_read",
     # 财联社全量电报（P26 V4 市场溯源预取新闻底稿）：直接 _get_dict → _request（不经
     # self.get），必须登记隔离；回放返回 None → 调用方记录缺失、绝不编造新闻。
-    "aistock_agent.services.data_client.NodeApiClient.get_news_telegraph": "node_read",
+    "aistock_agent.tools.data.data_client.NodeApiClient.get_news_telegraph": "node_read",
     # 指定交易日收盘快照（G1 证据日同源）：直接 _get_dict → _request（为支持超时参数，
     # 不再经 self.get），必须登记隔离；回放返回 None → 调用方走降级。
-    "aistock_agent.services.data_client.NodeApiClient.get_close_snapshot": "node_read",
+    "aistock_agent.tools.data.data_client.NodeApiClient.get_close_snapshot": "node_read",
     # 节奏大师（rhythm_master）方法：直接调私有 _request/_post_request（不在
     # 任何替换清单），必须登记隔离，否则回放会触达真实 Node 后端。读方法
     # node_read 返回 None、写方法 node_noop 返回 None，调用方 isinstance 判否
     # 各自走失败降级（P1 新增）
-    "aistock_agent.services.data_client.NodeApiClient.get_calendar_events": "node_read",
-    "aistock_agent.services.data_client.NodeApiClient.post_calendar_event": "node_noop",
+    "aistock_agent.tools.data.data_client.NodeApiClient.get_calendar_events": "node_read",
+    "aistock_agent.tools.data.data_client.NodeApiClient.post_calendar_event": "node_noop",
     # Event Entity 物化（P0.5，2026-09-15）：post_event_entity 直接调私有
     # _post_request（不在任何替换清单），写方法 node_noop 返回 None 走调用方降级；
     # get_event_entities 经 self.get 间接隔离（已在豁免名单登记）
-    "aistock_agent.services.data_client.NodeApiClient.post_event_entity": "node_noop",
+    "aistock_agent.tools.data.data_client.NodeApiClient.post_event_entity": "node_noop",
     # 依据增强（Task 3.1，2026-09-17）：get_attribution_chain 直接 httpx（路径带 /api
     # 前缀 + 裸体响应，不经 self.get），必须登记隔离；回放返回 None → 调用方
     # （prediction_service._build_event_input）视为无链，省略注入键（回放态另有
     # replay_context 守卫不调用该方法，此为双保险）
-    "aistock_agent.services.data_client.NodeApiClient.get_attribution_chain": "node_read",
-    "aistock_agent.services.data_client.NodeApiClient.get_rhythm_report": "node_read",
-    "aistock_agent.services.data_client.NodeApiClient.get_fear_greed": "node_read",
+    "aistock_agent.tools.data.data_client.NodeApiClient.get_attribution_chain": "node_read",
+    "aistock_agent.tools.data.data_client.NodeApiClient.get_rhythm_report": "node_read",
+    "aistock_agent.tools.data.data_client.NodeApiClient.get_fear_greed": "node_read",
     # 写方法（B4 修复）：全部 no-op，返回 None 走调用方既有降级
-    "aistock_agent.services.data_client.NodeApiClient.put": "node_noop",
-    "aistock_agent.services.data_client.NodeApiClient.delete": "node_noop",
-    "aistock_agent.services.data_client.NodeApiClient.patch": "node_noop",
-    "aistock_agent.services.tavily.TavilyService.search": "tavily_search",
+    "aistock_agent.tools.data.data_client.NodeApiClient.put": "node_noop",
+    "aistock_agent.tools.data.data_client.NodeApiClient.delete": "node_noop",
+    "aistock_agent.tools.data.data_client.NodeApiClient.patch": "node_noop",
+    "aistock_agent.tools.data.tavily.TavilyService.search": "tavily_search",
 }
 
 # 显式豁免名单（I-3 清单封闭测试用）：NodeApiClient 中"经已登记方法间接调用、
@@ -213,7 +213,7 @@ _ISOLATION_EXEMPT_METHODS: frozenset[str] = frozenset(
 
 # 写副作用 → no-op（回放只读，禁止污染主数据）。
 # 注意：review.py / event.py 用 from-import 绑定这些名字（event.py:29-31
-# `from aistock_agent.services.cache import get_cached_event, set_cached_event` /
+# `from aistock_agent.memory.cache.cache import get_cached_event, set_cached_event` /
 # `from aistock_agent.services.event_persister import persist_event_report`），
 # patch 必须指向绑定模块 aistock_agent.agents.workers.<agent>.<name> 而非源模块；
 # NodeApiClient 是类方法，replacement 必须接受任意参数（含 self）。
@@ -232,8 +232,8 @@ _SYNC_SIDE_EFFECT_TARGETS: tuple[str, ...] = (
 _ASYNC_SIDE_EFFECT_TARGETS: tuple[str, ...] = (
     "aistock_agent.agents.workers.review.set_cached_review",
     "aistock_agent.agents.workers.event.set_cached_event",
-    "aistock_agent.services.data_client.NodeApiClient.save_analysis_report",
-    "aistock_agent.services.data_client.NodeApiClient.save_token_usage",
+    "aistock_agent.tools.data.data_client.NodeApiClient.save_analysis_report",
+    "aistock_agent.tools.data.data_client.NodeApiClient.save_token_usage",
 )
 
 # 缓存读隔离：回放必须强制走完整流水线。review.py:963 `await get_cached_review(report_date)`
@@ -244,9 +244,9 @@ _ASYNC_SIDE_EFFECT_TARGETS: tuple[str, ...] = (
 _CACHE_READ_ISOLATION_TARGETS: tuple[str, ...] = (
     "aistock_agent.agents.workers.review.get_cached_review",
     "aistock_agent.agents.workers.event.get_cached_event",
-    "aistock_agent.services.cache.get_cached_briefing",
-    "aistock_agent.services.cache.get_cached_morning_forecast",
-    "aistock_agent.services.report_cache.get_report",
+    "aistock_agent.memory.cache.cache.get_cached_briefing",
+    "aistock_agent.memory.cache.cache.get_cached_morning_forecast",
+    "aistock_agent.memory.cache.report_cache.get_report",
 )
 
 _PATCHED_PATHS: set[str] = set()
@@ -462,7 +462,7 @@ async def _make_industry_chain_degraded(*args: object, **kwargs: object) -> obje
     既有 degraded 边界（event.py:174-180 判定），不会把实时 IndustryKG
     数据（leadingStocks/graphVersion/updatedAt）注入回放。
     """
-    from aistock_agent.services.data_client import IndustryChainReadResult
+    from aistock_agent.tools.data.data_client import IndustryChainReadResult
 
     return IndustryChainReadResult(status="upstream_failed")
 
@@ -489,7 +489,7 @@ def _make_report_read_degraded(
     # 前者类型而在第二处赋值报 incompatible assignment。两个结果类统一在
     # 函数顶部惰性 import（模块顶层仍不依赖 data_client；F823 要求注解前
     # 先绑定局部名，不能保留分支内 import）。分支逻辑与返回值不变。
-    from aistock_agent.services.data_client import (
+    from aistock_agent.tools.data.data_client import (
         HotBurstReadResult,
         ReviewReportReadResult,
     )

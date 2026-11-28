@@ -11,7 +11,7 @@ import logging
 from dataclasses import dataclass, field
 from datetime import date
 
-from aistock_agent.services.data_client import node_api
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.utils.date import (
     CALENDAR_MAX_YEAR,
     CALENDAR_MIN_YEAR,

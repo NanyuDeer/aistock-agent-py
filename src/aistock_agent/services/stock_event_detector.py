@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import Any, TypedDict
 
-from aistock_agent.services.stock_basic_index import match_stock_names
+from aistock_agent.tools.data.stock_basic_index import match_stock_names
 
 
 class StockEventDetection(TypedDict):

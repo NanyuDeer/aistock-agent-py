@@ -514,7 +514,7 @@ async def test_full_flow_morning(mock_node_api):
     mock_redis.get = AsyncMock(return_value=None)  # 缓存未命中
     mock_redis.setex = AsyncMock()
 
-    with patch("aistock_agent.services.cache.RedisPool") as mock_pool, \
+    with patch("aistock_agent.memory.cache.cache.RedisPool") as mock_pool, \
          patch("aistock_agent.agents.supervisor.node.get_quick_think", return_value=quick), \
          patch("aistock_agent.agents.workers.morning.get_deep_think", return_value=deep), \
          patch("aistock_agent.agents.workers.morning.is_trading_day", return_value=True), \
@@ -577,7 +577,7 @@ async def test_full_flow_redis_cache_hit():
     # 哨兵：缓存命中时 get_deep_think 不应被调用
     deep_sentinel = MagicMock(side_effect=AssertionError("LLM must not be called on cache hit"))
 
-    with patch("aistock_agent.services.cache.RedisPool") as mock_pool, \
+    with patch("aistock_agent.memory.cache.cache.RedisPool") as mock_pool, \
          patch("aistock_agent.agents.supervisor.node.get_quick_think", return_value=quick), \
          patch("aistock_agent.agents.workers.morning.get_deep_think", new=deep_sentinel), \
          patch("aistock_agent.agents.workers.morning.is_trading_day", return_value=True):

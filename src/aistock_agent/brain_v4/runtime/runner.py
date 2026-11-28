@@ -170,7 +170,7 @@ def _ensure_client(client: NodeDataSource | None) -> NodeDataSource:
     if client is not None:
         return client
     # 惰性导入：data_client 会读 settings，测试传入假客户端时完全不需要加载。
-    from aistock_agent.services.data_client import NodeApiClient
+    from aistock_agent.tools.data.data_client import NodeApiClient
 
     return cast(NodeDataSource, NodeApiClient())
 

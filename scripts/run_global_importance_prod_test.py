@@ -155,7 +155,7 @@ async def test_llm_call(events: list[dict]) -> dict | None:
     from langchain_core.messages import HumanMessage, SystemMessage
 
     from aistock_agent.prompts.workers.global_importance import GLOBAL_IMPORTANCE_PROMPT
-    from aistock_agent.services.llm import get_quick_think
+    from aistock_agent.model.llm import get_quick_think
     from aistock_agent.utils.output_parser import _parse_json
 
     global_input = {

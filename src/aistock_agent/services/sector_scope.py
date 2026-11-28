@@ -12,12 +12,12 @@ import logging
 from typing import Any
 
 from aistock_agent.services.mainline_engine import normalize_board_name
-from aistock_agent.utils.paths import project_root
+from aistock_agent.utils.paths import package_data_dir
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_MAP_PATH = (
-    project_root() / "src" / "aistock_agent" / "data" / "concept_industry_map.json"
+    package_data_dir() / "concept_industry_map.json"
 )
 
 _REQUIRED_FIELDS = ("concept", "concept_code", "industry", "industry_code")

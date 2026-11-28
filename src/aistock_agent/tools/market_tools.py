@@ -17,7 +17,7 @@ from typing import cast
 
 from langchain_core.tools import tool
 
-from aistock_agent.services.data_client import node_api
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.tools.base import safe_tool_call
 
 # 请求的全球行情符号（app-api 侧支持全集；腾讯无 N225/FTSE/GDAXI/FCHI，不请求）

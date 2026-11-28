@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Literal, Protocol
 
-from aistock_agent.services.data_client import node_api
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.utils.brief_contract import extract_controlled_brief_summary
 from aistock_agent.utils.report_parser import extract_podcast_brief
 

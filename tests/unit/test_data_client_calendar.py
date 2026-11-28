@@ -4,8 +4,8 @@ import json
 import httpx
 import pytest
 
-from aistock_agent.services.data_client import NodeApiClient
-from aistock_agent.services.http_client import HttpClientPool
+from aistock_agent.tools.data.data_client import NodeApiClient
+from aistock_agent.tools.data.http_client import HttpClientPool
 
 
 @pytest.mark.asyncio

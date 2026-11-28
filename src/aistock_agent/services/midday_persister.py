@@ -11,7 +11,7 @@ H1（2026-08-24）：report_type 显式硬编码 "midday"，禁止复用/回落 
 
 import structlog
 
-from aistock_agent.services.data_client import node_api
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.utils.date import shanghai_today
 
 logger = structlog.get_logger()

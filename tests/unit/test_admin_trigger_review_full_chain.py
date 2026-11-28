@@ -174,7 +174,7 @@ def test_with_chain_falls_back_to_temp_bus_using_pool_client(client) -> None:
             new=MagicMock(return_value=None),
         ),
         patch(
-            "aistock_agent.services.redis_pool.RedisPool.get_client",
+            "aistock_agent.memory.cache.redis_pool.RedisPool.get_client",
             new=AsyncMock(return_value=redis),
         ),
     ):
@@ -201,7 +201,7 @@ def test_with_chain_temp_connection_from_settings_url_when_pool_missing(client) 
             new=MagicMock(return_value=None),
         ),
         patch(
-            "aistock_agent.services.redis_pool.RedisPool.get_client",
+            "aistock_agent.memory.cache.redis_pool.RedisPool.get_client",
             new=AsyncMock(side_effect=RuntimeError("RedisPool not initialized")),
         ),
         patch("redis.asyncio.from_url", new=MagicMock(return_value=redis)) as from_url,
@@ -345,7 +345,7 @@ def test_review_quick_with_chain_falls_back_to_temp_bus_using_pool_client(client
             new=MagicMock(return_value=None),
         ),
         patch(
-            "aistock_agent.services.redis_pool.RedisPool.get_client",
+            "aistock_agent.memory.cache.redis_pool.RedisPool.get_client",
             new=AsyncMock(return_value=redis),
         ),
     ):
@@ -374,7 +374,7 @@ def test_review_quick_with_chain_temp_connection_from_settings_url_when_pool_mis
             new=MagicMock(return_value=None),
         ),
         patch(
-            "aistock_agent.services.redis_pool.RedisPool.get_client",
+            "aistock_agent.memory.cache.redis_pool.RedisPool.get_client",
             new=AsyncMock(side_effect=RuntimeError("RedisPool not initialized")),
         ),
         patch("redis.asyncio.from_url", new=MagicMock(return_value=redis)) as from_url,

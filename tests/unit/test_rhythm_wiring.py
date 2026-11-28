@@ -19,7 +19,7 @@ def test_compose_card_is_referenced_by_run():
 
 
 def test_snapshot_uses_evidence_date_helper():
-    text = (SRC / "services" / "data_client.py").read_text(encoding="utf-8")
+    text = (SRC / "tools" / "data" / "data_client.py").read_text(encoding="utf-8")
     assert "def get_close_snapshot" in text
     assert "/internal/market/close-snapshot?date=" in text
     worker_text = (SRC / "agents" / "workers" / "rhythm_master.py").read_text(encoding="utf-8")

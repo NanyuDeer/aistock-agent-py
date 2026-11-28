@@ -13,12 +13,12 @@ from pathlib import Path
 from typing import Any
 
 from aistock_agent.schemas.rhythm_master import CandidateOutlook
-from aistock_agent.utils.paths import project_root
+from aistock_agent.utils.paths import package_data_dir
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_CANDIDATES_PATH = (
-    project_root() / "src" / "aistock_agent" / "data" / "mainline_candidates.json"
+    package_data_dir() / "mainline_candidates.json"
 )
 CANDIDATES_PATH = Path(
     os.environ.get("MAINLINE_CANDIDATES_PATH", str(DEFAULT_CANDIDATES_PATH))

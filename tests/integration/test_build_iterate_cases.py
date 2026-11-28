@@ -110,7 +110,7 @@ async def test_build_review_case_end_to_end(tmp_path: Path) -> None:
             "aistock_agent.iterate.case_pipeline.source_cases",
             AsyncMock(return_value=[_review_candidate()]),
         ),
-        patch("aistock_agent.services.llm.get_deep_think") as factory,
+        patch("aistock_agent.model.llm.get_deep_think") as factory,
     ):
         _mock_drivers(factory)
         result = await build_cases_for_adapter(
@@ -166,7 +166,7 @@ async def test_build_review_case_force_bypasses_sufficiency_check(tmp_path: Path
 
     with (
         patch("aistock_agent.iterate.case_pipeline.source_cases", side_effect=fake_source),
-        patch("aistock_agent.services.llm.get_deep_think") as factory,
+        patch("aistock_agent.model.llm.get_deep_think") as factory,
     ):
         _mock_drivers(factory, drivers='{"drivers": []}')
         result = await build_cases_for_adapter(
@@ -197,7 +197,7 @@ async def test_build_event_cases_end_to_end(tmp_path: Path) -> None:
             "aistock_agent.iterate.case_pipeline.source_cases",
             AsyncMock(return_value=[candidate]),
         ),
-        patch("aistock_agent.services.llm.get_deep_think") as factory,
+        patch("aistock_agent.model.llm.get_deep_think") as factory,
     ):
         _mock_drivers(factory)
         result = await build_cases_for_adapter(

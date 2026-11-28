@@ -361,7 +361,7 @@ async def test_save_failed_warning_carries_real_cause(
 @pytest.mark.asyncio
 async def test_post_request_fills_error_out_on_business_error() -> None:
     """`_post_request` 失败时必须把原因写进 `error_out` 出参（成功时**不写**）。"""
-    from aistock_agent.services.data_client import HttpClientPool, node_api
+    from aistock_agent.tools.data.data_client import HttpClientPool, node_api
 
     class _Resp:
         def raise_for_status(self) -> None:

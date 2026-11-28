@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from aistock_agent.services.stock_basic_index import match_stock_names
+from aistock_agent.tools.data.stock_basic_index import match_stock_names
 
 # 源白名单：这些源整体视为外围资讯
 _PERIPHERAL_SOURCES: frozenset[str] = frozenset({"global_markets"})

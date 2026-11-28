@@ -31,7 +31,7 @@ from aistock_agent.research.verification.verification_score import (
     evaluate_verification,
     verification_gt_from_case,
 )
-from aistock_agent.services import llm as llm_service
+from aistock_agent.model import llm as llm_service
 
 logger = structlog.get_logger()
 

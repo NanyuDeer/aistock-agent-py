@@ -6,8 +6,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from aistock_agent.services.data_client import NodeApiClient
-from aistock_agent.services.http_client import HttpClientPool
+from aistock_agent.tools.data.data_client import NodeApiClient
+from aistock_agent.tools.data.http_client import HttpClientPool
 
 
 @pytest.fixture
@@ -166,7 +166,7 @@ async def test_real_http_unwraps_code200_envelope() -> None:
 
 @pytest.mark.asyncio
 async def test_get_close_snapshot_uses_dated_path(monkeypatch):
-    from aistock_agent.services import data_client as dc
+    from aistock_agent.tools.data import data_client as dc
 
     calls: list[str] = []
 

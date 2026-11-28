@@ -16,7 +16,7 @@ import json
 import structlog
 
 from aistock_agent.prompts.workers.midday import MIDDAY_PROMPT
-from aistock_agent.services.data_client import node_api
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.services.midday_persister import (
     _is_degraded_report,
     persist_midday_report,
@@ -103,7 +103,7 @@ async def _resolve_morning_context(report_date: str) -> str:
     盘中报 MVP 的"上午回顾"核心素材来自晨报结论（H6 不新增 A 股工具）。
     """
     try:
-        from aistock_agent.services.cache import get_cached_briefing
+        from aistock_agent.memory.cache.cache import get_cached_briefing
 
         cached = await get_cached_briefing()  # morning 缓存（默认 report_type）
         if cached:
@@ -143,7 +143,7 @@ async def _invoke_agent(system_prompt: str) -> dict[str, object]:
     from langchain_core.messages import SystemMessage
     from langgraph.prebuilt import create_react_agent
 
-    from aistock_agent.services.llm import get_quick_think
+    from aistock_agent.model.llm import get_quick_think
     from aistock_agent.tools.registry import get_tools
 
     llm = get_quick_think()

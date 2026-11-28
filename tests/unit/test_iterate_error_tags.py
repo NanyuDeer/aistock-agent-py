@@ -119,7 +119,7 @@ def _mock_driver_judge(hit: int, total: int, quotes: list[str] | None = None) ->
 @pytest.mark.asyncio
 async def test_evaluate_attribution_direction_wrong_high_confidence() -> None:
     """方向判错 + GT high 置信度 → error_tags 含 direction_wrong + overconfidence。"""
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             side_effect=[
                 _mock_llm_extract("bearish", ["国内政策收紧"], ["银行"]),
@@ -144,7 +144,7 @@ async def test_evaluate_attribution_cause_wrong_when_direction_hit() -> None:
             "corpus": "财联社：A股高开",
         },
     }
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             side_effect=[
                 _mock_llm_extract("bullish", ["别的驱动"], []),

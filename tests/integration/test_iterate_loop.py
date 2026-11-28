@@ -46,7 +46,7 @@ async def test_loop_stops_when_score_above_threshold(
         "drivers": ["隔夜美股暴涨", "外盘传导"],
         "sectors": ["半导体", "算力", "新能源"],
     }
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             side_effect=[
                 type("R", (), {"content": json.dumps(extract_payload)})(),
@@ -83,7 +83,7 @@ async def test_loop_stops_when_no_improvement_two_rounds(
 
     # 错误方向 → 低分不升
     llm_payload = {"direction": "bearish", "drivers": [], "sectors": []}
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             return_value=type("R", (), {"content": json.dumps(llm_payload)})()
         )
@@ -141,7 +141,7 @@ async def test_run_case_writes_best_patch_file(
         "drivers": ["隔夜美股暴涨", "外盘传导", "风险偏好回升"],
         "sectors": ["半导体", "算力", "新能源"],
     }
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             side_effect=[
                 type("R", (), {"content": _json.dumps(extract_payload)})(),
@@ -199,7 +199,7 @@ async def test_run_case_survives_variant_patch_failure(
     # run_experiment_round 的评估路径（避免 mock 消费序列失配导致异常路径从未激活）。
     extract_payload = {"direction": "bullish", "drivers": ["隔夜美股暴涨"], "sectors": ["半导体"]}
     judge_payload = {"hit_count": 1, "total_count": 1, "quotes": ["隔夜美股暴涨"]}
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             side_effect=[
                 type("R", (), {"content": json.dumps(extract_payload)})(),
@@ -256,7 +256,7 @@ async def test_run_case_patch_miss_counts_as_failed_round(
     # judge 缺 hit_count → 驱动维 0 分，但基线轮仍正常入册 rounds=[1]）。修复前语义下
     # 空写轮会进入 run_experiment_round 正常评估（mock 永不耗尽），入册膨胀使断言失败。
     extract_payload = {"direction": "bullish", "drivers": ["x"], "sectors": ["半导体"]}
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             return_value=type("R", (), {"content": json.dumps(extract_payload)})()
         )
@@ -303,7 +303,7 @@ async def test_three_subprocess_failures_abort_with_infra_failures(
     # run_experiment_round 内短路（无输出可评，不进入评估），无需更多 mock。
     extract_payload = {"direction": "bullish", "drivers": ["隔夜美股暴涨"], "sectors": ["半导体"]}
     judge_payload = {"hit_count": 1, "total_count": 1, "quotes": ["隔夜美股暴涨"]}
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             side_effect=[
                 type("R", (), {"content": json.dumps(extract_payload)})(),
@@ -399,7 +399,7 @@ async def test_no_improvement_does_not_terminate_before_calibration(
     # 计为失败轮并累计 infra_failures，会让变异轮全部变失败轮而非普通低分轮，
     # 测不到"停滞不终止"语义；repo_root 指向沙盒防 restore_baseline 触碰真实仓库。
     low_payload = {"direction": "bearish", "drivers": [], "sectors": []}
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             return_value=type("R", (), {"content": json.dumps(low_payload)})()
         )
@@ -445,7 +445,7 @@ async def test_score_then_stall_reports_peak_consistency(
     extract_low = {"direction": "bearish", "drivers": [], "sectors": []}
     judge_high = {"hit_count": 2, "total_count": 3, "quotes": ["隔夜美股暴涨", "外盘传导"]}
     judge_low = {"hit_count": 0, "total_count": 3, "quotes": []}
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             side_effect=[
                 type("R", (), {"content": json.dumps(extract_high)})(),
@@ -592,7 +592,7 @@ async def test_failed_round_records_have_is_failure_marker(
 
     extract_payload = {"direction": "bullish", "drivers": ["隔夜美股暴涨"], "sectors": ["半导体"]}
     judge_payload = {"hit_count": 1, "total_count": 1, "quotes": ["隔夜美股暴涨"]}
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             side_effect=[
                 type("R", (), {"content": json.dumps(extract_payload)})(),
@@ -657,7 +657,7 @@ async def test_non_consecutive_failures_do_not_abort(
     case = _setup_case_and_gt(iterate_data_dir)
 
     extract_payload = {"direction": "bullish", "drivers": ["x"], "sectors": ["半导体"]}
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             return_value=type("R", (), {"content": json.dumps(extract_payload)})()
         )
@@ -714,7 +714,7 @@ async def test_failed_rounds_do_not_evaluate_llm(
     case = _setup_case_and_gt(iterate_data_dir)
 
     extract_payload = {"direction": "bullish", "drivers": ["x"], "sectors": ["半导体"]}
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         mock_invoke = AsyncMock(
             return_value=type("R", (), {"content": json.dumps(extract_payload)})()
         )
@@ -780,7 +780,7 @@ async def test_stale_experiment_records_cleaned_before_run(
     )
 
     extract_payload = {"direction": "bullish", "drivers": ["x"], "sectors": ["半导体"]}
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             return_value=type("R", (), {"content": json.dumps(extract_payload)})()
         )

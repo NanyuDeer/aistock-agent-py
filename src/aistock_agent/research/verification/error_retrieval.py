@@ -228,7 +228,7 @@ async def generate_diagnosis(
     """
     from langchain_core.messages import HumanMessage, SystemMessage
 
-    from aistock_agent.services import llm as llm_service
+    from aistock_agent.model import llm as llm_service
 
     payload = {
         "axes": list(axes),
@@ -261,7 +261,7 @@ async def filter_applicable(
     """
     if not hits:
         return []
-    from aistock_agent.services import llm as llm_service
+    from aistock_agent.model import llm as llm_service
 
     cards = [
         {"method_id": h.method_id, "card": load_method_card(h.method_id)}

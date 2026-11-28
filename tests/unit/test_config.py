@@ -322,10 +322,10 @@ class TestLlmFactoryReadsConfig:
 
     def test_get_quick_think_passes_config_temperature(self):
         """get_quick_think 将 settings.quick_think_temperature 传给 ChatOpenAI"""
-        from aistock_agent.services.llm import get_quick_think
+        from aistock_agent.model.llm import get_quick_think
 
-        with patch("aistock_agent.services.llm.ChatOpenAI") as mock_chat, \
-             patch("aistock_agent.services.llm.settings") as mock_settings:
+        with patch("aistock_agent.model.llm.ChatOpenAI") as mock_chat, \
+             patch("aistock_agent.model.llm.settings") as mock_settings:
             mock_settings.quick_think_model = "gpt-4o-mini"
             mock_settings.openai_api_key = "sk-test"
             mock_settings.openai_base_url = "https://api.openai.com/v1"
@@ -341,10 +341,10 @@ class TestLlmFactoryReadsConfig:
 
     def test_get_deep_think_passes_config_temperature(self):
         """get_deep_think 将 settings.deep_think_temperature 传给 ChatOpenAI"""
-        from aistock_agent.services.llm import get_deep_think
+        from aistock_agent.model.llm import get_deep_think
 
-        with patch("aistock_agent.services.llm.ChatOpenAI") as mock_chat, \
-             patch("aistock_agent.services.llm.settings") as mock_settings:
+        with patch("aistock_agent.model.llm.ChatOpenAI") as mock_chat, \
+             patch("aistock_agent.model.llm.settings") as mock_settings:
             mock_settings.deep_think_model = "gpt-4o"
             mock_settings.openai_api_key = "sk-test"
             mock_settings.openai_base_url = "https://api.openai.com/v1"
@@ -363,10 +363,10 @@ class TestLlmFactoryReadsConfig:
         monkeypatch.setenv("QUICK_THINK_TEMPERATURE", "0.5")
         test_settings = Settings()
 
-        from aistock_agent.services.llm import get_quick_think
+        from aistock_agent.model.llm import get_quick_think
 
-        with patch("aistock_agent.services.llm.settings", test_settings), \
-             patch("aistock_agent.services.llm.ChatOpenAI") as mock_chat:
+        with patch("aistock_agent.model.llm.settings", test_settings), \
+             patch("aistock_agent.model.llm.ChatOpenAI") as mock_chat:
             get_quick_think()
 
             _, kwargs = mock_chat.call_args
@@ -377,10 +377,10 @@ class TestLlmFactoryReadsConfig:
         monkeypatch.setenv("QUICK_THINK_MAX_TOKENS", "5000")
         test_settings = Settings()
 
-        from aistock_agent.services.llm import get_quick_think
+        from aistock_agent.model.llm import get_quick_think
 
-        with patch("aistock_agent.services.llm.settings", test_settings), \
-             patch("aistock_agent.services.llm.ChatOpenAI") as mock_chat:
+        with patch("aistock_agent.model.llm.settings", test_settings), \
+             patch("aistock_agent.model.llm.ChatOpenAI") as mock_chat:
             get_quick_think()
 
             _, kwargs = mock_chat.call_args
@@ -391,10 +391,10 @@ class TestLlmFactoryReadsConfig:
         monkeypatch.setenv("DEEP_THINK_TEMPERATURE", "0.9")
         test_settings = Settings()
 
-        from aistock_agent.services.llm import get_deep_think
+        from aistock_agent.model.llm import get_deep_think
 
-        with patch("aistock_agent.services.llm.settings", test_settings), \
-             patch("aistock_agent.services.llm.ChatOpenAI") as mock_chat:
+        with patch("aistock_agent.model.llm.settings", test_settings), \
+             patch("aistock_agent.model.llm.ChatOpenAI") as mock_chat:
             get_deep_think()
 
             _, kwargs = mock_chat.call_args

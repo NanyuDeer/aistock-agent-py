@@ -33,7 +33,7 @@ from aistock_agent.iterate.evaluator import (
     score_detail_payload,
     verification_gt_from_case,
 )
-from aistock_agent.services import llm as llm_service
+from aistock_agent.model import llm as llm_service
 from aistock_agent.utils.date import shanghai_today
 
 logger = structlog.get_logger()

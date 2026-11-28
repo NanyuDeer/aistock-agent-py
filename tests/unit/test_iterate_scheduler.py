@@ -175,7 +175,7 @@ async def test_build_failure_sends_alert_mail(iterate_data_dir: object) -> None:
         "aistock_agent.iterate.scheduler.produce_cases_daily",
         AsyncMock(side_effect=RuntimeError("node unreachable")),
     ), patch(
-        "aistock_agent.services.mail_sender.send_mail", return_value=True
+        "aistock_agent.common.mail_sender.send_mail", return_value=True
     ) as mock_mail:
         await _run_iterate_build_task()
     mock_mail.assert_called_once()

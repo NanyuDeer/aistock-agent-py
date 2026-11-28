@@ -19,7 +19,7 @@ AUTH_HEADERS = {"X-Internal-Token": settings.internal_api_token}
 
 # 端点从 data_client 模块级单例引用 node_api（routes.py L35 import），
 # 测试 patch 单例方法属性即可拦截（与 data_client 单例同一对象）。
-_NODE_API_LIST = "aistock_agent.services.data_client.node_api.list_predictions"
+_NODE_API_LIST = "aistock_agent.tools.data.data_client.node_api.list_predictions"
 _PREDICT_FROM_TRACE = "aistock_agent.services.prediction_service.predict_from_trace"
 _SAVE_SKIPPED = "aistock_agent.services.prediction_service.save_skipped_prediction"
 

@@ -13,7 +13,7 @@ import structlog
 
 from aistock_agent.iterate.case_builder import get_data_dir
 from aistock_agent.iterate.ground_truth import list_pending_review
-from aistock_agent.services.mail_sender import send_mail
+from aistock_agent.common.mail_sender import send_mail
 from aistock_agent.utils.date import shanghai_today
 
 logger = structlog.get_logger()

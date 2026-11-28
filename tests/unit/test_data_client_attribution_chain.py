@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
-from aistock_agent.services.data_client import node_api
+from aistock_agent.tools.data.data_client import node_api
 
 _DATE = "2026-09-17"
 _CHAIN: dict[str, object] = {
@@ -42,7 +42,7 @@ async def test_get_attribution_chain_bare_payload_and_api_path() -> None:
     """裸体 {date, chain} → 返回 chain；路径带 /api 前缀。"""
     client = _patch_client(_fake_response({"date": _DATE, "chain": _CHAIN}))
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         AsyncMock(return_value=client),
     ):
         chain = await node_api.get_attribution_chain(_DATE)
@@ -64,7 +64,7 @@ async def test_get_attribution_chain_no_chain_returns_none(payload: dict) -> Non
     """无链（null/空/缺键）→ None（归一，调用方据此省略注入键）。"""
     client = _patch_client(_fake_response(payload))
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         AsyncMock(return_value=client),
     ):
         assert await node_api.get_attribution_chain(_DATE) is None
@@ -77,7 +77,7 @@ async def test_get_attribution_chain_tolerates_enveloped_payload() -> None:
         _fake_response({"code": 200, "data": {"date": _DATE, "chain": _CHAIN}})
     )
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         AsyncMock(return_value=client),
     ):
         assert await node_api.get_attribution_chain(_DATE) == _CHAIN
@@ -89,7 +89,7 @@ async def test_get_attribution_chain_request_error_returns_none() -> None:
     client = MagicMock()
     client.get = AsyncMock(side_effect=httpx.ConnectError("boom"))
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         AsyncMock(return_value=client),
     ):
         assert await node_api.get_attribution_chain(_DATE) is None
@@ -102,7 +102,7 @@ async def test_get_attribution_chain_non_dict_payload_returns_none() -> None:
         _fake_response(SimpleNamespace())  # json() 返回非 dict
     )
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         AsyncMock(return_value=client),
     ):
         assert await node_api.get_attribution_chain(_DATE) is None

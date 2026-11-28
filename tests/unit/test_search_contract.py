@@ -29,7 +29,7 @@ def test_tavily_finance_search_output_format_stable():
 def test_build_providers_respects_config_order(monkeypatch):
     """SEARCH_ENABLED_PROVIDERS 决定 provider 链顺序（anysearch 优先）。"""
     from aistock_agent.config import settings
-    from aistock_agent.services.tavily import _build_providers
+    from aistock_agent.tools.data.tavily import _build_providers
 
     orig_enabled = settings.search_enabled_providers
     # 各 provider 需 key 非空才入链；显式铺开避免依赖部署环境 key 配置
@@ -56,7 +56,7 @@ def test_build_providers_respects_config_order(monkeypatch):
 def test_build_providers_dedups_duplicate_config_entries(monkeypatch):
     """重复配置项去重且保持首现顺序（anysearch,tavily,anysearch → anysearch,tavily）。"""
     from aistock_agent.config import settings
-    from aistock_agent.services.tavily import _build_providers
+    from aistock_agent.tools.data.tavily import _build_providers
 
     orig_enabled = settings.search_enabled_providers
     orig_keys = (settings.tavily_api_key, settings.tavily_api_keys,

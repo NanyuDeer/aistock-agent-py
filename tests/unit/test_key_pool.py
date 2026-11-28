@@ -1,6 +1,6 @@
 import time
 
-from aistock_agent.services.key_pool import KeyPool
+from aistock_agent.common.key_pool import KeyPool
 
 
 def test_select_rotates_healthy_keys():

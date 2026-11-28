@@ -198,7 +198,7 @@ async def test_readiness_llm_checked_when_enabled_ok(mock_deps, monkeypatch):
 
     mock_model = AsyncMock()
     mock_model.ainvoke = AsyncMock(return_value=object())
-    with patch("aistock_agent.services.llm.get_quick_think", return_value=mock_model):
+    with patch("aistock_agent.model.llm.get_quick_think", return_value=mock_model):
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test",
         ) as client:
@@ -220,7 +220,7 @@ async def test_readiness_llm_failure_returns_degraded(mock_deps, monkeypatch):
 
     mock_model = AsyncMock()
     mock_model.ainvoke = AsyncMock(side_effect=RuntimeError("llm timeout"))
-    with patch("aistock_agent.services.llm.get_quick_think", return_value=mock_model):
+    with patch("aistock_agent.model.llm.get_quick_think", return_value=mock_model):
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test",
         ) as client:

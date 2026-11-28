@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services.data_client import IndustryChainReadResult
+from aistock_agent.tools.data.data_client import IndustryChainReadResult
 from aistock_agent.tools.base import DEGRADED_MESSAGE
 from aistock_agent.tools.graph_tools import (
     get_concepts,

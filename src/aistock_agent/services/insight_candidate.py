@@ -17,10 +17,10 @@ company_event / earnings / market / trading_sentiment。
 """
 
 from __future__ import annotations
+from aistock_agent.utils.paths import package_data_dir
 
 import json
 import re
-from pathlib import Path
 
 import structlog
 from pydantic import BaseModel
@@ -82,7 +82,7 @@ def _load_keyword_map() -> dict[str, str]:
     """惰性加载 标题关键词 → 分类 词典（insight_keywords.json，只读）。"""
     global _KEYWORD_MAP
     if _KEYWORD_MAP is None:
-        keywords_file = Path(__file__).parent.parent / "data" / "insight_keywords.json"
+        keywords_file = package_data_dir() / "insight_keywords.json"
         raw = json.loads(keywords_file.read_text(encoding="utf-8"))
         _KEYWORD_MAP = {kw: cat for cat, kws in raw.items() for kw in kws}
     return _KEYWORD_MAP

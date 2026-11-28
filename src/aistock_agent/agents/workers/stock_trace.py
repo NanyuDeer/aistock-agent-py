@@ -23,7 +23,7 @@ from aistock_agent.schemas.stock_trace import (
     StockTraceResultPayload,
     StockTraceSnapshot,
 )
-from aistock_agent.services.llm import get_deep_think
+from aistock_agent.model.llm import get_deep_think
 from aistock_agent.services.stock_trace_client import StockTraceNodeClient
 from aistock_agent.services.stock_trace_validator import (
     StockTraceValidationError,

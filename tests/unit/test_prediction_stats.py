@@ -1,5 +1,5 @@
 # tests/unit/test_prediction_stats.py
-from aistock_agent.services.prediction_stats import (
+from aistock_agent.verification.prediction_stats import (
     baseline_compare,
     baseline_neutral_summary,
     bucket_summary,
@@ -279,7 +279,7 @@ def test_clamp_respects_cap_floor():
 
 def test_default_methodology_version_includes_v4_records():
     """默认口径 = 4.0，v4 记录必须进分母（防止写入 4.0 / 统计滤 3.0 的口径断裂）。"""
-    from aistock_agent.services.prediction_stats import _CURRENT_METHODOLOGY_VERSION
+    from aistock_agent.verification.prediction_stats import _CURRENT_METHODOLOGY_VERSION
 
     assert _CURRENT_METHODOLOGY_VERSION == "4.0"
 

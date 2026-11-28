@@ -13,7 +13,7 @@ import pytest
 
 from aistock_agent.config import settings
 from aistock_agent.services import scheduler as sched
-from aistock_agent.services.task_runner import TaskRunResult
+from aistock_agent.common.task_runner import TaskRunResult
 from aistock_agent.state.schema import AgentState
 
 
@@ -67,7 +67,7 @@ async def test_enabled_path_goes_through_task_runner(enabled) -> None:
         run_id="r1", task_id="morning_briefing", status="ok", result={"final_response": "recorded"}
     )
     with patch(
-        "aistock_agent.services.task_runner.run_agent_task", AsyncMock(return_value=fake_result)
+        "aistock_agent.common.task_runner.run_agent_task", AsyncMock(return_value=fake_result)
     ) as runner:
         out = await sched._run_agent("morning_briefing", "morning", _state())
 
@@ -81,7 +81,7 @@ async def test_enabled_path_returns_empty_dict_when_result_none(enabled) -> None
     """task_runner 的 result 允许为 None（数据类/空产物）→ 调用方拿 {}，不拿 None。"""
     fake_result = TaskRunResult(run_id="r1", task_id="t", status="degraded", result=None)
     with patch(
-        "aistock_agent.services.task_runner.run_agent_task", AsyncMock(return_value=fake_result)
+        "aistock_agent.common.task_runner.run_agent_task", AsyncMock(return_value=fake_result)
     ):
         out = await sched._run_agent("t", "morning", _state())
     assert out == {}

@@ -18,7 +18,7 @@ import re
 
 import structlog
 
-from aistock_agent.services.data_client import IndustryChainReadResult, node_api
+from aistock_agent.tools.data.data_client import IndustryChainReadResult, node_api
 from aistock_agent.tools.industry_vector_search import semantic_match_industries
 
 logger = structlog.get_logger()

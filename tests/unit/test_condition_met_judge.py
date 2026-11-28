@@ -9,7 +9,7 @@ True=成立 / **False=确定性不成立** / None=无法判定，供到期未成
 
 import pytest
 
-from aistock_agent.services.condition_met_judge import (
+from aistock_agent.verification.condition_met_judge import (
     classify_condition_domain,
     explain_unjudgeable_reason,
     has_or_connector,

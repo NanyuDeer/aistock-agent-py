@@ -9,7 +9,7 @@ import aiosqlite
 import pytest
 
 from aistock_agent.config import settings
-from aistock_agent.services import task_store
+from aistock_agent.common import task_store
 from aistock_agent.utils.date import shanghai_today
 
 

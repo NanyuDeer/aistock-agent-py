@@ -12,9 +12,9 @@ from typing import Any
 
 from aistock_agent.prompts.workers.rhythm_delta import build_delta_prompt
 from aistock_agent.schemas.rhythm_master import RhythmDelta
-from aistock_agent.services.llm import get_deep_think
+from aistock_agent.model.llm import get_deep_think
 from aistock_agent.services.rhythm_engine import POSITION_LADDER
-from aistock_agent.services.user_facing_copy import find_engineering_terms
+from aistock_agent.common.user_facing_copy import find_engineering_terms
 
 logger = logging.getLogger(__name__)
 

@@ -25,16 +25,17 @@ from zoneinfo import ZoneInfo
 
 import structlog
 
-from aistock_agent.services.data_client import node_api
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.utils.date import prev_trading_day, shanghai_today
+from aistock_agent.utils.paths import package_data_dir
 
 # 本模块全篇按 structlog 风格记结构化日志（事件名 + kwargs）；此前误用 stdlib
 # logging.getLogger，logger.warning(..., title=...) 会在运行期抛 TypeError，
 # 把 except 兜底变成炸点。切 structlog 与 services/ 下其余模块口径一致。
 logger = structlog.get_logger()
 
-SEED_PATH = Path(__file__).resolve().parent.parent / "data" / "calendar_seed.json"
-CANDIDATES_PATH = Path(__file__).resolve().parent.parent / "data" / "calendar_candidates.json"
+SEED_PATH = package_data_dir() / "calendar_seed.json"
+CANDIDATES_PATH = package_data_dir() / "calendar_candidates.json"
 
 _SEED_SOURCE = "L4"  # X5：种子导入显式 source=L4，防 upsertEvent 缺省 L3 污染 typeFromSource
 
@@ -228,7 +229,7 @@ async def _search_actual_value(title: str) -> dict[str, object]:
     """抓公布值（搜索兜底）：命中正文含数字才视为有原值，否则返回空（日内重试）。"""
     import asyncio
 
-    from aistock_agent.services.tavily import TavilyService
+    from aistock_agent.tools.data.tavily import TavilyService
     result = await asyncio.to_thread(
         TavilyService().search, f"{title} 公布 实际值", topic="news", max_results=5)
     return result if isinstance(result, dict) else {}
@@ -274,7 +275,7 @@ def _extract_actual_from_search(search: dict[str, object]) -> str | None:
 async def _llm_judge(title: str, consensus: str, actual: str) -> str | None:
     """LLM 判定预期差（事实层）；失败返回 None（宁缺勿猜）。"""
     from aistock_agent.services.forward_event_llm import _build_judge_prompt
-    from aistock_agent.services.llm import get_quick_think
+    from aistock_agent.model.llm import get_quick_think
     try:
         # 轻量三分类判定（超预期/符合/不及预期）→ 走 quick_think；T=0 保证确定性。
         # 此前误调不存在的 get_chat_model，import 即抛 ImportError，该 LLM 判定从未生效。

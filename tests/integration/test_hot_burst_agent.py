@@ -9,7 +9,7 @@ from langchain_core.messages import AIMessage
 
 from aistock_agent.agents.workers.hot_burst import run
 from aistock_agent.prompts.workers.hot_burst import HOT_BURST_ANALYST_PROMPT
-from aistock_agent.services.data_client import HotBurstReadResult
+from aistock_agent.tools.data.data_client import HotBurstReadResult
 
 _CREATE_REACT_AGENT = "aistock_agent.agents.workers.hot_burst.create_react_agent"
 _GET_DEEP_THINK = "aistock_agent.agents.workers.hot_burst.get_deep_think"

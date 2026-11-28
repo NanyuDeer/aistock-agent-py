@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from aistock_agent.services.reasoning_stream import stream_reasoning_text
-from aistock_agent.services.token_usage import get_token_usage, reset_token_usage
+from aistock_agent.model.token_usage import get_token_usage, reset_token_usage
 
 
 @pytest.mark.asyncio

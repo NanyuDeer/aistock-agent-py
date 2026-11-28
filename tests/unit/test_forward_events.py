@@ -193,7 +193,7 @@ async def test_run_expectation_diff_overnight_writeback_uses_original_event_date
 async def test_llm_judge_uses_existing_model_factory(monkeypatch):
     """回归：_llm_judge 必须能取到真实存在的模型工厂并走通（LLM 判定按仓库方式 mock）。
 
-    RED：`from aistock_agent.services.llm import get_chat_model` 名字不存在，且 import
+    RED：`from aistock_agent.model.llm import get_chat_model` 名字不存在，且 import
     在 try 之外 → 一调用即 ImportError（兜底接不住）→ 事件预期差 LLM 判定从未生效。
     """
     called: dict[str, object] = {}
@@ -212,7 +212,7 @@ async def test_llm_judge_uses_existing_model_factory(monkeypatch):
 
     # 按仓库既有方式（event_scoring_llm）调用 quick_think；此处 mock 掉工厂，不发网络。
     monkeypatch.setattr(
-        "aistock_agent.services.llm.get_quick_think", fake_get_quick_think)
+        "aistock_agent.model.llm.get_quick_think", fake_get_quick_think)
 
     verdict = await forward_events._llm_judge("中国9月CPI", "同比 +0.6%", "同比 +0.9%")
     assert verdict == "超预期"
@@ -256,6 +256,6 @@ async def test_llm_judge_failure_fallback_does_not_raise(monkeypatch):
             raise RuntimeError("llm boom")
 
     monkeypatch.setattr(
-        "aistock_agent.services.llm.get_quick_think", lambda **kw: _Model())
+        "aistock_agent.model.llm.get_quick_think", lambda **kw: _Model())
 
     assert await forward_events._llm_judge("t", "1%", "2%") is None

@@ -3,7 +3,7 @@
 映射表 sector_tag_codes.json 独立于 sector_aliases.json（结构冻结，禁止修改）。
 """
 
-from aistock_agent.services.sector_resolver import resolve_tag_code
+from aistock_agent.tools.data.sector_resolver import resolve_tag_code
 
 
 def test_resolve_tag_code_exact_hit() -> None:

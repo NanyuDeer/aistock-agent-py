@@ -292,7 +292,7 @@ async def test_morning_fallback_triggers_when_conduction_missing_and_not_marked(
             new=AsyncMock(return_value=[]),
         ),
         # RedisPool 在 I4 块内函数级 import，patch 源模块
-        patch("aistock_agent.services.redis_pool.RedisPool") as mock_pool,
+        patch("aistock_agent.memory.cache.redis_pool.RedisPool") as mock_pool,
         patch(
             "aistock_agent.services.scheduler._run_event_analysis_pipeline_task",
             new=AsyncMock(),

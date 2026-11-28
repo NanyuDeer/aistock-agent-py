@@ -51,7 +51,7 @@ async def ensure_runtime_pools(*, env: str | None = None) -> PoolStatus:
 
     http_ready = False
     try:
-        from aistock_agent.services.http_client import HttpClientPool
+        from aistock_agent.tools.data.http_client import HttpClientPool
 
         # `HttpClientPool.init` 自身幂等：重复调用不会创建第二个 client。
         await HttpClientPool.init()
@@ -63,7 +63,7 @@ async def ensure_runtime_pools(*, env: str | None = None) -> PoolStatus:
 
     llm_ready = False
     try:
-        from aistock_agent.services.http_client import LlmHttpClient
+        from aistock_agent.tools.data.http_client import LlmHttpClient
 
         init = getattr(LlmHttpClient, "init", None)
         if callable(init) and getattr(LlmHttpClient, "_client", None) is None:

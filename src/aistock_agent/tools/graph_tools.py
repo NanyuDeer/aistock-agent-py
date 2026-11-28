@@ -10,7 +10,7 @@ import json
 
 from langchain_core.tools import tool
 
-from aistock_agent.services.data_client import IndustryChainReadResult, node_api
+from aistock_agent.tools.data.data_client import IndustryChainReadResult, node_api
 from aistock_agent.tools.base import safe_tool_call
 
 _INDUSTRY_GRAPH_MISSING_BOUNDARY = "本次未取得 IndustryKG 图谱事实，上下游关系未展开，不能补造。"

@@ -15,8 +15,8 @@ from aistock_agent.api.tasks import router as tasks_router
 from aistock_agent.api.ws import router as ws_router
 from aistock_agent.config import settings
 from aistock_agent.observability.logging import get_logger, setup_logging
-from aistock_agent.services.http_client import HttpClientPool, LlmHttpClient
-from aistock_agent.services.redis_pool import RedisPool
+from aistock_agent.tools.data.http_client import HttpClientPool, LlmHttpClient
+from aistock_agent.memory.cache.redis_pool import RedisPool
 from aistock_agent.services.scheduler import shutdown_scheduler, start_scheduler
 
 # 配置 structlog JSON 日志（应用启动前；输出含 timestamp/level/event/request_id）
@@ -69,7 +69,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         try:
             from aistock_agent.services.event_bus import EventBus, set_default_bus
             from aistock_agent.services.event_consumers import ConsumerContext, start_all_consumers
-            from aistock_agent.services.redis_pool import RedisPool as _RP  # noqa: N814
+            from aistock_agent.memory.cache.redis_pool import RedisPool as _RP  # noqa: N814
 
             redis = await _RP.get_client()
             event_bus = EventBus(

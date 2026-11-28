@@ -4,7 +4,7 @@ import re
 from typing import Protocol
 
 from aistock_agent.schemas.stock_trace import StockTraceResult, StockTraceSnapshot
-from aistock_agent.services.data_client import NodeApiClient
+from aistock_agent.tools.data.data_client import NodeApiClient
 
 
 class NodeReader(Protocol):

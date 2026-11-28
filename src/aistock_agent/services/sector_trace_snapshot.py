@@ -7,7 +7,7 @@ TavilyService.search（D4.5 接线，移除不存在的 _SearchContext 抽象）
 
 import asyncio
 
-from aistock_agent.services.tavily import TavilyService
+from aistock_agent.tools.data.tavily import TavilyService
 
 
 def _sector_evidence_queries(sector_name: str, report_date: str) -> list[str]:

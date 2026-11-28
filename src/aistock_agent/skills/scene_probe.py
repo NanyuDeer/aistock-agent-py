@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 import structlog
 
 from aistock_agent.schemas.target import Target
-from aistock_agent.services.data_client import node_api
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.trace.chain import PredictionConfirmation
 
 logger = structlog.get_logger()

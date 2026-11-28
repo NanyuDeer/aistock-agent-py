@@ -18,7 +18,7 @@ import structlog
 from aistock_agent.iterate.adapters import IterableAgentAdapter
 from aistock_agent.iterate.case_scanner import find_recent_trading_day
 from aistock_agent.schemas.target import Target
-from aistock_agent.services.data_client import NodeApiClient
+from aistock_agent.tools.data.data_client import NodeApiClient
 from aistock_agent.services.event_store import is_major_event, load_event_scrape
 from aistock_agent.services.market_trace_snapshot import build_market_trace_snapshot
 from aistock_agent.services.target_profile import (

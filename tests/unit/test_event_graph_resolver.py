@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services.data_client import IndustryChainReadResult
+from aistock_agent.tools.data.data_client import IndustryChainReadResult
 from aistock_agent.services.event_graph_resolver import (
     normalize_industry_name,
     resolve_industry_graph_evidence,

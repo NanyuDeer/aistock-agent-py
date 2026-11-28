@@ -20,7 +20,7 @@ from pydantic import BaseModel, SecretStr
 
 from aistock_agent.config import settings
 from aistock_agent.observability.callback import get_default_callbacks
-from aistock_agent.services.http_client import LlmHttpClient
+from aistock_agent.tools.data.http_client import LlmHttpClient
 
 logger = structlog.get_logger()
 

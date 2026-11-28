@@ -41,7 +41,7 @@ def classify_target(target: str) -> str:
 
 async def resolve_sector_target(target: str) -> dict[str, str] | None:
     """板块 target → {ts_code, name}（经 Node resolve 三级匹配）。剥后缀后为空 → None。"""
-    from aistock_agent.services.data_client import node_api
+    from aistock_agent.tools.data.data_client import node_api
 
     if not target or not target.strip():
         return None

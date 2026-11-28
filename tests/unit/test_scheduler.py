@@ -688,7 +688,7 @@ async def test_morning_task_no_longer_triggers_event_conduction():
                 "aistock_agent.services.scheduler.node_api.list_analysis_reports",
                 new=AsyncMock(return_value=[{"id": 1}]),
             ), patch(
-                "aistock_agent.services.redis_pool.RedisPool"
+                "aistock_agent.memory.cache.redis_pool.RedisPool"
             ) as mock_pool, patch(
                 "aistock_agent.services.scheduler._run_event_analysis_pipeline_task",
                 new_callable=AsyncMock,
@@ -758,7 +758,7 @@ async def test_morning_task_falls_back_to_conduction_when_event_store_empty():
                 "aistock_agent.services.scheduler.node_api.list_analysis_reports",
                 new=AsyncMock(return_value=[]),
             ), patch(
-                "aistock_agent.services.redis_pool.RedisPool"
+                "aistock_agent.memory.cache.redis_pool.RedisPool"
             ) as mock_pool, patch(
                 "aistock_agent.services.scheduler._run_event_analysis_pipeline_task",
                 new_callable=AsyncMock,

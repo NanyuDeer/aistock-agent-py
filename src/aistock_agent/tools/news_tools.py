@@ -2,7 +2,7 @@
 
 from langchain_core.tools import tool
 
-from aistock_agent.services.data_client import node_api
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.tools.base import safe_tool_call
 
 

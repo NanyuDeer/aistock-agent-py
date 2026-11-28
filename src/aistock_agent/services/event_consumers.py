@@ -37,7 +37,7 @@ from aistock_agent.agents.workers.sector_trace import (
 from aistock_agent.config import settings
 from aistock_agent.services.attribution_chain import index_pct_from_snapshot
 from aistock_agent.services.briefing import build_and_persist_brief
-from aistock_agent.services.data_client import NodeApiClient, node_api
+from aistock_agent.tools.data.data_client import NodeApiClient, node_api
 from aistock_agent.services.event_bus import (
     Event,
     EventBus,
@@ -437,7 +437,7 @@ class IterateConsumer(BaseConsumer):
         )
 
         # 每次 iterate 完成后推送通知邮件（2026-09-02；静默失败不阻断链路）
-        from aistock_agent.services.iterate_mail import maybe_notify_iterate_mail
+        from aistock_agent.common.iterate_mail import maybe_notify_iterate_mail
 
         await maybe_notify_iterate_mail(
             report_date=report_date,

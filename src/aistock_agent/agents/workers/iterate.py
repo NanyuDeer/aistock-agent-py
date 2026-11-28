@@ -13,7 +13,7 @@ import json
 
 import structlog
 
-from aistock_agent.services.iterate_analyzer import analyze
+from aistock_agent.verification.iterate_analyzer import analyze
 from aistock_agent.state.schema import AgentState
 from aistock_agent.utils.date import shanghai_today
 

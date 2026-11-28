@@ -26,7 +26,7 @@ from datetime import datetime
 from pathlib import Path
 
 from aistock_agent.config import settings
-from aistock_agent.services.redis_pool import RedisPool
+from aistock_agent.memory.cache.redis_pool import RedisPool
 
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "docs" / "agent-outputs" / "morning"
 

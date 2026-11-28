@@ -21,7 +21,7 @@ from typing import Any
 
 import structlog
 
-from aistock_agent.services.data_client import node_api
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.utils.date import is_trading_day, shanghai_now, shanghai_today
 from aistock_agent.utils.paths import project_root
 

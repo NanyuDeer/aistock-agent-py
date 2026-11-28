@@ -16,8 +16,8 @@ from aistock_agent.prompts.workers.broadcast import (
     BROADCAST_ANALYST_PROMPT,
     EVENING_BROADCAST_ANALYST_PROMPT,
 )
-from aistock_agent.services.data_client import node_api
-from aistock_agent.services.llm import get_deep_think
+from aistock_agent.tools.data.data_client import node_api
+from aistock_agent.model.llm import get_deep_think
 from aistock_agent.state.schema import AgentState
 from aistock_agent.utils.message import extract_final_ai_response
 from aistock_agent.utils.report_parser import extract_display_report, extract_podcast_brief

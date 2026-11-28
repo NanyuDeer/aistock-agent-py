@@ -23,7 +23,7 @@ from aistock_agent.observability.metrics import (
     MetricsCollector,
     get_metrics_collector,
 )
-from aistock_agent.services.token_usage import record_token_usage
+from aistock_agent.model.token_usage import record_token_usage
 
 if TYPE_CHECKING:
     from langchain_core.agents import AgentAction, AgentFinish

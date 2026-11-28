@@ -13,8 +13,8 @@ from redis.typing import EncodableT
 from aistock_agent.agents.workers.stock_trace import StockTraceWorker
 from aistock_agent.config import settings
 from aistock_agent.observability.metrics import get_metrics_collector
-from aistock_agent.services.http_client import HttpClientPool
-from aistock_agent.services.redis_pool import RedisPool
+from aistock_agent.tools.data.http_client import HttpClientPool
+from aistock_agent.memory.cache.redis_pool import RedisPool
 from aistock_agent.services.stock_trace_client import StockTraceNodeClient
 
 STREAM = "stock-trace.jobs"

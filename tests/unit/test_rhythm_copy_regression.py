@@ -1,7 +1,7 @@
 """存量文案不回归：生产上真实出现过的工程语必须被守住，且新文案全部过门禁。"""
 import pytest
 
-from aistock_agent.services.user_facing_copy import check_copy, find_engineering_terms
+from aistock_agent.common.user_facing_copy import check_copy, find_engineering_terms
 
 # 2026-11-06 生产卡实读的 effect 文案（改前），改后必须全部被守卫拦下
 CURRENT_EFFECT_TEXTS = [
@@ -137,7 +137,7 @@ def test_causality_keeps_stock_words():
 def test_mainline_notes_pass_guard():
     """主线留痕文案全分支过门禁，且四类根因仍可区分（硬约束 12）。"""
     from aistock_agent.services.mainline_engine import build_mainline_notes
-    from aistock_agent.services.user_facing_copy import find_engineering_terms
+    from aistock_agent.common.user_facing_copy import find_engineering_terms
 
     combos = [
         dict(valid_count=3, min_candidates=3, code_skipped=0, name_skipped=0, thin_skipped=0, fetch_failed=0),

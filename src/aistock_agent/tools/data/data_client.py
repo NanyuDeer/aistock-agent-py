@@ -15,8 +15,8 @@ import httpx
 import structlog
 
 from aistock_agent.config import settings
-from aistock_agent.services.http_client import HttpClientPool
-from aistock_agent.services.redis_pool import RedisPool
+from aistock_agent.tools.data.http_client import HttpClientPool
+from aistock_agent.memory.cache.redis_pool import RedisPool
 
 logger = structlog.get_logger()
 
@@ -462,7 +462,7 @@ class NodeApiClient:
         # 同步写入内存缓存（前端报告列表查询用）；chat_analysis 不进公共列表（D15 排除）
         if update_cache:
             try:
-                from aistock_agent.services.report_cache import set_report  # noqa: PLC0415
+                from aistock_agent.memory.cache.report_cache import set_report  # noqa: PLC0415
                 set_report(report_type, report_date, payload)
             except Exception:
                 pass

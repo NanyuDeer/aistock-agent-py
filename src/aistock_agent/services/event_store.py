@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 import structlog
 
-from aistock_agent.services.data_client import node_api
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.services.event_origin import derive_event_origin, is_mixed_source
 from aistock_agent.services.event_scope_resolver import resolve_event_scope
 from aistock_agent.services.sector_tagging import (

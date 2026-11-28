@@ -28,7 +28,7 @@ _SKIP_REASON = (
 @pytest_asyncio.fixture(autouse=True)
 async def _http_pool():
     """真实 HTTP 联调需初始化 httpx 连接池（生产由 main.py lifespan 做）。"""
-    from aistock_agent.services.http_client import HttpClientPool
+    from aistock_agent.tools.data.http_client import HttpClientPool
 
     await HttpClientPool.init()
     yield
@@ -46,7 +46,7 @@ def _past_date() -> str:
 @pytest.mark.skipif(not _E2E, reason=_SKIP_REASON)
 @pytest.mark.asyncio
 async def test_event_entity_e2e_envelope_idempotency_and_status():
-    from aistock_agent.services.data_client import node_api
+    from aistock_agent.tools.data.data_client import node_api
 
     future = _future_date()
     resp1 = await node_api.post_event_entity(
@@ -99,7 +99,7 @@ async def test_event_entity_e2e_envelope_idempotency_and_status():
 @pytest.mark.asyncio
 async def test_event_entity_e2e_degradation_contract():
     """非法 body → app-api 400 → post_event_entity 返回 None（调用方降级，不抛）。"""
-    from aistock_agent.services.data_client import node_api
+    from aistock_agent.tools.data.data_client import node_api
 
     resp = await node_api.post_event_entity(
         {"title": "", "source_type": "news", "event_start_time": "2026-09-23"}

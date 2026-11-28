@@ -329,11 +329,11 @@ async def test_forbidden_functions_not_called():
             mock_build_quick,
         ),
         patch(
-            "aistock_agent.services.llm.get_deep_think",
+            "aistock_agent.model.llm.get_deep_think",
             mock_llm,
         ),
         patch(
-            "aistock_agent.services.tavily.TavilyService.search",
+            "aistock_agent.tools.data.tavily.TavilyService.search",
             mock_tavily,
         ),
     ]

@@ -220,6 +220,6 @@ class TestStructuredLoggingRegression:
 
         # repair_dual_layer_with_llm 内部才 import，故按模块属性打补丁。
         monkeypatch.setattr(
-            "aistock_agent.services.llm.get_quick_think", fake_get_quick_think
+            "aistock_agent.model.llm.get_quick_think", fake_get_quick_think
         )
         assert await repair_dual_layer_with_llm("这不是 JSON") is None

@@ -11,9 +11,9 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from aistock_agent.agents.workers import review as review_module
-from aistock_agent.services import data_client
-from aistock_agent.services.data_client import ReviewReportReadResult
-from aistock_agent.services.trace_loader import load_validated_trace
+from aistock_agent.tools.data import data_client
+from aistock_agent.tools.data.data_client import ReviewReportReadResult
+from aistock_agent.tools.data.trace_loader import load_validated_trace
 
 
 def _completed_report() -> dict[str, object]:

@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 from aistock_agent.observability.metrics import get_metrics_collector
-from aistock_agent.services.key_pool import KeyPool
+from aistock_agent.common.key_pool import KeyPool
 
 ProviderName = Literal["tavily", "doubao", "anysearch"]
 _MIN_AVG_CHARS = 50

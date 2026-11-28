@@ -11,7 +11,7 @@ from aistock_agent.services.event_scrape_sources import (
     collect_ths_original,
 )
 from aistock_agent.services.event_store import event_content_hash
-from aistock_agent.services.tavily import TavilyService
+from aistock_agent.tools.data.tavily import TavilyService
 from aistock_agent.tools.market_tools import GlobalMarketFetchError
 from aistock_agent.utils.date import shanghai_today
 
@@ -312,7 +312,7 @@ class _FakeTavilyFail:
 async def test_collect_tavily_normalizes_results():
     """正常路径：TavilyService.search 返回 results → 归一化（source=tavily）。"""
     # collect_tavily 函数内 from-import TavilyService，patch 源模块 tavily.TavilyService
-    with patch("aistock_agent.services.tavily.TavilyService", new=_FakeTavily):
+    with patch("aistock_agent.tools.data.tavily.TavilyService", new=_FakeTavily):
         events = await collect_tavily("2026-08-12")
     assert len(events) == 2  # 两个 query 各返回一条（含去重前同 content_hash）
     assert all(ev["source"] == "tavily" for ev in events)
@@ -323,7 +323,7 @@ async def test_collect_tavily_normalizes_results():
 @pytest.mark.asyncio
 async def test_collect_tavily_search_fails_returns_empty():
     """异常降级：search 抛异常 → 返回 []（逐 query 捕获 continue）。"""
-    with patch("aistock_agent.services.tavily.TavilyService", new=_FakeTavilyFail):
+    with patch("aistock_agent.tools.data.tavily.TavilyService", new=_FakeTavilyFail):
         events = await collect_tavily("2026-08-12")
     assert events == []
 

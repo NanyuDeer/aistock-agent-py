@@ -22,8 +22,8 @@ from aistock_agent.schemas.market_trace import (
     PhenomenonDiscoveryResult,
     ReviewArtifact,
 )
-from aistock_agent.services import cache
-from aistock_agent.services.cache import get_cached_review, set_cached_review
+from aistock_agent.memory.cache import cache
+from aistock_agent.memory.cache.cache import get_cached_review, set_cached_review
 from aistock_agent.utils.date import shanghai_today
 
 # ============================================================================
@@ -86,7 +86,7 @@ async def test_get_cached_briefing_hit():
     mock_client = AsyncMock()
     mock_client.get = AsyncMock(return_value=b"cached content")
 
-    with patch("aistock_agent.services.cache.RedisPool") as mock_pool:
+    with patch("aistock_agent.memory.cache.cache.RedisPool") as mock_pool:
         mock_pool.get_client = AsyncMock(return_value=mock_client)
         result = await cache.get_cached_briefing()
 
@@ -102,7 +102,7 @@ async def test_get_cached_briefing_miss():
     mock_client = AsyncMock()
     mock_client.get = AsyncMock(return_value=None)
 
-    with patch("aistock_agent.services.cache.RedisPool") as mock_pool:
+    with patch("aistock_agent.memory.cache.cache.RedisPool") as mock_pool:
         mock_pool.get_client = AsyncMock(return_value=mock_client)
         result = await cache.get_cached_briefing()
 
@@ -115,7 +115,7 @@ async def test_get_cached_briefing_string_value():
     mock_client = AsyncMock()
     mock_client.get = AsyncMock(return_value="string content")
 
-    with patch("aistock_agent.services.cache.RedisPool") as mock_pool:
+    with patch("aistock_agent.memory.cache.cache.RedisPool") as mock_pool:
         mock_pool.get_client = AsyncMock(return_value=mock_client)
         result = await cache.get_cached_briefing()
 
@@ -128,7 +128,7 @@ async def test_get_cached_briefing_empty_bytes_returns_none():
     mock_client = AsyncMock()
     mock_client.get = AsyncMock(return_value=b"")
 
-    with patch("aistock_agent.services.cache.RedisPool") as mock_pool:
+    with patch("aistock_agent.memory.cache.cache.RedisPool") as mock_pool:
         mock_pool.get_client = AsyncMock(return_value=mock_client)
         result = await cache.get_cached_briefing()
 
@@ -138,7 +138,7 @@ async def test_get_cached_briefing_empty_bytes_returns_none():
 @pytest.mark.asyncio
 async def test_get_cached_briefing_error_returns_none():
     """Redis 异常时返回 None（不崩溃）"""
-    with patch("aistock_agent.services.cache.RedisPool") as mock_pool:
+    with patch("aistock_agent.memory.cache.cache.RedisPool") as mock_pool:
         mock_pool.get_client = AsyncMock(side_effect=RuntimeError("pool not init"))
         result = await cache.get_cached_briefing()
 
@@ -151,7 +151,7 @@ async def test_set_cached_briefing_writes():
     mock_client = AsyncMock()
     mock_client.setex = AsyncMock()
 
-    with patch("aistock_agent.services.cache.RedisPool") as mock_pool:
+    with patch("aistock_agent.memory.cache.cache.RedisPool") as mock_pool:
         mock_pool.get_client = AsyncMock(return_value=mock_client)
         await cache.set_cached_briefing("briefing content")
 
@@ -170,7 +170,7 @@ async def test_set_cached_review_writes():
     mock_client.setex = AsyncMock()
 
     artifact = {"snapshot": {"snapshot_id": "x"}, "markdown": "review content"}
-    with patch("aistock_agent.services.cache.RedisPool") as mock_pool:
+    with patch("aistock_agent.memory.cache.cache.RedisPool") as mock_pool:
         mock_pool.get_client = AsyncMock(return_value=mock_client)
         await cache.set_cached_review("2026-07-19", artifact)
 
@@ -187,7 +187,7 @@ async def test_set_cached_briefing_custom_ttl():
     mock_client = AsyncMock()
     mock_client.setex = AsyncMock()
 
-    with patch("aistock_agent.services.cache.RedisPool") as mock_pool:
+    with patch("aistock_agent.memory.cache.cache.RedisPool") as mock_pool:
         mock_pool.get_client = AsyncMock(return_value=mock_client)
         await cache.set_cached_briefing("content", ttl=3600)
 
@@ -202,7 +202,7 @@ async def test_set_cached_briefing_custom_ttl():
 @pytest.mark.asyncio
 async def test_set_cached_briefing_error_silent():
     """Redis 异常时不崩溃"""
-    with patch("aistock_agent.services.cache.RedisPool") as mock_pool:
+    with patch("aistock_agent.memory.cache.cache.RedisPool") as mock_pool:
         mock_pool.get_client = AsyncMock(side_effect=RuntimeError("pool not init"))
         await cache.set_cached_briefing("content")  # should not raise
 
@@ -215,7 +215,7 @@ async def test_set_cached_briefing_error_silent():
 @pytest.mark.asyncio
 async def test_review_cache_round_trips_full_artifact():
     client = AsyncMock()
-    with patch("aistock_agent.services.cache.RedisPool") as pool:
+    with patch("aistock_agent.memory.cache.cache.RedisPool") as pool:
         pool.get_client = AsyncMock(return_value=client)
         await set_cached_review("2026-07-19", REVIEW_ARTIFACT.model_dump())
         client.get = AsyncMock(return_value=json.dumps(REVIEW_ARTIFACT.model_dump()))
@@ -227,7 +227,7 @@ async def test_review_cache_round_trips_full_artifact():
 async def test_legacy_markdown_review_cache_is_a_miss():
     client = AsyncMock()
     client.get = AsyncMock(return_value="# old markdown")
-    with patch("aistock_agent.services.cache.RedisPool") as pool:
+    with patch("aistock_agent.memory.cache.cache.RedisPool") as pool:
         pool.get_client = AsyncMock(return_value=client)
         assert await get_cached_review("2026-07-19") is None
 
@@ -243,7 +243,7 @@ async def test_set_cached_review_returns_true_on_success():
     mock_client = AsyncMock()
     mock_client.setex = AsyncMock()
     artifact = {"snapshot": {"snapshot_id": "x"}, "markdown": "review content"}
-    with patch("aistock_agent.services.cache.RedisPool") as mock_pool:
+    with patch("aistock_agent.memory.cache.cache.RedisPool") as mock_pool:
         mock_pool.get_client = AsyncMock(return_value=mock_client)
         ok = await cache.set_cached_review("2026-07-19", artifact)
     assert ok is True
@@ -253,7 +253,7 @@ async def test_set_cached_review_returns_true_on_success():
 async def test_set_cached_review_returns_false_on_redis_failure():
     """Redis 异常 → 返回 False（不向上抛，但调用方据此返回降级文本）。"""
     artifact = {"snapshot": {"snapshot_id": "x"}, "markdown": "review content"}
-    with patch("aistock_agent.services.cache.RedisPool") as mock_pool:
+    with patch("aistock_agent.memory.cache.cache.RedisPool") as mock_pool:
         mock_pool.get_client = AsyncMock(side_effect=RuntimeError("pool not init"))
         ok = await cache.set_cached_review("2026-07-19", artifact)
     assert ok is False

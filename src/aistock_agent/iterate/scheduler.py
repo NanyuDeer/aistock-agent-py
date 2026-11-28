@@ -78,7 +78,7 @@ async def _run_iterate_build_task() -> None:
 
 def _notify_build_failure(report_date: date, exc: Exception) -> None:
     """产片失败告警邮件；配置缺失或发送失败仅记日志，不抛（不阻断闭环）。"""
-    from aistock_agent.services.mail_sender import send_mail
+    from aistock_agent.common.mail_sender import send_mail
 
     subject = f"迭代产片失败告警 {report_date.isoformat()}"
     body_html = (

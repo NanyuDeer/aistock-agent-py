@@ -19,7 +19,7 @@ from aistock_agent.brain_v4.runtime.bootstrap import (
     ensure_app_env,
     ensure_runtime_pools,
 )
-from aistock_agent.services.http_client import HttpClientPool, LlmHttpClient
+from aistock_agent.tools.data.http_client import HttpClientPool, LlmHttpClient
 
 
 async def _reset_pools() -> None:

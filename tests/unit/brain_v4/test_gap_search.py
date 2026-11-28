@@ -235,7 +235,7 @@ async def test_gap_search_dedupes_keywords_and_respects_run_quota() -> None:
 @pytest.mark.asyncio
 async def test_live_client_scopes_search_to_trade_date(monkeypatch) -> None:
     """真实客户端必须把检索限定在证据日，且条数上限受控。"""
-    from aistock_agent.services import tavily
+    from aistock_agent.tools.data import tavily
 
     captured: dict[str, object] = {}
 

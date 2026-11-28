@@ -14,7 +14,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.prebuilt import create_react_agent
 
 from aistock_agent.observability.logging import get_logger
-from aistock_agent.services.llm import get_quick_think
+from aistock_agent.model.llm import get_quick_think
 from aistock_agent.tools.search_tools import tavily_finance_search
 from aistock_agent.utils.message import extract_final_ai_response
 

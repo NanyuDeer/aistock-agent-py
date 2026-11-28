@@ -7,7 +7,7 @@ import pytest
 from aistock_agent.agents.workers import iterate as iterate_agent
 
 # 函数迁至 services/iterate_analyzer.py 后的 patch 路径
-_ANALYZER = "aistock_agent.services.iterate_analyzer"
+_ANALYZER = "aistock_agent.verification.iterate_analyzer"
 
 
 @pytest.mark.asyncio

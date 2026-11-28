@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from aistock_agent.services import sector_aliases_store as store
+from aistock_agent.tools.data import sector_aliases_store as store
 
 # 真实仓库别名字典（用于断言运行时写入不触碰它）
 REPO_FILE = Path("src/aistock_agent/data/sector_aliases.json")
@@ -88,7 +88,7 @@ def test_learned_alias_used_by_sector_resolver_alias_index(
     alias_files: tuple[Path, Path],
 ) -> None:
     """sector_resolver 的别名反向索引同样合并 learned（仓库优先）。"""
-    from aistock_agent.services.sector_resolver import _load_alias_index
+    from aistock_agent.tools.data.sector_resolver import _load_alias_index
 
     repo, learned = alias_files
     _write(repo, {"白酒": ["酒类"]})

@@ -10,8 +10,8 @@ from typing import cast
 import structlog
 
 from aistock_agent.config import settings
-from aistock_agent.services.data_client import node_api
-from aistock_agent.services.llm import get_quick_think
+from aistock_agent.tools.data.data_client import node_api
+from aistock_agent.model.llm import get_quick_think
 from aistock_agent.services.market_trace_snapshot import (
     _normalize_date_yyyymmdd,
     normalize_a_share,

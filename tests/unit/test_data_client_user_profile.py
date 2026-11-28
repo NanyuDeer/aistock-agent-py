@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services.data_client import NodeApiClient
+from aistock_agent.tools.data.data_client import NodeApiClient
 
 
 @pytest.fixture
@@ -34,7 +34,7 @@ async def test_get_user_profile_success(client: NodeApiClient):
     redis = _redis_client()
     with (
         patch(
-            "aistock_agent.services.data_client.RedisPool.get_client",
+            "aistock_agent.tools.data.data_client.RedisPool.get_client",
             new=AsyncMock(return_value=redis),
         ),
         patch.object(
@@ -60,7 +60,7 @@ async def test_get_user_profile_cache_hit(client: NodeApiClient):
     redis = _redis_client(cached_value=cached)
     with (
         patch(
-            "aistock_agent.services.data_client.RedisPool.get_client",
+            "aistock_agent.tools.data.data_client.RedisPool.get_client",
             new=AsyncMock(return_value=redis),
         ),
         patch.object(client, "get", new=AsyncMock()) as get,
@@ -78,7 +78,7 @@ async def test_get_user_profile_failure_degrades_to_none(client: NodeApiClient):
     redis = _redis_client()
     with (
         patch(
-            "aistock_agent.services.data_client.RedisPool.get_client",
+            "aistock_agent.tools.data.data_client.RedisPool.get_client",
             new=AsyncMock(return_value=redis),
         ),
         patch.object(client, "get", new=AsyncMock(return_value=None)) as get,
@@ -96,7 +96,7 @@ async def test_get_user_profile_empty_profile_cached(client: NodeApiClient):
     redis = _redis_client()
     with (
         patch(
-            "aistock_agent.services.data_client.RedisPool.get_client",
+            "aistock_agent.tools.data.data_client.RedisPool.get_client",
             new=AsyncMock(return_value=redis),
         ),
         patch.object(client, "get", new=AsyncMock(return_value={})),

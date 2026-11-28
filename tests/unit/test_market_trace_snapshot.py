@@ -15,7 +15,7 @@ from aistock_agent.schemas.market_trace import (
     MarketTraceSnapshot,
     PhenomenonDiscoveryResult,
 )
-from aistock_agent.services.data_client import node_api
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.services.market_trace_snapshot import (
     MarketTraceSnapshotUnavailable,
     build_market_trace_snapshot,

@@ -6,7 +6,7 @@ chat_analysis 分支（D14/D17 追问复用：登录读 DB / 未登录会话摘�
 import pytest
 
 from aistock_agent.schemas.chat_contract import InsightGoal
-from aistock_agent.services.data_client import node_api
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.skills.report_lookup import report_lookup
 
 

@@ -6,7 +6,7 @@ from typing import Any, cast
 
 import structlog
 
-from aistock_agent.services.data_client import node_api
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.services.prediction_targets import INDEX_TARGETS
 from aistock_agent.utils.date import shanghai_today
 

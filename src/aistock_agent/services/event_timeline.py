@@ -10,7 +10,7 @@ import logging
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from aistock_agent.services.data_client import node_api
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.services.event_calendar import (
     HORIZON_TRADING_DAYS,
     MACRO_EVENT_TERMS,

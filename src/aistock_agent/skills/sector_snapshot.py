@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Any, TypeGuard
 
 from aistock_agent.schemas.chat_contract import ChatSource, Evidence, InsightGoal
-from aistock_agent.services.data_client import node_api
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.skills.base import skill
 
 _RE_SIX_DIGIT = re.compile(r"^\d{6}$")

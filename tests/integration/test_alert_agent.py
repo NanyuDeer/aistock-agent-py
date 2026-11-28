@@ -259,7 +259,7 @@ async def test_stock_trace_saves_with_correct_contract():
     assert result.get("trace_id") == "trace-abc-123"
 
 
-@patch("aistock_agent.services.report_cache.set_report")
+@patch("aistock_agent.memory.cache.report_cache.set_report")
 @pytest.mark.asyncio
 async def test_user_trigger_does_not_save_report(
     mock_set_report: MagicMock,

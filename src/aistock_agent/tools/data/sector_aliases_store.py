@@ -13,6 +13,7 @@
 """
 
 from __future__ import annotations
+from aistock_agent.utils.paths import package_data_dir
 
 import json
 import logging
@@ -20,7 +21,7 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+_DATA_DIR = package_data_dir()
 # 人工维护的权威字典（随提交进仓库）
 REPO_ALIASES_FILE = _DATA_DIR / "sector_aliases.json"
 # 运行时学习结果（gitignore，不进仓库）

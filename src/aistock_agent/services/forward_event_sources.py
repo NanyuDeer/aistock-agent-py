@@ -12,8 +12,8 @@ from datetime import date
 
 import structlog
 
-from aistock_agent.services.data_client import node_api
-from aistock_agent.services.search_cache import SearchCache
+from aistock_agent.tools.data.data_client import node_api
+from aistock_agent.memory.cache.search_cache import SearchCache
 
 logger = structlog.get_logger()
 
@@ -34,7 +34,7 @@ _l3_daily_count: dict[str, int] = {}
 
 async def _run_search(query: str) -> dict[str, object]:
     """统一搜索链（§4.3）：TavilyService.search 已封装统一链；阻塞 IO 用 to_thread。"""
-    from aistock_agent.services.tavily import TavilyService
+    from aistock_agent.tools.data.tavily import TavilyService
 
     return await asyncio.to_thread(TavilyService().search, query, topic="news", max_results=5)
 

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from aistock_agent.services.sector_aliases_store import (
+from aistock_agent.tools.data.sector_aliases_store import (
     LEARNED_ALIASES_FILE,
     REPO_ALIASES_FILE,
     load_merged_aliases,

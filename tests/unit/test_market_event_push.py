@@ -179,14 +179,14 @@ class TestFilterMarketEvents:
 
 # ── 3. 缓存幂等测试 ────────────────────────────────────────────
 
-CACHE_MODULE = "aistock_agent.services.cache"
+CACHE_MODULE = "aistock_agent.memory.cache.cache"
 
 
 class TestMarketPushSentCache:
 
     @pytest.mark.asyncio
     async def test_try_set_returns_true_when_key_does_not_exist(self):
-        from aistock_agent.services.cache import try_set_cached_market_push_sent
+        from aistock_agent.memory.cache.cache import try_set_cached_market_push_sent
         with patch(f"{CACHE_MODULE}.RedisPool") as mock_pool:
             mock_client = AsyncMock()
             mock_client.set = AsyncMock(return_value=True)
@@ -196,7 +196,7 @@ class TestMarketPushSentCache:
 
     @pytest.mark.asyncio
     async def test_try_set_returns_false_when_key_exists(self):
-        from aistock_agent.services.cache import try_set_cached_market_push_sent
+        from aistock_agent.memory.cache.cache import try_set_cached_market_push_sent
         with patch(f"{CACHE_MODULE}.RedisPool") as mock_pool:
             mock_client = AsyncMock()
             mock_client.set = AsyncMock(return_value=None)
@@ -206,7 +206,7 @@ class TestMarketPushSentCache:
 
     @pytest.mark.asyncio
     async def test_try_set_key_has_date_market_hash(self):
-        from aistock_agent.services.cache import try_set_cached_market_push_sent
+        from aistock_agent.memory.cache.cache import try_set_cached_market_push_sent
         # 与产品代码同源：市场推送去重键用上海自然日
         today = shanghai_today().isoformat()
         with patch(f"{CACHE_MODULE}.RedisPool") as mock_pool:
@@ -223,7 +223,7 @@ class TestMarketPushSentCache:
 
     @pytest.mark.asyncio
     async def test_try_set_returns_false_on_redis_error(self):
-        from aistock_agent.services.cache import try_set_cached_market_push_sent
+        from aistock_agent.memory.cache.cache import try_set_cached_market_push_sent
         with patch(f"{CACHE_MODULE}.RedisPool") as mock_pool:
             mock_pool.get_client = AsyncMock(side_effect=Exception("connection lost"))
             result = await try_set_cached_market_push_sent("美股", "abc")
@@ -231,7 +231,7 @@ class TestMarketPushSentCache:
 
     @pytest.mark.asyncio
     async def test_set_market_push_sent_delegates_to_try_set(self):
-        from aistock_agent.services.cache import set_cached_market_push_sent
+        from aistock_agent.memory.cache.cache import set_cached_market_push_sent
         with patch(f"{CACHE_MODULE}.try_set_cached_market_push_sent", new_callable=AsyncMock) as mock_try:
             mock_try.return_value = True
             await set_cached_market_push_sent("美股", "abc")
@@ -254,7 +254,7 @@ class TestDispatchMarketEventPush:
     @pytest.mark.asyncio
     async def test_calls_node_api_with_correct_payload(self):
         from aistock_agent.agents.workers.morning import _dispatch_market_event_push
-        from aistock_agent.services.data_client import node_api as node_api_instance
+        from aistock_agent.tools.data.data_client import node_api as node_api_instance
         with patch.object(node_api_instance, "post", new_callable=AsyncMock) as mock_post:
             mock_post.return_value = {"ok": True}
             with patch(f"{MORNING_MODULE}.release_cached_market_push_sent", new_callable=AsyncMock) as mock_release:
@@ -270,7 +270,7 @@ class TestDispatchMarketEventPush:
     @pytest.mark.asyncio
     async def test_releases_lock_on_api_rejection(self):
         from aistock_agent.agents.workers.morning import _dispatch_market_event_push
-        from aistock_agent.services.data_client import node_api as node_api_instance
+        from aistock_agent.tools.data.data_client import node_api as node_api_instance
         with patch.object(node_api_instance, "post", new_callable=AsyncMock) as mock_post:
             mock_post.return_value = None
             with patch(f"{MORNING_MODULE}.release_cached_market_push_sent", new_callable=AsyncMock) as mock_release:
@@ -280,7 +280,7 @@ class TestDispatchMarketEventPush:
     @pytest.mark.asyncio
     async def test_releases_lock_on_exception(self):
         from aistock_agent.agents.workers.morning import _dispatch_market_event_push
-        from aistock_agent.services.data_client import node_api as node_api_instance
+        from aistock_agent.tools.data.data_client import node_api as node_api_instance
         with patch.object(node_api_instance, "post", new_callable=AsyncMock) as mock_post:
             mock_post.side_effect = Exception("network timeout")
             with patch(f"{MORNING_MODULE}.release_cached_market_push_sent", new_callable=AsyncMock) as mock_release:
@@ -291,7 +291,7 @@ class TestDispatchMarketEventPush:
     async def test_releases_lock_when_ok_is_false(self):
         """双通道均失败 → result={'ok': False} → 释放预占"""
         from aistock_agent.agents.workers.morning import _dispatch_market_event_push
-        from aistock_agent.services.data_client import node_api as node_api_instance
+        from aistock_agent.tools.data.data_client import node_api as node_api_instance
         with patch.object(node_api_instance, "post", new_callable=AsyncMock) as mock_post:
             mock_post.return_value = {"ok": False, "wx_sent": 0, "feishu_sent": 0}
             with patch(f"{MORNING_MODULE}.release_cached_market_push_sent", new_callable=AsyncMock) as mock_release:
@@ -342,7 +342,7 @@ class TestMarketEventPushIntegration:
     @pytest.mark.asyncio
     async def test_fresh_generation_triggers_push(self):
         from aistock_agent.agents.workers import morning as mod
-        from aistock_agent.services.data_client import node_api as napi
+        from aistock_agent.tools.data.data_client import node_api as napi
         dual = self._make_dual([self._valid_event(2.0)])
         mock_agent = MagicMock()
         mock_agent.ainvoke = AsyncMock(return_value={"messages": [self._aimessage(dual)]})
@@ -362,7 +362,7 @@ class TestMarketEventPushIntegration:
     @pytest.mark.asyncio
     async def test_push_failure_does_not_break_chain(self):
         from aistock_agent.agents.workers import morning as mod
-        from aistock_agent.services.data_client import node_api as napi
+        from aistock_agent.tools.data.data_client import node_api as napi
         dual = self._make_dual([self._valid_event(2.0)])
         mock_agent = MagicMock()
         mock_agent.ainvoke = AsyncMock(return_value={"messages": [self._aimessage(dual)]})
@@ -381,7 +381,7 @@ class TestMarketEventPushIntegration:
     @pytest.mark.asyncio
     async def test_no_push_below_threshold(self):
         from aistock_agent.agents.workers import morning as mod
-        from aistock_agent.services.data_client import node_api as napi
+        from aistock_agent.tools.data.data_client import node_api as napi
         dual = self._make_dual([self._valid_event(1.0)])
         mock_agent = MagicMock()
         mock_agent.ainvoke = AsyncMock(return_value={"messages": [self._aimessage(dual)]})
@@ -398,7 +398,7 @@ class TestMarketEventPushIntegration:
     @pytest.mark.asyncio
     async def test_no_push_empty_array(self):
         from aistock_agent.agents.workers import morning as mod
-        from aistock_agent.services.data_client import node_api as napi
+        from aistock_agent.tools.data.data_client import node_api as napi
         dual = self._make_dual([])
         mock_agent = MagicMock()
         mock_agent.ainvoke = AsyncMock(return_value={"messages": [self._aimessage(dual)]})
@@ -415,7 +415,7 @@ class TestMarketEventPushIntegration:
     @pytest.mark.asyncio
     async def test_cache_hit_replays_unsent(self):
         from aistock_agent.agents.workers import morning as mod
-        from aistock_agent.services.data_client import node_api as napi
+        from aistock_agent.tools.data.data_client import node_api as napi
         dual = self._make_dual([self._valid_event(2.0)])
         with patch(self._M_GET, AsyncMock(return_value=dual)):
             with patch(self._M_PERSIST, AsyncMock()):
@@ -429,7 +429,7 @@ class TestMarketEventPushIntegration:
     @pytest.mark.asyncio
     async def test_cache_hit_skips_already_sent(self):
         from aistock_agent.agents.workers import morning as mod
-        from aistock_agent.services.data_client import node_api as napi
+        from aistock_agent.tools.data.data_client import node_api as napi
         dual = self._make_dual([self._valid_event(2.0)])
         with patch(self._M_GET, AsyncMock(return_value=dual)):
             with patch(self._M_PERSIST, AsyncMock()):
@@ -443,7 +443,7 @@ class TestMarketEventPushIntegration:
     async def test_cache_hit_retry_after_failed_push(self):
         """首次推送失败(释放预占) → 缓存命中时可补发"""
         from aistock_agent.agents.workers import morning as mod
-        from aistock_agent.services.data_client import node_api as napi
+        from aistock_agent.tools.data.data_client import node_api as napi
         dual = self._make_dual([self._valid_event(2.0)])
 
         # 首次: dispatch 失败, 预占释放
@@ -480,7 +480,7 @@ class TestMarketEventPushIntegration:
     async def test_both_channels_fail_releases_key_then_retry(self):
         """双通道均失败(ok=false) → 释放预占 → 缓存命中可重试"""
         from aistock_agent.agents.workers import morning as mod
-        from aistock_agent.services.data_client import node_api as napi
+        from aistock_agent.tools.data.data_client import node_api as napi
         dual = self._make_dual([self._valid_event(2.0)])
 
         # 首次: Node 返回 ok=false, 释放预占
@@ -513,7 +513,7 @@ class TestMarketEventPushIntegration:
     @pytest.mark.asyncio
     async def test_major_events_extraction_unaffected(self):
         from aistock_agent.agents.workers import morning as mod
-        from aistock_agent.services.data_client import node_api as napi
+        from aistock_agent.tools.data.data_client import node_api as napi
         market_events = [self._valid_event(2.0)]
         me_json = json.dumps(market_events, ensure_ascii=False)
         major_json = json.dumps([{"title": "美联储加息", "summary": "加息25基点", "url": "", "impact_score": 4.5, "direction": "negative", "involved_keywords": ["加息"]}], ensure_ascii=False)

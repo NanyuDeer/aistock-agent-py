@@ -25,13 +25,13 @@ from pydantic import BaseModel, Field
 
 from aistock_agent.schemas.market_trace import MarketTraceResult
 from aistock_agent.schemas.target import Target
-from aistock_agent.services.cache import (
+from aistock_agent.memory.cache.cache import (
     get_cached_validation_profile,
     set_cached_validation_profile,
 )
-from aistock_agent.services.data_client import node_api
-from aistock_agent.services.llm import get_quick_think, with_chat_structured_output
-from aistock_agent.services.prediction_stats import build_validation_profile
+from aistock_agent.tools.data.data_client import node_api
+from aistock_agent.model.llm import get_quick_think, with_chat_structured_output
+from aistock_agent.verification.prediction_stats import build_validation_profile
 
 logger = structlog.get_logger()
 

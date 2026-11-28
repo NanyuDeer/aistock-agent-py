@@ -30,13 +30,13 @@
 """
 
 from __future__ import annotations
+from aistock_agent.utils.paths import package_data_dir
 
 import json
 from dataclasses import dataclass
 from functools import lru_cache
-from pathlib import Path
 
-_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+_DATA_DIR = package_data_dir()
 
 
 @dataclass(frozen=True)

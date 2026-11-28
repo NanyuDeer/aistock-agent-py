@@ -36,7 +36,7 @@ from aistock_agent.services.insight_validator import (
     validate_attribution,
     validate_attribution_from_evidence,
 )
-from aistock_agent.services.llm import get_deep_think, get_quick_think
+from aistock_agent.model.llm import get_deep_think, get_quick_think
 
 logger = structlog.get_logger()
 

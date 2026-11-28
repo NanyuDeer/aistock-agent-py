@@ -37,8 +37,8 @@ from aistock_agent.prompts.workers.alert_reasoning import (
     heartbeat_fallback,
     render_alert_reasoning_prompt,
 )
-from aistock_agent.services.data_client import node_api
-from aistock_agent.services.llm import get_deep_think, get_quick_think
+from aistock_agent.tools.data.data_client import node_api
+from aistock_agent.model.llm import get_deep_think, get_quick_think
 from aistock_agent.services.reasoning_stream import stream_reasoning_text
 from aistock_agent.state.schema import AgentState
 from aistock_agent.tools.registry import get_tools
@@ -281,7 +281,7 @@ def _cache_alert_result(state: dict[str, object], final_response: str) -> None:
     # 兜底日期用上海自然日（报告日，非展示时间戳）
     report_date = str(state.get("report_date") or shanghai_today().isoformat())
     try:
-        from aistock_agent.services.report_cache import set_report
+        from aistock_agent.memory.cache.report_cache import set_report
         # content 中记录 symbol，避免同日多股票 alert 互相覆盖后无法区分
         set_report("alert", report_date, {
             "symbol": symbol,

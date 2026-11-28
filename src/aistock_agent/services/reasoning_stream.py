@@ -13,7 +13,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from aistock_agent.observability.logging import get_logger
-from aistock_agent.services.llm import get_quick_think
+from aistock_agent.model.llm import get_quick_think
 
 logger = get_logger(__name__)
 

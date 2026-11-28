@@ -27,7 +27,7 @@ async def load_validated_trace(
         (snapshot, trace) 元组；报告不存在或校验失败时返回 None。
     """
     from aistock_agent.agents.workers.review import validate_trace_against_snapshot
-    from aistock_agent.services.data_client import NodeApiClient
+    from aistock_agent.tools.data.data_client import NodeApiClient
 
     try:
         report_date = date_type.fromisoformat(date_str)

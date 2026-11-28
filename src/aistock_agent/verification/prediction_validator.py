@@ -38,15 +38,15 @@ import structlog
 from pydantic import BaseModel, ConfigDict
 
 from aistock_agent.config import settings
-from aistock_agent.services.cache import set_cached_validation_profile
-from aistock_agent.services.condition_met_judge import (
+from aistock_agent.memory.cache.cache import set_cached_validation_profile
+from aistock_agent.verification.condition_met_judge import (
     CONDITION_CLASS_EVENT,
     infer_condition_class,
     judge_condition_met_state,
 )
-from aistock_agent.services.data_client import node_api
-from aistock_agent.services.k_band_table import K_BAND_META, k_for
-from aistock_agent.services.prediction_stats import (
+from aistock_agent.tools.data.data_client import node_api
+from aistock_agent.tools.data.k_band_table import K_BAND_META, k_for
+from aistock_agent.verification.prediction_stats import (
     baseline_neutral_summary,
     bucket_summary,
     build_validation_profile,
@@ -634,7 +634,7 @@ async def _judge_event_condition_llm(
     """
     if not settings.condition_met_event_llm_enabled:
         return None  # ② 层默认关闭 → ③ 兜底
-    from aistock_agent.services.llm import get_quick_think, with_chat_structured_output
+    from aistock_agent.model.llm import get_quick_think, with_chat_structured_output
 
     payload = {
         "event_id": event_ref,

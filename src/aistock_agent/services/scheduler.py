@@ -26,7 +26,7 @@ from apscheduler.triggers.cron import CronTrigger  # type: ignore[import-untyped
 import aistock_agent.agents.workers as _workers_pkg
 from aistock_agent.config import settings
 from aistock_agent.services.briefing import build_and_persist_brief
-from aistock_agent.services.data_client import node_api
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.services.impact_sectors_precompute import run_impact_sectors_precompute
 from aistock_agent.state.schema import AgentState
 from aistock_agent.utils.brief_contract import (
@@ -84,7 +84,7 @@ async def _run_agent(
     不在 scheduler 路径上，故此处不处理。
     """
     if _use_task_runner(job_id):
-        from aistock_agent.services.task_runner import run_agent_task
+        from aistock_agent.common.task_runner import run_agent_task
 
         task = await run_agent_task(job_id, agent_name, state)
         return task.result or {}
@@ -671,7 +671,7 @@ async def _run_morning_task() -> None:
             from aistock_agent.services.event_store import (  # noqa: PLC0415
                 load_event_scrape,
             )
-            from aistock_agent.services.redis_pool import RedisPool  # noqa: PLC0415
+            from aistock_agent.memory.cache.redis_pool import RedisPool  # noqa: PLC0415
 
             event_store_events = await load_event_scrape(report_date)
             # I4 兜底放宽（H7，2026-08-13）：库空 或 库有数据但当日无传导报告，
@@ -848,7 +848,7 @@ async def _run_calendar_scrape() -> None:
     if not is_trading_day(shanghai_today()):
         return
     from aistock_agent.services.forward_event_sources import collect_l3_forward
-    from aistock_agent.services.search_cache import SearchCache
+    from aistock_agent.memory.cache.search_cache import SearchCache
     try:
         today = shanghai_today().isoformat()
         cache = SearchCache()
@@ -1225,7 +1225,7 @@ async def _run_evening_chain_task(report_date: str | None = None) -> dict[str, o
             return {"status": "failed", "stage": "iterate", "error": "iterate not traceable"}
 
         # 每次 iterate 完成后推送通知邮件（2026-09-02；静默失败不阻断链路）
-        from aistock_agent.services.iterate_mail import maybe_notify_iterate_mail
+        from aistock_agent.common.iterate_mail import maybe_notify_iterate_mail
 
         await maybe_notify_iterate_mail(
             report_date=report_date,
@@ -1321,7 +1321,7 @@ async def _publish_review_full_event() -> None:
 async def _get_event_bus() -> "EventBus | None":
     """获取全局 EventBus 实例（由 main.py lifespan 初始化）。"""
     from aistock_agent.services.event_bus import EventBus
-    from aistock_agent.services.redis_pool import RedisPool
+    from aistock_agent.memory.cache.redis_pool import RedisPool
 
     try:
         redis = await RedisPool.get_client()
@@ -1525,7 +1525,7 @@ async def _run_prediction_validate_task() -> None:
     if not is_trading_day(shanghai_today()):
         logger.info("scheduler_skip_non_trading_day", task="prediction_validate")
         return
-    from aistock_agent.services.prediction_validator import run_once  # noqa: PLC0415
+    from aistock_agent.verification.prediction_validator import run_once  # noqa: PLC0415
 
     try:
         updated = await run_once()
@@ -1539,7 +1539,7 @@ async def _run_prediction_stats_task() -> None:
     if not is_trading_day(shanghai_today()):
         logger.info("scheduler_skip_non_trading_day", task="prediction_stats")
         return
-    from aistock_agent.services.prediction_validator import _report_stats  # noqa: PLC0415
+    from aistock_agent.verification.prediction_validator import _report_stats  # noqa: PLC0415
 
     try:
         await _report_stats()

@@ -26,7 +26,7 @@ from aistock_agent.schemas.chat_contract import (
     InsightGoal,
     SubGoal,
 )
-from aistock_agent.services.data_client import node_api
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.skills.prediction import DISCLAIMER, LOW_CONFIDENCE_HINT
 from aistock_agent.state.chat_schema import QuestionState
 

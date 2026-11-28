@@ -38,7 +38,7 @@ from aistock_agent.services import rhythm_delta as delta_svc
 from aistock_agent.services import rhythm_delta_narrative as delta_narrative
 from aistock_agent.services import rhythm_engine as engine
 from aistock_agent.services import rhythm_rebuilt_evidence as ev
-from aistock_agent.services.data_client import node_api
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.services.event_calendar import (
     EventWindow,
     split_analysis_window,

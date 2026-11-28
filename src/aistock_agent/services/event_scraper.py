@@ -28,8 +28,8 @@ from aistock_agent.services import (
     forward_event_sources,
 )
 from aistock_agent.services.event_origin import is_peripheral
-from aistock_agent.services.redis_pool import RedisPool
-from aistock_agent.services.search_cache import SearchCache
+from aistock_agent.memory.cache.redis_pool import RedisPool
+from aistock_agent.memory.cache.search_cache import SearchCache
 from aistock_agent.utils.date import shanghai_now, shanghai_today
 
 logger = structlog.get_logger()

@@ -13,6 +13,7 @@
 """
 
 from __future__ import annotations
+from aistock_agent.utils.paths import package_data_dir
 
 import json
 from dataclasses import dataclass
@@ -37,7 +38,7 @@ MIN_PROPAGATION_STRENGTH = 0.15
 #: 第三跳起噪音大于信号。
 MAX_HOPS = 2
 
-_DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "causal_edges_market.json"
+_DATA_PATH = package_data_dir() / "causal_edges_market.json"
 
 
 @dataclass(frozen=True)

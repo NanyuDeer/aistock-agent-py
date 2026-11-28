@@ -202,7 +202,7 @@ def test_append_new_aliases_rejects_non_list_values(tmp_path: Path) -> None:
     若 ``{"新能源": "绿色能源"}`` 未被校验，``for alias in aliases`` 会逐字符
     迭代，将 "绿"/"色"/"能"/"源" 四个单字写入字典。此测试验证该值被整体跳过。
     """
-    from aistock_agent.services import sector_aliases_store
+    from aistock_agent.tools.data import sector_aliases_store
     from aistock_agent.services.snapshot_builder import _append_new_aliases
 
     learned = tmp_path / "sector_aliases_learned.json"
@@ -215,7 +215,7 @@ def test_append_new_aliases_rejects_non_list_values(tmp_path: Path) -> None:
 
 def test_append_new_aliases_rejects_non_str_entries(tmp_path: Path) -> None:
     """_append_new_aliases 拒绝 list 中的非 str 别名，仅保留合法别名"""
-    from aistock_agent.services import sector_aliases_store
+    from aistock_agent.tools.data import sector_aliases_store
     from aistock_agent.services.snapshot_builder import _append_new_aliases
 
     learned = tmp_path / "sector_aliases_learned.json"

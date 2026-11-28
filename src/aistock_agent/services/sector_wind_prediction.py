@@ -20,7 +20,7 @@ resolve 成 ts_code 集合作排除，避免同日同板块重复扣费；list_p
 
 import structlog
 
-from aistock_agent.services.data_client import node_api
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.services.prediction_service import predict_sector
 from aistock_agent.services.prediction_targets import resolve_sector_target
 from aistock_agent.utils.date import shanghai_today

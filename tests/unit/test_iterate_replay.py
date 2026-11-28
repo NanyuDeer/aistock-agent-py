@@ -24,9 +24,9 @@ _REPLAY_CASE_ID = "case_20260731_us_market_surge"
 def test_cache_read_isolation_targets_extended() -> None:
     """B-1：morning_forecast/briefing/report_cache 已列入缓存读隔离清单。"""
     targets = replay_layer._CACHE_READ_ISOLATION_TARGETS
-    assert "aistock_agent.services.cache.get_cached_briefing" in targets
-    assert "aistock_agent.services.cache.get_cached_morning_forecast" in targets
-    assert "aistock_agent.services.report_cache.get_report" in targets
+    assert "aistock_agent.memory.cache.cache.get_cached_briefing" in targets
+    assert "aistock_agent.memory.cache.cache.get_cached_morning_forecast" in targets
+    assert "aistock_agent.memory.cache.report_cache.get_report" in targets
 
 
 def test_semantic_fallback_short_circuits_in_replay(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -66,9 +66,9 @@ def test_patch_is_idempotent_and_remove_cleans_registry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """B-3：重复 patch 保留首次原函数；remove 后清理 _REPLAY_ORIGINAL。"""
-    from aistock_agent.services import cache as cache_mod
+    from aistock_agent.memory.cache import cache as cache_mod
 
-    target = "aistock_agent.services.cache.get_cached_briefing"
+    target = "aistock_agent.memory.cache.cache.get_cached_briefing"
     real_fn = cache_mod.get_cached_briefing
 
     async def _fake_a(*args: object, **kwargs: object) -> object:
@@ -156,7 +156,7 @@ async def test_apply_patches_isolates_event_analyst_registry_tools(
     adapter = get_adapter("event_analyst")
     apply_replay_patches(adapter)
 
-    from aistock_agent.services.data_client import NodeApiClient
+    from aistock_agent.tools.data.data_client import NodeApiClient
     from aistock_agent.tools.registry import get_tools
 
     event_tools = {tool.name: tool for tool in get_tools("event")}
@@ -234,8 +234,8 @@ def test_service_isolation_covers_all_public_network_methods() -> None:
     """
     import inspect
 
-    from aistock_agent.services.data_client import NodeApiClient
-    from aistock_agent.services.tavily import TavilyService
+    from aistock_agent.tools.data.data_client import NodeApiClient
+    from aistock_agent.tools.data.tavily import TavilyService
 
     isolated = set(replay_layer._SERVICE_ISOLATION_TARGETS)
     exempt = replay_layer._ISOLATION_EXEMPT_METHODS
@@ -267,7 +267,7 @@ async def test_get_industry_chain_isolated_in_replay(
     adapter = get_adapter("review")
     apply_replay_patches(adapter)
 
-    from aistock_agent.services.data_client import IndustryChainReadResult, node_api
+    from aistock_agent.tools.data.data_client import IndustryChainReadResult, node_api
 
     result = await node_api.get_industry_chain("半导体")
     assert isinstance(result, IndustryChainReadResult)
@@ -293,7 +293,7 @@ async def test_put_delete_patch_noop_in_replay(
     _enable_replay(monkeypatch, "review")
     adapter = get_adapter("review")
 
-    from aistock_agent.services.data_client import NodeApiClient, node_api
+    from aistock_agent.tools.data.data_client import NodeApiClient, node_api
 
     # spy 必须建于 apply_replay_patches 之前：wraps=真实实现；apply 将其
     # 覆盖为回放 no-op，故真实实现绝不触达。循环内 apply/remove 保证每个
@@ -330,7 +330,7 @@ async def test_report_read_degraded_contracts_in_replay(
     adapter = get_adapter("review")
     apply_replay_patches(adapter)
 
-    from aistock_agent.services.data_client import (
+    from aistock_agent.tools.data.data_client import (
         HotBurstReadResult,
         ReviewReportReadResult,
         node_api,
@@ -385,7 +385,7 @@ async def test_node_reader_filters_by_symbol(
     adapter = get_adapter("review")
     apply_replay_patches(adapter)
 
-    from aistock_agent.services.data_client import node_api
+    from aistock_agent.tools.data.data_client import node_api
 
     # 切片 fixture 中无 symbol 字段 → fail-loud 返回 None（不静默退化全量）
     out = await node_api.get("/internal/news/search/600519")
@@ -431,7 +431,7 @@ async def test_node_reader_positive_symbol_and_id_matching(
     adapter = get_adapter("review")
     apply_replay_patches(adapter)
 
-    from aistock_agent.services.data_client import node_api
+    from aistock_agent.tools.data.data_client import node_api
 
     # 1) symbol 精确匹配正路径：只含匹配记录，不含不匹配记录
     out = await node_api.get("/internal/news/search/600519")

@@ -199,7 +199,7 @@ async def maybe_notify_iterate_mail(
 ) -> None:
     """静默推送通知邮件；node_api.post 内部吞 HTTP/业务错误返回 None，此处兜底异常。"""
     try:
-        from aistock_agent.services.data_client import node_api
+        from aistock_agent.tools.data.data_client import node_api
 
         body = format_iterate_text(payload) if isinstance(payload, dict) else None
         attachment = build_iterate_attachment_md(payload, report_date) if isinstance(payload, dict) else None

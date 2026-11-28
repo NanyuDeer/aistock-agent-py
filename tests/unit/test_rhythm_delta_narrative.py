@@ -9,7 +9,7 @@ from aistock_agent.schemas.rhythm_master import (
     RhythmDelta,
 )
 from aistock_agent.services.rhythm_delta_narrative import fallback_text, validate_narrative
-from aistock_agent.services.user_facing_copy import check_copy, find_engineering_terms
+from aistock_agent.common.user_facing_copy import check_copy, find_engineering_terms
 
 
 def _delta(**overrides) -> RhythmDelta:

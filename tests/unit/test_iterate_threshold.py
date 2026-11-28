@@ -3,7 +3,7 @@
 
 def test_threshold_normal_all_within_range():
     """所有指标在阈值内 → status=normal"""
-    from aistock_agent.services.iterate_analyzer import check_thresholds
+    from aistock_agent.verification.iterate_analyzer import check_thresholds
 
     snapshot = {
         "dimension_1_coverage": {"hit_rate": 0.7, "new_coverage_rate": 0.2},
@@ -23,7 +23,7 @@ def test_threshold_normal_all_within_range():
 
 def test_threshold_dim1_hit_rate_low():
     """维度一 hit_rate < 0.5 → 触发"""
-    from aistock_agent.services.iterate_analyzer import check_thresholds
+    from aistock_agent.verification.iterate_analyzer import check_thresholds
 
     snapshot = {
         "dimension_1_coverage": {"hit_rate": 0.3, "new_coverage_rate": 0.2},
@@ -38,7 +38,7 @@ def test_threshold_dim1_hit_rate_low():
 
 def test_threshold_dim1_new_coverage_high():
     """维度一 new_coverage_rate > 0.4 → 触发"""
-    from aistock_agent.services.iterate_analyzer import check_thresholds
+    from aistock_agent.verification.iterate_analyzer import check_thresholds
 
     snapshot = {
         "dimension_1_coverage": {"hit_rate": 0.7, "new_coverage_rate": 0.5},
@@ -53,7 +53,7 @@ def test_threshold_dim1_new_coverage_high():
 
 def test_threshold_dim2_abs_deviation_high():
     """维度二 abs(mean_deviation) > 3 → 触发"""
-    from aistock_agent.services.iterate_analyzer import check_thresholds
+    from aistock_agent.verification.iterate_analyzer import check_thresholds
 
     snapshot = {
         "dimension_1_coverage": {"hit_rate": 0.7, "new_coverage_rate": 0.2},
@@ -68,7 +68,7 @@ def test_threshold_dim2_abs_deviation_high():
 
 def test_threshold_dim2_ma10_mean_deviation_high():
     """维度二 MA10 均值偏差 > 1.5 → 触发"""
-    from aistock_agent.services.iterate_analyzer import check_thresholds
+    from aistock_agent.verification.iterate_analyzer import check_thresholds
 
     snapshot = {
         "dimension_1_coverage": {"hit_rate": 0.7, "new_coverage_rate": 0.2},
@@ -83,7 +83,7 @@ def test_threshold_dim2_ma10_mean_deviation_high():
 
 def test_threshold_dim3_similarity_low():
     """维度三 attribution_match_rate < 0.3 → 触发（similarity < 3 近似）"""
-    from aistock_agent.services.iterate_analyzer import check_thresholds
+    from aistock_agent.verification.iterate_analyzer import check_thresholds
 
     snapshot = {
         "dimension_1_coverage": {"hit_rate": 0.7, "new_coverage_rate": 0.2},
@@ -98,7 +98,7 @@ def test_threshold_dim3_similarity_low():
 
 def test_threshold_dim4_ma20_bias_high():
     """维度四 MA20 sentiment_bias > 0.15 → 触发"""
-    from aistock_agent.services.iterate_analyzer import check_thresholds
+    from aistock_agent.verification.iterate_analyzer import check_thresholds
 
     snapshot = {
         "dimension_1_coverage": {"hit_rate": 0.7, "new_coverage_rate": 0.2},
@@ -137,7 +137,7 @@ def _normal_snapshot():
 
 def test_build_scorecard_contains_all_four_dimensions():
     """评分卡必须包含全部四个维度，每个维度有 metrics / thresholds / triggered"""
-    from aistock_agent.services.iterate_analyzer import build_scorecard
+    from aistock_agent.verification.iterate_analyzer import build_scorecard
 
     snapshot, rolling = _normal_snapshot()
     scorecard = build_scorecard(snapshot, rolling)
@@ -153,7 +153,7 @@ def test_build_scorecard_contains_all_four_dimensions():
 
 def test_build_scorecard_triggered_matches_check_thresholds():
     """评分卡的 triggered 标志必须与 check_thresholds() 结果一致"""
-    from aistock_agent.services.iterate_analyzer import build_scorecard, check_thresholds
+    from aistock_agent.verification.iterate_analyzer import build_scorecard, check_thresholds
 
     # 构造只有 dimension_1 触发的数据
     snapshot = {
@@ -175,7 +175,7 @@ def test_build_scorecard_triggered_matches_check_thresholds():
 
 def test_build_scorecard_normal_all_false():
     """全部正常时评分卡所有维度 triggered=False"""
-    from aistock_agent.services.iterate_analyzer import build_scorecard
+    from aistock_agent.verification.iterate_analyzer import build_scorecard
 
     snapshot, rolling = _normal_snapshot()
     scorecard = build_scorecard(snapshot, rolling)
@@ -191,7 +191,7 @@ def test_build_scorecard_normal_all_false():
 
 def test_sanitize_overrides_triggered_dimensions():
     """LLM 返回的 triggered_dimensions 必须被确定性结果覆盖"""
-    from aistock_agent.services.iterate_analyzer import _sanitize_llm_output
+    from aistock_agent.verification.iterate_analyzer import _sanitize_llm_output
 
     llm_result = {
         "triggered_dimensions": ["dimension_1", "dimension_2", "dimension_4"],
@@ -205,7 +205,7 @@ def test_sanitize_overrides_triggered_dimensions():
 
 def test_sanitize_filters_untriggered_analysis_to_observations():
     """LLM 在 analysis 中返回了未触发维度 → 必须移到 observations，不能留在 analysis"""
-    from aistock_agent.services.iterate_analyzer import _sanitize_llm_output
+    from aistock_agent.verification.iterate_analyzer import _sanitize_llm_output
 
     llm_result = {
         "triggered_dimensions": ["dimension_1"],
@@ -232,7 +232,7 @@ def test_sanitize_filters_untriggered_analysis_to_observations():
 
 def test_sanitize_filters_untriggered_suggestions_to_observations():
     """LLM 的 optimization_suggestions 引用未触发维度 → 降级到 observations"""
-    from aistock_agent.services.iterate_analyzer import _sanitize_llm_output
+    from aistock_agent.verification.iterate_analyzer import _sanitize_llm_output
 
     llm_result = {
         "triggered_dimensions": ["dimension_1"],
@@ -274,7 +274,7 @@ def test_sanitize_filters_untriggered_suggestions_to_observations():
 
 def test_sanitize_text_reference_untriggered_dimension():
     """suggestion 没有 dimension 字段但文本引用了未触发维度 → 降级"""
-    from aistock_agent.services.iterate_analyzer import _sanitize_llm_output
+    from aistock_agent.verification.iterate_analyzer import _sanitize_llm_output
 
     llm_result = {
         "triggered_dimensions": ["dimension_1"],
@@ -306,7 +306,7 @@ def test_sanitize_text_reference_untriggered_dimension():
 
 def test_sanitize_no_observations_when_all_triggered():
     """所有 analysis/suggestions 维度都已触发 → 不产生 observations"""
-    from aistock_agent.services.iterate_analyzer import _sanitize_llm_output
+    from aistock_agent.verification.iterate_analyzer import _sanitize_llm_output
 
     llm_result = {
         "triggered_dimensions": ["dimension_1", "dimension_2"],
@@ -333,7 +333,7 @@ def test_sanitize_no_observations_when_all_triggered():
 
 def test_scorecard_has_evidence_kind():
     """每个维度的评分卡必须标注证据来源类型"""
-    from aistock_agent.services.iterate_analyzer import build_scorecard
+    from aistock_agent.verification.iterate_analyzer import build_scorecard
 
     snapshot = {
         "dimension_1_coverage": {"hit_rate": 0.9, "new_coverage_rate": 0.1},

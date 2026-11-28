@@ -15,7 +15,7 @@
 import structlog
 from langchain_core.language_models.chat_models import BaseChatModel
 
-from ...services.llm import get_deep_think, get_quick_think
+from ...model.llm import get_deep_think, get_quick_think
 from ..graph.profiles import RunProfile
 
 logger = structlog.get_logger()

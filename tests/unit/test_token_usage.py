@@ -13,8 +13,8 @@ from langchain_core.outputs import LLMResult
 
 from aistock_agent.observability.callback import TokenUsageCallback
 from aistock_agent.observability.metrics import MetricsCollector
-from aistock_agent.services import token_usage as token_usage_module
-from aistock_agent.services.token_usage import (
+from aistock_agent.model import token_usage as token_usage_module
+from aistock_agent.model.token_usage import (
     TokenUsageAccumulator,
     get_token_usage,
     record_token_usage,

@@ -13,7 +13,7 @@ import json
 
 import structlog
 
-from aistock_agent.services.redis_pool import RedisPool
+from aistock_agent.memory.cache.redis_pool import RedisPool
 from aistock_agent.utils.date import shanghai_today
 
 logger = structlog.get_logger()

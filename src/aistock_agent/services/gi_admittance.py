@@ -27,7 +27,7 @@ import structlog
 from pydantic import BaseModel
 
 from aistock_agent.config import settings
-from aistock_agent.services.llm import get_quick_think, with_chat_structured_output
+from aistock_agent.model.llm import get_quick_think, with_chat_structured_output
 
 logger = structlog.get_logger()
 

@@ -23,7 +23,7 @@ from typing import Any, cast
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.runnables import RunnableConfig
 
-from aistock_agent.services.tavily import TavilyService
+from aistock_agent.tools.data.tavily import TavilyService
 
 from ..contracts.deliberation import CaseFile, CollaborationDecision
 from ..contracts.evidence import EvidenceItem, EvidenceLedger

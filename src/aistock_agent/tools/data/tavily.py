@@ -13,9 +13,9 @@ import logging
 from tavily import TavilyClient  # type: ignore[import-untyped]
 
 from aistock_agent.config import settings
-from aistock_agent.services.key_pool import KeyPool
-from aistock_agent.services.search_providers import AnySearchProvider, DoubaoProvider
-from aistock_agent.services.search_service import (
+from aistock_agent.common.key_pool import KeyPool
+from aistock_agent.tools.data.search_providers import AnySearchProvider, DoubaoProvider
+from aistock_agent.tools.data.search_service import (
     ProviderName,
     RateLimited,
     SearchProvider,
@@ -34,7 +34,7 @@ _KEY_POOL_CACHE: dict[tuple[str, tuple[str, ...]], KeyPool] = {}
 
 class TavilyClientProvider:
     """Tavily 主源 Provider —— 必须留在 tavily.py，复用模块级 TavilyClient，
-    保住 conftest/e2e 等既有 patch("aistock_agent.services.tavily.TavilyClient")。
+    保住 conftest/e2e 等既有 patch("aistock_agent.tools.data.tavily.TavilyClient")。
     """
 
     name: ProviderName = "tavily"
@@ -90,7 +90,7 @@ class TavilyService:
         Raises:
             RuntimeError: 所有 provider 均失败时抛出（由上层 @safe_tool_call 降级处理）
         """
-        from aistock_agent.services.search_service import search_query
+        from aistock_agent.tools.data.search_service import search_query
 
         providers = _build_providers()
         keys = _build_key_pools()

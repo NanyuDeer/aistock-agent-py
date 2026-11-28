@@ -39,9 +39,9 @@ from aistock_agent.schemas.market_trace import (
 )
 from aistock_agent.schemas.prediction import OmittedHorizon, PredictionHorizon, PredictionResult
 from aistock_agent.schemas.target import Target
-from aistock_agent.services.cache import get_cached_review
-from aistock_agent.services.data_client import node_api
-from aistock_agent.services.llm import (
+from aistock_agent.memory.cache.cache import get_cached_review
+from aistock_agent.tools.data.data_client import node_api
+from aistock_agent.model.llm import (
     get_deep_think,
     get_quick_think,
     with_chat_structured_output,
@@ -300,7 +300,7 @@ def _apply_confidence_cap(
         return llm_conf, "llm"
     if not stats or horizon not in stats:
         return llm_conf, "llm"
-    from aistock_agent.services.prediction_stats import clamp_confidence_by_bucket
+    from aistock_agent.verification.prediction_stats import clamp_confidence_by_bucket
 
     hit_summary, baseline_summary = stats[horizon]
     cap, _ = clamp_confidence_by_bucket(horizon, hit_summary, baseline_summary)
@@ -318,7 +318,7 @@ def _load_horizon_stats(
     逐档喂给 hit_rate_summary / baseline_neutral_summary（内部再按 methodology_version
     2.0 / 非 approximate 过滤，LLM 不产数值，统计为确定性计算）。
     """
-    from aistock_agent.services.prediction_stats import (
+    from aistock_agent.verification.prediction_stats import (
         baseline_neutral_summary,
         hit_rate_summary,
     )

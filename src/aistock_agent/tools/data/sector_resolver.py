@@ -18,13 +18,13 @@ from __future__ import annotations
 import json
 import logging
 from functools import lru_cache
-from pathlib import Path
 
-from aistock_agent.services.sector_aliases_store import load_merged_aliases
+from aistock_agent.tools.data.sector_aliases_store import load_merged_aliases
+from aistock_agent.utils.paths import package_data_dir
 
 logger = logging.getLogger(__name__)
 
-_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+_DATA_DIR = package_data_dir()
 _TAG_CODES_FILE = _DATA_DIR / "sector_tag_codes.json"
 
 

@@ -35,16 +35,16 @@ from aistock_agent.schemas.chat_contract import ChatCard
 from aistock_agent.schemas.qa_api import QARequest
 from aistock_agent.schemas.stock_trace import StockTraceTriggerRequest, StockTraceTriggerResponse
 from aistock_agent.services.briefing import BriefType, build_and_persist_brief
-from aistock_agent.services.data_client import node_api
-from aistock_agent.services.http_client import HttpClientPool
+from aistock_agent.tools.data.data_client import node_api
+from aistock_agent.tools.data.http_client import HttpClientPool
 from aistock_agent.services.qa_briefing import (
     QaBriefingPrerequisiteError,
     QaBriefingRunError,
     run_qa_brief_chain,
 )
-from aistock_agent.services.redis_pool import RedisPool
+from aistock_agent.memory.cache.redis_pool import RedisPool
 from aistock_agent.services.stock_info_prediction import StockInfoPredictionRequest
-from aistock_agent.services.token_usage import reset_token_usage
+from aistock_agent.model.token_usage import reset_token_usage
 from aistock_agent.state.chat_schema import QuestionState, UserProfile
 from aistock_agent.state.schema import AgentState
 from aistock_agent.utils.date import shanghai_today
@@ -1501,7 +1501,7 @@ async def list_reports(date: str = "") -> dict[str, object]:
 
     返回格式: { "date": "2026-07-15", "items": [{report_type, label, icon}, ...] }
     """
-    from aistock_agent.services.report_cache import list_reports as cache_list
+    from aistock_agent.memory.cache.report_cache import list_reports as cache_list
 
     report_date = date or shanghai_today().isoformat()
     items = cache_list(report_date)
@@ -1516,7 +1516,7 @@ async def get_report(report_type: str, report_date: str) -> dict[str, object]:
         report_type: morning / wind_leader / hot_burst / alert / broadcast / review
         report_date: YYYY-MM-DD
     """
-    from aistock_agent.services.report_cache import get_report as cache_get
+    from aistock_agent.memory.cache.report_cache import get_report as cache_get
 
     r = cache_get(report_type, report_date)
     if r:
@@ -1628,7 +1628,7 @@ async def readiness(response: Response) -> dict[str, object]:
     if settings.health_check_llm:
         try:
             # 惰性导入：未启用时不加载 langchain_openai，保持 /health/ready 轻量
-            from aistock_agent.services.llm import get_quick_think
+            from aistock_agent.model.llm import get_quick_think
             await get_quick_think().ainvoke("ping")
             checks["llm"] = "ok"
         except Exception as e:

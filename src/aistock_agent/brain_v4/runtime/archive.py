@@ -65,7 +65,7 @@ class NodeArchiveClient:
 
     def __init__(self) -> None:
         # 惰性导入：测试注入假客户端时完全不需要加载 settings/data_client。
-        from aistock_agent.services.data_client import NodeApiClient
+        from aistock_agent.tools.data.data_client import NodeApiClient
 
         self._client = NodeApiClient()
 
@@ -80,7 +80,7 @@ class NodeArchiveClient:
         # `NodeApiClient.post` 会把连接池未初始化抛出的 RuntimeError 吞成 None，
         # 使归档层无法区分“未初始化”与“空响应”。这里显式探测连接池状态，
         # 让 RuntimeError 带出真实原因（上层据此分类为 config_error）。
-        from aistock_agent.services.http_client import HttpClientPool
+        from aistock_agent.tools.data.http_client import HttpClientPool
 
         try:
             await HttpClientPool.get_client()

@@ -17,7 +17,7 @@ import structlog
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from aistock_agent.prompts.workers.iterate import ITERATE_PROMPT
-from aistock_agent.services.llm import get_deep_think
+from aistock_agent.model.llm import get_deep_think
 from aistock_agent.utils.dict_helpers import get_nested_dict, get_num
 
 logger = structlog.get_logger()

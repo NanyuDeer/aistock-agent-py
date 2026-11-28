@@ -13,7 +13,7 @@ from langchain_core.tools import tool
 from openai import OpenAI
 
 from aistock_agent.config import settings
-from aistock_agent.services.data_client import node_api
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.tools.base import safe_tool_call
 
 logger = structlog.get_logger()

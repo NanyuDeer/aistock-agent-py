@@ -9,7 +9,7 @@ from langchain_core.messages import SystemMessage
 from langgraph.prebuilt import create_react_agent
 
 from aistock_agent.prompts.general.system import GENERAL_PROMPT
-from aistock_agent.services.llm import get_quick_think
+from aistock_agent.model.llm import get_quick_think
 from aistock_agent.state.schema import AgentState
 from aistock_agent.tools.performance_tools import (
     get_latest_performance_reports,

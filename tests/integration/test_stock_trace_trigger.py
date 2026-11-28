@@ -23,7 +23,7 @@ _TRIGGER_PATH = "/trace/stock/trigger"
 
 # mock 目标
 _ALERT_RUN = "aistock_agent.agents.workers.alert.run"
-_SAVE_REPORT = "aistock_agent.services.data_client.node_api.save_analysis_report"
+_SAVE_REPORT = "aistock_agent.tools.data.data_client.node_api.save_analysis_report"
 _REVIEW_RUN = "aistock_agent.agents.workers.review.run"
 _RUN_REVIEW = "aistock_agent.agents.workers.review.run_review"
 

@@ -21,8 +21,8 @@ from urllib.parse import quote
 import structlog
 
 from aistock_agent.services.causal_graph import CausalGraph, load_market_graph
-from aistock_agent.services.data_client import node_api
-from aistock_agent.services.entity_recall import recall_nodes
+from aistock_agent.tools.data.data_client import node_api
+from aistock_agent.tools.data.entity_recall import recall_nodes
 from aistock_agent.tools.industry_vector_search import semantic_match_industries
 
 logger = structlog.get_logger(__name__)

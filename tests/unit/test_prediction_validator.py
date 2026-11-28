@@ -3,9 +3,9 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services import prediction_validator
-from aistock_agent.services import prediction_validator as pv
-from aistock_agent.services.prediction_validator import (
+from aistock_agent.verification import prediction_validator
+from aistock_agent.verification import prediction_validator as pv
+from aistock_agent.verification.prediction_validator import (
     _INDEX_CODE_MAP,
     _should_skip_horizon,
     run_once,
@@ -55,7 +55,7 @@ def test_actual_uses_compound_not_simple_sum():
     简单求和会把"两日各 +1%"算成 +2.00%，复利应为 +2.01%；"-1% 后 +1%"算成 0.00%，
     复利应为 -0.01%。此为全项目唯一口径，禁止再用 sum(window) 算 actual。
     """
-    from aistock_agent.services.prediction_validator import _compound_pct
+    from aistock_agent.verification.prediction_validator import _compound_pct
 
     assert _compound_pct([1.0, 1.0]) == pytest.approx(2.01, abs=1e-6)
     assert _compound_pct([-1.0, 1.0]) == pytest.approx(-0.01, abs=1e-6)
@@ -86,7 +86,7 @@ async def test_run_once_verifies_due_horizon():
             new=AsyncMock(return_value={"id": 1}),
         ) as update,
         patch(
-            "aistock_agent.services.prediction_validator.shanghai_today",
+            "aistock_agent.verification.prediction_validator.shanghai_today",
             return_value=date(2026, 8, 10),
         ),
     ):
@@ -126,7 +126,7 @@ async def test_run_once_approximate_horizon_reason_prefix():
             new=AsyncMock(return_value={"id": 1}),
         ) as update,
         patch(
-            "aistock_agent.services.prediction_validator.shanghai_today",
+            "aistock_agent.verification.prediction_validator.shanghai_today",
             return_value=date(2026, 8, 10),
         ),
     ):
@@ -152,7 +152,7 @@ async def test_run_once_skips_not_due_and_unknown_target():
             new=AsyncMock(return_value={"id": 1}),
         ) as update,
         patch(
-            "aistock_agent.services.prediction_validator.shanghai_today",
+            "aistock_agent.verification.prediction_validator.shanghai_today",
             return_value=date(2026, 8, 10),
         ),
     ):
@@ -185,7 +185,7 @@ async def test_v4_verify_bullish_window_hit_without_grade():
             new=AsyncMock(return_value={"id": 1}),
         ) as update,
         patch(
-            "aistock_agent.services.prediction_validator.shanghai_today",
+            "aistock_agent.verification.prediction_validator.shanghai_today",
             return_value=date(2026, 8, 13),
         ),
     ):
@@ -222,7 +222,7 @@ async def test_v2_bullish_no_sign_hit_is_miss_without_fallback():
             new=AsyncMock(return_value={"id": 1}),
         ) as update,
         patch(
-            "aistock_agent.services.prediction_validator.shanghai_today",
+            "aistock_agent.verification.prediction_validator.shanghai_today",
             return_value=date(2026, 8, 13),
         ),
     ):
@@ -294,7 +294,7 @@ async def test_run_once_h7_missing_pct_chg_rows_insufficient():
             new=AsyncMock(return_value={"id": 1}),
         ) as update,
         patch(
-            "aistock_agent.services.prediction_validator.shanghai_today",
+            "aistock_agent.verification.prediction_validator.shanghai_today",
             return_value=date(2026, 8, 13),
         ),
     ):
@@ -373,7 +373,7 @@ async def test_run_once_verifies_stock_horizon():
             new=AsyncMock(return_value={"id": 1}),
         ) as update,
         patch(
-            "aistock_agent.services.prediction_validator.shanghai_today",
+            "aistock_agent.verification.prediction_validator.shanghai_today",
             return_value=date(2026, 8, 10),
         ),
     ):
@@ -396,7 +396,7 @@ async def test_verify_horizon_today_no_kline_waits_d6():
                          {"trade_date": "2026-09-01", "pct_chg": 0.5},
                          {"trade_date": "2026-09-02", "pct_chg": -0.3},
                      ])),
-        patch("aistock_agent.services.prediction_validator.shanghai_today",
+        patch("aistock_agent.verification.prediction_validator.shanghai_today",
               return_value=date(2026, 9, 3)),
     ):
         entry = await pv._verify_horizon(record, "mid")
@@ -432,7 +432,7 @@ async def test_run_once_dirty_due_date_does_not_crash_batch():
             new=AsyncMock(return_value={"id": 1}),
         ) as update,
         patch(
-            "aistock_agent.services.prediction_validator.shanghai_today",
+            "aistock_agent.verification.prediction_validator.shanghai_today",
             return_value=date(2026, 8, 13),
         ),
     ):
@@ -481,7 +481,7 @@ async def test_verify_horizon_yyyymmdd_trade_date_matches_due():
             pv.node_api, "get_index_kline", new=AsyncMock(return_value=kline_rows),
         ),
         patch(
-            "aistock_agent.services.prediction_validator.shanghai_today",
+            "aistock_agent.verification.prediction_validator.shanghai_today",
             return_value=date(2026, 8, 13),
         ),
     ):
@@ -510,7 +510,7 @@ async def test_verify_horizon_sector_yyyymmdd_matches_due():
             pv.node_api, "get_ths_daily_range", new=AsyncMock(return_value=kline_rows),
         ),
         patch(
-            "aistock_agent.services.prediction_validator.shanghai_today",
+            "aistock_agent.verification.prediction_validator.shanghai_today",
             return_value=date(2026, 8, 13),
         ),
     ):
@@ -555,7 +555,7 @@ async def test_v4_neutral_grade_is_null():
             new=AsyncMock(return_value={"id": 1}),
         ) as update,
         patch(
-            "aistock_agent.services.prediction_validator.shanghai_today",
+            "aistock_agent.verification.prediction_validator.shanghai_today",
             return_value=date(2026, 8, 13),
         ),
     ):
@@ -624,7 +624,7 @@ async def test_verify_sector_target_resolves_and_hit():
             new=AsyncMock(return_value={"id": 1}),
         ) as update,
         patch(
-            "aistock_agent.services.prediction_validator.shanghai_today",
+            "aistock_agent.verification.prediction_validator.shanghai_today",
             return_value=date(2026, 8, 13),
         ),
     ):
@@ -654,7 +654,7 @@ async def test_verify_sector_target_unresolved_is_no_source():
             new=AsyncMock(return_value={"id": 1}),
         ) as update,
         patch(
-            "aistock_agent.services.prediction_validator.shanghai_today",
+            "aistock_agent.verification.prediction_validator.shanghai_today",
             return_value=date(2026, 8, 13),
         ),
     ):
@@ -690,7 +690,7 @@ async def test_sector_neutral_uses_sector_k_band():
             new=AsyncMock(return_value={"id": 1}),
         ) as update,
         patch(
-            "aistock_agent.services.prediction_validator.shanghai_today",
+            "aistock_agent.verification.prediction_validator.shanghai_today",
             return_value=date(2026, 8, 13),
         ),
     ):
@@ -726,7 +726,7 @@ async def test_backfill_no_data_retries_index_with_range():
             new=AsyncMock(return_value={"id": 1}),
         ) as update,
         patch(
-            "aistock_agent.services.prediction_validator.shanghai_today",
+            "aistock_agent.verification.prediction_validator.shanghai_today",
             return_value=date(2026, 8, 13),
         ),
     ):
@@ -758,7 +758,7 @@ async def test_backfill_no_data_skips_still_insufficient():
             new=AsyncMock(return_value={"id": 1}),
         ) as update,
         patch(
-            "aistock_agent.services.prediction_validator.shanghai_today",
+            "aistock_agent.verification.prediction_validator.shanghai_today",
             return_value=date(2026, 8, 13),
         ),
     ):
@@ -825,7 +825,7 @@ async def test_run_once_backfill_runs_when_no_pending():
             new=AsyncMock(return_value={"id": 1}),
         ) as update,
         patch(
-            "aistock_agent.services.prediction_validator.shanghai_today",
+            "aistock_agent.verification.prediction_validator.shanghai_today",
             return_value=date(2026, 8, 13),
         ),
     ):
@@ -851,7 +851,7 @@ def test_result_entry_skips():
 
 def _verify_direct(record, horizon="mid", methodology_version="3.0", kline_rows=None):
     """直接调 _verify_horizon（不经 run_once），mock kline + 今日。"""
-    import aistock_agent.services.prediction_validator as pv
+    import aistock_agent.verification.prediction_validator as pv
 
     async def _run():
         with (
@@ -859,7 +859,7 @@ def _verify_direct(record, horizon="mid", methodology_version="3.0", kline_rows=
                 pv.node_api, "get_index_kline", new=AsyncMock(return_value=kline_rows),
             ),
             patch(
-                "aistock_agent.services.prediction_validator.shanghai_today",
+                "aistock_agent.verification.prediction_validator.shanghai_today",
                 return_value=date(2026, 8, 13),
             ),
         ):
@@ -1014,7 +1014,7 @@ async def test_backfill_no_data_rewrites_keep_v2_version():
             new=AsyncMock(return_value={"id": 1}),
         ) as update,
         patch(
-            "aistock_agent.services.prediction_validator.shanghai_today",
+            "aistock_agent.verification.prediction_validator.shanghai_today",
             return_value=date(2026, 8, 13),
         ),
     ):
@@ -1154,7 +1154,7 @@ async def test_run_once_writes_profile_after_verification():
                      new=AsyncMock(return_value={"id": 1})),
         patch.object(prediction_validator, "set_cached_validation_profile",
                      new=AsyncMock(return_value=True)) as setp,
-        patch("aistock_agent.services.prediction_validator.shanghai_today",
+        patch("aistock_agent.verification.prediction_validator.shanghai_today",
               return_value=date(2026, 8, 10)),
     ):
         updated = await run_once()
@@ -1194,7 +1194,7 @@ async def test_run_once_normalizes_string_record_id_d2():
                      new=_update),
         patch.object(prediction_validator, "set_cached_validation_profile",
                      new=AsyncMock(return_value=True)),
-        patch("aistock_agent.services.prediction_validator.shanghai_today",
+        patch("aistock_agent.verification.prediction_validator.shanghai_today",
               return_value=date(2026, 8, 10)),
     ):
         updated = await run_once()
@@ -1279,7 +1279,7 @@ async def test_run_once_verifies_suffixed_stock_horizon():
             new=AsyncMock(return_value={"id": 1}),
         ) as update,
         patch(
-            "aistock_agent.services.prediction_validator.shanghai_today",
+            "aistock_agent.verification.prediction_validator.shanghai_today",
             return_value=date(2026, 8, 10),
         ),
     ):
@@ -1352,7 +1352,7 @@ async def test_run_once_condition_verify_idempotent_no_repeat_side_effects() -> 
                      new=AsyncMock()) as kline,
         patch.object(prediction_validator.node_api, "update_prediction_verification",
                      new=AsyncMock(return_value={"id": 1})) as update,
-        patch("aistock_agent.services.prediction_validator.shanghai_today",
+        patch("aistock_agent.verification.prediction_validator.shanghai_today",
               return_value=date(2026, 9, 16)),
     ):
         updated = await run_once()
@@ -1379,7 +1379,7 @@ async def test_run_once_writes_no_condition_entries() -> None:
                      new=AsyncMock(return_value=rows)) as kline,
         patch.object(prediction_validator.node_api, "update_prediction_verification",
                      new=AsyncMock(return_value={"id": 1})) as update,
-        patch("aistock_agent.services.prediction_validator.shanghai_today",
+        patch("aistock_agent.verification.prediction_validator.shanghai_today",
               return_value=date(2026, 9, 16)),
     ):
         updated = await run_once()
@@ -1404,7 +1404,7 @@ async def test_run_once_does_not_rewrite_already_lit_condition() -> None:
                      new=AsyncMock()) as kline,
         patch.object(prediction_validator.node_api, "update_prediction_verification",
                      new=AsyncMock(return_value={"id": 1})) as update,
-        patch("aistock_agent.services.prediction_validator.shanghai_today",
+        patch("aistock_agent.verification.prediction_validator.shanghai_today",
               return_value=date(2026, 9, 16)),
     ):
         updated = await run_once()
@@ -1461,7 +1461,7 @@ async def test_run_once_ignores_conditions_after_retire() -> None:
                      new=AsyncMock(return_value=rows)) as kline,
         patch.object(prediction_validator.node_api, "update_prediction_verification",
                      new=AsyncMock(return_value={"id": 1})) as update,
-        patch("aistock_agent.services.prediction_validator.shanghai_today",
+        patch("aistock_agent.verification.prediction_validator.shanghai_today",
               return_value=date(2026, 9, 16)),
     ):
         updated = await run_once()
@@ -1487,7 +1487,7 @@ async def test_run_once_ignores_conditions_after_retire() -> None:
     ("neutral", 1.0, 1.0, "miss"),   # x == +k → 不在开区间 (-k, +k) → miss
 ])
 def test_v4_single_band(direction, x, k, expected):
-    from aistock_agent.services.prediction_validator import _judge_window
+    from aistock_agent.verification.prediction_validator import _judge_window
 
     window = [x]  # 单日窗口即累计 = x
     result, _grade = _judge_window(direction, window, k=k, methodology_version="4.0")
@@ -1500,7 +1500,7 @@ def test_v4_single_band_uses_compound_over_four_days():
     [1.0, 1.0, 1.0, 1.0] → 复利 +4.0604%（简单求和仅 +4.00%）；取 k=4.02：
     复利 4.06 >= 4.02 → hit；若误用 sum(window)=4.00 < 4.02 → miss（锁死复利差异）。
     """
-    from aistock_agent.services.prediction_validator import _judge_window
+    from aistock_agent.verification.prediction_validator import _judge_window
 
     window = [1.0, 1.0, 1.0, 1.0]
     result, grade = _judge_window("bullish", window, k=4.02, methodology_version="4.0")
@@ -1514,7 +1514,7 @@ def test_v4_requires_k_fail_loud():
     禁止静默回退成 index 的 k：sector/stock 会用错带宽且无从察觉。
     默认 methodology_version 即 4.0，故不传 k 必须立即报错而非产出错误命中。
     """
-    from aistock_agent.services.prediction_validator import _judge_window
+    from aistock_agent.verification.prediction_validator import _judge_window
 
     with pytest.raises(ValueError):
         _judge_window("bullish", [1.0], methodology_version="4.0")
@@ -1522,7 +1522,7 @@ def test_v4_requires_k_fail_loud():
 
 def test_k_for_dispatches_by_target_type_and_falls_back_index():
     """k 唯一来源按粒度分派：sector/stock 各用自己的 k，未知粒度回退 index。"""
-    from aistock_agent.services.k_band_table import K_BAND, k_for
+    from aistock_agent.tools.data.k_band_table import K_BAND, k_for
 
     assert k_for("index") == K_BAND["index"]
     assert k_for("sector") == K_BAND["sector"]
@@ -1536,7 +1536,7 @@ def test_k_for_dispatches_by_target_type_and_falls_back_index():
 
 def test_v2_path_unchanged_by_v4():
     """回归：非 4.0（2.0 存量回补）路径行为未被 v4 改动——bullish 任一日 >0 → hit。"""
-    from aistock_agent.services.prediction_validator import _judge_window
+    from aistock_agent.verification.prediction_validator import _judge_window
 
     # window[0]=-1 不构成 strong，窗口内 0.5>0 → 普通 hit（无 k 参与、无复利）
     result, grade = _judge_window(
@@ -1575,7 +1575,7 @@ async def test_legacy_v3_sector_index_thresholds_unchanged_by_v4():
         ),
         patch.object(pv.node_api, "get_ths_daily_range", new=AsyncMock(return_value=kline)),
         patch(
-            "aistock_agent.services.prediction_validator.shanghai_today",
+            "aistock_agent.verification.prediction_validator.shanghai_today",
             return_value=date(2026, 8, 13),
         ),
     ):

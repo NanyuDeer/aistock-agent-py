@@ -48,7 +48,7 @@ from aistock_agent.services.attribution_feedback import (  # noqa: E402
     divergence_entries,
     run_attribution_feedback,
 )
-from aistock_agent.services.http_client import HttpClientPool  # noqa: E402
+from aistock_agent.tools.data.http_client import HttpClientPool  # noqa: E402
 
 
 def render_divergence_report(signals: Sequence[FeedbackSignal], *, unit: str = "") -> str:

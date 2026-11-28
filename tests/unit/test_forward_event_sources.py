@@ -64,7 +64,7 @@ async def test_collect_l3_forward_respects_soft_limit_and_cache(monkeypatch):
 
     # 必须 patch 类方法：实例属性还原会在 node_api 单例上留下遮蔽类属性的实例属性（污染回放隔离）
     monkeypatch.setattr(
-        "aistock_agent.services.data_client.NodeApiClient.post_calendar_event", fake_post
+        "aistock_agent.tools.data.data_client.NodeApiClient.post_calendar_event", fake_post
     )
 
     events = await collect_l3_forward("2026-09-20", FakeCache())

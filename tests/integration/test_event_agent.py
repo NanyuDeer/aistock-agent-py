@@ -30,7 +30,7 @@ from aistock_agent.agents.workers.event import (
     _validate_podcast_brief,
     run,
 )
-from aistock_agent.services.data_client import IndustryChainReadResult
+from aistock_agent.tools.data.data_client import IndustryChainReadResult
 from aistock_agent.utils.output_parser import transform_to_frontend
 
 # ── Patch targets ──

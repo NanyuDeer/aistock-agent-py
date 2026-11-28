@@ -8,7 +8,7 @@ services/tavily.py 内（需保住 conftest 对 TavilyClient 的 patch 目标）
 
 import httpx
 
-from aistock_agent.services.search_service import ProviderName, RateLimited, SearchResult, _Hit
+from aistock_agent.tools.data.search_service import ProviderName, RateLimited, SearchResult, _Hit
 
 _ANYSEARCH_ENDPOINT = "https://api.anysearch.com/v1/search"
 
