@@ -6,6 +6,7 @@ from apscheduler.triggers.cron import CronTrigger
 
 from aistock_agent.config import settings
 from aistock_agent.common import scheduler
+from aistock_agent.domain.jobs import register_all_jobs
 
 
 @pytest.fixture(autouse=True)
@@ -37,7 +38,7 @@ def test_rhythm_jobs_registered() -> None:
     asyncio.set_event_loop(loop)
     try:
         with patch.object(scheduler.AsyncIOScheduler, "start"):
-            scheduler.start_scheduler()
+            scheduler.start_scheduler(register_all_jobs)
         sched = scheduler.get_scheduler()
         job_ids = {job.id for job in sched.get_jobs()}
         assert "rhythm_master_after_close" in job_ids

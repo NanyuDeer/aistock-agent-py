@@ -12,10 +12,10 @@ def test_calendar_cron_config_exists():
 
 
 def test_scheduler_registers_jobs():
-    import aistock_agent.common.scheduler as mod  # noqa: PLC0415
+    import aistock_agent.domain.jobs as mod  # noqa: PLC0415
 
-    # 验证 start_scheduler 内 add_job 的 id 集合含日历三 job
-    src = inspect.getsource(mod.start_scheduler)
+    # 任务注册表拆到 domain/jobs.py 后，add_job 的 id 集合在这里（2026-11-28）
+    src = inspect.getsource(mod.register_all_jobs)
     for jid in (
         "calendar_seed_import",
         "calendar_scrape",

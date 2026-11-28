@@ -5,6 +5,7 @@ import asyncio
 import pytest
 
 from aistock_agent.common import scheduler
+from aistock_agent.domain import jobs
 
 
 @pytest.fixture(autouse=True)
@@ -34,7 +35,7 @@ async def test_retries_until_snapshot_ready(monkeypatch, _no_real_sleep):
         fake_compute,
     )
 
-    await scheduler._run_sentiment_temp_task()
+    await jobs._run_sentiment_temp_task()
 
     assert len(calls) == 2
     assert _no_real_sleep == [600]  # 只在重试前等一次
@@ -53,7 +54,7 @@ async def test_gives_up_after_all_attempts(monkeypatch, _no_real_sleep):
         fake_compute,
     )
 
-    await scheduler._run_sentiment_temp_task()
+    await jobs._run_sentiment_temp_task()
 
     assert len(calls) == 3  # 0 / 10 / 20 分钟共三次
     assert _no_real_sleep == [600, 1200]
@@ -74,6 +75,6 @@ async def test_exception_does_not_abort_remaining_attempts(monkeypatch, _no_real
         fake_compute,
     )
 
-    await scheduler._run_sentiment_temp_task()
+    await jobs._run_sentiment_temp_task()
 
     assert len(calls) == 2

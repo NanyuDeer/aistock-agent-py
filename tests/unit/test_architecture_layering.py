@@ -71,17 +71,6 @@ BASELINE: set[tuple[str, str]] = {
     ("tools/sector_tools.py", "domain"),
     # 工具层函数内惰性依赖 worker 的校验函数，为避开循环依赖。
     ("tools/data/trace_loader.py", "agents"),
-    # scheduler.py 是「调度引擎 + 任务注册表」单体（1701 行），任务注册表天然
-    # 依赖全部业务模块，放在横切层是阶段2 的务实妥协。
-    # 正确解法：拆成「调度引擎（common）+ 任务注册表（层2）」；拆分是独立任务。
-    ("common/scheduler.py", "agents"),
-    ("common/scheduler.py", "domain"),
-    ("common/scheduler.py", "projection"),
-    # task_runner 是「跑一个 agent 任务」的通用执行外壳（执行记录 + 传输层重试），
-    # 被 api / agents / iterate 共用，因此必然知道 agent 与 graph 的入口类型。
-    # 与 scheduler 同源问题：执行外壳与任务定义混在一起，拆分是独立任务。
-    ("common/task_runner.py", "agents"),
-    ("common/task_runner.py", "graph"),
 }
 
 

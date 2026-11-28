@@ -1,4 +1,5 @@
 """盘中报 MVP 端到端冒烟：调度触发 → worker 组装 → midday 落库 closed loop。
+from aistock_agent.domain import jobs
 
 真实验证 ``_run_midday_task`` → ``midday.run`` → ``_is_degraded_report`` →
 ``persist_midday_report`` → ``node_api.post`` 完整调用链（mock LLM 层，
@@ -43,7 +44,7 @@ async def test_midday_closed_loop_real_scheduler() -> None:
 
     with (
         # 调度器守卫：patch 为交易日，避免日历一键 flaky
-        patch.object(sched_mod, "is_trading_day", return_value=True),
+        patch.object(jobs, "is_trading_day", return_value=True),
         # 真实 run 内部的交易日守卫同样 patch（按需，不改核心断言）
         patch.object(midday_mod, "is_trading_day", return_value=True),
         # 仅 patch LLM 层：真实 worker 其余逻辑（降级判定 + persist）原样执行
@@ -59,7 +60,7 @@ async def test_midday_closed_loop_real_scheduler() -> None:
         ) as mock_post,
     ):
         mock_post.return_value = {"id": 1}
-        result = await sched_mod._run_midday_task(report_date="2026-08-24")
+        result = await jobs._run_midday_task(report_date="2026-08-24")
 
     assert result["status"] == "ok"
     assert result["report_date"] == "2026-08-24"

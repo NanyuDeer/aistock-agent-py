@@ -16,7 +16,7 @@ mock 路径说明：
   （from aistock_agent.domain.attribution.snapshot_builder import build_snapshot），
   patch import 源 aistock_agent.domain.attribution.snapshot_builder.build_snapshot 即生效。
 - is_trading_day 在 scheduler 模块顶部 import，patch
-  aistock_agent.common.scheduler.is_trading_day。
+  aistock_agent.domain.jobs.is_trading_day。
 """
 
 import json
@@ -26,6 +26,8 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from aistock_agent.utils.date import shanghai_today
+from aistock_agent.domain.jobs import register_all_jobs
+from aistock_agent.domain import jobs
 
 
 @pytest.fixture(autouse=True)
@@ -59,7 +61,7 @@ async def test_start_scheduler_initializes_jobs():
         start_scheduler,
     )
 
-    start_scheduler()
+    start_scheduler(register_all_jobs)
     scheduler = get_scheduler()
     jobs = scheduler.get_jobs()
     job_ids = [j.id for j in jobs]
@@ -95,7 +97,7 @@ def test_start_scheduler_explicitly_passes_configured_timezone_to_cron() -> None
             # 本用例只断言 from_crontab 的 timezone 传参，start 打桩为 no-op 即可，
             # 不影响断言语义（job 注册全部在 start() 之前完成）。
             with patch.object(scheduler.AsyncIOScheduler, "start"):
-                scheduler.start_scheduler()
+                scheduler.start_scheduler(register_all_jobs)
 
         # 本用例真正要守的是「每个 CronTrigger 都显式绑定配置时区」（见下方断言）。
         # 原先此处硬编码 job 数量（21）+ 手写拆分明细，每新增一个调度项就要改一次、
@@ -123,7 +125,7 @@ def test_qa_mode_hard_disables_scheduler_even_if_scheduler_enabled(monkeypatch) 
     monkeypatch.setattr(scheduler.settings, "qa_mode", "true")
     monkeypatch.setattr(scheduler.settings, "scheduler_enabled", True)
 
-    scheduler.start_scheduler()
+    scheduler.start_scheduler(register_all_jobs)
 
     assert scheduler.get_scheduler().get_jobs() == []
     assert scheduler.get_scheduler().running is False
@@ -132,9 +134,9 @@ def test_qa_mode_hard_disables_scheduler_even_if_scheduler_enabled(monkeypatch) 
 @pytest.mark.asyncio
 async def test_morning_task_skips_non_trading_day():
     """非交易日跳过晨报生成"""
-    from aistock_agent.common.scheduler import _run_morning_task
+    from aistock_agent.domain.jobs import _run_morning_task
 
-    with patch("aistock_agent.common.scheduler.is_trading_day", return_value=False):
+    with patch("aistock_agent.domain.jobs.is_trading_day", return_value=False):
         # morning_agent 在函数内 import，patch import 源模块
         with patch("aistock_agent.agents.workers.morning", create=True) as mock_agent:
             await _run_morning_task()
@@ -144,9 +146,9 @@ async def test_morning_task_skips_non_trading_day():
 @pytest.mark.asyncio
 async def test_morning_task_runs_on_trading_day():
     """交易日正常执行晨报生成"""
-    from aistock_agent.common.scheduler import _run_morning_task
+    from aistock_agent.domain.jobs import _run_morning_task
 
-    with patch("aistock_agent.common.scheduler.is_trading_day", return_value=True):
+    with patch("aistock_agent.domain.jobs.is_trading_day", return_value=True):
         # morning_agent 在函数内 import，patch import 源模块
         with patch("aistock_agent.agents.workers.morning", create=True) as mock_agent:
             mock_agent.run = AsyncMock(return_value={"final_response": "晨报内容"})
@@ -159,12 +161,12 @@ async def test_morning_task_passes_the_same_shanghai_date_to_session_and_report(
     """交易日判断和晨报状态必须使用同一个上海自然日。"""
     from datetime import date
 
-    from aistock_agent.common.scheduler import _run_morning_task
+    from aistock_agent.domain.jobs import _run_morning_task
 
     shanghai_date = date(2026, 7, 24)
     with (
-        patch("aistock_agent.common.scheduler.shanghai_today", return_value=shanghai_date),
-        patch("aistock_agent.common.scheduler.is_trading_day", return_value=True),
+        patch("aistock_agent.domain.jobs.shanghai_today", return_value=shanghai_date),
+        patch("aistock_agent.domain.jobs.is_trading_day", return_value=True),
         patch("aistock_agent.agents.workers.morning", create=True) as mock_agent,
     ):
         mock_agent.run = AsyncMock(return_value={"final_response": "晨报内容"})
@@ -179,21 +181,21 @@ async def test_morning_task_passes_the_same_shanghai_date_to_session_and_report(
 async def test_scheduler_review_task_calls_review_agent():
     """_run_review_task 调用 review.run()"""
     from aistock_agent.agents.workers import review as review_module
-    from aistock_agent.common.scheduler import _run_review_task
+    from aistock_agent.domain.jobs import _run_review_task
 
     with patch.object(review_module, "run", new_callable=AsyncMock) as mock_run:
         mock_run.return_value = {"final_response": "复盘报告"}
-        with patch("aistock_agent.common.scheduler.is_trading_day", return_value=True):
+        with patch("aistock_agent.domain.jobs.is_trading_day", return_value=True):
             await _run_review_task()
     mock_run.assert_called_once()
 
 
 @pytest.mark.asyncio
 @patch("aistock_agent.domain.attribution.snapshot_builder.build_snapshot")
-@patch("aistock_agent.common.scheduler.is_trading_day", return_value=True)
+@patch("aistock_agent.domain.jobs.is_trading_day", return_value=True)
 async def test_scheduler_snapshot_task_calls_build_snapshot(mock_trading, mock_build):
     """_run_snapshot_task 调用 build_snapshot()"""
-    from aistock_agent.common.scheduler import _run_snapshot_task
+    from aistock_agent.domain.jobs import _run_snapshot_task
 
     mock_build.return_value = {"date": "2026-07-08", "error": None}
     await _run_snapshot_task()
@@ -201,11 +203,11 @@ async def test_scheduler_snapshot_task_calls_build_snapshot(mock_trading, mock_b
 
 
 @pytest.mark.asyncio
-@patch("aistock_agent.common.scheduler.is_trading_day", return_value=True)
+@patch("aistock_agent.domain.jobs.is_trading_day", return_value=True)
 async def test_scheduler_iterate_task_calls_iterate_agent(mock_trading):
     """_run_iterate_task 调用 iterate.run()"""
     from aistock_agent.agents.workers import iterate as iterate_module
-    from aistock_agent.common.scheduler import _run_iterate_task
+    from aistock_agent.domain.jobs import _run_iterate_task
 
     with patch.object(iterate_module, "run", new_callable=AsyncMock) as mock_run:
         mock_run.return_value = {"final_response": '{"status": "normal"}'}
@@ -254,9 +256,9 @@ async def test_evening_chain_persists_each_artifact_before_next_step() -> None:
     build_brief = AsyncMock(return_value=True)
 
     with (
-        patch.object(scheduler, "is_trading_day", return_value=True),
-        patch.object(scheduler, "shanghai_today", return_value=date(2026, 7, 24)),
-        patch.object(scheduler, "node_api", api),
+        patch.object(jobs, "is_trading_day", return_value=True),
+        patch.object(jobs, "shanghai_today", return_value=date(2026, 7, 24)),
+        patch.object(jobs, "node_api", api),
         patch.object(review, "run", new=AsyncMock(return_value={"final_response": "review"})),
         patch(
             "aistock_agent.domain.attribution.snapshot_builder.build_snapshot",
@@ -267,14 +269,14 @@ async def test_evening_chain_persists_each_artifact_before_next_step() -> None:
             "run",
             new=AsyncMock(return_value={"final_response": '{"status": "normal"}'}),
         ),
-        patch.object(scheduler, "build_and_persist_brief", build_brief),
+        patch.object(jobs, "build_and_persist_brief", build_brief),
         patch.object(
             broadcast,
             "run",
             new=AsyncMock(return_value={"final_response": "broadcast"}),
         ) as run_broadcast,
     ):
-        await scheduler._run_evening_chain_task()
+        await jobs._run_evening_chain_task()
 
     snapshot.assert_called_once_with("2026-07-24")
     assert api.save_analysis_report.await_args_list[0].kwargs["report_type"] == "market_snapshot"
@@ -321,19 +323,19 @@ async def test_evening_chain_stops_when_review_is_missing_or_incomplete(
     build_brief = AsyncMock(return_value=True)
 
     with (
-        patch.object(scheduler, "is_trading_day", return_value=True),
-        patch.object(scheduler, "shanghai_today", return_value=date(2026, 7, 24)),
-        patch.object(scheduler, "node_api", api),
+        patch.object(jobs, "is_trading_day", return_value=True),
+        patch.object(jobs, "shanghai_today", return_value=date(2026, 7, 24)),
+        patch.object(jobs, "node_api", api),
         patch.object(review, "run", new=AsyncMock(return_value={"final_response": "review"})),
         patch("aistock_agent.domain.attribution.snapshot_builder.build_snapshot") as snapshot,
-        patch.object(scheduler, "build_and_persist_brief", build_brief),
+        patch.object(jobs, "build_and_persist_brief", build_brief),
         patch.object(
             broadcast,
             "run",
             new=AsyncMock(return_value={"final_response": "broadcast"}),
         ) as run_broadcast,
     ):
-        await scheduler._run_evening_chain_task()
+        await jobs._run_evening_chain_task()
 
     snapshot.assert_not_called()
     build_brief.assert_not_awaited()
@@ -363,16 +365,16 @@ async def test_evening_chain_skips_snapshot_when_review_artifact_is_not_traceabl
     build_brief = AsyncMock(return_value=True)
 
     with (
-        patch.object(scheduler, "is_trading_day", return_value=True),
-        patch.object(scheduler, "shanghai_today", return_value=date(2026, 7, 24)),
-        patch.object(scheduler, "node_api", api),
+        patch.object(jobs, "is_trading_day", return_value=True),
+        patch.object(jobs, "shanghai_today", return_value=date(2026, 7, 24)),
+        patch.object(jobs, "node_api", api),
         patch.object(review, "run", new=AsyncMock(return_value={"final_response": "review"})),
         patch("aistock_agent.domain.attribution.snapshot_builder.build_snapshot") as snapshot,
         patch.object(iterate, "run", new=AsyncMock()) as run_iterate,
-        patch.object(scheduler, "build_and_persist_brief", build_brief),
+        patch.object(jobs, "build_and_persist_brief", build_brief),
         patch.object(broadcast, "run", new=AsyncMock()) as run_broadcast,
     ):
-        await scheduler._run_evening_chain_task()
+        await jobs._run_evening_chain_task()
 
     snapshot.assert_not_called()
     run_iterate.assert_not_awaited()
@@ -389,19 +391,19 @@ async def test_morning_broadcast_chain_persists_brief_before_broadcast() -> None
 
     build_brief = AsyncMock(return_value=True)
     with (
-        patch.object(scheduler, "is_trading_day", return_value=True),
-        patch.object(scheduler, "shanghai_today", return_value=date(2026, 7, 24)),
+        patch.object(jobs, "is_trading_day", return_value=True),
+        patch.object(jobs, "shanghai_today", return_value=date(2026, 7, 24)),
         patch.object(morning, "run", new=AsyncMock(return_value={"final_response": "morning"})),
         patch.object(wind_leader, "run", new=AsyncMock(return_value={"final_response": "wind"})),
         patch.object(hot_burst, "run", new=AsyncMock(return_value={"final_response": "burst"})),
-        patch.object(scheduler, "build_and_persist_brief", build_brief),
+        patch.object(jobs, "build_and_persist_brief", build_brief),
         patch.object(
             broadcast,
             "run",
             new=AsyncMock(return_value={"final_response": "broadcast"}),
         ) as run_broadcast,
     ):
-        await scheduler._run_broadcast_task()
+        await jobs._run_broadcast_task()
 
     build_brief.assert_awaited_once_with("morning", "2026-07-24")
     state = run_broadcast.await_args.args[0]
@@ -444,9 +446,9 @@ async def test_evening_chain_does_not_persist_invalid_iterate_artifact(
     api.save_analysis_report = AsyncMock(return_value={"id": 1})
 
     with (
-        patch.object(scheduler, "is_trading_day", return_value=True),
-        patch.object(scheduler, "shanghai_today", return_value=date(2026, 7, 24)),
-        patch.object(scheduler, "node_api", api),
+        patch.object(jobs, "is_trading_day", return_value=True),
+        patch.object(jobs, "shanghai_today", return_value=date(2026, 7, 24)),
+        patch.object(jobs, "node_api", api),
         patch.object(review, "run", new=AsyncMock(return_value={"final_response": "review"})),
         patch(
             "aistock_agent.domain.attribution.snapshot_builder.build_snapshot",
@@ -458,11 +460,11 @@ async def test_evening_chain_does_not_persist_invalid_iterate_artifact(
             new=AsyncMock(return_value={"final_response": f'{{"status": "{iterate_status}"}}'}),
         ),
         patch.object(
-            scheduler, "build_and_persist_brief", new=AsyncMock(return_value=True)
+            jobs, "build_and_persist_brief", new=AsyncMock(return_value=True)
         ) as build_brief,
         patch.object(broadcast, "run", new=AsyncMock()) as run_broadcast,
     ):
-        await scheduler._run_evening_chain_task()
+        await jobs._run_evening_chain_task()
 
     persisted_types = [
         call.kwargs["report_type"] for call in api.save_analysis_report.await_args_list
@@ -496,18 +498,18 @@ async def test_evening_chain_skips_error_snapshot_and_iterate() -> None:
     build_brief = AsyncMock(return_value=True)
 
     with (
-        patch.object(scheduler, "is_trading_day", return_value=True),
-        patch.object(scheduler, "shanghai_today", return_value=date(2026, 7, 24)),
-        patch.object(scheduler, "node_api", api),
+        patch.object(jobs, "is_trading_day", return_value=True),
+        patch.object(jobs, "shanghai_today", return_value=date(2026, 7, 24)),
+        patch.object(jobs, "node_api", api),
         patch.object(review, "run", new=AsyncMock(return_value={"final_response": "review"})),
         patch(
             "aistock_agent.domain.attribution.snapshot_builder.build_snapshot",
             return_value={"error": "missing_reports"},
         ),
         patch.object(iterate, "run", new=AsyncMock()) as run_iterate,
-        patch.object(scheduler, "build_and_persist_brief", build_brief),
+        patch.object(jobs, "build_and_persist_brief", build_brief),
     ):
-        await scheduler._run_evening_chain_task()
+        await jobs._run_evening_chain_task()
 
     api.save_analysis_report.assert_not_awaited()
     run_iterate.assert_not_awaited()
@@ -540,19 +542,19 @@ async def test_evening_chain_stops_when_snapshot_is_not_traceable(
     build_brief = AsyncMock(return_value=True)
 
     with (
-        patch.object(scheduler, "is_trading_day", return_value=True),
-        patch.object(scheduler, "shanghai_today", return_value=date(2026, 7, 24)),
-        patch.object(scheduler, "node_api", api),
+        patch.object(jobs, "is_trading_day", return_value=True),
+        patch.object(jobs, "shanghai_today", return_value=date(2026, 7, 24)),
+        patch.object(jobs, "node_api", api),
         patch.object(review, "run", new=AsyncMock(return_value={"final_response": "review"})),
         patch(
             "aistock_agent.domain.attribution.snapshot_builder.build_snapshot",
             return_value={"date": "2026-07-24", "summary": "snapshot"},
         ),
         patch.object(iterate, "run", new=AsyncMock()) as run_iterate,
-        patch.object(scheduler, "build_and_persist_brief", build_brief),
+        patch.object(jobs, "build_and_persist_brief", build_brief),
         patch.object(broadcast, "run", new=AsyncMock()) as run_broadcast,
     ):
-        await scheduler._run_evening_chain_task()
+        await jobs._run_evening_chain_task()
 
     run_iterate.assert_not_awaited()
     build_brief.assert_not_awaited()
@@ -599,9 +601,9 @@ async def test_evening_chain_stops_when_iterate_is_not_traceable(
     build_brief = AsyncMock(return_value=True)
 
     with (
-        patch.object(scheduler, "is_trading_day", return_value=True),
-        patch.object(scheduler, "shanghai_today", return_value=date(2026, 7, 24)),
-        patch.object(scheduler, "node_api", api),
+        patch.object(jobs, "is_trading_day", return_value=True),
+        patch.object(jobs, "shanghai_today", return_value=date(2026, 7, 24)),
+        patch.object(jobs, "node_api", api),
         patch.object(review, "run", new=AsyncMock(return_value={"final_response": "review"})),
         patch(
             "aistock_agent.domain.attribution.snapshot_builder.build_snapshot",
@@ -612,10 +614,10 @@ async def test_evening_chain_stops_when_iterate_is_not_traceable(
             "run",
             new=AsyncMock(return_value={"final_response": '{"status": "normal"}'}),
         ),
-        patch.object(scheduler, "build_and_persist_brief", build_brief),
+        patch.object(jobs, "build_and_persist_brief", build_brief),
         patch.object(broadcast, "run", new=AsyncMock()) as run_broadcast,
     ):
-        await scheduler._run_evening_chain_task()
+        await jobs._run_evening_chain_task()
 
     build_brief.assert_not_awaited()
     run_broadcast.assert_not_awaited()
@@ -638,7 +640,7 @@ def test_traceable_report_validation_rejects_invalid_required_fields(
     field: str,
     invalid_value: object,
 ) -> None:
-    from aistock_agent.common.scheduler import _is_traceable_completed_report
+    from aistock_agent.domain.jobs import _is_traceable_completed_report
 
     report: dict[str, object] = {
         "id": 1,
@@ -666,7 +668,7 @@ async def test_morning_task_no_longer_triggers_event_conduction():
     """
     import asyncio
 
-    from aistock_agent.common.scheduler import _run_morning_task
+    from aistock_agent.domain.jobs import _run_morning_task
 
     major_events = [
         {"title": "美联储加息", "summary": "加息25bp"},
@@ -677,7 +679,7 @@ async def test_morning_task_no_longer_triggers_event_conduction():
         "analysis_reports": {"major_events": major_events},
     }
 
-    with patch("aistock_agent.common.scheduler.is_trading_day", return_value=True):
+    with patch("aistock_agent.domain.jobs.is_trading_day", return_value=True):
         with patch("aistock_agent.agents.workers.morning", create=True) as mock_agent:
             mock_agent.run = AsyncMock(return_value=morning_result)
             with patch(
@@ -685,12 +687,12 @@ async def test_morning_task_no_longer_triggers_event_conduction():
                 new=AsyncMock(return_value=[{"event_id": "e1", "title": "存量重大事件"}]),
             ), patch(
                 # 当日传导报告已存在（has_conduction=True → 抑制兜底）
-                "aistock_agent.common.scheduler.node_api.list_analysis_reports",
+                "aistock_agent.domain.jobs.node_api.list_analysis_reports",
                 new=AsyncMock(return_value=[{"id": 1}]),
             ), patch(
                 "aistock_agent.memory.cache.redis_pool.RedisPool"
             ) as mock_pool, patch(
-                "aistock_agent.common.scheduler._run_event_analysis_pipeline_task",
+                "aistock_agent.domain.jobs._run_event_analysis_pipeline_task",
                 new_callable=AsyncMock,
             ) as mock_pipeline:
                 fake_client = AsyncMock()
@@ -707,21 +709,21 @@ async def test_morning_task_no_major_events_no_conduction():
     """无 major_events 时不触发事件传导（无论事件库是否为空）。"""
     import asyncio
 
-    from aistock_agent.common.scheduler import _run_morning_task
+    from aistock_agent.domain.jobs import _run_morning_task
 
     morning_result = {
         "final_response": '{"display_report": {}}',
         "analysis_reports": {"major_events": []},
     }
 
-    with patch("aistock_agent.common.scheduler.is_trading_day", return_value=True):
+    with patch("aistock_agent.domain.jobs.is_trading_day", return_value=True):
         with patch("aistock_agent.agents.workers.morning", create=True) as mock_agent:
             mock_agent.run = AsyncMock(return_value=morning_result)
             with patch(
                 "aistock_agent.domain.event.event_store.load_event_scrape",
                 new=AsyncMock(return_value=[]),
             ), patch(
-                "aistock_agent.common.scheduler._run_event_analysis_pipeline_task",
+                "aistock_agent.domain.jobs._run_event_analysis_pipeline_task",
                 new_callable=AsyncMock,
             ) as mock_pipeline:
                 await _run_morning_task()
@@ -736,7 +738,7 @@ async def test_morning_task_falls_back_to_conduction_when_event_store_empty():
     降级 fire-and-forget 触发事件传导（中台抓取全部失败时的安全网）。"""
     import asyncio
 
-    from aistock_agent.common.scheduler import _run_morning_task
+    from aistock_agent.domain.jobs import _run_morning_task
 
     major_events = [
         {"title": "美联储加息", "summary": "加息25bp"},
@@ -747,7 +749,7 @@ async def test_morning_task_falls_back_to_conduction_when_event_store_empty():
         "analysis_reports": {"major_events": major_events},
     }
 
-    with patch("aistock_agent.common.scheduler.is_trading_day", return_value=True):
+    with patch("aistock_agent.domain.jobs.is_trading_day", return_value=True):
         with patch("aistock_agent.agents.workers.morning", create=True) as mock_agent:
             mock_agent.run = AsyncMock(return_value=morning_result)
             with patch(
@@ -755,12 +757,12 @@ async def test_morning_task_falls_back_to_conduction_when_event_store_empty():
                 new=AsyncMock(return_value=[]),
             ), patch(
                 # 无当日传导报告（I4 放宽后 has_conduction=False 同样触发兜底）
-                "aistock_agent.common.scheduler.node_api.list_analysis_reports",
+                "aistock_agent.domain.jobs.node_api.list_analysis_reports",
                 new=AsyncMock(return_value=[]),
             ), patch(
                 "aistock_agent.memory.cache.redis_pool.RedisPool"
             ) as mock_pool, patch(
-                "aistock_agent.common.scheduler._run_event_analysis_pipeline_task",
+                "aistock_agent.domain.jobs._run_event_analysis_pipeline_task",
                 new_callable=AsyncMock,
             ) as mock_pipeline:
                 fake_client = AsyncMock()
@@ -778,18 +780,18 @@ async def test_morning_task_skips_fallback_when_major_events_not_list():
     """I4 边界：analysis_reports 缺失 / major_events 非 list → 不触发兜底。"""
     import asyncio
 
-    from aistock_agent.common.scheduler import _run_morning_task
+    from aistock_agent.domain.jobs import _run_morning_task
 
     for analysis_reports in (None, {"major_events": "not-a-list"}):
         morning_result = {
             "final_response": '{"display_report": {}}',
             "analysis_reports": analysis_reports,
         }
-        with patch("aistock_agent.common.scheduler.is_trading_day", return_value=True):
+        with patch("aistock_agent.domain.jobs.is_trading_day", return_value=True):
             with patch("aistock_agent.agents.workers.morning", create=True) as mock_agent:
                 mock_agent.run = AsyncMock(return_value=morning_result)
                 with patch(
-                    "aistock_agent.common.scheduler._run_event_analysis_pipeline_task",
+                    "aistock_agent.domain.jobs._run_event_analysis_pipeline_task",
                     new_callable=AsyncMock,
                 ) as mock_pipeline:
                     await _run_morning_task()
@@ -800,7 +802,7 @@ async def test_morning_task_skips_fallback_when_major_events_not_list():
 @pytest.mark.asyncio
 async def test_event_analysis_pipeline_task_delegates_to_pipeline():
     """_run_event_analysis_pipeline_task 保留供中台复用：委托 pipeline 执行。"""
-    from aistock_agent.common.scheduler import _run_event_analysis_pipeline_task
+    from aistock_agent.domain.jobs import _run_event_analysis_pipeline_task
 
     major_events = [{"title": "央行降准", "summary": "降准0.5个百分点"}]
     with patch(
@@ -815,11 +817,11 @@ async def test_event_analysis_pipeline_task_delegates_to_pipeline():
 @pytest.mark.asyncio
 async def test_scheduler_review_task_passes_persistence_context():
     from aistock_agent.agents.workers import review as review_module
-    from aistock_agent.common.scheduler import _run_review_task
+    from aistock_agent.domain.jobs import _run_review_task
 
     with patch.object(review_module, "run", new_callable=AsyncMock) as mock_run:
         mock_run.return_value = {"final_response": "复盘报告"}
-        with patch("aistock_agent.common.scheduler.is_trading_day", return_value=True):
+        with patch("aistock_agent.domain.jobs.is_trading_day", return_value=True):
             await _run_review_task()
 
     state = mock_run.await_args.args[0]
@@ -875,9 +877,9 @@ async def test_evening_chain_persists_market_snapshot_with_controlled_brief_summ
     api.save_analysis_report = AsyncMock(return_value={"id": 1})
 
     with (
-        patch.object(scheduler, "is_trading_day", return_value=True),
-        patch.object(scheduler, "shanghai_today", return_value=date(2026, 7, 24)),
-        patch.object(scheduler, "node_api", api),
+        patch.object(jobs, "is_trading_day", return_value=True),
+        patch.object(jobs, "shanghai_today", return_value=date(2026, 7, 24)),
+        patch.object(jobs, "node_api", api),
         patch.object(review, "run", new=AsyncMock(return_value={"final_response": "review"})),
         patch(
             "aistock_agent.domain.attribution.snapshot_builder.build_snapshot",
@@ -890,10 +892,10 @@ async def test_evening_chain_persists_market_snapshot_with_controlled_brief_summ
                 return_value={"final_response": '{"status": "normal", "summary": "今日无显著异常"}'}
             ),
         ),
-        patch.object(scheduler, "build_and_persist_brief", new=AsyncMock(return_value=True)),
+        patch.object(jobs, "build_and_persist_brief", new=AsyncMock(return_value=True)),
         patch.object(broadcast, "run", new=AsyncMock()),
     ):
-        await scheduler._run_evening_chain_task()
+        await jobs._run_evening_chain_task()
 
     snapshot_call = api.save_analysis_report.await_args_list[0]
     assert snapshot_call.kwargs["report_type"] == "market_snapshot"
@@ -932,9 +934,9 @@ async def test_evening_chain_persists_iterate_with_controlled_brief_summary() ->
     api.save_analysis_report = AsyncMock(return_value={"id": 1})
 
     with (
-        patch.object(scheduler, "is_trading_day", return_value=True),
-        patch.object(scheduler, "shanghai_today", return_value=date(2026, 7, 24)),
-        patch.object(scheduler, "node_api", api),
+        patch.object(jobs, "is_trading_day", return_value=True),
+        patch.object(jobs, "shanghai_today", return_value=date(2026, 7, 24)),
+        patch.object(jobs, "node_api", api),
         patch.object(review, "run", new=AsyncMock(return_value={"final_response": "review"})),
         patch(
             "aistock_agent.domain.attribution.snapshot_builder.build_snapshot",
@@ -950,10 +952,10 @@ async def test_evening_chain_persists_iterate_with_controlled_brief_summary() ->
                 return_value={"final_response": json.dumps(iterate_payload, ensure_ascii=False)}
             ),
         ),
-        patch.object(scheduler, "build_and_persist_brief", new=AsyncMock(return_value=True)),
+        patch.object(jobs, "build_and_persist_brief", new=AsyncMock(return_value=True)),
         patch.object(broadcast, "run", new=AsyncMock()),
     ):
-        await scheduler._run_evening_chain_task()
+        await jobs._run_evening_chain_task()
 
     iterate_call = api.save_analysis_report.await_args_list[1]
     assert iterate_call.kwargs["report_type"] == "iterate"
@@ -989,9 +991,9 @@ async def test_evening_chain_ignores_missing_llm_summary_for_legal_iterate_alert
     api.save_analysis_report = AsyncMock(return_value={"id": 1})
 
     with (
-        patch.object(scheduler, "is_trading_day", return_value=True),
-        patch.object(scheduler, "shanghai_today", return_value=date(2026, 7, 24)),
-        patch.object(scheduler, "node_api", api),
+        patch.object(jobs, "is_trading_day", return_value=True),
+        patch.object(jobs, "shanghai_today", return_value=date(2026, 7, 24)),
+        patch.object(jobs, "node_api", api),
         patch.object(review, "run", new=AsyncMock(return_value={"final_response": "review"})),
         patch(
             "aistock_agent.domain.attribution.snapshot_builder.build_snapshot",
@@ -1007,10 +1009,10 @@ async def test_evening_chain_ignores_missing_llm_summary_for_legal_iterate_alert
                 return_value={"final_response": json.dumps(iterate_payload, ensure_ascii=False)}
             ),
         ),
-        patch.object(scheduler, "build_and_persist_brief", new=AsyncMock(return_value=True)),
+        patch.object(jobs, "build_and_persist_brief", new=AsyncMock(return_value=True)),
         patch.object(broadcast, "run", new=AsyncMock()),
     ):
-        await scheduler._run_evening_chain_task()
+        await jobs._run_evening_chain_task()
 
     iterate_call = api.save_analysis_report.await_args_list[1]
     content = iterate_call.kwargs["content"]
@@ -1020,7 +1022,7 @@ async def test_evening_chain_ignores_missing_llm_summary_for_legal_iterate_alert
 
 def test_extract_snapshot_summary_returns_empty_for_invalid_payload() -> None:
     """缺少 dimension_1_coverage 或指标类型不对时返回空字符串，触发 Brief 降级。"""
-    from aistock_agent.common.scheduler import _extract_snapshot_summary
+    from aistock_agent.domain.jobs import _extract_snapshot_summary
 
     assert _extract_snapshot_summary(None) == ""
     assert _extract_snapshot_summary({"date": "2026-07-24"}) == ""
@@ -1041,7 +1043,7 @@ def test_extract_snapshot_summary_returns_empty_for_invalid_payload() -> None:
 
 def test_extract_iterate_summary_ignores_llm_summary_and_rejects_invalid_state() -> None:
     """iterate normal 固定摘要，未知状态或非法维度不得构成 Brief 事实。"""
-    from aistock_agent.common.scheduler import _extract_iterate_summary
+    from aistock_agent.domain.jobs import _extract_iterate_summary
 
     assert _extract_iterate_summary(None) == ""
     assert _extract_iterate_summary({"status": "alert"}) == ""
@@ -1061,18 +1063,18 @@ async def test_publish_review_quick_event_publishes_to_event_bus():
     """_publish_review_quick_event 成功发布事件。"""
     from unittest.mock import AsyncMock, patch
 
-    from aistock_agent.common.scheduler import _publish_review_quick_event
+    from aistock_agent.domain.jobs import _publish_review_quick_event
 
     mock_bus = AsyncMock()
     mock_bus.publish = AsyncMock(return_value="evt-1")
 
     with patch(
-        "aistock_agent.common.scheduler._get_event_bus",
+        "aistock_agent.domain.jobs._get_event_bus",
         new_callable=AsyncMock,
         return_value=mock_bus,
     ):
-        with patch("aistock_agent.common.scheduler.is_trading_day", return_value=True):
-            with patch("aistock_agent.common.scheduler.shanghai_today") as mock_today:
+        with patch("aistock_agent.domain.jobs.is_trading_day", return_value=True):
+            with patch("aistock_agent.domain.jobs.shanghai_today") as mock_today:
                 from datetime import date
                 mock_today.return_value = date(2026, 7, 30)
                 await _publish_review_quick_event()
@@ -1088,9 +1090,9 @@ async def test_publish_review_quick_event_skips_non_trading_day():
     """非交易日跳过。"""
     from unittest.mock import patch
 
-    from aistock_agent.common.scheduler import _publish_review_quick_event
+    from aistock_agent.domain.jobs import _publish_review_quick_event
 
-    with patch("aistock_agent.common.scheduler.is_trading_day", return_value=False):
+    with patch("aistock_agent.domain.jobs.is_trading_day", return_value=False):
         await _publish_review_quick_event()  # 不应抛异常
 
 
@@ -1137,8 +1139,11 @@ def test_start_scheduler_registers_quick_full_crons_when_enabled():
         scheduler_review_full_cron="30 20 * * 0-4",
     )
     with patch("aistock_agent.common.scheduler.get_scheduler", return_value=mock_scheduler):
-        with patch("aistock_agent.common.scheduler.settings", mock_settings):
-            start_scheduler()
+        with (
+            patch("aistock_agent.domain.jobs.settings", mock_settings),
+            patch("aistock_agent.domain.jobs.settings", mock_settings),
+        ):
+            start_scheduler(register_all_jobs)
 
     job_ids = [call.kwargs["id"] for call in mock_scheduler.add_job.call_args_list]
     assert "review_quick" in job_ids
@@ -1169,8 +1174,11 @@ def test_start_scheduler_registers_legacy_evening_chain_when_disabled():
         scheduler_review_cron="30 15 * * 0-4",
     )
     with patch("aistock_agent.common.scheduler.get_scheduler", return_value=mock_scheduler):
-        with patch("aistock_agent.common.scheduler.settings", mock_settings):
-            start_scheduler()
+        with (
+            patch("aistock_agent.domain.jobs.settings", mock_settings),
+            patch("aistock_agent.domain.jobs.settings", mock_settings),
+        ):
+            start_scheduler(register_all_jobs)
 
     job_ids = [call.kwargs["id"] for call in mock_scheduler.add_job.call_args_list]
     assert "evening_chain" in job_ids
@@ -1209,8 +1217,8 @@ async def test_evening_chain_explicit_report_date_skips_trading_day_check() -> N
 
     with (
         # 非交易日：只有显式传日期的手动补跑才允许执行
-        patch.object(scheduler, "is_trading_day", return_value=False),
-        patch.object(scheduler, "node_api", api),
+        patch.object(jobs, "is_trading_day", return_value=False),
+        patch.object(jobs, "node_api", api),
         patch.object(review, "run", new=AsyncMock(return_value={"final_response": "review"})),
         patch(
             "aistock_agent.domain.attribution.snapshot_builder.build_snapshot",
@@ -1221,10 +1229,10 @@ async def test_evening_chain_explicit_report_date_skips_trading_day_check() -> N
             "run",
             new=AsyncMock(return_value={"final_response": '{"status": "normal"}'}),
         ),
-        patch.object(scheduler, "build_and_persist_brief", build_brief),
+        patch.object(jobs, "build_and_persist_brief", build_brief),
         patch.object(broadcast, "run", new=AsyncMock()),
     ):
-        result = await scheduler._run_evening_chain_task(report_date="2026-07-24")
+        result = await jobs._run_evening_chain_task(report_date="2026-07-24")
 
     assert result["status"] == "ok"
     assert result["report_date"] == "2026-07-24"
@@ -1240,10 +1248,10 @@ async def test_evening_chain_without_date_skips_non_trading_day() -> None:
     from aistock_agent.common import scheduler
 
     with (
-        patch.object(scheduler, "is_trading_day", return_value=False),
-        patch.object(scheduler, "shanghai_today", return_value=date(2026, 7, 26)),
+        patch.object(jobs, "is_trading_day", return_value=False),
+        patch.object(jobs, "shanghai_today", return_value=date(2026, 7, 26)),
     ):
-        result = await scheduler._run_evening_chain_task()
+        result = await jobs._run_evening_chain_task()
 
     assert result["status"] == "skipped"
 
@@ -1261,12 +1269,12 @@ async def test_evening_chain_returns_failed_stage_when_review_invalid() -> None:
     api.get_analysis_report = AsyncMock(return_value=None)
 
     with (
-        patch.object(scheduler, "is_trading_day", return_value=True),
-        patch.object(scheduler, "shanghai_today", return_value=date(2026, 7, 24)),
-        patch.object(scheduler, "node_api", api),
+        patch.object(jobs, "is_trading_day", return_value=True),
+        patch.object(jobs, "shanghai_today", return_value=date(2026, 7, 24)),
+        patch.object(jobs, "node_api", api),
         patch.object(review, "run", new=AsyncMock(return_value={"final_response": "review"})),
     ):
-        result = await scheduler._run_evening_chain_task()
+        result = await jobs._run_evening_chain_task()
 
     assert result["status"] == "failed"
     assert result["stage"] == "review"
@@ -1292,9 +1300,9 @@ async def test_dispatch_rhythm_master_explicit_target_date_writes_state() -> Non
 
     with (
         patch.object(rhythm_master_module, "run", new=capture_run),
-        patch.object(scheduler, "shanghai_today", return_value=date(2026, 9, 18)),
+        patch.object(jobs, "shanghai_today", return_value=date(2026, 9, 18)),
     ):
-        await scheduler._dispatch_rhythm_master("after_close", "2026-09-18", "2026-09-18")
+        await jobs._dispatch_rhythm_master("after_close", "2026-09-18", "2026-09-18")
 
     state = captured["state"]
     assert state["report_date"] == "2026-09-18"
@@ -1319,9 +1327,9 @@ async def test_dispatch_rhythm_master_without_target_date_keeps_default() -> Non
 
     with (
         patch.object(rhythm_master_module, "run", new=capture_run),
-        patch.object(scheduler, "shanghai_today", return_value=_date(2026, 9, 18)),
+        patch.object(jobs, "shanghai_today", return_value=_date(2026, 9, 18)),
     ):
-        await scheduler._dispatch_rhythm_master("after_close", "2026-09-18")
+        await jobs._dispatch_rhythm_master("after_close", "2026-09-18")
 
     assert "target_date" not in captured["state"]
 
@@ -1349,7 +1357,7 @@ async def test_start_scheduler_marks_started_at():
     from aistock_agent.common import scheduler
 
     scheduler._scheduler_started_at = None
-    scheduler.start_scheduler()
+    scheduler.start_scheduler(register_all_jobs)
     try:
         assert scheduler._scheduler_started_at is not None
         assert scheduler.get_scheduler().running is True
@@ -1367,7 +1375,7 @@ async def test_heartbeat_job_misfire_grace_is_extended():
     """
     from aistock_agent.common import scheduler
 
-    scheduler.start_scheduler()
+    scheduler.start_scheduler(register_all_jobs)
     try:
         job = scheduler.get_scheduler().get_job("scheduler_heartbeat")
         assert job is not None

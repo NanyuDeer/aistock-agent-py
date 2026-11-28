@@ -18,6 +18,7 @@ from aistock_agent.observability.logging import get_logger, setup_logging
 from aistock_agent.common.http_client import HttpClientPool, LlmHttpClient
 from aistock_agent.memory.cache.redis_pool import RedisPool
 from aistock_agent.common.scheduler import shutdown_scheduler, start_scheduler
+from aistock_agent.domain.jobs import register_all_jobs
 
 # 配置 structlog JSON 日志（应用启动前；输出含 timestamp/level/event/request_id）
 setup_logging(settings.log_level)
@@ -59,8 +60,10 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         logger.error("llm_http_client_init_failed", exc_info=True)
 
     # 启动定时调度（在连接池初始化之后；异常不崩溃，降级为无调度运行）
+    # 组合根在此注入任务注册表：引擎(common/scheduler)不认识任何业务模块，
+    # 任务定义(domain/jobs)由层2 提供。
     try:
-        start_scheduler()
+        start_scheduler(register_all_jobs)
     except Exception:
         logger.error("scheduler_start_failed", exc_info=True)
 

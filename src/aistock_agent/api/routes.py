@@ -782,7 +782,7 @@ async def trigger_rhythm_master(
       非法 refresh_slot 与 worker 无产出均走结构化错误体，不抛 500。
     """
     from aistock_agent.agents.workers.rhythm_master import REFRESH_SLOTS
-    from aistock_agent.common.scheduler import _dispatch_rhythm_master
+    from aistock_agent.domain.jobs import _dispatch_rhythm_master
 
     logger = structlog.get_logger()
     payload = body or {}
@@ -1912,7 +1912,7 @@ async def trigger_evening_chain(
     （TTL 2h）时快速返回；显式传入 report_date 时跳过交易日检查。
     返回各阶段状态，供前端/日志诊断。
     """
-    from aistock_agent.common.scheduler import _run_evening_chain_task
+    from aistock_agent.domain.jobs import _run_evening_chain_task
 
     report_date = _resolve_manual_report_date(body)
     trace_id = f"manual-evening-{report_date}-{int(time.time())}"
@@ -1956,7 +1956,7 @@ async def trigger_midday(
     （_run_midday_task 内部校验，非交易日返回 skipped）。
     返回任务状态（skipped/ok/partial/failed），供前端/日志诊断。
     """
-    from aistock_agent.common.scheduler import _run_midday_task
+    from aistock_agent.domain.jobs import _run_midday_task
 
     report_date = _resolve_manual_report_date(body)
     trace_id = f"manual-midday-{report_date}-{int(time.time())}"

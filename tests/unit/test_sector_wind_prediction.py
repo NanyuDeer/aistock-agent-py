@@ -53,11 +53,11 @@ def _resolver(mapping: dict[str, dict[str, str]]) -> AsyncMock:
 @pytest.mark.asyncio
 async def test_scheduler_entry_skips_non_trading_day() -> None:
     """非交易日 → 入口直接 return，不调用业务函数。"""
-    from aistock_agent.common.scheduler import _run_sector_wind_prediction_task
+    from aistock_agent.domain.jobs import _run_sector_wind_prediction_task
 
     with (
         patch(
-            "aistock_agent.common.scheduler.is_trading_day", return_value=False
+            "aistock_agent.domain.jobs.is_trading_day", return_value=False
         ),
         patch(
             "aistock_agent.domain.sector.sector_wind_prediction.run_sector_wind_prediction",
@@ -71,10 +71,10 @@ async def test_scheduler_entry_skips_non_trading_day() -> None:
 @pytest.mark.asyncio
 async def test_scheduler_entry_runs_on_trading_day() -> None:
     """交易日 → 调用业务函数并展开统计日志（不抛异常）。"""
-    from aistock_agent.common.scheduler import _run_sector_wind_prediction_task
+    from aistock_agent.domain.jobs import _run_sector_wind_prediction_task
 
     with (
-        patch("aistock_agent.common.scheduler.is_trading_day", return_value=True),
+        patch("aistock_agent.domain.jobs.is_trading_day", return_value=True),
         patch(
             "aistock_agent.domain.sector.sector_wind_prediction.run_sector_wind_prediction",
             new=AsyncMock(return_value={"predicted": 2, "wind_sectors": 2}),
