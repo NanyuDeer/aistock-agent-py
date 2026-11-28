@@ -45,7 +45,7 @@ from aistock_agent.constants import SSEEventType
 from aistock_agent.graph.chat_builder import compile_chat_graph
 from aistock_agent.main import app
 from aistock_agent.schemas.chat_contract import InsightGoal, SkillCall
-from aistock_agent.state.chat_schema import QuestionState
+from aistock_agent.memory.state.chat_schema import QuestionState
 
 _CHAT_URL = "/api/agent/chat/message"
 _BRIEFING_URL = "/api/agent/briefing/morning"

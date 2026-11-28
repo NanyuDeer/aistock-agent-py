@@ -25,7 +25,7 @@ from aistock_agent.domain.briefing.midday_sectors import (
     select_opportunities,
     select_risks,
 )
-from aistock_agent.state.schema import AgentState
+from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.utils.date import is_trading_day, shanghai_today
 from aistock_agent.utils.message import extract_final_ai_response
 from aistock_agent.utils.output_parser import parse_event_output

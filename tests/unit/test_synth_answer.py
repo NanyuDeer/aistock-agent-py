@@ -28,7 +28,7 @@ from aistock_agent.schemas.chat_contract import (
 )
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.skills.prediction import DISCLAIMER, LOW_CONFIDENCE_HINT
-from aistock_agent.state.chat_schema import QuestionState
+from aistock_agent.memory.state.chat_schema import QuestionState
 
 CLARIFICATION = "请提供 6 位股票代码后重试。"
 

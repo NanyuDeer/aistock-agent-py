@@ -48,7 +48,7 @@ from aistock_agent.domain.market.sentiment_temp import (
     build_morning_sentiment_context,
     load_latest_sentiment,
 )
-from aistock_agent.state.schema import AgentState
+from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.tools.registry import get_tools
 from aistock_agent.utils.date import is_trading_day, resolve_report_date
 from aistock_agent.utils.message import extract_final_ai_response

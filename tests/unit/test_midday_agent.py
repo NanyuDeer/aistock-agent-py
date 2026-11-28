@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from aistock_agent.agents.workers import midday as midday_agent
-from aistock_agent.state.schema import AgentState
+from aistock_agent.memory.state.schema import AgentState
 
 
 @pytest.fixture

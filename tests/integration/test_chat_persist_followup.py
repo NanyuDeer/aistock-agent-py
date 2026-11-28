@@ -47,7 +47,7 @@ from aistock_agent.observability.metrics import get_metrics_collector
 from aistock_agent.prompts.general.system import CAPABILITY_REPLY
 from aistock_agent.schemas.chat_contract import InsightGoal, SkillCall
 from aistock_agent.tools.data.data_client import node_api
-from aistock_agent.state.chat_schema import QuestionState
+from aistock_agent.memory.state.chat_schema import QuestionState
 from aistock_agent.utils.date import shanghai_today
 
 # worker 全文（deep 升级 mock 返回）；落库 D18 双层 details 即最终回答

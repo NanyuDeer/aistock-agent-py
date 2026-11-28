@@ -5,7 +5,7 @@
 """
 
 from aistock_agent.agents.registry import agent_for_intent, get_agent, routable_intents
-from aistock_agent.state.schema import AgentState
+from aistock_agent.memory.state.schema import AgentState
 
 # 保留导出名：历史调用方/测试以 VALID_INTENTS 引用意图集合。
 VALID_INTENTS = set(routable_intents())

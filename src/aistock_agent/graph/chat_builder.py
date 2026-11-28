@@ -17,7 +17,7 @@ from aistock_agent.graph.nodes.skill_executor import skill_executor_node
 from aistock_agent.graph.nodes.synth_answer import synth_answer_node
 from aistock_agent.graph.retry import io_retry_policy
 from aistock_agent.memory.checkpointer import get_checkpointer
-from aistock_agent.state.chat_schema import QuestionState
+from aistock_agent.memory.state.chat_schema import QuestionState
 
 logger = structlog.get_logger()
 

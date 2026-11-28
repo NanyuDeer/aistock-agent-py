@@ -69,7 +69,7 @@ from aistock_agent.domain.rhythm.rhythm_position_ledger import (
 from aistock_agent.domain.rhythm.rhythm_rebuilt_synthesis import run_synthesis
 from aistock_agent.domain.rhythm.rhythm_rebuilt_validate import validate_synthesis
 from aistock_agent.domain.market.trend_reversal import detect_trend_reversal
-from aistock_agent.state.schema import AgentState
+from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.utils.date import (
     CALENDAR_MAX_YEAR,
     add_trading_days,

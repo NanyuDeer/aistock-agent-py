@@ -16,7 +16,7 @@ from aistock_agent.prompts.workers.wind_leader import WIND_LEADER_ANALYST_PROMPT
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.tools.data_guard import DataCheck, ensure_data_available
 from aistock_agent.model.llm import get_deep_think
-from aistock_agent.state.schema import AgentState
+from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.tools.registry import get_tools
 from aistock_agent.utils.date import shanghai_today
 from aistock_agent.utils.message import extract_final_ai_response

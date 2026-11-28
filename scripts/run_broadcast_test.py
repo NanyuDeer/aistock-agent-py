@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from aistock_agent.agents.workers.broadcast import run
-from aistock_agent.state.schema import AgentState
+from aistock_agent.memory.state.schema import AgentState
 
 
 async def test_broadcast_agent():

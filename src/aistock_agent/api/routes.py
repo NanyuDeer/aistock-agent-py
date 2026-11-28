@@ -45,8 +45,8 @@ from aistock_agent.projection.qa_briefing import (
 from aistock_agent.memory.cache.redis_pool import RedisPool
 from aistock_agent.domain.stock.stock_info_prediction import StockInfoPredictionRequest
 from aistock_agent.model.token_usage import reset_token_usage
-from aistock_agent.state.chat_schema import QuestionState, UserProfile
-from aistock_agent.state.schema import AgentState
+from aistock_agent.memory.state.chat_schema import QuestionState, UserProfile
+from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.utils.date import shanghai_today
 from aistock_agent.utils.sse import map_langgraph_event_to_sse
 

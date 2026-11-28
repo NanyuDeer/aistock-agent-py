@@ -14,7 +14,7 @@ from aistock_agent.graph.retry import io_retry_policy
 from aistock_agent.graph.routers.intent_router import route_by_intent
 from aistock_agent.memory.checkpointer import get_checkpointer
 from aistock_agent.observability.callback import get_default_callbacks
-from aistock_agent.state.schema import AgentState
+from aistock_agent.memory.state.schema import AgentState
 
 
 class _Default:

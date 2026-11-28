@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from aistock_agent.schemas.chat_contract import Evidence, InsightGoal, SkillCall
-from aistock_agent.state.chat_schema import QuestionState
+from aistock_agent.memory.state.chat_schema import QuestionState
 
 
 def _evidence(skill: str, degraded: bool = False) -> Evidence:

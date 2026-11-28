@@ -25,7 +25,7 @@ from aistock_agent.graph.nodes.synth_answer import (
     synth_answer_node,
 )
 from aistock_agent.schemas.chat_contract import InsightGoal
-from aistock_agent.state.chat_schema import DeepReportRef, QuestionState
+from aistock_agent.memory.state.chat_schema import DeepReportRef, QuestionState
 
 
 def test_deep_branch_build_deep_report_ref_non_none():

@@ -19,7 +19,7 @@ from langchain_core.messages import HumanMessage
 
 from aistock_agent.config import settings
 from aistock_agent.memory.cache.redis_pool import RedisPool
-from aistock_agent.state.chat_schema import QuestionState
+from aistock_agent.memory.state.chat_schema import QuestionState
 
 
 def verify_internal_token(

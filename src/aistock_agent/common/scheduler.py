@@ -28,7 +28,7 @@ from aistock_agent.config import settings
 from aistock_agent.projection.briefing import build_and_persist_brief
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.domain.attribution.impact_sectors_precompute import run_impact_sectors_precompute
-from aistock_agent.state.schema import AgentState
+from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.utils.brief_contract import (
     build_iterate_brief_summary,
     build_market_snapshot_brief_summary,

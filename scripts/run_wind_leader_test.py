@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 
 from aistock_agent.agents.workers import wind_leader as wind_leader_agent
-from aistock_agent.state.schema import AgentState
+from aistock_agent.memory.state.schema import AgentState
 
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "docs" / "agent-outputs" / "wind_leader"
 

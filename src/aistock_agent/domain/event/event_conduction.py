@@ -16,7 +16,7 @@ from typing import cast
 
 import structlog
 
-from aistock_agent.state.schema import AgentState
+from aistock_agent.memory.state.schema import AgentState
 
 logger = structlog.get_logger()
 

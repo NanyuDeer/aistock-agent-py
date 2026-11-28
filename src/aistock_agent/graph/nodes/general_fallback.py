@@ -13,7 +13,7 @@ from typing import Any
 
 from aistock_agent.agents.general.chat import run_gap, run_science
 from aistock_agent.observability.logging import get_logger
-from aistock_agent.state.chat_schema import QuestionState
+from aistock_agent.memory.state.chat_schema import QuestionState
 from aistock_agent.utils.message import extract_last_human_message
 
 logger = get_logger(__name__)

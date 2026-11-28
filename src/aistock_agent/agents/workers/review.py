@@ -50,7 +50,7 @@ from aistock_agent.model.llm import get_deep_think
 from aistock_agent.domain.attribution.market_trace_snapshot import build_market_trace_snapshot
 from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
 from aistock_agent.domain.target_profile import make_target
-from aistock_agent.state.schema import AgentState
+from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.trace.chain import (
     TRACE_CHAIN_STAGES,
     PredictionConfirmation,

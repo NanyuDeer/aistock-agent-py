@@ -17,7 +17,7 @@ import pytest
 from aistock_agent.agents.registry import AgentSpec
 from aistock_agent.config import settings
 from aistock_agent.common import task_runner, task_store
-from aistock_agent.state.schema import AgentState
+from aistock_agent.memory.state.schema import AgentState
 
 
 @pytest.fixture()

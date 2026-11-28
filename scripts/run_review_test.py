@@ -20,7 +20,7 @@ from aistock_agent.agents.workers import review as review_agent
 from aistock_agent.config import settings
 from aistock_agent.tools.data.http_client import HttpClientPool
 from aistock_agent.memory.cache.redis_pool import RedisPool
-from aistock_agent.state.schema import AgentState
+from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.utils.date import is_trading_day
 
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "docs" / "outputs" / "溯源"

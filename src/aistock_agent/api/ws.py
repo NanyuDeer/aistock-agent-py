@@ -20,7 +20,7 @@ from aistock_agent.schemas.chat_contract import ChatCard
 from aistock_agent.api.chat_task_manager import ChatRunState, chat_task_manager
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.model.token_usage import get_token_usage, reset_token_usage
-from aistock_agent.state.chat_schema import QuestionState, UserProfile
+from aistock_agent.memory.state.chat_schema import QuestionState, UserProfile
 
 logger = logging.getLogger(__name__)
 

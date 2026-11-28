@@ -27,7 +27,7 @@ from aistock_agent.prompts.general.system import (
     COMPLIANCE_REPLY,
 )
 from aistock_agent.schemas.chat_contract import InsightGoal, SkillCall, SubGoal
-from aistock_agent.state.chat_schema import QuestionState
+from aistock_agent.memory.state.chat_schema import QuestionState
 
 
 @pytest.fixture(autouse=True)

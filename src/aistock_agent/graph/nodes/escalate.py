@@ -20,8 +20,8 @@ from aistock_agent.tools.data.sector_resolver import (
     _load_tag_codes,
     resolve_tag_code,
 )
-from aistock_agent.state.chat_schema import QuestionState
-from aistock_agent.state.schema import AgentState
+from aistock_agent.memory.state.chat_schema import QuestionState
+from aistock_agent.memory.state.schema import AgentState
 
 logger = structlog.get_logger()
 

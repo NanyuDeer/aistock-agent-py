@@ -53,7 +53,7 @@ from aistock_agent.domain.prediction.prediction_service import (
     save_skipped_prediction,
 )
 from aistock_agent.domain.attribution.snapshot_builder import build_snapshot
-from aistock_agent.state.schema import AgentState
+from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.utils.brief_contract import (
     build_iterate_brief_summary,
     build_market_snapshot_brief_summary,

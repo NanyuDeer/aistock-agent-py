@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from aistock_agent.graph.nodes.qa_router import qa_router_node
-from aistock_agent.state.chat_schema import QuestionState
+from aistock_agent.memory.state.chat_schema import QuestionState
 
 
 def _state(message: str, history: list[str] | None = None) -> QuestionState:

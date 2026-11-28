@@ -20,7 +20,7 @@ from aistock_agent.schemas.chat_contract import (
     InsightGoal,
     SkillCall,
 )
-from aistock_agent.state.chat_schema import QuestionState
+from aistock_agent.memory.state.chat_schema import QuestionState
 
 
 def _qa_output(intent: str, skill: str, args: dict | None = None, **goal_kwargs) -> QARouterOutput:

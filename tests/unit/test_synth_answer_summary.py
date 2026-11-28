@@ -13,7 +13,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from aistock_agent.graph.nodes.synth_answer import SynthOutput, synth_answer_node
 from aistock_agent.schemas.chat_contract import InsightGoal, SubGoal
-from aistock_agent.state.chat_schema import QuestionState
+from aistock_agent.memory.state.chat_schema import QuestionState
 
 MSG_QUOTE = "600519 现在多少钱"
 

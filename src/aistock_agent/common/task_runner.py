@@ -49,7 +49,7 @@ import structlog
 from aistock_agent.agents.registry import get_agent
 from aistock_agent.graph.retry import is_transient_error
 from aistock_agent.common import task_store
-from aistock_agent.state.schema import AgentState
+from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.utils.date import shanghai_today
 
 logger = structlog.get_logger()
