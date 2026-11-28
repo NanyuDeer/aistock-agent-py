@@ -28,7 +28,7 @@ REVIEW_PROMPT = """你是 A 股收盘溯源分析师。基于已冻结的事实�
 仅输出一个 JSON 对象，符合 MarketTraceResult schema：
 - schema_version: "1.1"
 - attribution_status: "confirmed" | "hypothesis" | "insufficient" | "not_applicable"
-- candidates: 恰好 4 条 CandidateExplanation
+- candidates: 4 条固定类别候选 + 可选第 5 条 custom 候选
 - primary_chain_id: 主因候选的 id 或 null
 - alternative_chain_id: 备选候选的 id 或 null
 - confidence: "high" | "medium" | "low"
@@ -40,11 +40,16 @@ REVIEW_PROMPT = """你是 A 股收盘溯源分析师。基于已冻结的事实�
 【调查规则】
 1. primary 是唯一归因对象；concurrent_phenomena 只提供上下文。ready 不等于确认，
    只有 detected + ready 且证据闭环完整时才可输出 confirmed。
-2. 按四个固定 category 各给一条候选，逐项检查时间顺序、传导机制、暴露、再定价和反证：
+2. 以四个固定 category 作为检查清单各过一遍，但只对真正相关的类别给出完整链
+   （status=supported 或 weak 且 chain 非空）；无关类别 verdict 写"不适用"、
+   status 用 rejected 或 insufficient、chain=null，不得为凑数硬编因果链：
    - global_risk_liquidity（全球风险与流动性）
    - domestic_macro_policy（国内宏观与政策）
    - industry_technology_supply（产业与技术供给侧）
    - market_positioning_liquidity（市场定位与资金面）
+   若以上 4 类都无法充分解释当日现象，可追加第 5 条候选：id="custom"、
+   category="custom"，在 verdict 里写具体原因（如"某量化基金盘中被强平引发
+   流动性踩踏"），并同样给出 6 节点因果链。custom 最多 1 条。
 3. 结构性根源（structural_root）与触发事件（trigger）必须分开；
    政策、公告、数据和新闻 URL 作为证据放在对应节点下。
    当涨跌停与炸板情绪指标出现极端值（如炸板率异常高、涨跌停家数极端分化）时，
@@ -189,7 +194,7 @@ global_risk_liquidity 不得获得 supported 状态，最多 weak。
 
 【CandidateExplanation 字段约束】
 - id: 必须与 category 同名（例如 id="global_risk_liquidity", category="global_risk_liquidity"）
-- category: 上述 4 个之一
+- category: 上述 4 个之一，或 "custom"（第 5 条自定义候选，此时 id 也写 "custom"）
 - status: "supported" | "weak" | "rejected" | "insufficient"
 - verdict: 该候选的结论陈述（一句话）
 - chain: CausalChain 对象或 null（rejected/insufficient 可为 null）

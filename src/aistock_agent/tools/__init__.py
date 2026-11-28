@@ -1,4 +1,4 @@
-"""Tools 层 — 导入所有 tool 模块以触发 register() 自注册
+"""Tools 层（六层之「层3 工具与集成」）— 导入所有 tool 模块以触发 register() 自注册
 
 导入本包（或从本包的任何子模块 import）时，__init__.py 会先运行，
 确保所有 tool 模块被加载、register() 调用被执行，

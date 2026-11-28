@@ -21,6 +21,15 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from aistock_agent.config import settings
 from aistock_agent.prompts.workers.review import REVIEW_PROMPT
+from aistock_agent.research.collaboration.executor import run_collaboration
+from aistock_agent.research.collaboration.router import (
+    compute_conflict_score,
+    compute_impact,
+    route_collaboration,
+)
+from aistock_agent.research.debate_gate import debate_gate
+from aistock_agent.research.judgment_writer import judgment_writer
+from aistock_agent.research.risk_override import risk_override
 from aistock_agent.schemas.market_trace import (
     CandidateExplanation,
     DetectedPhenomenon,
@@ -75,6 +84,13 @@ REQUIRED_CANDIDATE_CATEGORIES: set[str] = {
     "industry_technology_supply",
     "market_positioning_liquidity",
 }
+
+# 研究内核 P0：允许的第 5 个候选类别——4 类之外的具体原因出口（如"量化踩踏"）。
+# 保守：custom 不加入 _OVERSEAS_MACRO_ALLOWED_CATEGORIES，外围证据不能支撑 custom 候选。
+CUSTOM_CATEGORY = "custom"
+# 候选类别合法集合 = 4 个固定类别 + 可选 custom（custom 最多 1 条，校验在
+# validate_trace_against_snapshot 里约束 len<=5 + categories 为超集）。
+_ALLOWED_CANDIDATE_CATEGORIES: set[str] = REQUIRED_CANDIDATE_CATEGORIES | {CUSTOM_CATEGORY}
 
 # primary/alternative chain 必须按顺序包含的 6 个阶段（共享事实源 trace.chain）
 REQUIRED_CHAIN_STAGES: list[str] = list(TRACE_CHAIN_STAGES)
@@ -264,6 +280,69 @@ async def _generate_validated_trace(
         trace = await _generate_trace_with_retry(llm, retry_messages)
         validate_trace_against_snapshot(trace, snapshot)
         return trace
+
+
+async def _maybe_collaborate(
+    trace: MarketTraceResult,
+    snapshot: MarketTraceSnapshot,
+    llm: object,
+) -> MarketTraceResult:
+    """P3 分档位协作：debate_gate 之后按「冲突 + 影响度」确定性升档（默认低档）。
+
+    - 档位 0/1：不协作（轻量 / 单人+反证），直接返回原 trace。
+    - 档位 2：竞争假设接近（conflict_score >= 阈值）→ spawn 1-2 并行 analyst 独立判断
+      → 单写收敛。
+    - 档位 3：高影响（impact=high）+ 高置信（confidence=high）→ 红队挑战。
+
+    仅 feature flag ``review_collaboration_enabled`` 开启时生效；失败降级返回原 trace
+    （协作是加分项，不阻断主链路）。
+    """
+    conflict = compute_conflict_score(trace)
+    impact = compute_impact(snapshot)
+    tier = route_collaboration(
+        "review",
+        conflict_score=conflict,
+        impact=impact,
+        depth=True,
+        confidence=trace.confidence,
+        conflict_threshold=settings.review_collaboration_conflict_threshold,
+    )
+    if tier < 2:
+        return trace
+    logger.info(
+        "review_collaboration_escalated",
+        tier=tier,
+        conflict=conflict,
+        impact=impact,
+    )
+    try:
+        return await run_collaboration(trace, snapshot, llm, tier=tier, model=llm)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("review_collaboration_failed", error=str(e))
+        return trace
+
+
+async def _enhance_trace_v4(
+    trace: MarketTraceResult,
+    snapshot: MarketTraceSnapshot,
+    llm: object,
+) -> MarketTraceResult:
+    """P0/P3 研究内核增强：debate_gate（反证）+ 分档位协作 + judgment_writer（单写者）。
+
+    - debate_gate 之后按冲突+影响度确定性升档（档位 2/3 才 spawn 并行 analyst）。
+    - 失败降级返回原 trace（反证/协作/裁决是加分项，不阻断主链路）。
+    - 增强后重新跑确定性校验，防止 judgment_writer 破坏 schema 语义。
+    """
+    try:
+        trace = await debate_gate(trace, snapshot, llm)
+        if settings.review_collaboration_enabled:
+            trace = await _maybe_collaborate(trace, snapshot, llm)
+        trace = await judgment_writer(trace, snapshot, llm)
+        trace = risk_override(trace)
+        validate_trace_against_snapshot(trace, snapshot)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("review_v4_enhancement_failed", error=str(e))
+    return trace
 
 
 # ============================================================================
@@ -614,8 +693,8 @@ def validate_trace_against_snapshot(
 
     categories = {candidate.category for candidate in trace.candidates}
     if (
-        len(trace.candidates) != 4
-        or categories != REQUIRED_CANDIDATE_CATEGORIES
+        not (4 <= len(trace.candidates) <= 5)
+        or not (REQUIRED_CANDIDATE_CATEGORIES <= categories <= _ALLOWED_CANDIDATE_CATEGORIES)
         or {candidate.id for candidate in trace.candidates} != categories
     ):
         raise ValueError("candidate categories are incomplete")
@@ -1316,6 +1395,8 @@ async def run(state: AgentState) -> dict[str, object]:
                 HumanMessage(content=snapshot_json),
             ]
             trace = await _generate_validated_trace(llm, messages, snapshot)
+            if settings.review_v4_enhancement:
+                trace = await _enhance_trace_v4(trace, snapshot, llm)
         else:
             validate_trace_against_snapshot(trace, snapshot)
     except Exception as e:
@@ -1538,6 +1619,8 @@ async def run_review(
                 HumanMessage(content=snapshot_json),
             ]
             trace = await _generate_validated_trace(llm, messages, snapshot)
+            if settings.review_v4_enhancement:
+                trace = await _enhance_trace_v4(trace, snapshot, llm)
         else:
             validate_trace_against_snapshot(trace, snapshot)
     except Exception as e:

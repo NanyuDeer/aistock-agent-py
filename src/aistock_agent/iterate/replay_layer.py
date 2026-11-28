@@ -69,6 +69,12 @@ _SERVICE_ISOLATION_TARGETS: dict[str, str] = {
     "aistock_agent.services.data_client.NodeApiClient.get_analysis_report_quiet": "report_read",
     "aistock_agent.services.data_client.NodeApiClient.get_review_analysis_report": "report_read",
     "aistock_agent.services.data_client.NodeApiClient.get_hot_burst_data": "report_read",
+    # 财联社全量电报（P26 V4 市场溯源预取新闻底稿）：直接 _get_dict → _request（不经
+    # self.get），必须登记隔离；回放返回 None → 调用方记录缺失、绝不编造新闻。
+    "aistock_agent.services.data_client.NodeApiClient.get_news_telegraph": "node_read",
+    # 指定交易日收盘快照（G1 证据日同源）：直接 _get_dict → _request（为支持超时参数，
+    # 不再经 self.get），必须登记隔离；回放返回 None → 调用方走降级。
+    "aistock_agent.services.data_client.NodeApiClient.get_close_snapshot": "node_read",
     # 节奏大师（rhythm_master）方法：直接调私有 _request/_post_request（不在
     # 任何替换清单），必须登记隔离，否则回放会触达真实 Node 后端。读方法
     # node_read 返回 None、写方法 node_noop 返回 None，调用方 isinstance 判否
@@ -109,8 +115,6 @@ _ISOLATION_EXEMPT_METHODS: frozenset[str] = frozenset(
         "NodeApiClient.get_analysis_report",
         "NodeApiClient.get_quick_snapshot",
         "NodeApiClient.get_last_close_snapshot",
-        # 经 get 间接隔离（get → node_read 返回 None）
-        "NodeApiClient.get_close_snapshot",
         # 经 get 间接隔离（get → node_read 返回 None）：get_user_profile 内部
         # `await self.get(f"/internal/user-profile/{user_id}")`（data_client.py:745），
         # 无独立网络入口；回放时 get 返回 None → `not isinstance(data, dict)` 走

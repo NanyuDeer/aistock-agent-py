@@ -1,0 +1,26 @@
+method_id: fundamental_market_conflict
+version: "1"
+name: 基本面与市场行为冲突
+applicable_problems:
+  - 基本面好但股价不涨，或反之
+  - 盈利与股价长期背离
+inapplicable_problems:
+  - 纯技术面短期波动
+research_steps:
+  - 分别列出基本面事实与市场行为事实
+  - 找出冲突点：预期差在哪里
+  - 判断是估值修正、预期变化还是资金/情绪
+  - 找反证：市场是否掌握了基本面之外的负面信息
+evidence_requirements:
+  - 基本面证据 + 市场行为证据各至少 1 条
+falsification_conditions:
+  - 冲突可以用资金/情绪完全解释
+  - 基本面数据本身有误
+stop_conditions:
+  - 无法分辨估值 vs 预期 vs 情绪时标注"未证实"
+output_structure:
+  - conflict: 冲突点描述
+  - explanation: 最可能解释 + 反证
+failure_cases:
+  - 直接断言"市场错了"，不做机制分析
+eval_cases: []

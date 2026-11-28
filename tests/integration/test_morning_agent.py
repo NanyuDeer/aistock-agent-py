@@ -15,7 +15,8 @@ import pytest
 from langchain_core.messages import AIMessage, SystemMessage
 
 from aistock_agent.agents.workers import morning as morning_agent
-from aistock_agent.agents.workers.morning import _ensure_dual_layer, is_trading_day
+from aistock_agent.agents.workers.morning import is_trading_day
+from aistock_agent.services.dual_layer import ensure_dual_layer as _ensure_dual_layer
 from aistock_agent.utils.date import shanghai_today
 
 # ── is_trading_day 测试（不变）──────────────────────────────────

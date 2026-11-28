@@ -170,11 +170,12 @@ async def test_get_close_snapshot_uses_dated_path(monkeypatch):
 
     calls: list[str] = []
 
-    async def fake_get(self, path, *args, **kwargs):
+    async def fake_get_dict(self, path, *args, **kwargs):
         calls.append(path)
         return {"breadth": {"total_count": 100, "advance_count": 60}}
 
-    monkeypatch.setattr(dc.NodeApiClient, "get", fake_get, raising=True)
+    # get_close_snapshot 现走 _get_dict（直接 httpx，为支持超时参数），非 self.get
+    monkeypatch.setattr(dc.NodeApiClient, "_get_dict", fake_get_dict, raising=True)
     api = dc.NodeApiClient()
     out = await api.get_close_snapshot("20260911")
     assert out == {"breadth": {"total_count": 100, "advance_count": 60}}

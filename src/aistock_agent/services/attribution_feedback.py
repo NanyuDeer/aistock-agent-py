@@ -38,6 +38,7 @@ import structlog
 
 from aistock_agent.config import settings
 from aistock_agent.services.data_client import node_api
+from aistock_agent.services.http_client import HttpClientPool
 from aistock_agent.utils.date import is_trading_day, prev_trading_day, shanghai_today
 
 logger = structlog.get_logger()
@@ -511,6 +512,47 @@ async def aggregate_attribution_feedback(
             sample=sorted(set(unmatched))[:_MAX_DETAIL_ITEMS],
         )
     return stats
+
+
+# ────────────────────────────── 读侧：弱反馈信号读取（method_selector 输入） ──────────────────────────────
+
+# GET /api/agent/attribution-feedback/:date 响应契约（app-api attributionFeedbackRouter）：
+# {date, signals: [{date, unitKey, mode, sampleSize, hitCount, missCount, hitRate,
+#   suggestion, detail, createdAt}]} —— **无 {code, data} 包裹**（与 /internal/* 不同），
+# 故不能用 node_api.get（其 _request 解包 code/data 会判 None）。只读、失败降级空列表。
+_LIST_FEEDBACK_PATH = "/api/agent/attribution-feedback"
+
+
+async def list_feedback_signals(date_str: str | None = None) -> list[dict[str, object]]:
+    """读取某日弱反馈审计信号（P2 打通数据流，供 method_selector 只读消费）。
+
+    只读、零副作用：请求失败 / 响应形状不符 → 返回空列表（仅告警，不抛异常），
+    绝不阻断调用方。响应为 camelCase 键（unitKey / suggestion / hitRate …），
+    与写侧 FeedbackSignal.payload() 的 snake_case 不同，调用方按 camelCase 读。
+
+    Args:
+        date_str: 交易日 YYYY-MM-DD；缺省取上海今日。
+
+    Returns:
+        信号 dict 列表（app-api GET 响应中的 signals 项）；失败返回 []。
+    """
+    d = date_str or shanghai_today().isoformat()
+    url = f"{settings.node_api_base_url.rstrip('/')}{_LIST_FEEDBACK_PATH}/{d}"
+    try:
+        client = await HttpClientPool.get_client()
+        resp = await client.get(url)
+        resp.raise_for_status()
+        payload = resp.json()
+    except Exception:  # noqa: BLE001 —— 读失败降级空列表，不影响任何链路
+        logger.warning("attribution_feedback_list_failed", date=d, exc_info=True)
+        return []
+    if not isinstance(payload, dict):
+        logger.warning("attribution_feedback_list_bad_payload", date=d)
+        return []
+    signals = payload.get("signals")
+    if not isinstance(signals, list):
+        return []
+    return [s for s in signals if isinstance(s, dict)]
 
 
 # ────────────────────────────── 写侧：审计上报 ──────────────────────────────

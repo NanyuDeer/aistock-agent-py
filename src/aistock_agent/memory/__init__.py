@@ -1,4 +1,4 @@
-"""持久化记忆模块 — LangGraph checkpointer + 会话存储 + 用户偏好
+"""持久化记忆模块（六层之「层4 记忆与知识」的长期记忆侧）— LangGraph checkpointer + 会话存储 + 用户偏好
 
 子模块：
 - checkpointer：多轮对话状态恢复（MemorySaver 默认，sqlite/redis 可选降级）

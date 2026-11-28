@@ -135,7 +135,8 @@ async def test_experiment_record_has_real_variant_hash(iterate_data_dir: object)
         "attribution": {},
     }
     score = SimpleNamespace(
-        total=0.5, direction=0.1, drivers=0.2, sectors=0.2, gap_analysis="gap"
+        total=0.5, direction=0.1, drivers=0.2, sectors=0.2, gap_analysis="gap",
+        error_tags=(),  # P2 score_detail_payload 序列化 error_tags，mock 需提供该字段
     )
     with patch(
         "aistock_agent.iterate.variant_engine._run_replay_subprocess",

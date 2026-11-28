@@ -55,5 +55,13 @@ class AgentState(TypedDict):
     # rhythm_master.run 读取；缺省由 slot 推导。
     refresh_slot: NotRequired[str | None]
     target_date: NotRequired[str | None]
+    # 研究内核三层（P1 骨架，渐进迁移；NotRequired 兼容旧节点，旧 analysis_reports 保留）。
+    # 契约（总纲 3.3 变化 1）：
+    #   - fact_layer：事实（worker 可写）
+    #   - hypothesis_layer：假设（worker 可写）
+    #   - judgment_layer：裁决（仅 judgment_writer 可写）
+    fact_layer: NotRequired[dict[str, object] | None]
+    hypothesis_layer: NotRequired[dict[str, object] | None]
+    judgment_layer: NotRequired[dict[str, object] | None]
     # 最终响应
     final_response: str | None

@@ -496,6 +496,37 @@ class Settings(BaseSettings):
     # env: PREDICTION_CONF_CAP_MID；仅当值 != "high" 时才启用 mid 桶
     prediction_conf_cap_mid: str = "high"
 
+    # ===== 研究内核 P0：review.py 增强（竞争假设 + 反证 + 单写者）=====
+    # 默认 False 走旧链路；灰度切 True 后，review 在 LLM 归因后追加
+    # debate_gate（主动找反证）+ judgment_writer（单写者裁决）。
+    review_v4_enhancement: bool = False
+
+    # ===== 研究内核 P2：prediction 改造为「预见 agent」（长远眼光分析）=====
+    # 默认 False 走旧链路（单次 LLM 推理、禁止工具、影响持续性推演）；灰度切 True 后，
+    # run_predict 改为多轮 ReAct + 自由选工具（按需搜索历史溯源/政策/新闻/产业数据），
+    # 定位从"影响持续性推演"拓宽为"长远眼光分析"（趋势 vs 暂时 / 回归 / 观望 / 三情景）。
+    # 复用 PredictionResult 结构（horizons/phase/evolution_narrative/risks/metric_projection/
+    # conditions），不新增固定字段；旧单次推理路径保留（flag false 零回归）。
+    prediction_foresight_enabled: bool = False
+
+    # ===== 研究内核 P2：event.py 增强（传导链反证 + 单写者裁决，C → C+）=====
+    # 默认 False 走旧链路（5 步模块化，无反证/单写者）；灰度切 True 后，
+    # event 在 Call2 传导链之后追加"传导链反证"（debate_gate 适配传导链，
+    # 非 review 的候选）+ "单写者裁决"（汇总 5 步 + 反证，单写最终 investment）。
+    # 注意：event 是秒级对话入口，加两步显著增加延迟——上线前必须做延迟评估，
+    # 若不可接受需只对"重大事件"（impact_score 高）增强（当前未实现分档）。
+    event_v4_enhancement: bool = False
+
+    # ===== 研究内核 P3：协作分档位（feature flag + 冲突阈值）=====
+    # 默认 False：review 协作层关掉即回档位 1（单人 + 反证），零回归。
+    # 开启后，debate_gate 之后按「冲突程度 + 影响度」确定性升档：
+    #   conflict_score >= 阈值 → 档位 2（spawn 1-2 并行 analyst 独立判断 → 单写收敛）；
+    #   impact=high + confidence=high → 档位 3（红队挑战）。
+    review_collaboration_enabled: bool = False
+    # 竞争假设接近度阈值：conflict_score ∈ [0,1]，1.0 = 主假设与竞争假设并列
+    # （同为 supported）。默认 1.0 保守——只有真正并列才升档 2（北极星：默认低档）。
+    review_collaboration_conflict_threshold: float = 1.0
+
     # ===== 智慧大脑 V4 影子调度（P5，默认全关）=====
     # 关掉 brain_v4_enabled 即停用全部 V4 shadow job，无需改代码（回滚开关）。
     # 影子模式只写 brain_v4_runs 归档表，不写生产简报表；当前无生产归档路径，

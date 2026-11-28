@@ -3,7 +3,7 @@
 与 ``event_persister.py`` 同模式：非关键路径，失败返回 False 由调用方上报 partial 状态。
 公共报告 ``user_id=None``，前端公开接口可读取。
 
-降级内容保护：persist 前调用 ``_is_degraded_report`` 校验，
+降级内容保护：persist 前调用 ``is_degraded_report`` 校验，
 若为 LLM 解析失败的降级文本则跳过持久化，避免污染数据库导致 brief_morning 聚合异常。
 """
 
@@ -39,9 +39,9 @@ async def persist_morning_report(
         report_date = shanghai_today().isoformat()
 
     # 降级内容保护：不污染数据库（延迟导入避免与 morning.py 的持久化导入循环引用）
-    from aistock_agent.agents.workers.morning import _is_degraded_report
+    from aistock_agent.services.dual_layer import is_degraded_report
 
-    if _is_degraded_report(report):
+    if is_degraded_report(report):
         logger.warning("morning_report_persist_skipped_degraded", date=report_date)
         return False
 

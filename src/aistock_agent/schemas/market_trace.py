@@ -116,6 +116,7 @@ class CandidateExplanation(BaseModel):
         "domestic_macro_policy",
         "industry_technology_supply",
         "market_positioning_liquidity",
+        "custom",
     ]
     status: Literal["supported", "weak", "rejected", "insufficient"]
     verdict: str
@@ -215,6 +216,13 @@ class MarketTraceResult(BaseModel):
     prediction_validation: PredictionValidation | None = None
     # 渠道B：溯源结论印证的历史预判场景（增量字段，默认空兼容旧缓存）
     confirmed_prediction: list[PredictionConfirmation] = Field(default_factory=list)
+    # 投影层显式化（P2，加性可选字段，默认空兼容旧缓存；总纲 2.3 / north-star 2.3）：
+    # - scenarios：情景（基准/乐观/悲观）
+    # - invalidation_conditions：失效条件（什么情况下判断失效）
+    # - observation_items：观察项（后续需持续跟踪的变量）
+    scenarios: list[str] = Field(default_factory=list)
+    invalidation_conditions: list[str] = Field(default_factory=list)
+    observation_items: list[str] = Field(default_factory=list)
 
 
 class MarketTraceSnapshot(BaseModel):

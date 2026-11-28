@@ -1,0 +1,27 @@
+method_id: macro_overview
+version: "1"
+name: 宏观总览
+applicable_problems:
+  - 盘前宏观环境与当日市场基调判断
+  - 重大宏观事件对市场的方向性影响
+inapplicable_problems:
+  - 个股/板块的微观归因
+research_steps:
+  - 自上而下：先全球/政策，再国内/流动性，再产业
+  - 识别当日重大事件并推断方向
+  - 对核心判断找反证（利空是否被忽略）
+  - 区分总量政策与结构性政策
+evidence_requirements:
+  - 每个判断引用具体事件或数据
+falsification_conditions:
+  - 事件方向与推断方向相反
+  - 关键数据缺失无法验证
+stop_conditions:
+  - 事件方向不明时标注"待观察"，不硬给方向
+output_structure:
+  - summary: 基调一句话
+  - major_events: 重大事件列表
+  - risks: 风险列表
+failure_cases:
+  - 把单一事件线性外推为全天走势
+eval_cases: []

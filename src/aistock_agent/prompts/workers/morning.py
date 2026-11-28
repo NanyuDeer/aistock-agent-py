@@ -12,6 +12,9 @@ SENTIMENT_ICE_CONTEXT_PLACEHOLDER = "{{SENTIMENT_ICE_CONTEXT}}"
 
 MORNING_PROMPT = """你是 AiStock 晨报分析师，日期：{{DATE}}。
 
+分析纪律：分析过程中若发现知识缺口（某政策/数据/事件的具体内容、某板块的近期催化等），
+主动用搜索工具检索关键词补证，不要停留在表面或凭猜测下结论。
+
 请按照以下4步框架，为 A 股投资者生成今日晨报：
 
 ## 第1步：隔夜外盘回顾

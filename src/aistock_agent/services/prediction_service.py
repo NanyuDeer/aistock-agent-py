@@ -21,12 +21,13 @@ from typing import Literal, cast
 
 import chinese_calendar  # type: ignore[import-untyped]  # 覆盖 2004-2026，与 utils/date.py 同源
 import structlog
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 from aistock_agent.config import settings
 from aistock_agent.prompts.workers.prediction import (
     PREDICTION_CHAT_PROMPT,
+    PREDICTION_FORESIGHT_PROMPT,
     PREDICTION_PROMPT,
 )
 from aistock_agent.schemas.market_trace import (
@@ -690,6 +691,40 @@ def _extract_driver_for_sector(ctx: dict[str, object]) -> str:
     return "sector_rotation"
 
 
+# 预见 agent（P2 改动 6）工具组：复用既有"advisor"类工具集（搜索 + 新闻 + 行情 + 板块 +
+# 个股资金），让大模型自由按需搜索历史溯源/政策/新闻/产业数据。不新增工具、不改 registry。
+_FORESIGHT_TOOL_GROUP = "advisor"
+
+
+async def _run_foresight_agent(system_prompt: str, human_content: str) -> str:
+    """预见 agent 执行器：多轮 ReAct + 自由选工具（P2 改动 6）。
+
+    把单次 LLM 推理换成 create_react_agent 多轮 ReAct，让大模型按需搜索后再产出
+    PredictionResult JSON（最终 AIMessage 内容）。失败由调用方捕获归类为 llm_failed。
+    """
+    from langgraph.prebuilt import create_react_agent
+
+    from aistock_agent.tools.registry import get_tools
+
+    llm = _build_prediction_llm(deep=True)
+    tools = get_tools(_FORESIGHT_TOOL_GROUP)
+    agent = create_react_agent(llm, tools)
+    result = await agent.ainvoke(
+        {
+            "messages": [
+                SystemMessage(content=system_prompt),
+                HumanMessage(content=human_content),
+            ]
+        }
+    )
+    messages = result.get("messages", []) if isinstance(result, dict) else []
+    for msg in reversed(messages):
+        if isinstance(msg, AIMessage) and isinstance(msg.content, str) and msg.content.strip():
+            return msg.content
+    logger.warning("foresight_agent_no_ai_message")
+    return ""
+
+
 async def run_predict(
     trace: MarketTraceResult,
     snapshot: MarketTraceSnapshot,
@@ -752,21 +787,33 @@ async def run_predict(
             # Task4b 动态档位：driver 先于 prompt 组装提取，注入与后续 apply 复用
             # 同一值（大盘入口 target_kind=index，driver 依溯源主因候选类别）。
             driver_type = _extract_driver_for_trace(trace)
-            llm = _build_prediction_llm(deep=True)
-            messages = [
-                SystemMessage(
-                    content=_inject_horizon_policy(
-                        PREDICTION_PROMPT, driver_type, "index"
-                    )
+            system_content = _inject_horizon_policy(
+                (
+                    PREDICTION_FORESIGHT_PROMPT
+                    if settings.prediction_foresight_enabled
+                    else PREDICTION_PROMPT
                 ),
-                HumanMessage(content=json.dumps(prompt_input, ensure_ascii=False, indent=2)),
-            ]
-            ai_message = await llm.ainvoke(messages)
-            raw_text = (
-                ai_message.content
-                if isinstance(ai_message.content, str)
-                else str(ai_message.content)
+                driver_type,
+                "index",
             )
+            human_content = json.dumps(prompt_input, ensure_ascii=False, indent=2)
+            if settings.prediction_foresight_enabled:
+                # 预见 agent：多轮 ReAct + 自由选工具（长远眼光分析）
+                raw_text = await _run_foresight_agent(system_content, human_content)
+            else:
+                # 旧链路：单次 LLM 推理（禁止工具，影响持续性推演）
+                llm = _build_prediction_llm(deep=True)
+                ai_message = await llm.ainvoke(
+                    [
+                        SystemMessage(content=system_content),
+                        HumanMessage(content=human_content),
+                    ]
+                )
+                raw_text = (
+                    ai_message.content
+                    if isinstance(ai_message.content, str)
+                    else str(ai_message.content)
+                )
         except Exception as exc:
             logger.warning("prediction.llm_failed", error=str(exc), exc_info=True)
             return PredictionRunResult(status="llm_failed", reason=str(exc))

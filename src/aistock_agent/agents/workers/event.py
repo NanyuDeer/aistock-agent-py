@@ -19,6 +19,8 @@ import structlog
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.prebuilt import create_react_agent
 
+from aistock_agent.config import settings
+from aistock_agent.prompts.general.system import SYSTEM_PROMPT
 from aistock_agent.prompts.workers.event import (
     EVENT_HISTORY_PROMPT,
     EVENT_INVESTMENT_PROMPT,
@@ -50,6 +52,98 @@ _INDUSTRY_GRAPH_DEGRADED_STATUSES = {
     "invalid_response",
 }
 _INDUSTRY_GRAPH_BOUNDARY_VERSION = "one_hop_v1"
+
+# ── EVENT_V4_ENHANCEMENT：传导链反证（debate_gate 适配传导链）+ 单写者裁决 ──
+# 反证对象是"传导链"（这条传导是否被其他因素抵消），不是 review 的候选类别。
+# 只基于输入已给事实（understanding + transmission）找反证，禁止臆造外部事实。
+
+_EVENT_TRANSMISSION_COUNTER_PROMPT = SYSTEM_PROMPT + """
+
+你是红队反证分析师。给定事件理解与传导链分析结果，找出能推翻或削弱该传导链的反证。
+
+## 输入
+
+- 事件理解：{understanding}
+- 传导分析：{transmission}
+
+## 任务
+
+1. 识别传导链的主传导路径（chain 中 impactStrength 最高的行业及其 mechanism）。
+2. 找出"这条传导是否被其他因素抵消"的反证——例如：传导链内部逻辑矛盾、
+   影响强度与机制不匹配、输入事实中已提及的抵消因素（如需求本就疲弱、估值已高、
+   政策执行不确定等）。
+3. 判断反证强度，给出传导链的整体置信度。
+
+## 输出格式
+
+严格输出 JSON，不要其他文字：
+{
+  "counter_points": ["反证1", "反证2"],
+  "counter_note": "反证说明（一句话）",
+  "transmission_confidence": "high|medium|low"
+}
+
+## 硬约束
+- 反证只能基于输入中已有的事实（事件理解 + 传导分析的 mechanism/variables/chain/
+  industryGraphEvidence），禁止臆造输入之外的外部事实。
+- 无有效反证时 counter_points 输出空数组，transmission_confidence 保持 high。
+- 不得因"找不到反证"就无中生有。
+- 只输出 JSON 对象，不要 markdown 代码块包裹，不要多余文字
+"""
+
+# 单写者裁决：汇总 5 步（理解/传导/历史）+ 反证，单写最终 investment 结论。
+# 输出形状与 EVENT_INVESTMENT_PROMPT 完全一致，下游 transform_to_frontend 不变。
+_EVENT_JUDGMENT_PROMPT = SYSTEM_PROMPT + """
+
+你是单写者裁决分析师。汇总事件理解、传导链、历史复盘与反证，单写最终投资裁决。
+
+## 输入
+
+- 事件理解：{understanding}
+- 传导分析：{transmission}
+- 历史验证：{history}
+- 传导反证：{counter}
+
+## 任务
+
+1. 读入四部分输入，结合反证判断传导链主路径是否仍成立（反证是否削弱了主传导）。
+2. 单写最终投资观点——你是唯一写出最终结论的人，前面各步只提供中间产物。
+
+## 输出格式
+
+严格输出 JSON，不要其他文字：
+{
+  "conclusion": "XX行业受益/承压，短期/中期/长期景气改善/承压",
+  "keyPoints": ["支撑该判断的核心逻辑要点"],
+  "focusIndustries": [
+    {
+      "name": "行业名",
+      "direction": "positive（利好）/ negative（利空）",
+      "reason": "≤80字理由"
+    }
+  ],
+  "opportunities": ["投资机会描述"],
+  "risks": ["风险提示"],
+  "rating": "positive（看好）/ neutral（中性）/ negative（看空）"
+}
+
+## 硬约束
+- conclusion ≤40 字，模板："XX行业受益/承压，X期景气改善/承压"
+- keyPoints 2-4 条，每条 15-30 字
+- focusIndustries 1-5 条；opportunities 1-3 条；risks 1-3 条
+- rating 必填：positive / neutral / negative
+- **focusIndustries 必须可追溯到传导分析（transmission.chain）**：
+  - 只能输出 chain 中出现的行业，或与 chain 行业存在同源细分关系的行业
+  - industryGraphEvidence 仅代表产业关联事实，不得单独作为投资机会行业来源
+  - 禁止根据事件关键词、原始新闻文本或历史案例自行推断 chain 之外的受益行业
+- **当 transmission.chain 为空时**（传导分析未形成明确行业传导）：
+  - focusIndustries 必须返回 []；opportunities 必须返回 []；rating 必须返回 neutral
+  - conclusion 说明"事件未形成明确行业传导，暂不提供具体行业投资机会"
+- 裁决需明确"反证是否削弱了主传导"：若 counter_points 非空且削弱主传导，
+  conclusion/risks 必须体现该反证（如降低确定性、增加风险提示），
+  不得引入输入之外的事实。
+- 只输出 JSON 对象，不要 markdown 代码块包裹，不要多余文字
+"""
 
 # ── 事件短标题生成（2026-08-14：title 与 summary 语义分离） ──
 # content.title 语义从"summary[:50] 截断残片"改为"LLM 独立生成的简短事件标题"：
@@ -413,6 +507,52 @@ async def _analyze_history(
         return [result]
     logger.warning("history_not_list")
     return None
+
+
+async def _analyze_transmission_counter(
+    understanding: dict[str, object] | None,
+    transmission: dict[str, object] | None,
+) -> dict[str, object] | None:
+    """Call 2.5（EVENT_V4_ENHANCEMENT）：传导链反证（debate_gate 适配传导链）。
+
+    反证对象是"传导链"（这条传导是否被其他因素抵消），不是 review 的候选类别。
+    只基于输入已给事实（understanding + transmission）找反证，禁止臆造外部事实。
+    LLM 失败降级返回 None（反证是增强，不阻断主链路）。
+    """
+    ud = json.dumps(understanding, ensure_ascii=False) if understanding else "无"
+    td = json.dumps(transmission, ensure_ascii=False) if transmission else "无"
+    prompt = (
+        _EVENT_TRANSMISSION_COUNTER_PROMPT
+        .replace("{understanding}", ud)
+        .replace("{transmission}", td)
+    )
+    return await _call_llm_no_tools(prompt, "对传导链找反证", model="flash")
+
+
+async def _write_investment_judgment(
+    understanding: dict[str, object] | None,
+    transmission: dict[str, object] | None,
+    history: list[object] | None,
+    counter: dict[str, object] | None,
+) -> dict[str, object] | None:
+    """Call 4'（EVENT_V4_ENHANCEMENT）：单写者裁决，汇总 5 步 + 反证出最终 investment。
+
+    输出形状与 EVENT_INVESTMENT_PROMPT 完全一致（conclusion/keyPoints/
+    focusIndustries/opportunities/risks/rating），下游 transform_to_frontend 不变。
+    LLM 失败降级返回 None（调用方据此回退到旧 _analyze_investment）。
+    """
+    ud = json.dumps(understanding, ensure_ascii=False) if understanding else "无"
+    td = json.dumps(transmission, ensure_ascii=False) if transmission else "无"
+    hd = json.dumps(history, ensure_ascii=False) if history else "无"
+    cd = json.dumps(counter, ensure_ascii=False) if counter else "无"
+    prompt = (
+        _EVENT_JUDGMENT_PROMPT
+        .replace("{understanding}", ud)
+        .replace("{transmission}", td)
+        .replace("{history}", hd)
+        .replace("{counter}", cd)
+    )
+    return await _call_llm_no_tools(prompt, "综合上述分析与反证生成投资裁决", model="flash")
 
 
 async def _analyze_investment(
@@ -849,12 +989,36 @@ async def run(state: AgentState) -> dict[str, object]:
         # Call 3: 历史复盘（flash, ReAct + tools）
         history = await _analyze_history(user_msg, understanding)
 
-        # Call 4: 投资建议（flash, no tools, 注入前 3 步结果）
-        investment = await _analyze_investment(
-            understanding,
-            constrained_transmission,
-            history,
-        )
+        # ── EVENT_V4_ENHANCEMENT：传导链反证 + 单写者裁决（C → C+）──
+        # 默认 False 走旧链路（Call 4 单次投资建议）；True 时：
+        #   Call 2.5 传导链反证（debate_gate 适配传导链）→ Call 4' 单写者裁决。
+        # 反证/裁决失败降级回旧 _analyze_investment（增强不阻断主链路）。
+        counter_evidence: dict[str, object] | None = None
+        if settings.event_v4_enhancement:
+            counter_evidence = await _analyze_transmission_counter(
+                understanding, constrained_transmission
+            )
+            investment = await _write_investment_judgment(
+                understanding,
+                constrained_transmission,
+                history,
+                counter_evidence,
+            )
+            if investment is None:
+                # 单写者裁决失败 → 回退旧投资建议（保持主链路不因增强而降级为失败）
+                logger.warning("event_judgment_writer_failed_fallback")
+                investment = await _analyze_investment(
+                    understanding,
+                    constrained_transmission,
+                    history,
+                )
+        else:
+            # Call 4: 投资建议（flash, no tools, 注入前 3 步结果）
+            investment = await _analyze_investment(
+                understanding,
+                constrained_transmission,
+                history,
+            )
 
         # Call 5: 播报摘要（flash, no tools, 注入理解摘要 + 投资结论）
         conclusion = ""
@@ -903,6 +1067,9 @@ async def run(state: AgentState) -> dict[str, object]:
             event_meta,
         )
         analysis_reports["event_podcast_brief"] = podcast_brief
+        # EVENT_V4_ENHANCEMENT 留痕：传导链反证（可审计），仅增强链路时写入。
+        if counter_evidence is not None:
+            analysis_reports["event_transmission_counter"] = counter_evidence
         event_transmission = analysis_reports.get("event_transmission")
         if isinstance(event_transmission, dict):
             event_transmission["industry_graph_boundary_version"] = (

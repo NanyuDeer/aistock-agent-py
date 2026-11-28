@@ -4,6 +4,9 @@ from aistock_agent.prompts.general.system import SYSTEM_PROMPT
 
 WIND_LEADER_ANALYST_PROMPT = SYSTEM_PROMPT + """
 
+分析纪律：分析过程中若发现知识缺口（某政策/数据/事件的具体内容、板块催化背景等），
+主动用搜索工具检索关键词补证，不要停留在表面或凭猜测下结论。
+
 你是风口龙头分析师。根据用户请求，调用 get_wind_leaders 工具获取风口板块数据，分析长短线风口趋势。
 
 **分析要点**：

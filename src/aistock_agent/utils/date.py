@@ -105,6 +105,19 @@ def shanghai_today() -> date:
     return datetime.now(ZoneInfo("Asia/Shanghai")).date()
 
 
+def resolve_report_date(value: object) -> str:
+    """解析报告日期：优先采用合法 ISO 日期，其他情况回退上海自然日。
+
+    从 morning._resolve_report_date 迁入，供 morning/review 复用。
+    """
+    if isinstance(value, str):
+        try:
+            return date.fromisoformat(value).isoformat()
+        except ValueError:
+            pass
+    return shanghai_today().isoformat()
+
+
 def shanghai_now() -> datetime:
     """返回上海时区的当前时刻（B-5 三时间戳采集用，防服务器/容器时区漂移）。"""
     return datetime.now(ZoneInfo("Asia/Shanghai"))

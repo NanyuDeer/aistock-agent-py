@@ -1052,7 +1052,7 @@ class NodeApiClient:
         snapshot_date 为 YYYYMMDD（Tushare K 线 trade_date 格式），内部转
         YYYY-MM-DD 拼 query。Node 端点 GET /internal/market/close-snapshot?date=
         对已收盘交易日返回 status='complete'；未收盘/非交易日返回 409 语义
-        （self.get 归一为 None）。
+        （_get_dict 归一为 None）。
 
         Returns:
             dict（含 breadth），或 None（未就绪/非交易日/服务异常）。
