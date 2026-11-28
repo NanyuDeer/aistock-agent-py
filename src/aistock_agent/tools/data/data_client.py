@@ -15,7 +15,7 @@ import httpx
 import structlog
 
 from aistock_agent.config import settings
-from aistock_agent.tools.data.http_client import HttpClientPool
+from aistock_agent.common.http_client import HttpClientPool
 from aistock_agent.memory.cache.redis_pool import RedisPool
 
 logger = structlog.get_logger()

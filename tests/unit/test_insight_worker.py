@@ -18,7 +18,7 @@ import pytest
 from aistock_agent.config import settings
 from aistock_agent.schemas.insight import DriverOutput, InsightAttributionOutput
 from aistock_agent.domain.insight.insight_client import InsightNodeClient
-from aistock_agent.workers.insight_worker import InsightWorker
+from aistock_agent.consumers.insight_worker import InsightWorker
 
 CONTENT = "行业原因：半导体产业链景气上行，隔夜美股费城半导体指数大涨。"
 
@@ -44,11 +44,11 @@ def _make_worker(ctx: dict[str, object] | None) -> tuple[InsightWorker, AsyncMoc
 
 @pytest.mark.asyncio
 @patch(
-    "aistock_agent.workers.insight_worker.get_quick_think",
+    "aistock_agent.consumers.insight_worker.get_quick_think",
     side_effect=RuntimeError("llm unavailable"),
 )
 @patch(
-    "aistock_agent.workers.insight_worker.get_deep_think",
+    "aistock_agent.consumers.insight_worker.get_deep_think",
     side_effect=RuntimeError("llm unavailable"),
 )
 async def test_llm_failure_falls_back_to_rules(
@@ -68,7 +68,7 @@ async def test_llm_failure_falls_back_to_rules(
 
 @pytest.mark.asyncio
 @patch(
-    "aistock_agent.workers.insight_worker.InsightWorker._llm_select",
+    "aistock_agent.consumers.insight_worker.InsightWorker._llm_select",
     new_callable=AsyncMock,
 )
 async def test_llm_success_validated_returns_llm_result(
@@ -97,7 +97,7 @@ async def test_llm_success_validated_returns_llm_result(
 
 @pytest.mark.asyncio
 @patch(
-    "aistock_agent.workers.insight_worker.InsightWorker._llm_select",
+    "aistock_agent.consumers.insight_worker.InsightWorker._llm_select",
     new_callable=AsyncMock,
 )
 async def test_llm_label_too_long_falls_back_to_rules(
@@ -123,7 +123,7 @@ async def test_llm_label_too_long_falls_back_to_rules(
 
 @pytest.mark.asyncio
 @patch(
-    "aistock_agent.workers.insight_worker.InsightWorker._llm_select",
+    "aistock_agent.consumers.insight_worker.InsightWorker._llm_select",
     new_callable=AsyncMock,
 )
 async def test_llm_selects_suppressed_candidate_falls_back_to_rules(
@@ -182,7 +182,7 @@ async def test_empty_content_returns_unconfirmed() -> None:
 
 @pytest.mark.asyncio
 @patch(
-    "aistock_agent.workers.insight_worker.InsightWorker._llm_select",
+    "aistock_agent.consumers.insight_worker.InsightWorker._llm_select",
     new_callable=AsyncMock,
 )
 async def test_llm_unconfirmed_with_no_valid_candidates(

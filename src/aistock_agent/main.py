@@ -15,7 +15,7 @@ from aistock_agent.api.tasks import router as tasks_router
 from aistock_agent.api.ws import router as ws_router
 from aistock_agent.config import settings
 from aistock_agent.observability.logging import get_logger, setup_logging
-from aistock_agent.tools.data.http_client import HttpClientPool, LlmHttpClient
+from aistock_agent.common.http_client import HttpClientPool, LlmHttpClient
 from aistock_agent.memory.cache.redis_pool import RedisPool
 from aistock_agent.common.scheduler import shutdown_scheduler, start_scheduler
 
@@ -92,8 +92,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     stock_trace_redis: aioredis.Redis | None = None
     if settings.stock_trace_consumer_enabled:
         try:
-            import aistock_agent.workers.stock_trace_consumer as _stc_module
-            from aistock_agent.workers.stock_trace_consumer import StockTraceConsumer
+            import aistock_agent.consumers.stock_trace_consumer as _stc_module
+            from aistock_agent.consumers.stock_trace_consumer import StockTraceConsumer
 
             # 局部变量收窄：from_url 无注解（返回 Any），直接赋回声明为 Redis | None 的
             # stock_trace_redis 会被退回声明类型而报「Redis | None 传给要求 Redis 的
@@ -124,8 +124,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     insight_redis: aioredis.Redis | None = None
     if settings.insight_consumer_enabled:
         try:
-            from aistock_agent.workers.insight_consumer import InsightConsumer
-            from aistock_agent.workers.insight_worker import InsightWorker
+            from aistock_agent.consumers.insight_consumer import InsightConsumer
+            from aistock_agent.consumers.insight_worker import InsightWorker
 
             insight_redis = aioredis.from_url(  # type: ignore[no-untyped-call]
                 settings.insight_redis_url,

@@ -36,7 +36,7 @@ from aistock_agent.schemas.qa_api import QARequest
 from aistock_agent.schemas.stock_trace import StockTraceTriggerRequest, StockTraceTriggerResponse
 from aistock_agent.projection.briefing import BriefType, build_and_persist_brief
 from aistock_agent.tools.data.data_client import node_api
-from aistock_agent.tools.data.http_client import HttpClientPool
+from aistock_agent.common.http_client import HttpClientPool
 from aistock_agent.projection.qa_briefing import (
     QaBriefingPrerequisiteError,
     QaBriefingRunError,
@@ -1535,7 +1535,7 @@ async def get_stock_trace_observability() -> dict[str, object]:
     不阻塞 /metrics。
     """
     from aistock_agent.observability.metrics import get_metrics
-    from aistock_agent.workers.stock_trace_consumer import DLQ_STREAM, STREAM
+    from aistock_agent.consumers.stock_trace_consumer import DLQ_STREAM, STREAM
 
     snapshot = get_metrics()
     # snapshot 为 dict[str, object]（get_metrics 快照），子项契约恒为计数字典 →
@@ -1639,7 +1639,7 @@ async def readiness(response: Response) -> dict[str, object]:
 
     # Stock Trace Consumer 心跳（集成模式下检查；未启用或刚启动未消费过则 skipped/pending）
     try:
-        import aistock_agent.workers.stock_trace_consumer as _stc_module
+        import aistock_agent.consumers.stock_trace_consumer as _stc_module
 
         if not _stc_module._stock_trace_consumer_enabled:
             checks["stock_trace_consumer"] = "skipped"
@@ -2003,7 +2003,7 @@ async def replay_stock_trace_dlq(
     """
     import redis.asyncio as _aioredis
 
-    from aistock_agent.workers.stock_trace_consumer import replay_dlq
+    from aistock_agent.consumers.stock_trace_consumer import replay_dlq
 
     client = _aioredis.from_url(  # type: ignore[no-untyped-call]
         settings.stock_trace_redis_url, max_connections=2

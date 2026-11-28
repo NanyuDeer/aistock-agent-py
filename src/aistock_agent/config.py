@@ -66,7 +66,7 @@ class Settings(BaseSettings):
     stock_trace_pending_claim_idle_ms: int = 3000
     stock_trace_max_attempts: int = 3
     # Consumer 集成模式开关：true=在 agent-py 主进程 lifespan 内启动（一次重启即可），
-    # false=需独立进程运行（python -m aistock_agent.workers.stock_trace_consumer）。
+    # false=需独立进程运行（python -m aistock_agent.consumers.stock_trace_consumer）。
     # 默认启用；STOCK_TRACE_CONSUMER_ENABLED=false 可关闭回滚。
     stock_trace_consumer_enabled: bool = True
     # Tool calling provides a schema-bound response across OpenAI-compatible models.

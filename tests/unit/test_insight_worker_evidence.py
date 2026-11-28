@@ -21,7 +21,7 @@ from aistock_agent.domain.insight.insight_validator import (
     confidence_cap_for_evidence,
     validate_attribution_from_evidence,
 )
-from aistock_agent.workers.insight_worker import InsightWorker
+from aistock_agent.consumers.insight_worker import InsightWorker
 
 
 def _driver(res: dict[str, object], key: str) -> dict[str, object]:
@@ -103,11 +103,11 @@ def _make_worker(ctx: dict[str, object] | None) -> tuple[InsightWorker, AsyncMoc
 
 @pytest.mark.asyncio
 @patch(
-    "aistock_agent.workers.insight_worker.get_quick_think",
+    "aistock_agent.consumers.insight_worker.get_quick_think",
     side_effect=RuntimeError("llm unavailable"),
 )
 @patch(
-    "aistock_agent.workers.insight_worker.get_deep_think",
+    "aistock_agent.consumers.insight_worker.get_deep_think",
     side_effect=RuntimeError("llm unavailable"),
 )
 async def test_evidence_path_falls_back_when_llm_fails(
@@ -131,7 +131,7 @@ async def test_evidence_path_falls_back_when_llm_fails(
 
 @pytest.mark.asyncio
 @patch(
-    "aistock_agent.workers.insight_worker.InsightWorker._llm_select",
+    "aistock_agent.consumers.insight_worker.InsightWorker._llm_select",
     new_callable=AsyncMock,
 )
 async def test_evidence_path_llm_success_validated(
@@ -160,7 +160,7 @@ async def test_evidence_path_llm_success_validated(
 
 
 @pytest.mark.asyncio
-@patch("aistock_agent.workers.insight_worker.extract_candidates_from_evidence")
+@patch("aistock_agent.consumers.insight_worker.extract_candidates_from_evidence")
 async def test_evidence_path_empty_candidates_returns_unconfirmed(
     mock_extract: object,
 ) -> None:
@@ -193,7 +193,7 @@ async def test_evidence_path_empty_candidates_returns_unconfirmed(
 
 @pytest.mark.asyncio
 @patch(
-    "aistock_agent.workers.insight_worker.InsightWorker._llm_select",
+    "aistock_agent.consumers.insight_worker.InsightWorker._llm_select",
     new_callable=AsyncMock,
 )
 async def test_evidence_path_confidence_cap_t1_medium(
@@ -217,7 +217,7 @@ async def test_evidence_path_confidence_cap_t1_medium(
 
 @pytest.mark.asyncio
 @patch(
-    "aistock_agent.workers.insight_worker.InsightWorker._llm_select",
+    "aistock_agent.consumers.insight_worker.InsightWorker._llm_select",
     new_callable=AsyncMock,
 )
 async def test_evidence_path_confidence_cap_earnings_far_low(

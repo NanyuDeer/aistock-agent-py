@@ -28,7 +28,7 @@ _SKIP_REASON = (
 @pytest_asyncio.fixture(autouse=True)
 async def _http_pool():
     """真实 HTTP 联调需初始化 httpx 连接池（生产由 main.py lifespan 做）。"""
-    from aistock_agent.tools.data.http_client import HttpClientPool
+    from aistock_agent.common.http_client import HttpClientPool
 
     await HttpClientPool.init()
     yield

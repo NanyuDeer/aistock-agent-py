@@ -48,7 +48,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from aistock_agent.config import settings  # noqa: E402
 from aistock_agent.tools.data.data_client import node_api  # noqa: E402
-from aistock_agent.tools.data.http_client import HttpClientPool  # noqa: E402
+from aistock_agent.common.http_client import HttpClientPool  # noqa: E402
 
 # condition entry 的 key 形态（与 prediction_validator 的第①/②段一致）
 _CONDITION_KEY_RE = re.compile(r"^c(\d+)$")

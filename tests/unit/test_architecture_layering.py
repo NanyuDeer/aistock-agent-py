@@ -65,9 +65,6 @@ FORBIDDEN: dict[str, set[str]] = {
 # 说明：3 条是函数内惰性导入的工程妥协（为避开循环依赖），1 条是真实顶层耦合，
 # 3 条是 scheduler.py 的已知错位。
 BASELINE: set[tuple[str, str]] = {
-    # 模型层顶层依赖工具层的 HTTP 客户端 —— 真实违规。
-    # 修法：http_client.py 是纯连接池、不含业务，应移到 common/（横切）。
-    ("model/llm.py", "tools"),
     # 工具层函数内惰性依赖编排层（回放模式短路判断），为避开循环依赖。
     ("tools/industry_vector_search.py", "iterate"),
     # 工具层函数内惰性依赖业务层（板块预测），为避开循环依赖。

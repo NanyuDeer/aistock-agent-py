@@ -21,7 +21,7 @@ from aistock_agent.domain.stock.stock_trace_validator import (
     StockTraceValidationError,
     validate_stock_trace_result,
 )
-from aistock_agent.workers.stock_trace_consumer import (
+from aistock_agent.consumers.stock_trace_consumer import (
     DLQ_STREAM,
     STREAM,
     StockTraceConsumer,
@@ -567,7 +567,7 @@ class FakeRedisForDlq:
 
 @pytest.mark.asyncio
 async def test_replay_dlq_moves_messages_back_to_main_stream() -> None:
-    from aistock_agent.workers.stock_trace_consumer import replay_dlq
+    from aistock_agent.consumers.stock_trace_consumer import replay_dlq
 
     client = FakeRedisForDlq()
     client.dlq = [
@@ -590,7 +590,7 @@ async def test_replay_dlq_moves_messages_back_to_main_stream() -> None:
 
 @pytest.mark.asyncio
 async def test_replay_dlq_rejects_non_replayable_error_code() -> None:
-    from aistock_agent.workers.stock_trace_consumer import replay_dlq
+    from aistock_agent.consumers.stock_trace_consumer import replay_dlq
 
     client = FakeRedisForDlq()
     client.dlq = [
@@ -606,7 +606,7 @@ async def test_replay_dlq_rejects_non_replayable_error_code() -> None:
 
 @pytest.mark.asyncio
 async def test_reclaim_dlq_discards_only_expired_dead_letters() -> None:
-    from aistock_agent.workers.stock_trace_consumer import StockTraceConsumer
+    from aistock_agent.consumers.stock_trace_consumer import StockTraceConsumer
 
     client = FakeRedisForDlq()
     old_ms = int((time.time() - 25 * 3600) * 1000)  # 25h 前入库，超过默认保留期 24h
@@ -627,7 +627,7 @@ async def test_reclaim_dlq_discards_only_expired_dead_letters() -> None:
 async def test_reclaim_dlq_tolerates_bytes_message_ids() -> None:
     """真实 redis-py 的 xrange 返回 bytes 消息 id（decode_responses=False），
     DLQ 巡检不得抛 TypeError（回归：曾以 str.split 作用在 bytes 上崩溃，巡检持续失败）。"""
-    from aistock_agent.workers.stock_trace_consumer import StockTraceConsumer
+    from aistock_agent.consumers.stock_trace_consumer import StockTraceConsumer
 
     client = FakeRedisForDlq()
     old_ms = int((time.time() - 25 * 3600) * 1000)  # 25h 前入库，超过默认保留期 24h
