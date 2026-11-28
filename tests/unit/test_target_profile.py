@@ -2,7 +2,6 @@
 # （schemas/target.py + services/target_profile.py）
 import pytest
 
-from aistock_agent.schemas.target import Target, TargetProfile
 from aistock_agent.domain.target_profile import (
     TARGET_PROFILES,
     canonical_ts_code,
@@ -11,6 +10,7 @@ from aistock_agent.domain.target_profile import (
     make_target,
     resolve_raw_threshold,
 )
+from aistock_agent.schemas.target import Target, TargetProfile
 
 # ---------------------------------------------------------------------------
 # Target / TargetProfile 数据模型

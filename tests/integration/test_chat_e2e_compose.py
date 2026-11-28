@@ -15,12 +15,12 @@ from langchain_core.messages import HumanMessage
 from aistock_agent.graph.chat_builder import compile_chat_graph
 from aistock_agent.graph.nodes.qa_router import QARouterOutput
 from aistock_agent.graph.nodes.synth_answer import SynthInsightOutput, SynthOutput
+from aistock_agent.memory.state.chat_schema import QuestionState
 from aistock_agent.schemas.chat_contract import (
     Evidence,
     InsightGoal,
     SkillCall,
 )
-from aistock_agent.memory.state.chat_schema import QuestionState
 
 
 def _evidence(skill: str, facts: list[str], symbols: list[str] | None = None) -> Evidence:

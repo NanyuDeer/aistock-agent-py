@@ -18,7 +18,13 @@ from typing import Literal
 from pydantic import Field
 
 from aistock_agent.research.contracts import V4Contract
-from aistock_agent.research.contracts.research import CausalEdge, Hypothesis, RevisionAction, RevisionEvent
+from aistock_agent.research.contracts.research import (
+    CausalEdge,
+    Hypothesis,
+    RevisionAction,
+    RevisionEvent,
+)
+
 from .impact import impacted_refs
 
 RevisionDecisionAction = Literal[

@@ -18,6 +18,7 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from aistock_agent.agents.workers import review as review_agent
+from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
 from aistock_agent.schemas.market_trace import (
     MarketTraceResult,
     MarketTraceSnapshot,
@@ -27,7 +28,6 @@ from aistock_agent.schemas.market_trace import (
     ReviewArtifact,
     SourceRecord,
 )
-from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
 
 # ============================================================================
 # 测试 fixtures — SCHEDULER_STATE / TRACE_SNAPSHOT / VALID_TRACE_JSON

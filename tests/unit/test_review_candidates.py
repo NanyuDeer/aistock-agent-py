@@ -7,7 +7,6 @@
 - 恰好 4 条（无 custom）仍通过（回归）
 """
 
-import copy
 
 import pytest
 from pydantic import ValidationError

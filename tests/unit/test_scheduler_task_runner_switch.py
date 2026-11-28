@@ -11,11 +11,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from aistock_agent.config import settings
-from aistock_agent.common import scheduler as sched
 from aistock_agent.agents.task_runner import TaskRunResult
-from aistock_agent.memory.state.schema import AgentState
+from aistock_agent.config import settings
 from aistock_agent.domain import jobs
+from aistock_agent.memory.state.schema import AgentState
 
 
 def _state() -> AgentState:

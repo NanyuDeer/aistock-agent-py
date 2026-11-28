@@ -5,8 +5,8 @@ from unittest.mock import patch
 
 import pytest
 
-from aistock_agent.config import settings
 from aistock_agent.common.mail_sender import _build_message, resolve_mail_config, send_mail
+from aistock_agent.config import settings
 
 
 @pytest.fixture

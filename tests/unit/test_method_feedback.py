@@ -10,12 +10,11 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from aistock_agent.domain.attribution import attribution_feedback as af
 from aistock_agent.research.methods.method_selector import (
     _signal_driver_type,
     read_method_feedback,
 )
-from aistock_agent.domain.attribution import attribution_feedback as af
-
 
 # ────────────────────────── _signal_driver_type 提取 ──────────────────────────
 

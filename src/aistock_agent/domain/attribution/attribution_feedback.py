@@ -36,9 +36,9 @@ from datetime import date as date_type
 
 import structlog
 
+from aistock_agent.common.http_client import HttpClientPool
 from aistock_agent.config import settings
 from aistock_agent.tools.data.data_client import node_api
-from aistock_agent.common.http_client import HttpClientPool
 from aistock_agent.utils.date import is_trading_day, prev_trading_day, shanghai_today
 
 logger = structlog.get_logger()
@@ -368,7 +368,9 @@ async def _driver_type_for_date(date_str: str) -> str | None:
 
     失败/无报告/无 trace → None（调用方整日跳过并计数，**不猜 driver**）。
     """
-    from aistock_agent.domain.prediction.prediction_service import _extract_driver_for_trace  # noqa: PLC0415
+    from aistock_agent.domain.prediction.prediction_service import (
+        _extract_driver_for_trace,  # noqa: PLC0415
+    )
 
     try:
         reports = await node_api.list_analysis_reports("review", date_str)

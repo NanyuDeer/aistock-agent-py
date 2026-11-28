@@ -10,8 +10,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.domain.event.event_persister import persist_event_report
 from aistock_agent.domain.briefing.morning_persister import persist_morning_report
+from aistock_agent.domain.event.event_persister import persist_event_report
 
 _NODE_API_EVENT = "aistock_agent.domain.event.event_persister.node_api"
 _NODE_API_MORNING = "aistock_agent.domain.briefing.morning_persister.node_api"

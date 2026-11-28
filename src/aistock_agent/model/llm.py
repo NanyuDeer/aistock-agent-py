@@ -18,9 +18,9 @@ from langchain_core.runnables import Runnable
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, SecretStr
 
+from aistock_agent.common.http_client import LlmHttpClient
 from aistock_agent.config import settings
 from aistock_agent.observability.callback import get_default_callbacks
-from aistock_agent.common.http_client import LlmHttpClient
 
 logger = structlog.get_logger()
 

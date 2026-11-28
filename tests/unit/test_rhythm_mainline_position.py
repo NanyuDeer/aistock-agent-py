@@ -2,12 +2,12 @@
 import asyncio
 from unittest.mock import AsyncMock, patch
 
+from aistock_agent.domain.market.trend_reversal import detect_trend_reversal
 from aistock_agent.domain.rhythm.rhythm_engine import (
     POSITION_LADDER,
     build_event_branch,
     derive_position_text,
 )
-from aistock_agent.domain.market.trend_reversal import detect_trend_reversal
 
 
 def test_load_event_window_does_not_upgrade_l3_medium():

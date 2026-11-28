@@ -23,8 +23,6 @@ from __future__ import annotations
 import ast
 import pathlib
 
-import pytest
-
 PKG = pathlib.Path(__file__).resolve().parents[2] / "src" / "aistock_agent"
 
 # ---- 包 -> 层 ----

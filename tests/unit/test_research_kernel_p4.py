@@ -23,13 +23,13 @@ from aistock_agent.iterate.candidates import (
     create_candidate,
     record_replay,
 )
-from aistock_agent.research.controller import evaluate_stop, impacted_refs
 from aistock_agent.research.contracts import Hypothesis, V4Judgment
+from aistock_agent.research.controller import evaluate_stop, impacted_refs
 from aistock_agent.research.methods.evaluator import (
     ABComparison,
     MethodCardEvaluation,
-    compare_method_ab,
     candidate_from_error_tags,
+    compare_method_ab,
     evaluate_method_card,
     promote_after_ab,
 )
@@ -38,7 +38,6 @@ from aistock_agent.research.methods.method_selector import (
     read_method_version,
 )
 from aistock_agent.research.verification import (
-    ErrorTag,
     Verifier,
     classify_error,
     verify_judgment,

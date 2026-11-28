@@ -12,8 +12,8 @@ from datetime import date
 
 import structlog
 
-from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.memory.cache.search_cache import SearchCache
+from aistock_agent.tools.data.data_client import node_api
 
 logger = structlog.get_logger()
 

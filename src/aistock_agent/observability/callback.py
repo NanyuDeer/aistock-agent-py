@@ -18,12 +18,12 @@ from uuid import UUID
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import BaseMessage
 
+from aistock_agent.model.token_usage import record_token_usage
 from aistock_agent.observability.logging import get_logger
 from aistock_agent.observability.metrics import (
     MetricsCollector,
     get_metrics_collector,
 )
-from aistock_agent.model.token_usage import record_token_usage
 
 if TYPE_CHECKING:
     from langchain_core.agents import AgentAction, AgentFinish

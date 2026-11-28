@@ -8,8 +8,8 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 
 from aistock_agent.observability.logging import get_logger
-from aistock_agent.prompts.chat.reasoning import render_reasoning_prompt
 from aistock_agent.projection.reasoning_stream import stream_reasoning_text
+from aistock_agent.prompts.chat.reasoning import render_reasoning_prompt
 
 logger = get_logger(__name__)
 

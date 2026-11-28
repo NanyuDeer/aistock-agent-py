@@ -14,8 +14,8 @@ from typing import Any
 
 from langchain_core.tools import tool
 
-from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.tools.base import safe_tool_call
+from aistock_agent.tools.data.data_client import node_api
 
 #: 预判实现签名：async (report_date, sector_name, sector_snapshot) -> prediction|None
 SectorPredictor = Callable[..., Awaitable[Any]]

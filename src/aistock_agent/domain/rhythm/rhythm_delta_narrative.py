@@ -10,11 +10,11 @@ import logging
 import re
 from typing import Any
 
+from aistock_agent.common.user_facing_copy import find_engineering_terms
+from aistock_agent.domain.rhythm.rhythm_engine import POSITION_LADDER
+from aistock_agent.model.llm import get_deep_think
 from aistock_agent.prompts.workers.rhythm_delta import build_delta_prompt
 from aistock_agent.schemas.rhythm_master import RhythmDelta
-from aistock_agent.model.llm import get_deep_think
-from aistock_agent.domain.rhythm.rhythm_engine import POSITION_LADDER
-from aistock_agent.common.user_facing_copy import find_engineering_terms
 
 logger = logging.getLogger(__name__)
 

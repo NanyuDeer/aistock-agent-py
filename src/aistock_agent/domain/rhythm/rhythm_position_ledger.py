@@ -14,6 +14,12 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from aistock_agent.domain.market.mainline_engine import (
+    EXCESS_WEAK,
+    GAP_EXCESS,
+    MIN_CANDIDATES,
+)
+from aistock_agent.domain.rhythm.rhythm_engine import EVENT_WATCH_D
 from aistock_agent.schemas.rhythm_master import (
     CandidateOutlook,
     CausalityText,
@@ -22,12 +28,6 @@ from aistock_agent.schemas.rhythm_master import (
     PositionLedger,
     WatchPoint,
 )
-from aistock_agent.domain.market.mainline_engine import (
-    EXCESS_WEAK,
-    GAP_EXCESS,
-    MIN_CANDIDATES,
-)
-from aistock_agent.domain.rhythm.rhythm_engine import EVENT_WATCH_D
 
 # 新格式（2026-11 文案去工程化）："收盘 3689.91 点，20 日均线 3701.53 点"
 _TREND_VALUE_RE = re.compile(r"收盘\s*(-?\d+(?:\.\d+)?)\s*点.*?20\s*日均线\s*(-?\d+(?:\.\d+)?)")

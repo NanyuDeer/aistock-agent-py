@@ -13,7 +13,6 @@ import pytest
 from aistock_agent.iterate.evaluator import evaluate_attribution, score_detail_payload
 from aistock_agent.research.verification.error_tags import classify_attribution_errors
 
-
 # ────────────────────────── 纯函数：派生口径 ──────────────────────────
 
 

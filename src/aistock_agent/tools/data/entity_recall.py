@@ -30,11 +30,12 @@
 """
 
 from __future__ import annotations
-from aistock_agent.utils.paths import package_data_dir
 
 import json
 from dataclasses import dataclass
 from functools import lru_cache
+
+from aistock_agent.utils.paths import package_data_dir
 
 _DATA_DIR = package_data_dir()
 

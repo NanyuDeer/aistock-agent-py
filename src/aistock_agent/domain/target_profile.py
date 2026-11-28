@@ -12,12 +12,12 @@ P0 地基（全局 spec doc §2）：
 
 from __future__ import annotations
 
-from aistock_agent.schemas.target import Target, TargetKind, TargetProfile
 from aistock_agent.domain.prediction.prediction_targets import (
     _SECTOR_MARKERS,
     _STOCK_CODE_RE,
     INDEX_TARGETS,
 )
+from aistock_agent.schemas.target import Target, TargetKind, TargetProfile
 
 # index 稳定 ts_code（带交易所后缀，数据卫生 §2.1：指数/个股裸码空间冲突）
 _INDEX_TS_CODES: dict[str, str] = {

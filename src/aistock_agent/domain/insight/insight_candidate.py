@@ -17,13 +17,14 @@ company_event / earnings / market / trading_sentiment。
 """
 
 from __future__ import annotations
-from aistock_agent.utils.paths import package_data_dir
 
 import json
 import re
 
 import structlog
 from pydantic import BaseModel
+
+from aistock_agent.utils.paths import package_data_dir
 
 logger = structlog.get_logger()
 

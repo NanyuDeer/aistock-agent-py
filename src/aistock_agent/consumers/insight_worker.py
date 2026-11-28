@@ -21,8 +21,6 @@ from aistock_agent.agents.workers.stock_trace import (
     _recover_tool_payload,
 )
 from aistock_agent.config import settings
-from aistock_agent.prompts.workers.insight import INSIGHT_ATTRIBUTION_PROMPT
-from aistock_agent.schemas.insight import InsightAttributionOutput
 from aistock_agent.domain.insight.insight_candidate import (
     CandidateFactor,
     extract_candidates,
@@ -37,6 +35,8 @@ from aistock_agent.domain.insight.insight_validator import (
     validate_attribution_from_evidence,
 )
 from aistock_agent.model.llm import get_deep_think, get_quick_think
+from aistock_agent.prompts.workers.insight import INSIGHT_ATTRIBUTION_PROMPT
+from aistock_agent.schemas.insight import InsightAttributionOutput
 
 logger = structlog.get_logger()
 

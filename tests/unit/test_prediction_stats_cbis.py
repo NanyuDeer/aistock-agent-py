@@ -1,5 +1,8 @@
 
-from aistock_agent.verification.prediction_stats import build_scenario_harvest, build_validation_profile
+from aistock_agent.verification.prediction_stats import (
+    build_scenario_harvest,
+    build_validation_profile,
+)
 
 
 def _conf(pid: str, scenario: str) -> dict[str, object]:

@@ -18,8 +18,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, Sequence
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -226,7 +227,6 @@ async def generate_diagnosis(
     不产出固定标签。解析失败/空返回 → 空串（调用方降级为纯轴检索）。
     这是可选步骤，由 feature flag 控制，默认不调用（确定性检索可独立工作）。
     """
-    from langchain_core.messages import HumanMessage, SystemMessage
 
     from aistock_agent.model import llm as llm_service
 

@@ -6,8 +6,8 @@
 import pytest
 from pydantic import ValidationError
 
-from aistock_agent.schemas.chat_contract import ChatCard
 from aistock_agent.memory.state.chat_schema import QuestionState
+from aistock_agent.schemas.chat_contract import ChatCard
 
 VALID_CARD_TYPES = ("market_snapshot", "stock_snapshot", "capital_flow", "deep", "comparison")
 

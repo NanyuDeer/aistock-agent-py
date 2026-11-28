@@ -16,6 +16,9 @@ from langchain_core.callbacks import adispatch_custom_event
 from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import BaseModel, ConfigDict, StrictInt
 
+from aistock_agent.memory.state.chat_schema import DeepReportRef, QuestionState
+from aistock_agent.model.llm import get_deep_think, with_chat_structured_output
+from aistock_agent.model.token_usage import get_token_usage
 from aistock_agent.observability.metrics import get_metrics_collector
 from aistock_agent.prompts.general.system import (
     ACTION_KEYWORDS,
@@ -32,10 +35,7 @@ from aistock_agent.schemas.chat_contract import (
     InsightGoal,
     SubGoal,
 )
-from aistock_agent.model.llm import get_deep_think, with_chat_structured_output
-from aistock_agent.model.token_usage import get_token_usage
 from aistock_agent.skills.prediction import DISCLAIMER
-from aistock_agent.memory.state.chat_schema import DeepReportRef, QuestionState
 from aistock_agent.utils.context_window import build_summary_context, trim_messages
 from aistock_agent.utils.date import (
     prev_trading_day,

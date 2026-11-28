@@ -13,11 +13,12 @@
 """
 
 from __future__ import annotations
-from aistock_agent.utils.paths import package_data_dir
 
 import json
 import logging
 from pathlib import Path
+
+from aistock_agent.utils.paths import package_data_dir
 
 logger = logging.getLogger(__name__)
 

@@ -10,7 +10,6 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from aistock_agent.agents.workers.sector_trace import judge_sector_driver_relation
-from aistock_agent.schemas.sector_trace import SectorChainResult, SectorStage
 from aistock_agent.domain.attribution.attribution_chain import (
     _trace_summary,
     assemble_attribution_chain,
@@ -18,6 +17,7 @@ from aistock_agent.domain.attribution.attribution_chain import (
     is_driving_event,
     is_page_noise_url,
 )
+from aistock_agent.schemas.sector_trace import SectorChainResult, SectorStage
 
 
 def _review_payload():

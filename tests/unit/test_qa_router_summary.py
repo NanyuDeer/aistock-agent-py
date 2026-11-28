@@ -11,8 +11,8 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
 from aistock_agent.graph.nodes.qa_router import QARouterOutput, qa_router_node
-from aistock_agent.schemas.chat_contract import InsightGoal, SkillCall
 from aistock_agent.memory.state.chat_schema import QuestionState
+from aistock_agent.schemas.chat_contract import InsightGoal, SkillCall
 from aistock_agent.utils.context_window import trim_messages
 
 MSG_QUOTE = "600519 现在多少钱"

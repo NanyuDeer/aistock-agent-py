@@ -3,8 +3,8 @@
 板块画像 key 一律用稳定 internal_id（= resolved.ts_code），不按 name，防板块改名断画像。
 """
 
-from aistock_agent.schemas.target import Target  # 真实定义：schemas/target.py
 from aistock_agent.domain.prediction.prediction_targets import _SECTOR_MARKERS
+from aistock_agent.schemas.target import Target  # 真实定义：schemas/target.py
 
 
 def sector_target_strategy(sector_name: str) -> str:

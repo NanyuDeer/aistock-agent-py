@@ -4,7 +4,6 @@ import asyncio
 
 import pytest
 
-from aistock_agent.common import scheduler
 from aistock_agent.domain import jobs
 
 

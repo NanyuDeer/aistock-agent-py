@@ -82,9 +82,9 @@ def test_stock_trace_validator_uses_shared_stages():
 
 def test_shared_types_are_same_objects():
     import aistock_agent.trace.chain as chain_mod
+    from aistock_agent.domain.stock.stock_trace_validator import STAGES
     from aistock_agent.schemas.market_trace import CausalChain, CausalNode
     from aistock_agent.schemas.stock_trace import ChainStage
-    from aistock_agent.domain.stock.stock_trace_validator import STAGES
 
     assert ChainStage is chain_mod.ChainStage
     assert CausalChain is chain_mod.CausalChain

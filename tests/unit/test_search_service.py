@@ -1,6 +1,6 @@
+from aistock_agent.common.key_pool import KeyPool
 from aistock_agent.observability.metrics import MetricsCollector
 from aistock_agent.tools.data import search_service as _ss
-from aistock_agent.common.key_pool import KeyPool
 from aistock_agent.tools.data.search_service import (
     SearchResult,
     _Hit,

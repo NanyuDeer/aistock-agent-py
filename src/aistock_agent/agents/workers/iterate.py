@@ -13,9 +13,9 @@ import json
 
 import structlog
 
-from aistock_agent.verification.iterate_analyzer import analyze
 from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.utils.date import shanghai_today
+from aistock_agent.verification.iterate_analyzer import analyze
 
 logger = structlog.get_logger()
 

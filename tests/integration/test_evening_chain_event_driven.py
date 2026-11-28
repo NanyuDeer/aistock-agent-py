@@ -5,7 +5,6 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from aistock_agent.agents.workers.review import ReviewRunResult
-from aistock_agent.schemas.prediction import PredictionHorizon, PredictionResult
 from aistock_agent.domain.event.event_bus import Event, EventBus
 from aistock_agent.domain.event.event_consumers import (
     CHANNEL_BROADCAST,
@@ -21,6 +20,7 @@ from aistock_agent.domain.event.event_consumers import (
     SnapshotConsumer,
 )
 from aistock_agent.domain.prediction.prediction_service import PredictionRunResult
+from aistock_agent.schemas.prediction import PredictionHorizon, PredictionResult
 
 
 @pytest.fixture

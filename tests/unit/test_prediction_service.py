@@ -8,13 +8,6 @@ from langchain_core.messages import HumanMessage
 from pydantic import ValidationError
 
 from aistock_agent.config import settings
-from aistock_agent.schemas.market_trace import (
-    CandidateExplanation,
-    MarketTraceResult,
-    MarketTraceSnapshot,
-    ReviewArtifact,
-)
-from aistock_agent.schemas.prediction import PredictionHorizon, PredictionResult
 from aistock_agent.domain.prediction.prediction_service import (
     PredictionRunResult,
     TraceUnavailableError,
@@ -28,6 +21,13 @@ from aistock_agent.domain.prediction.prediction_service import (
     run_predict,
     save_skipped_prediction,
 )
+from aistock_agent.schemas.market_trace import (
+    CandidateExplanation,
+    MarketTraceResult,
+    MarketTraceSnapshot,
+    ReviewArtifact,
+)
+from aistock_agent.schemas.prediction import PredictionHorizon, PredictionResult
 
 
 def _make_snapshot(trade_date="2026-08-10") -> MarketTraceSnapshot:

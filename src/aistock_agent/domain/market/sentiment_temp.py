@@ -10,12 +10,12 @@ from typing import cast
 import structlog
 
 from aistock_agent.config import settings
-from aistock_agent.tools.data.data_client import node_api
-from aistock_agent.model.llm import get_quick_think
 from aistock_agent.domain.attribution.market_trace_snapshot import (
     _normalize_date_yyyymmdd,
     normalize_a_share,
 )
+from aistock_agent.model.llm import get_quick_think
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.utils.date import is_trading_day
 
 logger = structlog.get_logger()

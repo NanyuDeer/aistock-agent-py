@@ -14,8 +14,8 @@ from aistock_agent.agents.workers.stock_trace import (
     StockTraceWorkerOutcome,
 )
 from aistock_agent.config import settings
-from aistock_agent.domain.stock.stock_trace_client import StockTraceNodeClient
 from aistock_agent.consumers.stock_trace_consumer import StockTraceConsumer
+from aistock_agent.domain.stock.stock_trace_client import StockTraceNodeClient
 
 VALID_EVENT = "mv:000004:2026-07-30:1:up"
 

@@ -5,10 +5,10 @@ qa_router SYSTEM_PROMPT 动态渲染。
 """
 import pytest
 
+from aistock_agent.memory.state.chat_schema import QuestionState
 from aistock_agent.schemas.chat_contract import InsightGoal, SkillCall
 from aistock_agent.skills import registry
 from aistock_agent.skills.registry import SKILL_REGISTRY, register_skill
-from aistock_agent.memory.state.chat_schema import QuestionState
 
 #: 9 个手写 skill（与既有 skill_executor.SKILL_REGISTRY 一致）
 _HANDWRITTEN = (

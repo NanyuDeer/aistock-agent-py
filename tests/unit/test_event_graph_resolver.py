@@ -7,11 +7,11 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.tools.data.data_client import IndustryChainReadResult
 from aistock_agent.domain.event.event_graph_resolver import (
     normalize_industry_name,
     resolve_industry_graph_evidence,
 )
+from aistock_agent.tools.data.data_client import IndustryChainReadResult
 from aistock_agent.utils.output_parser import transform_to_frontend
 
 # ── 行业名称标准化 ─────────────────────────────────────────────────

@@ -15,18 +15,18 @@ from typing import Any, cast
 
 import structlog
 
-from aistock_agent.iterate.adapters import IterableAgentAdapter
-from aistock_agent.iterate.case_scanner import find_recent_trading_day
-from aistock_agent.schemas.target import Target
-from aistock_agent.tools.data.data_client import NodeApiClient
-from aistock_agent.domain.event.event_store import is_major_event, load_event_scrape
 from aistock_agent.domain.attribution.market_trace_snapshot import build_market_trace_snapshot
+from aistock_agent.domain.event.event_store import is_major_event, load_event_scrape
 from aistock_agent.domain.target_profile import (
     get_iterate_threshold,
     get_profile,
     make_target,
 )
+from aistock_agent.iterate.adapters import IterableAgentAdapter
+from aistock_agent.iterate.case_scanner import find_recent_trading_day
+from aistock_agent.schemas.target import Target
 from aistock_agent.skills.prediction_validation import read_validation_profile
+from aistock_agent.tools.data.data_client import NodeApiClient
 from aistock_agent.utils.date import shanghai_today
 
 logger = structlog.get_logger()

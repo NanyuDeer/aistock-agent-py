@@ -1,5 +1,7 @@
 import pytest
 
+from aistock_agent.common.user_facing_copy import check_copy, find_engineering_terms
+from aistock_agent.domain.rhythm.rhythm_delta_narrative import fallback_text, validate_narrative
 from aistock_agent.schemas.rhythm_master import (
     DeltaBlocking,
     DeltaGap,
@@ -8,8 +10,6 @@ from aistock_agent.schemas.rhythm_master import (
     DeltaReview,
     RhythmDelta,
 )
-from aistock_agent.domain.rhythm.rhythm_delta_narrative import fallback_text, validate_narrative
-from aistock_agent.common.user_facing_copy import check_copy, find_engineering_terms
 
 
 def _delta(**overrides) -> RhythmDelta:

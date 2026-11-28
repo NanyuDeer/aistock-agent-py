@@ -11,10 +11,10 @@ from typing import Any
 
 import structlog
 
+from aistock_agent.memory.state.chat_schema import QuestionState
 from aistock_agent.schemas.chat_contract import Evidence, SkillCall
 from aistock_agent.skills.base import skill
 from aistock_agent.skills.registry import SKILL_REGISTRY
-from aistock_agent.memory.state.chat_schema import QuestionState
 
 logger = structlog.get_logger()
 

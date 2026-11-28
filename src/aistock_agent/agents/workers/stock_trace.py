@@ -15,6 +15,12 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
 from aistock_agent.config import settings
+from aistock_agent.domain.stock.stock_trace_client import StockTraceNodeClient
+from aistock_agent.domain.stock.stock_trace_validator import (
+    StockTraceValidationError,
+    validate_stock_trace_result,
+)
+from aistock_agent.model.llm import get_deep_think
 from aistock_agent.observability.metrics import get_metrics_collector
 from aistock_agent.prompts.workers.stock_trace import STOCK_TRACE_PROMPT
 from aistock_agent.schemas.stock_trace import (
@@ -22,12 +28,6 @@ from aistock_agent.schemas.stock_trace import (
     StockTraceResult,
     StockTraceResultPayload,
     StockTraceSnapshot,
-)
-from aistock_agent.model.llm import get_deep_think
-from aistock_agent.domain.stock.stock_trace_client import StockTraceNodeClient
-from aistock_agent.domain.stock.stock_trace_validator import (
-    StockTraceValidationError,
-    validate_stock_trace_result,
 )
 
 logger = structlog.get_logger()

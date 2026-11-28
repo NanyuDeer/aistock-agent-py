@@ -6,12 +6,12 @@
 
 import pytest
 
-from aistock_agent.schemas.rhythm_master import PositionBand, PositionLedger
 from aistock_agent.domain.rhythm.rhythm_engine import (
     POSITION_LADDER,
     derive_position_index,
     derive_position_text,
 )
+from aistock_agent.schemas.rhythm_master import PositionBand, PositionLedger
 
 # 均线多头（base=3，无闸门）
 BULL = [3000.0 + i * 5 for i in range(25)]

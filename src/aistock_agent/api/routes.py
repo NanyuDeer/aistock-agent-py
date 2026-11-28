@@ -23,30 +23,30 @@ from aistock_agent.api.deps import (
     reset_transient_state,
     verify_internal_token,
 )
+from aistock_agent.common.http_client import HttpClientPool
 from aistock_agent.config import settings
 from aistock_agent.constants import CHAT_NODE_LABELS, SSEEventType
+from aistock_agent.domain.stock.stock_info_prediction import StockInfoPredictionRequest
 from aistock_agent.graph.builder import compile_graph
 from aistock_agent.graph.chat_builder import compile_chat_graph
 from aistock_agent.graph.nodes.qa_router import _STOCK_SYMBOL_CLARIFICATION
+from aistock_agent.memory.cache.redis_pool import RedisPool
 from aistock_agent.memory.checkpointer import delete_thread
+from aistock_agent.memory.state.chat_schema import QuestionState, UserProfile
+from aistock_agent.memory.state.schema import AgentState
+from aistock_agent.model.token_usage import reset_token_usage
 from aistock_agent.observability.metrics import get_metrics_collector as _get_metrics_collector
-from aistock_agent.schemas.chat import ChatRequest, ChatResponse
-from aistock_agent.schemas.chat_contract import ChatCard
-from aistock_agent.schemas.qa_api import QARequest
-from aistock_agent.schemas.stock_trace import StockTraceTriggerRequest, StockTraceTriggerResponse
 from aistock_agent.projection.briefing import BriefType, build_and_persist_brief
-from aistock_agent.tools.data.data_client import node_api
-from aistock_agent.common.http_client import HttpClientPool
 from aistock_agent.projection.qa_briefing import (
     QaBriefingPrerequisiteError,
     QaBriefingRunError,
     run_qa_brief_chain,
 )
-from aistock_agent.memory.cache.redis_pool import RedisPool
-from aistock_agent.domain.stock.stock_info_prediction import StockInfoPredictionRequest
-from aistock_agent.model.token_usage import reset_token_usage
-from aistock_agent.memory.state.chat_schema import QuestionState, UserProfile
-from aistock_agent.memory.state.schema import AgentState
+from aistock_agent.schemas.chat import ChatRequest, ChatResponse
+from aistock_agent.schemas.chat_contract import ChatCard
+from aistock_agent.schemas.qa_api import QARequest
+from aistock_agent.schemas.stock_trace import StockTraceTriggerRequest, StockTraceTriggerResponse
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.utils.date import shanghai_today
 from aistock_agent.utils.sse import map_langgraph_event_to_sse
 
@@ -1534,8 +1534,8 @@ async def get_stock_trace_observability() -> dict[str, object]:
     gauge 实时读 Redis（stream lag / DLQ 长度 / 未确认 pending），读失败以降级值返回，
     不阻塞 /metrics。
     """
-    from aistock_agent.observability.metrics import get_metrics
     from aistock_agent.consumers.stock_trace_consumer import DLQ_STREAM, STREAM
+    from aistock_agent.observability.metrics import get_metrics
 
     snapshot = get_metrics()
     # snapshot 为 dict[str, object]（get_metrics 快照），子项契约恒为计数字典 →

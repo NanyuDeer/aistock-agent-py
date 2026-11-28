@@ -9,11 +9,11 @@ from dataclasses import dataclass, field
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from aistock_agent.domain.sector.sector_trace_snapshot import build_sector_snapshot
+from aistock_agent.model.llm import get_deep_think
 from aistock_agent.prompts.workers.sector_trace import _GENERATE_SECTOR_PROMPT
 from aistock_agent.schemas.sector_trace import SectorChainResult, validate_sector_chain
 from aistock_agent.tools.data.data_client import node_api
-from aistock_agent.model.llm import get_deep_think
-from aistock_agent.domain.sector.sector_trace_snapshot import build_sector_snapshot
 
 # 板块提取来源标记（Task 9.1 三级兜底）：仅 primary_claim 为主链命中（正常依据），
 # 其余为弱依据——归因链与级联预判据此标注，不把兜底当主因。

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import pytest
 
-from aistock_agent.schemas.rhythm_master import CandidateOutlook, PositionLedger
 from aistock_agent.domain.market.mainline_engine import (
     EXCESS_WEAK,
     GAP_EXCESS,
@@ -22,6 +21,7 @@ from aistock_agent.domain.rhythm.rhythm_position_ledger import (
     build_watch_points,
     render_causality,
 )
+from aistock_agent.schemas.rhythm_master import CandidateOutlook, PositionLedger
 
 # 均线多头（base=3，无闸门）
 BULL = [3000.0 + i * 5 for i in range(25)]
@@ -353,8 +353,8 @@ def test_event_watch_point_produced_in_window_with_weak_mainline() -> None:
 
 def test_gate_watch_point_gap():
     """gate：close 跌破 ma20 时给出「还差多少点」，方向 up。"""
-    from aistock_agent.schemas.rhythm_master import PositionLedger
     from aistock_agent.domain.rhythm.rhythm_position_ledger import _gate_watch_point
+    from aistock_agent.schemas.rhythm_master import PositionLedger
 
     ledger = PositionLedger(items=[], gate_blocked=True, gate_hit=True)
     wp = _gate_watch_point(
@@ -370,8 +370,8 @@ def test_gate_watch_point_gap():
 
 def test_gate_watch_point_no_gap_when_above_ma20():
     """close 已站上 ma20 时不产出 gap（这条约束已满足，无距离可言）。"""
-    from aistock_agent.schemas.rhythm_master import PositionLedger
     from aistock_agent.domain.rhythm.rhythm_position_ledger import _gate_watch_point
+    from aistock_agent.schemas.rhythm_master import PositionLedger
 
     ledger = PositionLedger(items=[], gate_blocked=True, gate_hit=True)
     wp = _gate_watch_point(
@@ -382,8 +382,8 @@ def test_gate_watch_point_no_gap_when_above_ma20():
 
 def test_mainline_watch_point_gap():
     """mainline：current=第一名超额，target=第二名超额+GAP_EXCESS，方向 up。"""
-    from aistock_agent.schemas.rhythm_master import CandidateOutlook, PositionLedger
     from aistock_agent.domain.rhythm.rhythm_position_ledger import _mainline_watch_point
+    from aistock_agent.schemas.rhythm_master import CandidateOutlook, PositionLedger
 
     ledger = PositionLedger(items=[], mainline_state="none")
     cands = [
@@ -401,8 +401,8 @@ def test_mainline_watch_point_gap():
 
 def test_mainline_watch_point_no_gap_for_single_candidate():
     """只有一个候选时算不出间距 → gap=None（继续用 current_text 说「候选不够」）。"""
-    from aistock_agent.schemas.rhythm_master import CandidateOutlook, PositionLedger
     from aistock_agent.domain.rhythm.rhythm_position_ledger import _mainline_watch_point
+    from aistock_agent.schemas.rhythm_master import CandidateOutlook, PositionLedger
 
     ledger = PositionLedger(items=[], mainline_state="none")
     wp = _mainline_watch_point(
@@ -413,8 +413,8 @@ def test_mainline_watch_point_no_gap_for_single_candidate():
 
 def test_event_watch_point_gap():
     """event：target=EVENT_WATCH_D(3)，direction down；窗口内 d<=3 时为 0。"""
-    from aistock_agent.schemas.rhythm_master import PositionLedger
     from aistock_agent.domain.rhythm.rhythm_position_ledger import _event_watch_point
+    from aistock_agent.schemas.rhythm_master import PositionLedger
 
     wp = _event_watch_point(PositionLedger(items=[]), mainline_facts=None, event_d=5, alone=False)
     assert wp is not None and wp.gap is not None

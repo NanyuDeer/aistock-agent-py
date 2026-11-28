@@ -15,6 +15,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from aistock_agent.memory.cache import cache
+from aistock_agent.memory.cache.cache import get_cached_review, set_cached_review
 from aistock_agent.schemas.market_trace import (
     DataReadiness,
     MarketTraceResult,
@@ -22,8 +24,6 @@ from aistock_agent.schemas.market_trace import (
     PhenomenonDiscoveryResult,
     ReviewArtifact,
 )
-from aistock_agent.memory.cache import cache
-from aistock_agent.memory.cache.cache import get_cached_review, set_cached_review
 from aistock_agent.utils.date import shanghai_today
 
 # ============================================================================

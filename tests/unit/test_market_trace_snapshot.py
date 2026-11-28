@@ -10,18 +10,18 @@ from unittest.mock import AsyncMock
 import pytest
 from pydantic import ValidationError
 
-from aistock_agent.schemas.market_trace import (
-    DataReadiness,
-    MarketTraceSnapshot,
-    PhenomenonDiscoveryResult,
-)
-from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.domain.attribution.market_trace_snapshot import (
     MarketTraceSnapshotUnavailable,
     build_market_trace_snapshot,
     build_quick_snapshot,
     normalize_a_share,
 )
+from aistock_agent.schemas.market_trace import (
+    DataReadiness,
+    MarketTraceSnapshot,
+    PhenomenonDiscoveryResult,
+)
+from aistock_agent.tools.data.data_client import node_api
 
 # ============================================================================
 # 测试 fixtures
@@ -1227,8 +1227,8 @@ async def test_quick_available_zero_market_observations_remain_facts(mocker) -> 
 @pytest.mark.asyncio
 async def test_build_market_trace_snapshot_with_morning_forecast(mocker):
     """snapshot 成功注入 morning_forecast。"""
-    from aistock_agent.schemas.market_trace import MorningForecast
     from aistock_agent.domain.attribution import market_trace_snapshot as mts
+    from aistock_agent.schemas.market_trace import MorningForecast
 
     mock_forecast = MorningForecast(
         report_date="2026-07-19",

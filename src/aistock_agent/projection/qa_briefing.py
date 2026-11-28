@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 
+from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.projection.briefing import BriefingClient, BriefType, build_brief
 from aistock_agent.tools.data.data_client import node_api
-from aistock_agent.memory.state.schema import AgentState
 
 BroadcastRunner = Callable[[AgentState], Awaitable[dict[str, object]]]
 

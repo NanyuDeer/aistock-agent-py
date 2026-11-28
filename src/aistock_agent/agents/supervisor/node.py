@@ -7,9 +7,9 @@
 import structlog
 from langchain_core.messages import SystemMessage
 
-from aistock_agent.prompts.supervisor.routing import ROUTING_PROMPT
-from aistock_agent.model.llm import get_quick_think
 from aistock_agent.memory.state.schema import AgentState
+from aistock_agent.model.llm import get_quick_think
+from aistock_agent.prompts.supervisor.routing import ROUTING_PROMPT
 from aistock_agent.utils.message import extract_last_human_message
 from aistock_agent.utils.parser import parse_intent
 

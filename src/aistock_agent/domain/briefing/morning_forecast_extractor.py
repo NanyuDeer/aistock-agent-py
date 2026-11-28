@@ -18,13 +18,13 @@ from typing import cast
 import structlog
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from aistock_agent.schemas.market_trace import MorningForecast
 from aistock_agent.memory.cache.cache import (
     get_cached_morning_forecast,
     set_cached_morning_forecast,
 )
-from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.model.llm import get_quick_think
+from aistock_agent.schemas.market_trace import MorningForecast
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.utils.output_parser import extract_major_events
 
 logger = structlog.get_logger()

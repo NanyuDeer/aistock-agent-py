@@ -16,6 +16,7 @@ import pytest
 
 from aistock_agent.agents.workers import review as review_agent
 from aistock_agent.agents.workers.review import _build_review_report, _readiness_questions
+from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
 from aistock_agent.schemas.market_trace import (
     MarketTraceResult,
     MarketTraceSnapshot,
@@ -27,7 +28,6 @@ from aistock_agent.schemas.prediction import (
     PredictionResult,
     PredictionRisk,
 )
-from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
 
 REPORT_DATE = "2026-08-10"
 _CAPTURED_AT = datetime(2026, 8, 10, 15, 30, tzinfo=UTC)

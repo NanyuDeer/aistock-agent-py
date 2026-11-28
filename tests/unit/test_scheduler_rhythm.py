@@ -4,8 +4,8 @@ from datetime import datetime, timedelta
 import pytest
 from apscheduler.triggers.cron import CronTrigger
 
-from aistock_agent.config import settings
 from aistock_agent.common import scheduler
+from aistock_agent.config import settings
 from aistock_agent.domain.jobs import register_all_jobs
 
 

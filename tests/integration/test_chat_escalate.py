@@ -31,10 +31,10 @@ from langgraph.prebuilt import create_react_agent
 from aistock_agent.graph.chat_builder import compile_chat_graph
 from aistock_agent.graph.nodes.qa_router import QARouterOutput
 from aistock_agent.graph.nodes.synth_answer import SynthInsightOutput, SynthOutput
+from aistock_agent.memory.state.chat_schema import QuestionState
 from aistock_agent.observability.metrics import get_metrics_collector
 from aistock_agent.prompts.general.system import RISK_DISCLAIMER
 from aistock_agent.schemas.chat_contract import InsightGoal, SkillCall
-from aistock_agent.memory.state.chat_schema import QuestionState
 
 
 # ── 升级率指标隔离：模块级单例，逐用例 reset ──

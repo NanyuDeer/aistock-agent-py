@@ -13,13 +13,14 @@
 """
 
 from __future__ import annotations
-from aistock_agent.utils.paths import package_data_dir
 
 import json
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+
+from aistock_agent.utils.paths import package_data_dir
 
 PriorSource = Literal["theory", "expert", "data_fit"]
 NodeKind = Literal["factor", "market", "sector", "theme", "flow"]

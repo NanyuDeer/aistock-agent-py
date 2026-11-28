@@ -8,11 +8,6 @@ label 超长被拒）+ 补充用例：无有效候选 → unconfirmed、suppress
 
 from typing import cast
 
-from aistock_agent.schemas.insight import (
-    DriverOutput,
-    InsightAttributionOutput,
-    InsightResultPayload,
-)
 from aistock_agent.domain.insight.insight_candidate import (
     CandidateFactor,
     extract_candidates,
@@ -20,6 +15,11 @@ from aistock_agent.domain.insight.insight_candidate import (
 from aistock_agent.domain.insight.insight_validator import (
     rule_fallback_select,
     validate_attribution,
+)
+from aistock_agent.schemas.insight import (
+    DriverOutput,
+    InsightAttributionOutput,
+    InsightResultPayload,
 )
 
 

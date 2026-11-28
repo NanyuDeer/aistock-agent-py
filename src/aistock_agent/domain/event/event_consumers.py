@@ -36,8 +36,7 @@ from aistock_agent.agents.workers.sector_trace import (
 )
 from aistock_agent.config import settings
 from aistock_agent.domain.attribution.attribution_chain import index_pct_from_snapshot
-from aistock_agent.projection.briefing import build_and_persist_brief
-from aistock_agent.tools.data.data_client import NodeApiClient, node_api
+from aistock_agent.domain.attribution.snapshot_builder import build_snapshot
 from aistock_agent.domain.event.event_bus import (
     Event,
     EventBus,
@@ -52,8 +51,9 @@ from aistock_agent.domain.prediction.prediction_service import (
     predict_sector,
     save_skipped_prediction,
 )
-from aistock_agent.domain.attribution.snapshot_builder import build_snapshot
 from aistock_agent.memory.state.schema import AgentState
+from aistock_agent.projection.briefing import build_and_persist_brief
+from aistock_agent.tools.data.data_client import NodeApiClient, node_api
 from aistock_agent.utils.brief_contract import (
     build_iterate_brief_summary,
     build_market_snapshot_brief_summary,

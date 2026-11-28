@@ -25,9 +25,9 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.utils.date import shanghai_today
-from aistock_agent.domain.jobs import register_all_jobs
 from aistock_agent.domain import jobs
+from aistock_agent.domain.jobs import register_all_jobs
+from aistock_agent.utils.date import shanghai_today
 
 
 @pytest.fixture(autouse=True)
@@ -221,7 +221,6 @@ async def test_evening_chain_persists_each_artifact_before_next_step() -> None:
     from unittest.mock import MagicMock
 
     from aistock_agent.agents.workers import broadcast, iterate, review
-    from aistock_agent.common import scheduler
 
     api = MagicMock()
     api.get_analysis_report = AsyncMock(
@@ -316,7 +315,6 @@ async def test_evening_chain_stops_when_review_is_missing_or_incomplete(
     from unittest.mock import MagicMock
 
     from aistock_agent.agents.workers import broadcast, review
-    from aistock_agent.common import scheduler
 
     api = MagicMock()
     api.get_analysis_report = AsyncMock(return_value=review_report)
@@ -349,7 +347,6 @@ async def test_evening_chain_skips_snapshot_when_review_artifact_is_not_traceabl
     from unittest.mock import MagicMock
 
     from aistock_agent.agents.workers import broadcast, iterate, review
-    from aistock_agent.common import scheduler
 
     api = MagicMock()
     api.get_analysis_report = AsyncMock(
@@ -387,7 +384,6 @@ async def test_morning_broadcast_chain_persists_brief_before_broadcast() -> None
     from datetime import date
 
     from aistock_agent.agents.workers import broadcast, hot_burst, morning, wind_leader
-    from aistock_agent.common import scheduler
 
     build_brief = AsyncMock(return_value=True)
     with (
@@ -420,7 +416,6 @@ async def test_evening_chain_does_not_persist_invalid_iterate_artifact(
     from unittest.mock import MagicMock
 
     from aistock_agent.agents.workers import broadcast, iterate, review
-    from aistock_agent.common import scheduler
 
     api = MagicMock()
     api.get_analysis_report = AsyncMock(
@@ -481,7 +476,6 @@ async def test_evening_chain_skips_error_snapshot_and_iterate() -> None:
     from unittest.mock import MagicMock
 
     from aistock_agent.agents.workers import iterate, review
-    from aistock_agent.common import scheduler
 
     api = MagicMock()
     api.get_analysis_report = AsyncMock(
@@ -526,7 +520,6 @@ async def test_evening_chain_stops_when_snapshot_is_not_traceable(
     from unittest.mock import MagicMock
 
     from aistock_agent.agents.workers import broadcast, iterate, review
-    from aistock_agent.common import scheduler
 
     review_report = {
         "id": 1,
@@ -573,7 +566,6 @@ async def test_evening_chain_stops_when_iterate_is_not_traceable(
     from unittest.mock import MagicMock
 
     from aistock_agent.agents.workers import broadcast, iterate, review
-    from aistock_agent.common import scheduler
 
     api = MagicMock()
     api.get_analysis_report = AsyncMock(
@@ -854,7 +846,6 @@ async def test_evening_chain_persists_market_snapshot_with_controlled_brief_summ
     from unittest.mock import MagicMock
 
     from aistock_agent.agents.workers import broadcast, iterate, review
-    from aistock_agent.common import scheduler
 
     snapshot_payload = {
         "date": "2026-07-24",
@@ -914,7 +905,6 @@ async def test_evening_chain_persists_iterate_with_controlled_brief_summary() ->
     from unittest.mock import MagicMock
 
     from aistock_agent.agents.workers import broadcast, iterate, review
-    from aistock_agent.common import scheduler
 
     iterate_summary = "维度二方向-强度偏差触发，建议复核晨报板块打分"
     iterate_payload = {
@@ -973,7 +963,6 @@ async def test_evening_chain_ignores_missing_llm_summary_for_legal_iterate_alert
     from unittest.mock import MagicMock
 
     from aistock_agent.agents.workers import broadcast, iterate, review
-    from aistock_agent.common import scheduler
 
     iterate_payload = {
         "date": "2026-07-24",
@@ -1202,7 +1191,6 @@ async def test_evening_chain_explicit_report_date_skips_trading_day_check() -> N
     from unittest.mock import MagicMock
 
     from aistock_agent.agents.workers import broadcast, iterate, review
-    from aistock_agent.common import scheduler
 
     api = MagicMock()
     api.get_analysis_report = AsyncMock(
@@ -1245,7 +1233,6 @@ async def test_evening_chain_without_date_skips_non_trading_day() -> None:
     """缺省日期且非交易日时返回 skipped（原调度行为保持）。"""
     from datetime import date
 
-    from aistock_agent.common import scheduler
 
     with (
         patch.object(jobs, "is_trading_day", return_value=False),
@@ -1263,7 +1250,6 @@ async def test_evening_chain_returns_failed_stage_when_review_invalid() -> None:
     from unittest.mock import MagicMock
 
     from aistock_agent.agents.workers import review
-    from aistock_agent.common import scheduler
 
     api = MagicMock()
     api.get_analysis_report = AsyncMock(return_value=None)
@@ -1289,7 +1275,6 @@ async def test_dispatch_rhythm_master_explicit_target_date_writes_state() -> Non
     from datetime import date
 
     import aistock_agent.agents.workers.rhythm_master as rhythm_master_module
-    from aistock_agent.common import scheduler
 
     mock_run = AsyncMock(return_value={"analysis_reports": {"rhythm_master": {}}})
     captured = {}
@@ -1317,7 +1302,6 @@ async def test_dispatch_rhythm_master_without_target_date_keeps_default() -> Non
     from datetime import date as _date
 
     import aistock_agent.agents.workers.rhythm_master as rhythm_master_module
-    from aistock_agent.common import scheduler
 
     captured = {}
 

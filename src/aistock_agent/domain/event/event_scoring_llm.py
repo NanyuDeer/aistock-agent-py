@@ -16,8 +16,8 @@ from pydantic import BaseModel
 
 from aistock_agent.config import settings
 from aistock_agent.domain.event import event_store
-from aistock_agent.model.llm import get_deep_think, get_quick_think, with_chat_structured_output
 from aistock_agent.memory.cache.redis_pool import RedisPool
+from aistock_agent.model.llm import get_deep_think, get_quick_think, with_chat_structured_output
 
 logger = structlog.get_logger()
 

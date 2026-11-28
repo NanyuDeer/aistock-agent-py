@@ -17,8 +17,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from aistock_agent.schemas.market_trace import SourceRecord
 from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
+from aistock_agent.schemas.market_trace import SourceRecord
 
 CAPTURED_AT = datetime(2026, 11, 20, 7, 30, tzinfo=UTC)
 

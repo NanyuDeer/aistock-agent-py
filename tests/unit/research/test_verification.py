@@ -19,9 +19,6 @@ import importlib
 
 import pytest
 
-from aistock_agent.research.contracts.deliberation import BeliefUpdate
-from aistock_agent.research.contracts.evidence import EvidenceItem
-from aistock_agent.research.contracts.judgment import V4Judgment
 from aistock_agent.iterate import candidates
 from aistock_agent.iterate.candidates import (
     CandidateTransitionError,
@@ -31,6 +28,9 @@ from aistock_agent.iterate.candidates import (
     record_replay,
     reject_candidate,
 )
+from aistock_agent.research.contracts.deliberation import BeliefUpdate
+from aistock_agent.research.contracts.evidence import EvidenceItem
+from aistock_agent.research.contracts.judgment import V4Judgment
 from aistock_agent.verification.error_tags import classify_error
 from aistock_agent.verification.verifier import (
     ObservedOutcome,

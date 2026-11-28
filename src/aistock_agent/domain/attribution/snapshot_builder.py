@@ -30,8 +30,8 @@ from typing import cast
 import structlog
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from aistock_agent.tools.data import sector_aliases_store
 from aistock_agent.model.llm import get_deep_think
+from aistock_agent.tools.data import sector_aliases_store
 from aistock_agent.utils.date import shanghai_today
 
 logger = structlog.get_logger()

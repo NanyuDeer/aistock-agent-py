@@ -22,8 +22,8 @@ import pytest
 from fastapi import WebSocketDisconnect
 
 from aistock_agent.api import ws as ws_module
-from aistock_agent.api.ws import ConfirmWaitResult, ws_chat
 from aistock_agent.api.chat_task_manager import ChatRunState
+from aistock_agent.api.ws import ConfirmWaitResult, ws_chat
 
 CONFIRM = {
     "question": "我想了解一下贵州茅台和五粮液",

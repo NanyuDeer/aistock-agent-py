@@ -12,13 +12,13 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.tools.data.data_client import node_api
-from aistock_agent.domain.event.event_store import load_event_scrape
 from aistock_agent.domain.attribution.market_trace_snapshot import (
     _normalize_event_store_facts,
     build_market_trace_snapshot,
     build_quick_snapshot,
 )
+from aistock_agent.domain.event.event_store import load_event_scrape
+from aistock_agent.tools.data.data_client import node_api
 
 # 复用既有快照测试的 Node 响应 fixture（tests 是包，可跨模块导入）
 from tests.unit.test_market_trace_snapshot import (

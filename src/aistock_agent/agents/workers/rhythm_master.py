@@ -21,24 +21,8 @@ from typing import Any, cast, get_args
 
 from pydantic import ValidationError
 
-from aistock_agent.config import settings
-from aistock_agent.schemas.rhythm_master import (
-    CandidateOutlook,
-    DeltaReview,
-    LedgerItem,
-    MasterRhythmCard,
-    PositionBand,
-    PositionLedger,
-    RhythmEvidence,
-    Stage,
-    StageSource,
-)
 from aistock_agent.common import intraday_snapshot_archive as intraday_archive
-from aistock_agent.domain.rhythm import rhythm_delta as delta_svc
-from aistock_agent.domain.rhythm import rhythm_delta_narrative as delta_narrative
-from aistock_agent.domain.rhythm import rhythm_engine as engine
-from aistock_agent.domain.rhythm import rhythm_rebuilt_evidence as ev
-from aistock_agent.tools.data.data_client import node_api
+from aistock_agent.config import settings
 from aistock_agent.domain.event.event_calendar import (
     EventWindow,
     split_analysis_window,
@@ -56,6 +40,11 @@ from aistock_agent.domain.market.mainline_engine import (
     nav_from_pct,
     rank_candidates,
 )
+from aistock_agent.domain.market.trend_reversal import detect_trend_reversal
+from aistock_agent.domain.rhythm import rhythm_delta as delta_svc
+from aistock_agent.domain.rhythm import rhythm_delta_narrative as delta_narrative
+from aistock_agent.domain.rhythm import rhythm_engine as engine
+from aistock_agent.domain.rhythm import rhythm_rebuilt_evidence as ev
 from aistock_agent.domain.rhythm.rhythm_intraday import (
     IntradayFactors,
     apply_intraday_rules,
@@ -68,8 +57,19 @@ from aistock_agent.domain.rhythm.rhythm_position_ledger import (
 )
 from aistock_agent.domain.rhythm.rhythm_rebuilt_synthesis import run_synthesis
 from aistock_agent.domain.rhythm.rhythm_rebuilt_validate import validate_synthesis
-from aistock_agent.domain.market.trend_reversal import detect_trend_reversal
 from aistock_agent.memory.state.schema import AgentState
+from aistock_agent.schemas.rhythm_master import (
+    CandidateOutlook,
+    DeltaReview,
+    LedgerItem,
+    MasterRhythmCard,
+    PositionBand,
+    PositionLedger,
+    RhythmEvidence,
+    Stage,
+    StageSource,
+)
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.utils.date import (
     CALENDAR_MAX_YEAR,
     add_trading_days,

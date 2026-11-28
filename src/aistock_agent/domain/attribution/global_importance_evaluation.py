@@ -27,10 +27,10 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
 from aistock_agent.config import settings
+from aistock_agent.memory.cache.redis_pool import RedisPool
+from aistock_agent.model.llm import get_deep_think, get_quick_think, with_chat_structured_output
 from aistock_agent.prompts.workers.global_importance import GLOBAL_IMPORTANCE_PROMPT
 from aistock_agent.tools.data.data_client import node_api
-from aistock_agent.model.llm import get_deep_think, get_quick_think, with_chat_structured_output
-from aistock_agent.memory.cache.redis_pool import RedisPool
 from aistock_agent.utils.date import shanghai_today
 from aistock_agent.utils.output_parser import _parse_json
 

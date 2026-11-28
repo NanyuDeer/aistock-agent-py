@@ -15,8 +15,6 @@ import json
 
 import structlog
 
-from aistock_agent.prompts.workers.midday import MIDDAY_PROMPT
-from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.domain.briefing.midday_persister import (
     _is_degraded_report,
     persist_midday_report,
@@ -26,6 +24,8 @@ from aistock_agent.domain.briefing.midday_sectors import (
     select_risks,
 )
 from aistock_agent.memory.state.schema import AgentState
+from aistock_agent.prompts.workers.midday import MIDDAY_PROMPT
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.utils.date import is_trading_day, shanghai_today
 from aistock_agent.utils.message import extract_final_ai_response
 from aistock_agent.utils.output_parser import parse_event_output

@@ -25,6 +25,18 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 from aistock_agent.config import settings
+from aistock_agent.domain.prediction.prediction_targets import (
+    resolve_index_or_stock_code,
+    resolve_sector_target,
+)
+from aistock_agent.domain.sector.sector_target import sector_target_from_resolved
+from aistock_agent.domain.target_profile import make_target
+from aistock_agent.memory.cache.cache import get_cached_review
+from aistock_agent.model.llm import (
+    get_deep_think,
+    get_quick_think,
+    with_chat_structured_output,
+)
 from aistock_agent.prompts.workers.prediction import (
     PREDICTION_CHAT_PROMPT,
     PREDICTION_FORESIGHT_PROMPT,
@@ -39,19 +51,7 @@ from aistock_agent.schemas.market_trace import (
 )
 from aistock_agent.schemas.prediction import OmittedHorizon, PredictionHorizon, PredictionResult
 from aistock_agent.schemas.target import Target
-from aistock_agent.memory.cache.cache import get_cached_review
 from aistock_agent.tools.data.data_client import node_api
-from aistock_agent.model.llm import (
-    get_deep_think,
-    get_quick_think,
-    with_chat_structured_output,
-)
-from aistock_agent.domain.prediction.prediction_targets import (
-    resolve_index_or_stock_code,
-    resolve_sector_target,
-)
-from aistock_agent.domain.sector.sector_target import sector_target_from_resolved
-from aistock_agent.domain.target_profile import make_target
 from aistock_agent.utils.date import add_trading_days
 
 logger = structlog.get_logger()

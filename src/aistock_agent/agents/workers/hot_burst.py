@@ -7,10 +7,10 @@ import structlog
 from langchain_core.messages import SystemMessage
 from langgraph.prebuilt import create_react_agent
 
+from aistock_agent.memory.state.schema import AgentState
+from aistock_agent.model.llm import get_deep_think
 from aistock_agent.prompts.workers.hot_burst import HOT_BURST_ANALYST_PROMPT
 from aistock_agent.tools.data.data_client import node_api
-from aistock_agent.model.llm import get_deep_think
-from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.tools.hot_burst_tools import get_hot_burst_report_history
 from aistock_agent.utils.date import shanghai_today
 from aistock_agent.utils.message import extract_final_ai_response

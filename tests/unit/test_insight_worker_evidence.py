@@ -14,14 +14,14 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.schemas.insight import DriverOutput, InsightAttributionOutput
+from aistock_agent.consumers.insight_worker import InsightWorker
 from aistock_agent.domain.insight.insight_client import InsightNodeClient
 from aistock_agent.domain.insight.insight_validator import (
     _apply_cap,
     confidence_cap_for_evidence,
     validate_attribution_from_evidence,
 )
-from aistock_agent.consumers.insight_worker import InsightWorker
+from aistock_agent.schemas.insight import DriverOutput, InsightAttributionOutput
 
 
 def _driver(res: dict[str, object], key: str) -> dict[str, object]:

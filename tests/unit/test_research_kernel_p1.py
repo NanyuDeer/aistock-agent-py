@@ -2,8 +2,6 @@
 
 import json
 
-from aistock_agent.research.methods.method_selector import load_method_card, select_method
-from aistock_agent.research.problem_definer import define_problem
 from aistock_agent.projection.dual_layer import (
     build_dual_layer_report,
     ensure_dual_layer,
@@ -11,6 +9,8 @@ from aistock_agent.projection.dual_layer import (
     report_details,
     validate_podcast_brief,
 )
+from aistock_agent.research.methods.method_selector import load_method_card, select_method
+from aistock_agent.research.problem_definer import define_problem
 from aistock_agent.utils.date import resolve_report_date
 
 

@@ -17,10 +17,10 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.domain.event.event_scraper import run_event_scrape
-from aistock_agent.utils.date import shanghai_today
 from aistock_agent.domain import jobs
+from aistock_agent.domain.event.event_scraper import run_event_scrape
 from aistock_agent.domain.jobs import register_all_jobs
+from aistock_agent.utils.date import shanghai_today
 
 
 @pytest.fixture(autouse=True)
@@ -51,7 +51,6 @@ async def test_run_event_scrape_full_daily_called_from_scheduler():
 @pytest.mark.asyncio
 async def test_event_scrape_job_skips_non_trading_day():
     """非交易日跳过抓取，不调用 run_event_scrape。"""
-    from aistock_agent.common import scheduler
 
     with (
         patch("aistock_agent.domain.jobs.is_trading_day", return_value=False),
@@ -73,7 +72,6 @@ async def test_event_scrape_job_calls_run_event_scrape_on_trading_day():
     event_scrape_job_done 恰好一次、失败日志 event_scrape_job_failed 未出现，
     可从日志侧立刻报警。
     """
-    from aistock_agent.common import scheduler
 
     with (
         patch("aistock_agent.domain.jobs.is_trading_day", return_value=True),
@@ -101,7 +99,6 @@ async def test_event_scrape_job_calls_run_event_scrape_on_trading_day():
 @pytest.mark.asyncio
 async def test_event_scrape_job_passes_intraday_mode():
     """盘中档透传 scrape_mode=intraday（同步断言成功日志，防失败被吞）。"""
-    from aistock_agent.common import scheduler
 
     with (
         patch("aistock_agent.domain.jobs.is_trading_day", return_value=True),
@@ -127,7 +124,6 @@ async def test_event_scrape_job_passes_intraday_mode():
 @pytest.mark.asyncio
 async def test_event_scrape_job_swallows_run_exception():
     """run_event_scrape 抛异常时 job 不向上抛（记录 event_scrape_job_failed 失败日志）。"""
-    from aistock_agent.common import scheduler
 
     with (
         patch("aistock_agent.domain.jobs.is_trading_day", return_value=True),
@@ -173,7 +169,6 @@ async def test_start_scheduler_registers_event_scrape_jobs():
 @pytest.mark.asyncio
 async def test_non_trading_event_scrape_job_skips_trading_day():
     """交易日反向守卫：交易日直接 return，不调用 run_event_scrape。"""
-    from aistock_agent.common import scheduler
 
     with (
         patch("aistock_agent.domain.jobs.is_trading_day", return_value=True),
@@ -189,7 +184,6 @@ async def test_non_trading_event_scrape_job_skips_trading_day():
 @pytest.mark.asyncio
 async def test_non_trading_event_scrape_job_runs_on_non_trading_day():
     """非交易日执行 run_event_scrape(intraday, allow_latest_fallback=False)。"""
-    from aistock_agent.common import scheduler
 
     with (
         patch("aistock_agent.domain.jobs.is_trading_day", return_value=False),
@@ -219,7 +213,6 @@ async def test_non_trading_event_scrape_job_runs_on_non_trading_day():
 @pytest.mark.asyncio
 async def test_non_trading_event_scrape_job_swallows_exception():
     """run_event_scrape 抛异常时 job 不向上抛（记录 non_trading_event_scrape_job_failed）。"""
-    from aistock_agent.common import scheduler
 
     with (
         patch("aistock_agent.domain.jobs.is_trading_day", return_value=False),

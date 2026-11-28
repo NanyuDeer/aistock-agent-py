@@ -15,7 +15,6 @@ from aistock_agent.research.verification.error_retrieval import (
 )
 from aistock_agent.research.verification.error_tags import classify_error_axes
 
-
 # ────────────────────────── 方向轴：确定性信号兜底 ──────────────────────────
 
 

@@ -20,6 +20,13 @@ class V4Contract(BaseModel):
 
 
 # ---- 子模块 re-export（必须在 V4Contract 定义之后）----
+from .briefing import (  # noqa: E402
+    BriefingEnvelope,
+    EveningBody,
+    MiddayBody,
+    MorningBody,
+    Scenario,
+)
 from .deliberation import (  # noqa: E402
     AgendaItem,
     BeliefUpdate,
@@ -34,13 +41,6 @@ from .deliberation import (  # noqa: E402
     ProgressLedger,
     Rebuttal,
     RevisionProposal,
-)
-from .briefing import (  # noqa: E402
-    BriefingEnvelope,
-    EveningBody,
-    MiddayBody,
-    MorningBody,
-    Scenario,
 )
 from .events import (  # noqa: E402
     CanonicalEventRecord,

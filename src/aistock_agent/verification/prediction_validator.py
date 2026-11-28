@@ -38,20 +38,6 @@ import structlog
 from pydantic import BaseModel, ConfigDict
 
 from aistock_agent.config import settings
-from aistock_agent.memory.cache.cache import set_cached_validation_profile
-from aistock_agent.verification.condition_met_judge import (
-    CONDITION_CLASS_EVENT,
-    infer_condition_class,
-    judge_condition_met_state,
-)
-from aistock_agent.tools.data.data_client import node_api
-from aistock_agent.tools.data.k_band_table import K_BAND_META, k_for
-from aistock_agent.verification.prediction_stats import (
-    baseline_neutral_summary,
-    bucket_summary,
-    build_validation_profile,
-    hit_rate_summary,
-)
 from aistock_agent.domain.prediction.prediction_targets import (
     INDEX_TARGETS,
     classify_target,
@@ -60,7 +46,21 @@ from aistock_agent.domain.prediction.prediction_targets import (
 from aistock_agent.domain.prediction.prediction_targets import (
     resolve_index_or_stock_code as _resolve_index_or_stock,
 )
+from aistock_agent.memory.cache.cache import set_cached_validation_profile
+from aistock_agent.tools.data.data_client import node_api
+from aistock_agent.tools.data.k_band_table import K_BAND_META, k_for
 from aistock_agent.utils.date import shanghai_today
+from aistock_agent.verification.condition_met_judge import (
+    CONDITION_CLASS_EVENT,
+    infer_condition_class,
+    judge_condition_met_state,
+)
+from aistock_agent.verification.prediction_stats import (
+    baseline_neutral_summary,
+    bucket_summary,
+    build_validation_profile,
+    hit_rate_summary,
+)
 
 logger = structlog.get_logger()
 

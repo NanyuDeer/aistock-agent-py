@@ -26,10 +26,10 @@ from apscheduler.triggers.cron import CronTrigger  # type: ignore[import-untyped
 # 具体子模块仍在 _run_agent 里按需 import，保持既有的延迟加载约定。
 import aistock_agent.agents.workers as _workers_pkg
 from aistock_agent.config import settings
-from aistock_agent.projection.briefing import build_and_persist_brief
-from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.domain.attribution.impact_sectors_precompute import run_impact_sectors_precompute
 from aistock_agent.memory.state.schema import AgentState
+from aistock_agent.projection.briefing import build_and_persist_brief
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.utils.brief_contract import (
     build_iterate_brief_summary,
     build_market_snapshot_brief_summary,
@@ -821,7 +821,7 @@ async def _publish_review_full_event() -> None:
         logger.error("scheduler_review_full_publish_failed", error=str(exc), exc_info=True)
 
 
-async def _get_event_bus() -> "EventBus | None":
+async def _get_event_bus() -> EventBus | None:
     """获取全局 EventBus 实例（由 main.py lifespan 初始化）。"""
     from aistock_agent.domain.event.event_bus import EventBus
     from aistock_agent.memory.cache.redis_pool import RedisPool

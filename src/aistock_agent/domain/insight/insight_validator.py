@@ -19,8 +19,8 @@
 import re
 
 from aistock_agent.config import settings
-from aistock_agent.schemas.insight import DriverOutput, InsightAttributionOutput
 from aistock_agent.domain.insight.insight_candidate import CandidateFactor
+from aistock_agent.schemas.insight import DriverOutput, InsightAttributionOutput
 
 # 证据分层基础分（PRD 第 9 节排序规则 1-7）：L1 正文直接证据 > L2 量化 > L3 标题
 _SOURCE_BASE_SCORE: dict[str, float] = {"body": 10.0, "quant": 6.0, "title": 3.0}

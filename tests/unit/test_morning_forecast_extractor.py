@@ -3,11 +3,11 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.schemas.market_trace import MorningForecast
 from aistock_agent.domain.briefing.morning_forecast_extractor import (
     _enrich_morning_summary_with_profile,
     extract_morning_forecast,
 )
+from aistock_agent.schemas.market_trace import MorningForecast
 
 
 @pytest.fixture(autouse=True)
