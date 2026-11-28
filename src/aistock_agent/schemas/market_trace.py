@@ -253,3 +253,10 @@ class ReviewArtifact(BaseModel):
     sectors: list[str]
     # 影响持续性预判（增量字段，默认 None 兼容旧缓存；大盘溯源内联生成）
     prediction: PredictionResult | None = None
+    # 本次 run 的检索证据登记表（A2 按需搜索）：source_id → SourceRecord。
+    # 与 snapshot.sources 分开存，冻结快照不被改写；回放/审计按这份登记表
+    # 还原「trace 里引用的 SEARCH_* 到底是什么」。旧缓存缺省 None 兼容。
+    search_sources: dict[str, SourceRecord] | None = None
+    # A1 局部回改留痕：每项含 event（RevisionEvent）+ decision（改口前后/振荡/影响）。
+    # 加性可选字段，旧缓存缺省 None 兼容；回放时据此还原「何时因何证据改口」。
+    local_revisions: list[dict[str, object]] | None = None

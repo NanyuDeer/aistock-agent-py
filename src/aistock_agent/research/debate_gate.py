@@ -13,12 +13,17 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 
 import structlog
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from aistock_agent.research import parse_llm_json
-from aistock_agent.schemas.market_trace import MarketTraceResult, MarketTraceSnapshot
+from aistock_agent.schemas.market_trace import (
+    MarketTraceResult,
+    MarketTraceSnapshot,
+    SourceRecord,
+)
 
 logger = structlog.get_logger()
 
@@ -58,10 +63,18 @@ async def debate_gate(
     trace: MarketTraceResult,
     snapshot: MarketTraceSnapshot,
     llm: object,
+    *,
+    extra_sources: Mapping[str, SourceRecord] | None = None,
 ) -> MarketTraceResult:
     """对主假设主动找反证，返回增强后的 trace。
 
     不强行解释：无主假设或 status 非 confirmed/hypothesis 时直接返回原 trace。
+
+    Args:
+        extra_sources: 检索证据登记表（A2）。反证 id 的合法集合 =
+            ``snapshot.sources ∪ extra_sources``——检索到的证据与快照证据
+            同属一个证据命名空间（主流做法：单一证据仓，按 provenance 过滤，
+            而不是按来源类型各开一套），否则「分析中搜到的反证」永远进不了账。
     """
     if trace.attribution_status not in {"confirmed", "hypothesis"}:
         return trace
@@ -72,12 +85,21 @@ async def debate_gate(
     if main_candidate is None:
         return trace
 
+    all_sources: Mapping[str, SourceRecord] = {
+        **snapshot.sources,
+        **(extra_sources or {}),
+    }
     context = {
         "main_hypothesis_id": main_id,
         "main_verdict": main_candidate.verdict,
         "sources": {
-            sid: {"title": src.title, "content": src.content[:500]}
-            for sid, src in snapshot.sources.items()
+            sid: {
+                "title": src.title,
+                "content": src.content[:500],
+                "published_at": src.occurred_at.isoformat() if src.occurred_at else None,
+                "origin": src.origin,
+            }
+            for sid, src in all_sources.items()
         },
     }
     try:
@@ -93,7 +115,7 @@ async def debate_gate(
         logger.warning("debate_gate_llm_failed", error=str(e))
         return trace
 
-    valid_ids = set(snapshot.sources)
+    valid_ids = set(all_sources)
     counter_ids = [
         sid
         for sid in parsed.get("counter_evidence_ids", [])

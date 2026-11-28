@@ -6,11 +6,23 @@
 """
 
 import json
-import os
 from collections.abc import Awaitable, Callable
 
 import structlog
 
+# 回放开关是运行时状态，实体在 common（横切）：本层与 tools/agents 都得判断它，
+# 放在 iterate 会让各层反向依赖层6。此处 re-export 保持既有调用与 patch 目标不变。
+# 冗余别名（X as X）是显式 re-export 的写法：否则 lint 会把它当成未使用导入删掉
+# （tests/unit/test_iterate_replay.py 仍从本模块导入 is_replay_mode）。
+from aistock_agent.common.replay_mode import (
+    get_replay_agent_id as get_replay_agent_id,
+)
+from aistock_agent.common.replay_mode import (
+    get_replay_case_id,
+)
+from aistock_agent.common.replay_mode import (
+    is_replay_mode as is_replay_mode,
+)
 from aistock_agent.iterate.adapters import IterableAgentAdapter
 from aistock_agent.iterate.case_builder import load_case
 
@@ -250,15 +262,6 @@ _CACHE_READ_ISOLATION_TARGETS: tuple[str, ...] = (
 )
 
 _PATCHED_PATHS: set[str] = set()
-
-
-# 回放开关是运行时状态，实体在 common（横切）：本层与 tools/agents 都得判断它，
-# 放在 iterate 会让各层反向依赖层6。此处 re-export 保持既有调用与 patch 目标不变。
-from aistock_agent.common.replay_mode import (  # noqa: E402
-    get_replay_agent_id,
-    get_replay_case_id,
-    is_replay_mode,
-)
 
 
 def load_replay_snapshot() -> dict[str, object] | None:

@@ -9,11 +9,13 @@ search_query，按 tavily→doubao→anysearch 顺序失败切换；返回 dict 
 """
 
 import logging
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 
 from tavily import TavilyClient  # type: ignore[import-untyped]
 
-from aistock_agent.config import settings
 from aistock_agent.common.key_pool import KeyPool
+from aistock_agent.config import settings
 from aistock_agent.tools.data.search_providers import AnySearchProvider, DoubaoProvider
 from aistock_agent.tools.data.search_service import (
     ProviderName,
@@ -24,6 +26,28 @@ from aistock_agent.tools.data.search_service import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_published_date(value: object) -> datetime | None:
+    """解析 Tavily 的 ``published_date``（ISO 8601 或 RFC 2822），失败返回 None。
+
+    Tavily 文档：加 ``include_published_date``（topic=news 自动开启）后每条结果带
+    ``published_date``，是其对「何时发布/最后更新」的最佳估计；抽不到时为 null。
+    这里把 null / 不可解析一律归为 None —— 上层按严格 PIT 处理（无时间不入账）。
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        try:
+            parsed = parsedate_to_datetime(text)
+        except (TypeError, ValueError):
+            return None
+    # 纯日期（无时区）按 UTC 解释：Tavily 对「只知道到天」的结果就是 00:00 UTC
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
 
 # 模块级 KeyPool 单例缓存：按 (provider_name, key_tuple) 复用同一实例，
 # 使冷却/失败计数/circuit_open 健康状态跨请求保持（评审 Finding #1）。
@@ -38,13 +62,37 @@ class TavilyClientProvider:
     """
 
     name: ProviderName = "tavily"
+    # Tavily 的 published_date 已在真实 API 文档核对（topic=news 自动带，抽不到为 null）
+    supports_publish_time = True
 
     def search(
-        self, query: str, *, topic: str, max_results: int, api_key: str
+        self,
+        query: str,
+        *,
+        topic: str,
+        max_results: int,
+        api_key: str,
+        end_date: str | None = None,
+        filter_by_published_date: bool = False,
     ) -> SearchResult:
+        # as-of 时间窗口（A2 严格 PIT）：只在调用方明确要求时才发这些参数，
+        # 保证其它 worker 的既有请求逐字不变（零回归）。
+        # - include_published_date：让每条结果带 published_date（topic=news 默认已开，
+        #   显式打开是为了 general topic 也不丢）；
+        # - end_date：服务端按发布日期截断（YYYY-MM-DD），挡住 as_of 之后才出现的稿子；
+        # - filter_by_published_date：连「无发布时间」的结果也一起丢（服务端保证）。
+        #   注意：``days`` 是「从**今天**往前 N 天」（SDK 默认 3 且只对 news 生效），
+        #   补跑历史日期时它是错的，必须靠 end_date 校正 as_of 上界。
+        time_window: dict[str, object] = {}
+        if end_date is not None or filter_by_published_date:
+            time_window["include_published_date"] = True
+            if end_date is not None:
+                time_window["end_date"] = end_date
+            if filter_by_published_date:
+                time_window["filter_by_published_date"] = True
         try:
             raw = TavilyClient(api_key=api_key).search(
-                query=query, topic=topic, max_results=max_results
+                query=query, topic=topic, max_results=max_results, **time_window
             )
         except Exception as exc:  # noqa: BLE001
             status = getattr(exc, "status_code", None)
@@ -60,6 +108,7 @@ class TavilyClientProvider:
                         title=str(item.get("title", "无标题")),
                         content=str(item.get("content", "")),
                         url=item.get("url") or None,
+                        published_at=_parse_published_date(item.get("published_date")),
                     )
                 )
         return SearchResult(
@@ -73,16 +122,26 @@ class TavilyService:
     """Tavily 搜索服务封装"""
 
     @staticmethod
-    def search(query: str, *, topic: str = "news", max_results: int = 5) -> dict[str, object]:
+    def search(
+        query: str,
+        *,
+        topic: str = "news",
+        max_results: int = 5,
+        end_date: str | None = None,
+        filter_by_published_date: bool = False,
+    ) -> dict[str, object]:
         """统一搜索入口，含多供应商 failover（辩论 2026-08-18）。
 
         返回 dict 追加加性键 ``provider``（真实命中源）与成功时 ``outcome``；
-        只读 title/content/url 的消费端零破坏。全部失败抛异常→上层降级。
+        每条结果追加 ``published_at``（ISO 字符串或 None），只读 title/content/url
+        的消费端零破坏。全部失败抛异常→上层降级。
 
         Args:
             query: 搜索关键词
             topic: 搜索类型（news / general）
             max_results: 最大结果数
+            end_date: as-of 上界（YYYY-MM-DD，按发布日期截断；A2 时间边界）
+            filter_by_published_date: 是否连「无发布时间」的结果一起丢弃（严格 PIT）
 
         Returns:
             dict，含 ``results`` 及加性 ``provider``/``outcome`` 键
@@ -101,6 +160,8 @@ class TavilyService:
             budget_seconds=settings.search_budget_seconds,
             topic=topic,
             max_results=max_results,
+            end_date=end_date,
+            filter_by_published_date=filter_by_published_date,
         )
         if result.outcome == "error":
             raise RuntimeError(
@@ -117,7 +178,13 @@ class TavilyService:
                 break
         out: dict[str, object] = {
             "results": [
-                {"title": h.title, "content": h.content, "url": h.url or ""}
+                {
+                    "title": h.title,
+                    "content": h.content,
+                    "url": h.url or "",
+                    # 加性键：不支持发布时间的 provider（doubao/anysearch）恒为 None
+                    "published_at": h.published_at.isoformat() if h.published_at else None,
+                }
                 for h in result.hits
             ],
             "provider": result.provider,

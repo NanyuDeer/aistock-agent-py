@@ -140,7 +140,7 @@ async def test_origin_violation_retries_once_with_feedback(monkeypatch):
 
     monkeypatch.setattr(
         "aistock_agent.agents.workers.review.validate_trace_against_snapshot",
-        lambda trace, snapshot: _validate_origin_consumption(trace, snapshot),
+        lambda trace, snapshot, **kwargs: _validate_origin_consumption(trace, snapshot),  # noqa: ARG005
     )
     result = await _generate_validated_trace(
         _FakeLLM(), [SystemMessage(content="s")], _snapshot()
@@ -164,7 +164,7 @@ async def test_other_validation_failure_retries_then_raises(monkeypatch):
                 "Msg", (), {"content": _trace("global_risk_liquidity", ["EV_1"]).model_dump_json()}
             )()
 
-    def _raise_other(trace, snapshot):  # noqa: ANN001
+    def _raise_other(trace, snapshot, **kwargs):  # noqa: ANN001, ARG001
         raise ValueError("other semantic error")
 
     monkeypatch.setattr(

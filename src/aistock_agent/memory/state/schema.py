@@ -63,5 +63,13 @@ class AgentState(TypedDict):
     fact_layer: NotRequired[dict[str, object] | None]
     hypothesis_layer: NotRequired[dict[str, object] | None]
     judgment_layer: NotRequired[dict[str, object] | None]
+    # 证据账本（A2 按需搜索）：本次 run 内 append-only 的检索记录，每条含
+    # query / 结果摘要 / 来源 / 发布时间 / 检索时刻（north-star §3.1）。
+    # 只在 review 的按需搜索链路（feature flag review_on_demand_search）下写入；
+    # 跨 run 持久化属记忆层（六类记忆 FACT），不在本轮范围。
+    evidence_ledger: NotRequired[list[dict[str, object]] | None]
+    # 局部回改留痕（A1）：反证触发改口时写入，每项含 RevisionEvent + RevisionDecision
+    # （改口前后 / 触发证据 / 振荡标记 / 受影响下游）。只在 review_local_revision 开启时写。
+    revision_events: NotRequired[list[dict[str, object]] | None]
     # 最终响应
     final_response: str | None

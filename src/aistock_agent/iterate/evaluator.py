@@ -25,13 +25,20 @@ from typing import cast
 import structlog
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from aistock_agent.model import llm as llm_service
 from aistock_agent.research.verification.error_tags import classify_attribution_errors
+
+# 显式转引（X as X）：run_case / variant_engine 仍从本模块导入这两个函数，
+# 加冗余别名让 lint 识别为「有意 re-export」而不是未使用导入。
 from aistock_agent.research.verification.verification_score import (
     VerificationScore,
-    evaluate_verification,
-    verification_gt_from_case,
 )
-from aistock_agent.model import llm as llm_service
+from aistock_agent.research.verification.verification_score import (
+    evaluate_verification as evaluate_verification,
+)
+from aistock_agent.research.verification.verification_score import (
+    verification_gt_from_case as verification_gt_from_case,
+)
 
 logger = structlog.get_logger()
 
@@ -81,34 +88,6 @@ class ScoreDetail:
     # P2 错误标签（direction_wrong/cause_wrong/overconfidence），供 variant_engine
     # 据此生成更有针对性的变体；加性字段，删除即回滚。旧构造位置未传时为空元组。
     error_tags: tuple[str, ...] = field(default_factory=tuple)
-
-
-@dataclass
-class VerificationScore:
-    """预判验证评分（Spec C §4.2，与归因评分器并列不混用）。
-
-    - 基础分 hit_rate：到期命中率（确定性，来自验证 entry）
-    - direction_score：方向维度（预测 direction 与到期实际方向一致性）
-    - condition_met_rate：条件成立命中率（存在 False entry 时；仅 true 无参照 → None）
-    - miss_insights：失效模式归类（strong_reversal/plain_miss）
-    - total/score：按 present 维度权重重归一化后的综合分
-    - available_weight：剔除无对比对象维度后的可用权重和（对齐 ScoreDetail）
-    """
-
-    hit_rate: float
-    direction_score: float
-    condition_met_rate: float | None
-    miss_insights: list[dict[str, object]]
-    total: float
-    n: int
-    score: float = 0.0  # 降级/空样本时为 0；有判档时等于 total
-    gap_analysis: str = field(default="")
-    available_weight: float = 1.0
-
-    def __post_init__(self) -> None:
-        # 兼容测试/调用方读取 score：有可用权重时 score 即综合分，否则 0
-        if self.available_weight > 0:
-            self.score = self.total
 
 
 async def extract_agent_attribution(text: str) -> dict[str, object]:

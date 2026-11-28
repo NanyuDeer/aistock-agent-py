@@ -13,7 +13,17 @@ _PERIPHERAL_SOURCES: frozenset[str] = frozenset({"global_markets"})
 # 混合源：同一来源同时发布境内/海外快讯，整源白名单会误伤境内事实。
 # 2026-11-04 生产事故：jin10 的「沪深两市成交额」「科创半导体ETF」被标
 # peripheral，复盘校验拒绝引用，3 次重试后整份报告降级且不落库。
-_MIXED_SOURCES: frozenset[str] = frozenset({"jin10"})
+_MIXED_SOURCES: frozenset[str] = frozenset(
+    {
+        "jin10",
+        # 检索通道（A2 按需搜索）：搜索引擎/快讯工具**天然混合**境内与海外内容，
+        # 整源白名单必然误判——按内容（境内强标记 > 海外宏观强词）重算才对。
+        # 这些名字只出现在「检索证据登记表」的 provider 上，不会与事件库源冲突。
+        "tavily_finance_search",
+        "search_cls_news",
+        "get_cls_news",
+    }
+)
 
 # 混合源的境内强标记（高精度）：只收 A 股/境内政策的明确特征，避免把
 # 「美国财政部」「日本央行」这类海外新闻误判为境内；未命中时回退 unknown，

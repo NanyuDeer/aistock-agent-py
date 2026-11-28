@@ -88,7 +88,6 @@ async def test_debate_gate_skips_insufficient():
 async def test_debate_gate_llm_failure_returns_original():
     snapshot = _make_valid_snapshot()
     trace = _make_valid_trace()
-    main_id = trace.primary_chain_id
     before = [c.counter_evidence_ids.copy() for c in trace.candidates]
 
     out = await debate_gate(trace, snapshot, _FailingLLM())

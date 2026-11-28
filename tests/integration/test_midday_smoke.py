@@ -1,5 +1,4 @@
 """盘中报 MVP 端到端冒烟：调度触发 → worker 组装 → midday 落库 closed loop。
-from aistock_agent.domain import jobs
 
 真实验证 ``_run_midday_task`` → ``midday.run`` → ``_is_degraded_report`` →
 ``persist_midday_report`` → ``node_api.post`` 完整调用链（mock LLM 层，
@@ -20,6 +19,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from aistock_agent.domain import jobs
+
 
 @pytest.mark.asyncio
 async def test_midday_closed_loop_real_scheduler() -> None:
@@ -29,7 +30,6 @@ async def test_midday_closed_loop_real_scheduler() -> None:
     payload 的 report_type="midday"、user_id=None，报告内容真实透传完整。
     """
     from aistock_agent.agents.workers import midday as midday_mod
-    from aistock_agent.common import scheduler as sched_mod
 
     mock_report: dict[str, object] = {
         "display_report": {

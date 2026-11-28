@@ -7,10 +7,11 @@
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Literal, Protocol
 
-from aistock_agent.observability.metrics import get_metrics_collector
 from aistock_agent.common.key_pool import KeyPool
+from aistock_agent.observability.metrics import get_metrics_collector
 
 ProviderName = Literal["tavily", "doubao", "anysearch"]
 _MIN_AVG_CHARS = 50
@@ -29,6 +30,10 @@ class _Hit:
     title: str
     content: str
     url: str | None = None
+    # 发布时间（provider 能给就给，给不了为 None）。A2 时间边界（北极星 §3.1）
+    # 靠它做「published_at > as_of 不得入账」的精确判定，不再从正文猜日期。
+    # 目前只有 Tavily 提供（topic=news 的 published_date）；doubao/anysearch 无此字段。
+    published_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -42,9 +47,26 @@ class SearchResult:
 class SearchProvider(Protocol):
     name: ProviderName
 
+    #: 是否能给出发布时间（PIT 能力）。带 as-of 窗口的检索只会路由到
+    #: ``supports_publish_time=True`` 的 provider——不具备能力的 provider 即使
+    #: 返回结果，也无法证明「as_of 前存在」，严格 PIT 下必然全被丢弃，
+    #: 那等于用一次调用换一份不可用证据（还会让 failover 假装成功）。
+    supports_publish_time: bool
+
     def search(
-        self, query: str, *, topic: str, max_results: int, api_key: str
+        self,
+        query: str,
+        *,
+        topic: str,
+        max_results: int,
+        api_key: str,
+        end_date: str | None = None,
+        filter_by_published_date: bool = False,
     ) -> SearchResult:
+        """检索。``end_date`` / ``filter_by_published_date`` 是 **as-of 时间窗口**
+        （A2 严格 PIT）：只有支持按发布时间过滤的 provider（Tavily）实现，
+        其余 provider 接受参数但不生效（其 hits 的 published_at 恒为 None）。
+        """
         ...
 
 
@@ -80,16 +102,23 @@ def search_query(
     budget_seconds: float = 10.0,
     topic: str = "news",
     max_results: int = 5,
+    end_date: str | None = None,
+    filter_by_published_date: bool = False,
 ) -> SearchResult:
     budget = Budget(time.monotonic() + budget_seconds)
     errors: list[tuple[str, str]] = []
     first_provider = providers[0].name if providers else "tavily"
     metrics = get_metrics_collector()
+    requires_pit = end_date is not None or filter_by_published_date
     for provider in providers:
         if budget.expired():
             errors.append((provider.name, "budget_exhausted"))
             metrics.record_search_budget_exhausted()
             break
+        if requires_pit and not getattr(provider, "supports_publish_time", False):
+            # 能力感知路由：不浪费一次调用去换「全部无法入账」的证据
+            errors.append((provider.name, "skipped_no_publish_time_capability"))
+            continue
         key_pool = keys.get(provider.name)
         if key_pool is None or not key_pool._keys:
             errors.append((provider.name, "no_keys_configured"))
@@ -97,8 +126,19 @@ def search_query(
         api_key = key_pool.select_key()
         try:
             metrics.record_search_attempt(provider.name)
+            # as-of 窗口只在明确要求时下推：既有的 provider 桩/实现不接这两个参数
+            # 也不会被改变；不支持窗口的 provider 其 hits 无 published_at，
+            # 严格 PIT 会拒绝入账（不会静默泄漏越界证据）。
+            window: dict[str, object] = {}
+            if end_date is not None or filter_by_published_date:
+                window["end_date"] = end_date
+                window["filter_by_published_date"] = filter_by_published_date
             result = provider.search(
-                query, topic=topic, max_results=max_results, api_key=api_key
+                query,
+                topic=topic,
+                max_results=max_results,
+                api_key=api_key,
+                **window,
             )
             if result.outcome == "error":
                 errors.append((provider.name, "provider_error"))

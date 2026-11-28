@@ -501,6 +501,23 @@ class Settings(BaseSettings):
     # debate_gate（主动找反证）+ judgment_writer（单写者裁决）。
     review_v4_enhancement: bool = False
 
+    # ===== A2：review 按需搜索（单次生成 → 研究循环 + 证据账本）=====
+    # 默认 False 走旧链路（单次 ainvoke 生成完整 MarketTraceResult，零回归）；
+    # 灰度切 True 后，review 先跑多轮 ReAct 研究循环（advisor 搜索工具，预算内
+    # 按需检索，结果 append-only 进 evidence_ledger），再由「汇总裁决」用研究小结
+    # + 账本产出完整 MarketTraceResult（schema 不变，复用同一套确定性校验）。
+    # 北极星 §1.1/§3.1：分析过程中发现缺口 → 搜索 → 继续分析或矫正思路。
+    review_on_demand_search: bool = False
+
+    # ===== A1：review 局部回改（反证 → 回改 → 裁决）=====
+    # 默认 False：流程与 A2 后完全一致（debate_gate → [协作] → judgment_writer）。
+    # 开启后，debate_gate 发现反证时先做「局部回改」：定位受影响的候选 → 只改它
+    # （陈述/状态/选链/置信）→ 重跑确定性校验 → 再交给单写者裁决；改口前后与触发
+    # 证据落 RevisionEvent 留痕（北极星 §1.2 想着想着回头改 / §3.2 局部回改）。
+    review_local_revision: bool = False
+    # run 级回改预算（单假设 ≤2 次由 research.controller.revision 管）
+    review_local_revision_max_per_run: int = 4
+
     # ===== 研究内核 P2：prediction 改造为「预见 agent」（长远眼光分析）=====
     # 默认 False 走旧链路（单次 LLM 推理、禁止工具、影响持续性推演）；灰度切 True 后，
     # run_predict 改为多轮 ReAct + 自由选工具（按需搜索历史溯源/政策/新闻/产业数据），

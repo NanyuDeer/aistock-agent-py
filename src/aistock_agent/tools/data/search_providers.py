@@ -24,10 +24,23 @@ class AnySearchProvider:
     """
 
     name: ProviderName = "anysearch"
+    # 未核实到发布时间字段 → 声明不具备 PIT 能力（带 as-of 窗口的检索会跳过它）。
+    # 若日后确认响应里有发布时刻，改这里 + 在 search() 里填 _Hit.published_at 即可。
+    supports_publish_time = False
 
     def search(
-        self, query: str, *, topic: str, max_results: int, api_key: str
+        self,
+        query: str,
+        *,
+        topic: str,
+        max_results: int,
+        api_key: str,
+        end_date: str | None = None,
+        filter_by_published_date: bool = False,
     ) -> SearchResult:
+        # 本 provider 不支持按发布时间过滤（无 published_date 字段）：
+        # 接受 as-of 参数但不生效，hits 的 published_at 恒为 None。
+        # 严格 PIT 下这类结果不会被入账（见 research/on_demand_search.py）。
         headers = {
             "Authorization": f"Bearer {api_key}" if api_key else "",
             "Content-Type": "application/json",
@@ -82,12 +95,24 @@ class DoubaoProvider:
     """
 
     name: ProviderName = "doubao"
+    # 未核实到发布时间字段 → 声明不具备 PIT 能力（带 as-of 窗口的检索会跳过它）
+    supports_publish_time = False
     _ENDPOINT = "https://open.feedcoopapi.com/search_api/global_search"
     _AUTH = "Bearer"
 
     def search(
-        self, query: str, *, topic: str, max_results: int, api_key: str
+        self,
+        query: str,
+        *,
+        topic: str,
+        max_results: int,
+        api_key: str,
+        end_date: str | None = None,
+        filter_by_published_date: bool = False,
     ) -> SearchResult:
+        # 本 provider 不支持按发布时间过滤（无 published_date 字段）：
+        # 接受 as-of 参数但不生效，hits 的 published_at 恒为 None。
+        # 严格 PIT 下这类结果不会被入账（见 research/on_demand_search.py）。
         headers = {"Authorization": f"{self._AUTH} {api_key}", "Content-Type": "application/json"}
         payload = {"Query": query, "DocCount": max(max_results, 1), "MaxSnippetLength": 500}
         with httpx.Client(timeout=8.0) as client:

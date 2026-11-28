@@ -20,9 +20,12 @@ REVIEW_PROMPT = """你是 A 股收盘溯源分析师。基于已冻结的事实�
 - missing_fields：快照中缺失的字段列表
 
 【origin 消费规则】
-- origin="peripheral"（外围资讯）的 event_evidence 只能支撑 global_risk_liquidity、
+- origin="peripheral"（外围资讯）的 event_evidence **只能支撑** global_risk_liquidity、
   market_positioning_liquidity 与 industry_technology_supply（产业链与科技供给
-  天然跨境）；不得支撑 domestic_macro_policy（境内政策只能由境内证据支撑）。
+  天然跨境）；不得作为 supporting_evidence_ids / 链节点证据去支撑
+  domestic_macro_policy（境内政策只能由境内证据支撑）。
+- 但外围证据**可以作反证**（counter_evidence_ids）：反证是削弱结论而非主张境内事实，
+  外媒报道常是境内事件的主要反证来源。
 
 【输出格式】
 仅输出一个 JSON 对象，符合 MarketTraceResult schema：
@@ -258,4 +261,68 @@ unresolved_questions 中也只允许列出 sources 无法回答的问题，禁�
 snapshot.phenomenon_discovery。no_phenomenon 与 insufficient_data 由服务端短路，不调用模型。
 
 只输出 JSON，不要任何额外文字。
+"""
+
+# ============================================================================
+# A2 按需搜索：研究阶段提示词 + 汇总裁决输入模板
+# ============================================================================
+
+# 研究阶段的系统提示词：这一步**不产出 JSON**，只产出研究小结。
+# 为什么单独一段：REVIEW_PROMPT 要求「只输出 JSON」，若直接复用它跑 ReAct，
+# 模型会在第一轮就吐出半成品 JSON，搜索变成走形式；把「研究」与「裁决」分成
+# 两个阶段，搜索才有机会真正改变结论（北极星 §1.1「继续分析或矫正思路」）。
+REVIEW_RESEARCH_PROMPT = """你是 A 股收盘溯源分析师，现在处于【研究阶段】。
+
+【输入】
+已冻结的事实快照 JSON（字段含义同归因阶段）：a_share 收盘事实、sources 证据、
+phenomenon_discovery 已冻结的现象（primary 是唯一归因对象）、missing_fields。
+
+【任务】
+像资深分析师那样先立假设、再补证：
+1. 基于快照，形成 2-3 条可证伪的竞争假设（为什么今天会出现这个现象）。
+2. 逐条检查：快照里现有证据是否足以支持或反驳它们？缺口在哪？
+3. 一旦发现缺口（某个事件的具体起因、政策细节、板块异动原因、海外市场传导），
+   就用搜索工具查关键词，拿到答案后**继续分析或矫正思路**，不要硬套原假设。
+4. 检索是有预算的：最多 3 次，同一关键词不要重复搜；预算用完就以现有证据收尾。
+
+【检索约束】
+- 搜索结果只作为你的分析依据，**不是快照证据**：最终引用证据时只能引用快照
+  sources 里的 source_id，禁止把搜索到的 URL/标题当成 source_id。
+- 搜索结果晚于快照 captured_at 的部分已被系统剔除，你看不到也不得假设存在。
+- 不要搜快照里已经有的东西（收盘指数、成交额、涨跌停等事实已冻结）。
+
+【输出】
+只输出一段纯文本【研究小结】（600 字以内），不要 JSON、不要 Markdown 表格：
+- 初始假设（2-3 条）与各自的关键证据/缺口；
+- 检索了什么关键词、检索结果如何确认或推翻假设（若无检索，说明为什么不需要）；
+- 结论倾向：主因指向哪条假设、置信度如何、哪些问题仍未解；
+- 若检索后你改变了原先判断，明确写出「改判」及原因。
+"""
+
+
+# 汇总裁决阶段的输入模板：把「研究小结 + 证据账本」拼进第二次调用的输入。
+# 拼在 REVIEW_PROMPT（系统提示）+ 快照（第一条 Human）之后，作为第三条 Human。
+REVIEW_SYNTHESIS_MEMO_TEMPLATE = """【研究阶段记录】
+你在研究阶段按需检索了 {search_count} 次。研究小结如下：
+
+{memo}
+
+【检索账本】（append-only，含 query / 来源 / 发布时间 / 结果摘要）
+{ledger}
+
+【检索证据登记表】（这些 SEARCH_* ID 已登记，可作为 evidence_ids 引用）
+{search_sources}
+
+【汇总裁决要求】
+现在基于「冻结快照 + 上述研究记录」输出完整 MarketTraceResult JSON（schema 与
+前面所有要求完全一致）。特别注意：
+- evidence_ids / supporting_evidence_ids / counter_evidence_ids 只能来自快照
+  sources 的 key，**或上面登记表里逐条列出的 SEARCH_* ID**；URL、标题、来源名都
+  不是 source_id，禁止自拟 ID，也禁止使用登记表里没有的 SEARCH_*。
+- 登记表里的 SEARCH_* 属于「本次检索新增证据」：它可以支撑/反驳候选，但它不是
+  市场事实，**不能**当作 observable_result 的事实 ID（那里只能用现象 fact_ids）。
+- 检索结论可以用来判断主因、调整置信度、补充 unresolved_questions 与
+  attribution_summary 的论证；若检索未改变判断，按原判断输出，不要为了用上
+  检索结果而硬造因果。
+- 只输出 JSON，不要 Markdown、代码围栏或解释。
 """
