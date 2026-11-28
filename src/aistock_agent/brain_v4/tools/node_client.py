@@ -18,7 +18,7 @@ from .provenance import QualityLevel
 from .tool_map import InvalidToolParamsError, ParamKind, ToolSpec, validate_params
 
 if TYPE_CHECKING:
-    from aistock_agent.services.data_client import NodeApiClient
+    from aistock_agent.tools.data.data_client import NodeApiClient
 
 #: 旧链输出标记：上层必须把它隔离到 legacy_output，不得直接当 V4 evidence。
 LEGACY_SOURCE_KIND = "legacy_output"
@@ -71,7 +71,7 @@ class NodeToolClient:
     @property
     def client(self) -> NodeApiClient:
         if self._client is None:
-            from aistock_agent.services.data_client import (  # noqa: PLC0415
+            from aistock_agent.tools.data.data_client import (  # noqa: PLC0415
                 NodeApiClient as _NodeApiClient,
             )
 
