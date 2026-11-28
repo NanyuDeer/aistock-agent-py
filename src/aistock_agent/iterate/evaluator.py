@@ -26,7 +26,10 @@ import structlog
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from aistock_agent.model import llm as llm_service
-from aistock_agent.research.verification.error_tags import classify_attribution_errors
+from aistock_agent.research.verification.error_tags import (
+    classify_attribution_errors,
+    classify_error_axes,
+)
 
 # 显式转引（X as X）：run_case / variant_engine 仍从本模块导入这两个函数，
 # 加冗余别名让 lint 识别为「有意 re-export」而不是未使用导入。
@@ -88,6 +91,9 @@ class ScoreDetail:
     # P2 错误标签（direction_wrong/cause_wrong/overconfidence），供 variant_engine
     # 据此生成更有针对性的变体；加性字段，删除即回滚。旧构造位置未传时为空元组。
     error_tags: tuple[str, ...] = field(default_factory=tuple)
+    # A4 方向轴（口径 5：direction/cause/magnitude/... 确定性信号兜底），供方法学习
+    # 闭环按「方向轴 + 周窗口」聚合——标签保留兼容，轴是聚合的结构化维度。
+    error_axes: tuple[str, ...] = field(default_factory=tuple)
 
 
 async def extract_agent_attribution(text: str) -> dict[str, object]:
@@ -192,6 +198,14 @@ async def evaluate_attribution(
         drivers_score=drivers_score,
         confidence=gt_confidence if isinstance(gt_confidence, str) else None,
     )
+    # A4 方向轴：与标签同源信号（口径 5：轴命中由确定性信号兜底），供方法学习闭环聚合。
+    error_axes = classify_error_axes(
+        direction_present=direction_present,
+        direction_score=direction_score,
+        drivers_present=drivers_present,
+        drivers_score=drivers_score,
+        confidence=gt_confidence if isinstance(gt_confidence, str) else None,
+    )
     return ScoreDetail(
         direction=direction_score,
         drivers=drivers_score,
@@ -200,6 +214,7 @@ async def evaluate_attribution(
         gap_analysis=gap_analysis,
         available_weight=available_weight,
         error_tags=error_tags,
+        error_axes=error_axes,
     )
 
 
@@ -350,9 +365,12 @@ def score_detail_payload(score: object) -> dict[str, object]:
             "miss_insights": score.miss_insights,
         }
     sd = cast("ScoreDetail", score)
+    # error_axes 用 getattr 容错：调用方/测试替身可能只实现了旧形状（无该字段），
+    # 缺字段按"无轴命中"处理，不让落盘序列化因加性字段而崩。
     return {
         "direction": sd.direction,
         "drivers": sd.drivers,
         "sectors": sd.sectors,
         "error_tags": list(sd.error_tags),
+        "error_axes": list(getattr(sd, "error_axes", ()) or ()),
     }

@@ -554,6 +554,31 @@ class Settings(BaseSettings):
     # （同为 supported）。默认 1.0 保守——只有真正并列才升档 2（北极星：默认低档）。
     review_collaboration_conflict_threshold: float = 1.0
 
+    # ===== A4：方法学习闭环（error_tags/轴 聚合 → draft 候选 → 离线 A/B）=====
+    # 默认 False：iterate 回放评分流程与改造前完全一致（零回归）。
+    # 开启后，在 iterate 后置环节按「方向轴 + 周窗口」聚合错误，某轴累计达阈值
+    # 才生成 draft 方法候选（避免单条错误打补丁），再离线回放固定案例集做配对 A/B。
+    # 北极星 §3.5/§4：方法改进必须离线 A/B 达标 + 人工复核才发布，代码不写生产方法卡。
+    method_learning_enabled: bool = False
+    # 聚合窗口（天）：只统计最近 N 天的实验记录（含当天）。
+    method_learning_window_days: int = 7
+    # 触发阈值：同一方法的同一方向轴累计命中 >= N 次才生成候选（默认 3）。
+    method_learning_min_axis_hits: int = 3
+    # 离线 A/B 的固定案例集（手工钉死）：配对 A/B 必须同一批冻结样本，
+    # 因此不随日期漂移；为空则 fail-closed（不跑回放、不出 ab_passed）。
+    method_learning_ab_case_ids: list[str] = Field(default_factory=list)
+    # 方法卡注入通道：把方法卡渲染成 prompt 小节交给 agent（默认关，零回归）。
+    # 回放时由 REPLAY_METHOD_CARD_INJECT / REPLAY_METHOD_CARD_PATH 强制开启，
+    # 生产默认关闭——注入是「让方法卡真的影响输出」的前提，A/B 两臂都在注入态下比较。
+    method_card_injection_enabled: bool = False
+    # 方法学习闭环的独立周 job（默认周日晚 18:00：聚合刚结束的一周）。
+    # flag 关闭时不注册该 job，调度表与改造前一致。
+    iterate_method_learning_cron: str = "0 18 * * 0"
+    # AI 诊断（每聚簇最多 3 个案例的 LLM 诊断）：只作人工复核参考，产物强制标注
+    # 「AI 猜测，待人工核实」。默认开（用户 2026-11-29 决策），关掉即纯确定性聚合
+    # （省成本 / 模型异常时的 kill switch）。
+    method_learning_diagnosis_enabled: bool = True
+
     model_config = {
         "env_file": f".env.{os.getenv('APP_ENV', 'development')}",
         "env_file_encoding": "utf-8",

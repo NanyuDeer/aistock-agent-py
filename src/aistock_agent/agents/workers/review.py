@@ -310,6 +310,22 @@ _RESEARCH_TOOL_NAMES: tuple[str, ...] = (
 )
 
 
+def _with_method_section(base_prompt: str) -> str:
+    """把方法卡小节追加到 prompt 之后（A4 注入通道）。
+
+    默认（无 env、flag 关）返回**原样** prompt——逐字节相同，零回归。开启时返回
+    ``base + "\\n\\n" + 方法卡小节``；无卡可注入（如无静态路由的 worker）同样原样返回。
+    方法卡是分析约束（研究步骤/证据要求/反证条件/停止条件/失败案例），与 prompt 正文
+    分离渲染，便于离线 A/B 只替换卡片、不动 prompt。
+    """
+    from aistock_agent.research.methods.method_prompt import method_section_for
+
+    section = method_section_for("review")
+    if not section:
+        return base_prompt
+    return f"{base_prompt}\n\n{section}"
+
+
 async def _run_review_research(
     llm: object,
     snapshot: MarketTraceSnapshot,
@@ -355,7 +371,7 @@ async def _run_review_research(
     return await run_research_loop(
         llm,
         tools=tools,
-        system_prompt=REVIEW_RESEARCH_PROMPT,
+        system_prompt=_with_method_section(REVIEW_RESEARCH_PROMPT),
         human_content=json.dumps(snapshot.research_view(), ensure_ascii=False, indent=2),
         side_tools=[read_source],
         as_of=snapshot.captured_at,
@@ -402,7 +418,7 @@ async def _generate_trace_entry_inner(
     """
     snapshot_json = snapshot.model_dump_json(indent=2)
     messages = [
-        SystemMessage(content=REVIEW_PROMPT),
+        SystemMessage(content=_with_method_section(REVIEW_PROMPT)),
         HumanMessage(content=snapshot_json),
     ]
     if not settings.review_on_demand_search:
