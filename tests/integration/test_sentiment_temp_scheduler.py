@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services.sentiment_temp import compute_and_persist_sentiment_temp
+from aistock_agent.domain.market.sentiment_temp import compute_and_persist_sentiment_temp
 
 
 @pytest.mark.asyncio
@@ -19,15 +19,15 @@ async def test_compute_and_persist_happy_path(tmp_path, monkeypatch) -> None:
     }
     with (
         patch(
-            "aistock_agent.services.sentiment_temp.node_api",
+            "aistock_agent.domain.market.sentiment_temp.node_api",
             AsyncMock(get=AsyncMock(return_value=close_data)),
         ),
         patch(
-            "aistock_agent.services.sentiment_temp.generate_ice_prediction",
+            "aistock_agent.domain.market.sentiment_temp.generate_ice_prediction",
             AsyncMock(return_value=(True, "冰点次日修复概率较高。")),
         ),
         patch(
-            "aistock_agent.services.sentiment_temp.is_trading_day",
+            "aistock_agent.domain.market.sentiment_temp.is_trading_day",
             return_value=True,
         ),
     ):
@@ -59,15 +59,15 @@ async def test_compute_skip_on_stale_trade_date(tmp_path, monkeypatch) -> None:
     }
     with (
         patch(
-            "aistock_agent.services.sentiment_temp.node_api",
+            "aistock_agent.domain.market.sentiment_temp.node_api",
             AsyncMock(get=AsyncMock(return_value=close_data)),
         ),
         patch(
-            "aistock_agent.services.sentiment_temp.generate_ice_prediction",
+            "aistock_agent.domain.market.sentiment_temp.generate_ice_prediction",
             AsyncMock(return_value=(True, "冰点次日修复概率较高。")),
         ),
         patch(
-            "aistock_agent.services.sentiment_temp.is_trading_day",
+            "aistock_agent.domain.market.sentiment_temp.is_trading_day",
             return_value=True,
         ),
     ):
@@ -92,15 +92,15 @@ async def test_compute_non_ice_no_llm_prediction(tmp_path, monkeypatch) -> None:
     }
     with (
         patch(
-            "aistock_agent.services.sentiment_temp.node_api",
+            "aistock_agent.domain.market.sentiment_temp.node_api",
             AsyncMock(get=AsyncMock(return_value=close_data)),
         ),
         patch(
-            "aistock_agent.services.sentiment_temp.generate_ice_prediction",
+            "aistock_agent.domain.market.sentiment_temp.generate_ice_prediction",
             new=AsyncMock(),
         ) as mock_llm,
         patch(
-            "aistock_agent.services.sentiment_temp.is_trading_day",
+            "aistock_agent.domain.market.sentiment_temp.is_trading_day",
             return_value=True,
         ),
     ):
@@ -119,7 +119,7 @@ async def test_compute_non_ice_no_llm_prediction(tmp_path, monkeypatch) -> None:
 @pytest.mark.asyncio
 async def test_compute_ice_two_consecutive_days_extreme(tmp_path, monkeypatch) -> None:
     """前一日冰点归档 + 今日冰点 → 连冰 2 日并升级极端冰点（核心分支集成覆盖）。"""
-    from aistock_agent.services.sentiment_temp import (
+    from aistock_agent.domain.market.sentiment_temp import (
         build_sentiment_payload,
         persist_sentiment,
     )
@@ -155,15 +155,15 @@ async def test_compute_ice_two_consecutive_days_extreme(tmp_path, monkeypatch) -
     }
     with (
         patch(
-            "aistock_agent.services.sentiment_temp.node_api",
+            "aistock_agent.domain.market.sentiment_temp.node_api",
             AsyncMock(get=AsyncMock(return_value=close_data)),
         ),
         patch(
-            "aistock_agent.services.sentiment_temp.generate_ice_prediction",
+            "aistock_agent.domain.market.sentiment_temp.generate_ice_prediction",
             AsyncMock(return_value=(True, "冰点次日修复概率较高。")),
         ),
         patch(
-            "aistock_agent.services.sentiment_temp.is_trading_day",
+            "aistock_agent.domain.market.sentiment_temp.is_trading_day",
             return_value=True,
         ),
     ):
@@ -179,11 +179,11 @@ async def test_compute_ice_two_consecutive_days_extreme(tmp_path, monkeypatch) -
 async def test_compute_skip_on_missing_snapshot(tmp_path, monkeypatch) -> None:
     with (
         patch(
-            "aistock_agent.services.sentiment_temp.node_api",
+            "aistock_agent.domain.market.sentiment_temp.node_api",
             AsyncMock(get=AsyncMock(return_value=None)),
         ),
         patch(
-            "aistock_agent.services.sentiment_temp.is_trading_day",
+            "aistock_agent.domain.market.sentiment_temp.is_trading_day",
             return_value=True,
         ),
     ):
@@ -193,6 +193,6 @@ async def test_compute_skip_on_missing_snapshot(tmp_path, monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_compute_skip_on_non_trading_day(tmp_path, monkeypatch) -> None:
-    with patch("aistock_agent.services.sentiment_temp.is_trading_day", return_value=False):
+    with patch("aistock_agent.domain.market.sentiment_temp.is_trading_day", return_value=False):
         payload = await compute_and_persist_sentiment_temp("2026-08-23", output_dir=str(tmp_path))
     assert payload is None

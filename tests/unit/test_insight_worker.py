@@ -17,7 +17,7 @@ import pytest
 
 from aistock_agent.config import settings
 from aistock_agent.schemas.insight import DriverOutput, InsightAttributionOutput
-from aistock_agent.services.insight_client import InsightNodeClient
+from aistock_agent.domain.insight.insight_client import InsightNodeClient
 from aistock_agent.workers.insight_worker import InsightWorker
 
 CONTENT = "行业原因：半导体产业链景气上行，隔夜美股费城半导体指数大涨。"

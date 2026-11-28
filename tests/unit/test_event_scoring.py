@@ -1,5 +1,5 @@
 
-from aistock_agent.services.event_scoring import apply_rule_score
+from aistock_agent.domain.event.event_scoring import apply_rule_score
 
 
 def test_strong_positive_scores_5():

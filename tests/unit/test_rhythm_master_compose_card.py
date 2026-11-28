@@ -365,7 +365,7 @@ async def test_mainline_none_state_is_not_marked_data_missing():
     `phase_evidence.reason` 的 `主线：无清晰主线` 承载，删除留痕不丢信息。
     """
     from aistock_agent.agents.workers import rhythm_master as worker_mod
-    from aistock_agent.services.mainline_engine import MA20_MIN_BARS
+    from aistock_agent.domain.market.mainline_engine import MA20_MIN_BARS
 
     cands = [
         {"name": "AI 算力", "tag_code": "886050.TI", "aliases": ["算力租赁"]},

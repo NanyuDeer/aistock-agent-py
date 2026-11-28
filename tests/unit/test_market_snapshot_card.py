@@ -40,7 +40,7 @@ def _goal() -> InsightGoal:
 
 def test_build_a_share_card_from_normalized():
     """normalize_a_share 输出 → a_share_card（6 指数 + 涨跌家数 + trade_date）。"""
-    from aistock_agent.services.market_trace_snapshot import normalize_a_share
+    from aistock_agent.domain.attribution.market_trace_snapshot import normalize_a_share
 
     normalized = normalize_a_share(QUICK_SNAPSHOT_OK)
     card = _build_a_share_card(normalized, "20260805")

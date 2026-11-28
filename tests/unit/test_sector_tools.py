@@ -112,7 +112,7 @@ def _trend_prediction() -> PredictionResult:
 async def test_predict_sector_trend_success_renders_markdown():
     """板块预判成功 → 渲染影响持续性预判文本（统一走 predict_sector 入口）"""
     with patch(
-        "aistock_agent.services.prediction_service.predict_sector",
+        "aistock_agent.domain.prediction.prediction_service.predict_sector",
         AsyncMock(return_value=_trend_prediction()),
     ) as mock_predict:
         result = await predict_sector_trend.ainvoke({"sector_name": "存储板块"})
@@ -127,7 +127,7 @@ async def test_predict_sector_trend_success_renders_markdown():
 async def test_predict_sector_trend_none_returns_hint():
     """板块解析失败/未产出 → 降级提示（不抛错）"""
     with patch(
-        "aistock_agent.services.prediction_service.predict_sector",
+        "aistock_agent.domain.prediction.prediction_service.predict_sector",
         AsyncMock(return_value=None),
     ):
         result = await predict_sector_trend.ainvoke({"sector_name": "存储板块"})
@@ -138,7 +138,7 @@ async def test_predict_sector_trend_none_returns_hint():
 async def test_predict_sector_trend_blank_name():
     """空板块名 → 提示缺板块名，不触发 predict_sector"""
     with patch(
-        "aistock_agent.services.prediction_service.predict_sector",
+        "aistock_agent.domain.prediction.prediction_service.predict_sector",
         AsyncMock(return_value=None),
     ) as mock_predict:
         result = await predict_sector_trend.ainvoke({"sector_name": "  "})

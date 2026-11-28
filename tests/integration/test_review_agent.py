@@ -27,7 +27,7 @@ from aistock_agent.schemas.market_trace import (
     ReviewArtifact,
     SourceRecord,
 )
-from aistock_agent.services.phenomenon_discovery import discover_market_phenomenon
+from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
 
 # ============================================================================
 # 测试 fixtures — SCHEDULER_STATE / TRACE_SNAPSHOT / VALID_TRACE_JSON
@@ -1442,7 +1442,7 @@ async def test_run_review_quick_success(mocker):
     mocker.patch.object(review_agent, "archive_review", return_value=True)
     mocker.patch.object(review_agent, "set_cached_review", new=AsyncMock(return_value=True))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.build_quick_snapshot",
+        "aistock_agent.domain.attribution.market_trace_snapshot.build_quick_snapshot",
         new=AsyncMock(return_value=TRACE_SNAPSHOT),
     )
     llm = AsyncMock()
@@ -1498,7 +1498,7 @@ async def test_run_review_full_success(mocker):
     mocker.patch.object(review_agent, "archive_review", return_value=True)
     mocker.patch.object(review_agent, "set_cached_review", new=AsyncMock(return_value=True))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.build_market_trace_snapshot",
+        "aistock_agent.domain.attribution.market_trace_snapshot.build_market_trace_snapshot",
         new=AsyncMock(return_value=TRACE_SNAPSHOT),
     )
     llm = AsyncMock()
@@ -1525,7 +1525,7 @@ async def test_run_review_degraded_on_snapshot_failure(mocker):
         review_agent.node_api, "get_analysis_report", new=AsyncMock(return_value=None)
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.build_quick_snapshot",
+        "aistock_agent.domain.attribution.market_trace_snapshot.build_quick_snapshot",
         new=AsyncMock(side_effect=Exception("snapshot unavailable")),
     )
 

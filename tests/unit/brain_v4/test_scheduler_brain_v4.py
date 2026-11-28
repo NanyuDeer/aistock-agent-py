@@ -16,7 +16,7 @@ import pytest
 from apscheduler.triggers.cron import CronTrigger
 
 from aistock_agent.config import settings
-from aistock_agent.services import scheduler as sched
+from aistock_agent.common import scheduler as sched
 
 
 class _FakeScheduler:

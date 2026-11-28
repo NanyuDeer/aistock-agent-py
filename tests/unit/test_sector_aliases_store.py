@@ -39,7 +39,7 @@ def test_append_new_aliases_never_touches_repo_file(
     alias_files: tuple[Path, Path],
 ) -> None:
     """运行时学习写 learned 文件，`sector_aliases.json` 字节级不变。"""
-    from aistock_agent.services.snapshot_builder import _append_new_aliases
+    from aistock_agent.domain.attribution.snapshot_builder import _append_new_aliases
 
     repo, learned = alias_files
     _write(repo, {"新能源": ["新能源汽车"]})
@@ -71,7 +71,7 @@ def test_learned_alias_used_by_match_sectors_code_level(
     alias_files: tuple[Path, Path],
 ) -> None:
     """learned 里的别名参与第一级板块匹配（读取侧真的合并了）。"""
-    from aistock_agent.services.snapshot_builder import match_sectors_code_level
+    from aistock_agent.domain.attribution.snapshot_builder import match_sectors_code_level
 
     repo, learned = alias_files
     _write(repo, {"白酒": ["酒类"]})
@@ -184,12 +184,12 @@ def test_append_rejects_entries_not_observed(
     """标准名或别名未出现在本次观察到的板块名单中 → 丢弃 + warning。"""
     from unittest.mock import patch
 
-    from aistock_agent.services.snapshot_builder import _append_new_aliases
+    from aistock_agent.domain.attribution.snapshot_builder import _append_new_aliases
 
     repo, learned = alias_files
     _write(repo, {})
 
-    with patch("aistock_agent.services.snapshot_builder.logger") as mock_logger:
+    with patch("aistock_agent.domain.attribution.snapshot_builder.logger") as mock_logger:
         _append_new_aliases(
             {"资金面": ["融资融券"], "新能源": ["绿色能源", "资金流向"]},
             {"新能源", "绿色能源"},
@@ -209,7 +209,7 @@ def test_append_writes_nothing_when_all_entries_rejected(
     alias_files: tuple[Path, Path],
 ) -> None:
     """全部条目都被拒绝时不产生 learned 文件。"""
-    from aistock_agent.services.snapshot_builder import _append_new_aliases
+    from aistock_agent.domain.attribution.snapshot_builder import _append_new_aliases
 
     repo, learned = alias_files
     _write(repo, {})

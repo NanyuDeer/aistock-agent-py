@@ -33,18 +33,18 @@ from aistock_agent.schemas.rhythm_master import (
     Stage,
     StageSource,
 )
-from aistock_agent.services import intraday_snapshot_archive as intraday_archive
-from aistock_agent.services import rhythm_delta as delta_svc
-from aistock_agent.services import rhythm_delta_narrative as delta_narrative
-from aistock_agent.services import rhythm_engine as engine
-from aistock_agent.services import rhythm_rebuilt_evidence as ev
+from aistock_agent.common import intraday_snapshot_archive as intraday_archive
+from aistock_agent.domain.rhythm import rhythm_delta as delta_svc
+from aistock_agent.domain.rhythm import rhythm_delta_narrative as delta_narrative
+from aistock_agent.domain.rhythm import rhythm_engine as engine
+from aistock_agent.domain.rhythm import rhythm_rebuilt_evidence as ev
 from aistock_agent.tools.data.data_client import node_api
-from aistock_agent.services.event_calendar import (
+from aistock_agent.domain.event.event_calendar import (
     EventWindow,
     split_analysis_window,
 )
-from aistock_agent.services.event_timeline import load_event_timeline
-from aistock_agent.services.mainline_engine import (
+from aistock_agent.domain.event.event_timeline import load_event_timeline
+from aistock_agent.domain.market.mainline_engine import (
     MA20_MIN_BARS,
     MIN_CANDIDATES,
     RET_WINDOW,
@@ -56,19 +56,19 @@ from aistock_agent.services.mainline_engine import (
     nav_from_pct,
     rank_candidates,
 )
-from aistock_agent.services.rhythm_intraday import (
+from aistock_agent.domain.rhythm.rhythm_intraday import (
     IntradayFactors,
     apply_intraday_rules,
     derive_intraday_factors,
     is_intraday_usable,
 )
-from aistock_agent.services.rhythm_position_ledger import (
+from aistock_agent.domain.rhythm.rhythm_position_ledger import (
     build_watch_points,
     render_causality,
 )
-from aistock_agent.services.rhythm_rebuilt_synthesis import run_synthesis
-from aistock_agent.services.rhythm_rebuilt_validate import validate_synthesis
-from aistock_agent.services.trend_reversal import detect_trend_reversal
+from aistock_agent.domain.rhythm.rhythm_rebuilt_synthesis import run_synthesis
+from aistock_agent.domain.rhythm.rhythm_rebuilt_validate import validate_synthesis
+from aistock_agent.domain.market.trend_reversal import detect_trend_reversal
 from aistock_agent.state.schema import AgentState
 from aistock_agent.utils.date import (
     CALENDAR_MAX_YEAR,

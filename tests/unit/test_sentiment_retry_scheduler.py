@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from aistock_agent.services import scheduler
+from aistock_agent.common import scheduler
 
 
 @pytest.fixture(autouse=True)
@@ -30,7 +30,7 @@ async def test_retries_until_snapshot_ready(monkeypatch, _no_real_sleep):
         return {"date": target, "score": 45.0, "ice": {"is_ice": False}}
 
     monkeypatch.setattr(
-        "aistock_agent.services.sentiment_temp.compute_and_persist_sentiment_temp",
+        "aistock_agent.domain.market.sentiment_temp.compute_and_persist_sentiment_temp",
         fake_compute,
     )
 
@@ -49,7 +49,7 @@ async def test_gives_up_after_all_attempts(monkeypatch, _no_real_sleep):
         return None
 
     monkeypatch.setattr(
-        "aistock_agent.services.sentiment_temp.compute_and_persist_sentiment_temp",
+        "aistock_agent.domain.market.sentiment_temp.compute_and_persist_sentiment_temp",
         fake_compute,
     )
 
@@ -70,7 +70,7 @@ async def test_exception_does_not_abort_remaining_attempts(monkeypatch, _no_real
         return {"date": target, "score": 50.0, "ice": {"is_ice": False}}
 
     monkeypatch.setattr(
-        "aistock_agent.services.sentiment_temp.compute_and_persist_sentiment_temp",
+        "aistock_agent.domain.market.sentiment_temp.compute_and_persist_sentiment_temp",
         fake_compute,
     )
 

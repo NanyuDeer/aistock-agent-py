@@ -8,16 +8,16 @@
 
 mock 路径说明：
 - _run_event_scrape_job 在函数内 from-import run_event_scrape，
-  patch import 源 aistock_agent.services.event_scraper.run_event_scrape 即生效。
+  patch import 源 aistock_agent.domain.event.event_scraper.run_event_scrape 即生效。
 - is_trading_day 在 scheduler 模块顶部 import，patch
-  aistock_agent.services.scheduler.is_trading_day。
+  aistock_agent.common.scheduler.is_trading_day。
 """
 
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services.event_scraper import run_event_scrape
+from aistock_agent.domain.event.event_scraper import run_event_scrape
 from aistock_agent.utils.date import shanghai_today
 
 
@@ -26,7 +26,7 @@ def _reset_scheduler_singleton():
     """每个测试后清理 scheduler 单例，避免跨测试状态泄漏。"""
     yield
     try:
-        from aistock_agent.services.scheduler import shutdown_scheduler
+        from aistock_agent.common.scheduler import shutdown_scheduler
 
         shutdown_scheduler()
     except Exception:
@@ -36,7 +36,7 @@ def _reset_scheduler_singleton():
 @pytest.mark.asyncio
 async def test_run_event_scrape_full_daily_called_from_scheduler():
     with patch(
-        "aistock_agent.services.event_scraper.scrape_full_daily",
+        "aistock_agent.domain.event.event_scraper.scrape_full_daily",
         new=AsyncMock(return_value={"persisted": 2, "deduped": 1, "error": None}),
     ):
         result = await run_event_scrape("full_daily", score_date="2026-08-12")
@@ -49,12 +49,12 @@ async def test_run_event_scrape_full_daily_called_from_scheduler():
 @pytest.mark.asyncio
 async def test_event_scrape_job_skips_non_trading_day():
     """非交易日跳过抓取，不调用 run_event_scrape。"""
-    from aistock_agent.services import scheduler
+    from aistock_agent.common import scheduler
 
     with (
-        patch("aistock_agent.services.scheduler.is_trading_day", return_value=False),
+        patch("aistock_agent.common.scheduler.is_trading_day", return_value=False),
         patch(
-            "aistock_agent.services.event_scraper.run_event_scrape",
+            "aistock_agent.domain.event.event_scraper.run_event_scrape",
             new_callable=AsyncMock,
         ) as mock_run,
     ):
@@ -71,17 +71,17 @@ async def test_event_scrape_job_calls_run_event_scrape_on_trading_day():
     event_scrape_job_done 恰好一次、失败日志 event_scrape_job_failed 未出现，
     可从日志侧立刻报警。
     """
-    from aistock_agent.services import scheduler
+    from aistock_agent.common import scheduler
 
     with (
-        patch("aistock_agent.services.scheduler.is_trading_day", return_value=True),
+        patch("aistock_agent.common.scheduler.is_trading_day", return_value=True),
         patch(
-            "aistock_agent.services.event_scraper.run_event_scrape",
+            "aistock_agent.domain.event.event_scraper.run_event_scrape",
             new_callable=AsyncMock,
             # 真实返回形状：run_event_scrape 返回 {"scrape_mode", "persisted", "deduped", "error"}
             return_value={"scrape_mode": "full_daily", "persisted": 1, "deduped": 0, "error": None},
         ) as mock_run,
-        patch("aistock_agent.services.scheduler.logger") as mock_logger,
+        patch("aistock_agent.common.scheduler.logger") as mock_logger,
     ):
         await scheduler._run_event_scrape_job("full_daily")
     mock_run.assert_awaited_once_with("full_daily", score_date=shanghai_today().isoformat())
@@ -99,16 +99,16 @@ async def test_event_scrape_job_calls_run_event_scrape_on_trading_day():
 @pytest.mark.asyncio
 async def test_event_scrape_job_passes_intraday_mode():
     """盘中档透传 scrape_mode=intraday（同步断言成功日志，防失败被吞）。"""
-    from aistock_agent.services import scheduler
+    from aistock_agent.common import scheduler
 
     with (
-        patch("aistock_agent.services.scheduler.is_trading_day", return_value=True),
+        patch("aistock_agent.common.scheduler.is_trading_day", return_value=True),
         patch(
-            "aistock_agent.services.event_scraper.run_event_scrape",
+            "aistock_agent.domain.event.event_scraper.run_event_scrape",
             new_callable=AsyncMock,
             return_value={"scrape_mode": "intraday", "persisted": 0, "deduped": 0, "error": None},
         ) as mock_run,
-        patch("aistock_agent.services.scheduler.logger") as mock_logger,
+        patch("aistock_agent.common.scheduler.logger") as mock_logger,
     ):
         await scheduler._run_event_scrape_job("intraday")
     mock_run.assert_awaited_once_with("intraday", score_date=shanghai_today().isoformat())
@@ -125,16 +125,16 @@ async def test_event_scrape_job_passes_intraday_mode():
 @pytest.mark.asyncio
 async def test_event_scrape_job_swallows_run_exception():
     """run_event_scrape 抛异常时 job 不向上抛（记录 event_scrape_job_failed 失败日志）。"""
-    from aistock_agent.services import scheduler
+    from aistock_agent.common import scheduler
 
     with (
-        patch("aistock_agent.services.scheduler.is_trading_day", return_value=True),
+        patch("aistock_agent.common.scheduler.is_trading_day", return_value=True),
         patch(
-            "aistock_agent.services.event_scraper.run_event_scrape",
+            "aistock_agent.domain.event.event_scraper.run_event_scrape",
             new_callable=AsyncMock,
             side_effect=RuntimeError("scrape boom"),
         ),
-        patch("aistock_agent.services.scheduler.logger") as mock_logger,
+        patch("aistock_agent.common.scheduler.logger") as mock_logger,
     ):
         await scheduler._run_event_scrape_job("full_daily")  # 不应抛异常
     # 失败日志事件断言：与 I1 成功日志断言成对，防止异常被静默吞掉
@@ -151,7 +151,7 @@ async def test_event_scrape_job_swallows_run_exception():
 @pytest.mark.asyncio
 async def test_start_scheduler_registers_event_scrape_jobs():
     """start_scheduler 注册 event_scrape_daily / event_scrape_intraday 两个 job。"""
-    from aistock_agent.services.scheduler import (
+    from aistock_agent.common.scheduler import (
         get_scheduler,
         shutdown_scheduler,
         start_scheduler,
@@ -171,12 +171,12 @@ async def test_start_scheduler_registers_event_scrape_jobs():
 @pytest.mark.asyncio
 async def test_non_trading_event_scrape_job_skips_trading_day():
     """交易日反向守卫：交易日直接 return，不调用 run_event_scrape。"""
-    from aistock_agent.services import scheduler
+    from aistock_agent.common import scheduler
 
     with (
-        patch("aistock_agent.services.scheduler.is_trading_day", return_value=True),
+        patch("aistock_agent.common.scheduler.is_trading_day", return_value=True),
         patch(
-            "aistock_agent.services.event_scraper.run_event_scrape",
+            "aistock_agent.domain.event.event_scraper.run_event_scrape",
             new_callable=AsyncMock,
         ) as mock_run,
     ):
@@ -187,16 +187,16 @@ async def test_non_trading_event_scrape_job_skips_trading_day():
 @pytest.mark.asyncio
 async def test_non_trading_event_scrape_job_runs_on_non_trading_day():
     """非交易日执行 run_event_scrape(intraday, allow_latest_fallback=False)。"""
-    from aistock_agent.services import scheduler
+    from aistock_agent.common import scheduler
 
     with (
-        patch("aistock_agent.services.scheduler.is_trading_day", return_value=False),
+        patch("aistock_agent.common.scheduler.is_trading_day", return_value=False),
         patch(
-            "aistock_agent.services.event_scraper.run_event_scrape",
+            "aistock_agent.domain.event.event_scraper.run_event_scrape",
             new_callable=AsyncMock,
             return_value={"scrape_mode": "intraday", "persisted": 1, "deduped": 0, "error": None},
         ) as mock_run,
-        patch("aistock_agent.services.scheduler.logger") as mock_logger,
+        patch("aistock_agent.common.scheduler.logger") as mock_logger,
     ):
         await scheduler._run_non_trading_event_scrape_job()
     mock_run.assert_awaited_once_with(
@@ -217,16 +217,16 @@ async def test_non_trading_event_scrape_job_runs_on_non_trading_day():
 @pytest.mark.asyncio
 async def test_non_trading_event_scrape_job_swallows_exception():
     """run_event_scrape 抛异常时 job 不向上抛（记录 non_trading_event_scrape_job_failed）。"""
-    from aistock_agent.services import scheduler
+    from aistock_agent.common import scheduler
 
     with (
-        patch("aistock_agent.services.scheduler.is_trading_day", return_value=False),
+        patch("aistock_agent.common.scheduler.is_trading_day", return_value=False),
         patch(
-            "aistock_agent.services.event_scraper.run_event_scrape",
+            "aistock_agent.domain.event.event_scraper.run_event_scrape",
             new_callable=AsyncMock,
             side_effect=RuntimeError("non-trading scrape boom"),
         ),
-        patch("aistock_agent.services.scheduler.logger") as mock_logger,
+        patch("aistock_agent.common.scheduler.logger") as mock_logger,
     ):
         await scheduler._run_non_trading_event_scrape_job()  # 不应抛异常
     mock_logger.exception.assert_called_once_with(
@@ -245,7 +245,7 @@ def test_non_trading_event_scrape_cron_config():
 @pytest.mark.asyncio
 async def test_start_scheduler_registers_non_trading_event_scrape_job():
     """start_scheduler 注册 event_scrape_non_trading 独立 job。"""
-    from aistock_agent.services.scheduler import (
+    from aistock_agent.common.scheduler import (
         get_scheduler,
         shutdown_scheduler,
         start_scheduler,
@@ -275,26 +275,26 @@ async def test_morning_fallback_triggers_when_conduction_missing_and_not_marked(
     """
     import asyncio
 
-    from aistock_agent.services.scheduler import _run_morning_task
+    from aistock_agent.common.scheduler import _run_morning_task
 
     with (
-        patch("aistock_agent.services.scheduler.is_trading_day", return_value=True),
+        patch("aistock_agent.common.scheduler.is_trading_day", return_value=True),
         # morning_agent 在函数内 import，patch import 源模块（test_scheduler.py 既有约定）
         patch("aistock_agent.agents.workers.morning", create=True) as mock_agent,
         # load_event_scrape 在 I4 块内函数级 import，patch 源模块
         patch(
-            "aistock_agent.services.event_store.load_event_scrape",
+            "aistock_agent.domain.event.event_store.load_event_scrape",
             new=AsyncMock(return_value=[{"event_id": "e1"}]),
         ),
         # node_api 为 scheduler 模块级 import（scheduler.py:25），patch 模块属性生效
         patch(
-            "aistock_agent.services.scheduler.node_api.list_analysis_reports",
+            "aistock_agent.common.scheduler.node_api.list_analysis_reports",
             new=AsyncMock(return_value=[]),
         ),
         # RedisPool 在 I4 块内函数级 import，patch 源模块
         patch("aistock_agent.memory.cache.redis_pool.RedisPool") as mock_pool,
         patch(
-            "aistock_agent.services.scheduler._run_event_analysis_pipeline_task",
+            "aistock_agent.common.scheduler._run_event_analysis_pipeline_task",
             new=AsyncMock(),
         ) as mock_task,
     ):
@@ -326,7 +326,7 @@ def test_event_scrape_jobs_registered_include_early_and_close():
 
 @pytest.mark.asyncio
 async def test_scheduler_registers_early_and_close_jobs():
-    from aistock_agent.services.scheduler import (
+    from aistock_agent.common.scheduler import (
         get_scheduler,
         start_scheduler,
     )

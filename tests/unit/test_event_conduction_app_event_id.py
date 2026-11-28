@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services.event_conduction import (
+from aistock_agent.domain.event.event_conduction import (
     _build_event_message,
     run_single_event_conduction,
 )

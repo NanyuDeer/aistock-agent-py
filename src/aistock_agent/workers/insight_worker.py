@@ -23,13 +23,13 @@ from aistock_agent.agents.workers.stock_trace import (
 from aistock_agent.config import settings
 from aistock_agent.prompts.workers.insight import INSIGHT_ATTRIBUTION_PROMPT
 from aistock_agent.schemas.insight import InsightAttributionOutput
-from aistock_agent.services.insight_candidate import (
+from aistock_agent.domain.insight.insight_candidate import (
     CandidateFactor,
     extract_candidates,
     extract_candidates_from_evidence,
 )
-from aistock_agent.services.insight_client import InsightNodeClient
-from aistock_agent.services.insight_validator import (
+from aistock_agent.domain.insight.insight_client import InsightNodeClient
+from aistock_agent.domain.insight.insight_validator import (
     _apply_cap,
     confidence_cap_for_evidence,
     rule_fallback_select,

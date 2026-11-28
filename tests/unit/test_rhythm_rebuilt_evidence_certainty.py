@@ -1,5 +1,5 @@
 # tests/unit/test_rhythm_rebuilt_evidence_certainty.py
-from aistock_agent.services.rhythm_rebuilt_evidence import detect_certainty
+from aistock_agent.domain.rhythm.rhythm_rebuilt_evidence import detect_certainty
 
 
 def test_high_certainty_on_event_and_volume_confirm():

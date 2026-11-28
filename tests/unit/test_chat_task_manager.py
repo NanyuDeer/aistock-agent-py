@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from aistock_agent.services.chat_task_manager import chat_task_manager
+from aistock_agent.api.chat_task_manager import chat_task_manager
 
 
 @pytest.mark.asyncio
@@ -171,7 +171,7 @@ async def test_pending_confirm_set_get_clear():
 
 @pytest.mark.asyncio
 async def test_pending_confirm_expires_after_ttl(monkeypatch):
-    import aistock_agent.services.chat_task_manager as m
+    import aistock_agent.api.chat_task_manager as m
     ctm = m.ChatTaskManager()
     ctm._pending_confirm = {}
     monkeypatch.setattr(m, "_CONFIRM_TTL_SEC", -1.0)  # 已过期
@@ -188,7 +188,7 @@ async def test_pending_confirm_expires_after_ttl(monkeypatch):
 @pytest.mark.asyncio
 async def test_cancel_rejected_when_finalizing():
     """producer 已产出终态 result（finalizing=True）后 cancel 应拒绝（防误杀将成之轮）。"""
-    from aistock_agent.services.chat_task_manager import ChatTaskManager
+    from aistock_agent.api.chat_task_manager import ChatTaskManager
 
     manager = ChatTaskManager()
 
@@ -214,7 +214,7 @@ async def test_cancel_rejected_when_finalizing():
 @pytest.mark.asyncio
 async def test_cancel_rejected_when_done():
     """done 后 cancel 返回 False（既有语义，回归锁定）+ finalizing 接线回归。"""
-    from aistock_agent.services.chat_task_manager import ChatTaskManager
+    from aistock_agent.api.chat_task_manager import ChatTaskManager
 
     manager = ChatTaskManager()
 
@@ -240,7 +240,7 @@ async def test_runner_total_timeout_sets_error():
     import asyncio
     from unittest.mock import patch
 
-    from aistock_agent.services import chat_task_manager as ctm
+    from aistock_agent.api import chat_task_manager as ctm
 
     manager = ctm.ChatTaskManager()
 
@@ -264,7 +264,7 @@ async def test_runner_timeout_vs_cancel_mutual_exclusive():
     import asyncio
     from unittest.mock import patch
 
-    from aistock_agent.services import chat_task_manager as ctm
+    from aistock_agent.api import chat_task_manager as ctm
 
     manager = ctm.ChatTaskManager()
 

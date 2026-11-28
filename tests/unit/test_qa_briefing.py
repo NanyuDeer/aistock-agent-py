@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from aistock_agent.services.qa_briefing import (
+from aistock_agent.projection.qa_briefing import (
     QaBriefingPrerequisiteError,
     run_qa_brief_chain,
 )

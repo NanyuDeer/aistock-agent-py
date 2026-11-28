@@ -30,7 +30,7 @@ _REPLAY_PATCH_TARGETS: dict[str, str] = {
     # 源模块双绑定（B11）：review 函数体内 from-import 从源模块重新绑定原函数，
     # 模块属性 patch 拦不到（与 apply_replay_patches 内双绑定代码呼应）。
     "market_source": (
-        "aistock_agent.services.market_trace_snapshot.build_market_trace_snapshot"
+        "aistock_agent.domain.attribution.market_trace_snapshot.build_market_trace_snapshot"
     ),
     "global": "aistock_agent.tools.market_tools.get_global_markets",
     "search": "aistock_agent.tools.search_tools.tavily_finance_search",
@@ -214,7 +214,7 @@ _ISOLATION_EXEMPT_METHODS: frozenset[str] = frozenset(
 # 写副作用 → no-op（回放只读，禁止污染主数据）。
 # 注意：review.py / event.py 用 from-import 绑定这些名字（event.py:29-31
 # `from aistock_agent.memory.cache.cache import get_cached_event, set_cached_event` /
-# `from aistock_agent.services.event_persister import persist_event_report`），
+# `from aistock_agent.domain.event.event_persister import persist_event_report`），
 # patch 必须指向绑定模块 aistock_agent.agents.workers.<agent>.<name> 而非源模块；
 # NodeApiClient 是类方法，replacement 必须接受任意参数（含 self）。
 # 分两类：
@@ -291,7 +291,7 @@ def apply_replay_patches(adapter: IterableAgentAdapter) -> None:
         _patch_async(target_path, _make_reader(field_name, snapshot, logic_name))
 
     # 源模块双绑定（B11/G11 修复）：review.run_review 在函数体内
-    # `from aistock_agent.services.market_trace_snapshot import build_market_trace_snapshot`
+    # `from aistock_agent.domain.attribution.market_trace_snapshot import build_market_trace_snapshot`
     # 会从源模块重新绑定原函数，模块属性 patch 拦截不到；双绑定从根上消除该绕过面。
     source_target = _REPLAY_PATCH_TARGETS.get("market_source")
     if source_target and "market" in adapter.data_deps:

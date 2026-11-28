@@ -98,7 +98,7 @@ async def read_method_feedback(
     无 driver_type 口径的方法卡（如 macro_overview）→ 返回空列表（无信号可读）。
     读失败 / 响应形状不符 → 空列表（由 list_feedback_signals 降级）。
     """
-    from aistock_agent.services.attribution_feedback import list_feedback_signals
+    from aistock_agent.domain.attribution.attribution_feedback import list_feedback_signals
 
     driver_types = _METHOD_DRIVER_TYPES.get(method_id, ())
     if not driver_types:

@@ -5,7 +5,7 @@ schema 收紧后 model_validate 直接 parse_failed；repair 用 make_target(nam
 归一补 internal_id/code。
 """
 
-from aistock_agent.services.prediction_service import _repair_llm_target_internal_id
+from aistock_agent.domain.prediction.prediction_service import _repair_llm_target_internal_id
 
 
 def test_repair_index_target_backfills_internal_id() -> None:

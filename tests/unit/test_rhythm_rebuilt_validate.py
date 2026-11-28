@@ -3,7 +3,7 @@ from aistock_agent.schemas.rhythm_master import (
     RhythmEvidence,
     RhythmSynthesis,
 )
-from aistock_agent.services.rhythm_rebuilt_validate import validate_synthesis
+from aistock_agent.domain.rhythm.rhythm_rebuilt_validate import validate_synthesis
 
 
 def _outlook(**kwargs):
@@ -52,7 +52,7 @@ def test_synthesis_has_no_narrative_field() -> None:
 def test_validate_accepts_empty_outlook() -> None:
     """三个字段全空 = 空壳 → 校验为 False（正常路径，不是异常）。"""
     from aistock_agent.schemas.rhythm_master import RhythmEvidence, RhythmSynthesis
-    from aistock_agent.services.rhythm_rebuilt_validate import validate_synthesis
+    from aistock_agent.domain.rhythm.rhythm_rebuilt_validate import validate_synthesis
 
     s = RhythmSynthesis(launch_outlook=[])
     assert validate_synthesis(s, RhythmEvidence()) is False

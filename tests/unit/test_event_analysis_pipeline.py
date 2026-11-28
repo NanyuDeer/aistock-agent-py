@@ -5,15 +5,15 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from aistock_agent.config import settings
-from aistock_agent.services.event_analysis_pipeline import run_event_analysis_pipeline
-from aistock_agent.services.event_conduction import (
+from aistock_agent.domain.event.event_analysis_pipeline import run_event_analysis_pipeline
+from aistock_agent.domain.event.event_conduction import (
     AnalysisReportPayload,
     EventConductionOutput,
     EventConductionResult,
     run_single_event_conduction,
 )
 
-_MODULE = "aistock_agent.services.event_analysis_pipeline"
+_MODULE = "aistock_agent.domain.event.event_analysis_pipeline"
 
 
 @pytest.fixture(autouse=True)
@@ -86,7 +86,7 @@ async def test_pipeline_passes_per_event_timeout_and_runs_gi() -> None:
     with (
         patch(f"{_MODULE}.run_event_conduction_batch", side_effect=fake_batch),
         patch(
-            "aistock_agent.services.global_importance_evaluation.persist_global_importance_evaluation",
+            "aistock_agent.domain.attribution.global_importance_evaluation.persist_global_importance_evaluation",
             new_callable=AsyncMock,
             return_value={"top_bullish_event": {"event_id": "evt_a"}, "persisted": True},
         ) as mock_gi,

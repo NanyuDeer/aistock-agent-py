@@ -28,7 +28,7 @@ async def test_midday_closed_loop_real_scheduler() -> None:
     payload 的 report_type="midday"、user_id=None，报告内容真实透传完整。
     """
     from aistock_agent.agents.workers import midday as midday_mod
-    from aistock_agent.services import scheduler as sched_mod
+    from aistock_agent.common import scheduler as sched_mod
 
     mock_report: dict[str, object] = {
         "display_report": {
@@ -54,7 +54,7 @@ async def test_midday_closed_loop_real_scheduler() -> None:
             AsyncMock(return_value="今日晨报结论示例"),
         ),
         patch(
-            "aistock_agent.services.midday_persister.node_api.post",
+            "aistock_agent.domain.briefing.midday_persister.node_api.post",
             new_callable=AsyncMock,
         ) as mock_post,
     ):

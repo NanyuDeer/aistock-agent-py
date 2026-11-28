@@ -2,9 +2,9 @@
 
 patch 目标说明：event_consumers.py 顶部为
 `from aistock_agent.agents.workers.sector_trace import extract_primary_sectors, run_sector_trace`
-与 `from aistock_agent.services.prediction_service import predict_sector`，
+与 `from aistock_agent.domain.prediction.prediction_service import predict_sector`，
 因此 handle() 内引用的名字位于 event_consumers 模块命名空间，patch 目标一律
-指向 `aistock_agent.services.event_consumers.<name>`（命中实际引用点）。
+指向 `aistock_agent.domain.event.event_consumers.<name>`（命中实际引用点）。
 
 Task2 多板块语义：extract_primary_sectors 返回板块提取命中项列表
 `list[SectorHit]`（无命中返回 []），handle 逐板块并行溯源。
@@ -25,7 +25,7 @@ from aistock_agent.agents.workers.sector_trace import (
     SOURCE_SNAPSHOT,
     SectorHit,
 )
-from aistock_agent.services.event_consumers import SectorTraceConsumer
+from aistock_agent.domain.event.event_consumers import SectorTraceConsumer
 
 
 def _make_event(report_date: str) -> object:
@@ -63,19 +63,19 @@ async def test_sector_trace_consumer_consumes_review_done() -> None:
     event = _make_event("2026-07-16")
     with (
         patch(
-            "aistock_agent.services.event_consumers.node_api.get_analysis_report",
+            "aistock_agent.domain.event.event_consumers.node_api.get_analysis_report",
             AsyncMock(return_value={}),
         ),
         patch(
-            "aistock_agent.services.event_consumers.extract_primary_sectors",
+            "aistock_agent.domain.event.event_consumers.extract_primary_sectors",
             return_value=[_hit()],
         ),
         patch(
-            "aistock_agent.services.event_consumers.run_sector_trace",
+            "aistock_agent.domain.event.event_consumers.run_sector_trace",
             AsyncMock(return_value=_trace_result()),
         ) as mock_run,
         patch(
-            "aistock_agent.services.event_consumers.predict_sector",
+            "aistock_agent.domain.event.event_consumers.predict_sector",
             AsyncMock(return_value=None),
         ),
     ):
@@ -93,19 +93,19 @@ async def test_sector_trace_consumer_skips_when_no_primary_sector() -> None:
     event = _make_event("2026-07-16")
     with (
         patch(
-            "aistock_agent.services.event_consumers.node_api.get_analysis_report",
+            "aistock_agent.domain.event.event_consumers.node_api.get_analysis_report",
             AsyncMock(return_value={}),
         ),
         patch(
-            "aistock_agent.services.event_consumers.extract_primary_sectors",
+            "aistock_agent.domain.event.event_consumers.extract_primary_sectors",
             return_value=[],
         ),
         patch(
-            "aistock_agent.services.event_consumers.run_sector_trace",
+            "aistock_agent.domain.event.event_consumers.run_sector_trace",
             AsyncMock(return_value=None),
         ) as mock_run,
         patch(
-            "aistock_agent.services.event_consumers.predict_sector",
+            "aistock_agent.domain.event.event_consumers.predict_sector",
             AsyncMock(return_value=None),
         ) as mock_predict,
     ):
@@ -126,19 +126,19 @@ async def test_sector_trace_consumer_cascades_prediction_with_snapshot() -> None
     snapshot = _trace_result().snapshot
     with (
         patch(
-            "aistock_agent.services.event_consumers.node_api.get_analysis_report",
+            "aistock_agent.domain.event.event_consumers.node_api.get_analysis_report",
             AsyncMock(return_value={}),
         ),
         patch(
-            "aistock_agent.services.event_consumers.extract_primary_sectors",
+            "aistock_agent.domain.event.event_consumers.extract_primary_sectors",
             return_value=[_hit()],
         ),
         patch(
-            "aistock_agent.services.event_consumers.run_sector_trace",
+            "aistock_agent.domain.event.event_consumers.run_sector_trace",
             AsyncMock(return_value=SimpleNamespace(snapshot=snapshot)),
         ),
         patch(
-            "aistock_agent.services.event_consumers.predict_sector",
+            "aistock_agent.domain.event.event_consumers.predict_sector",
             AsyncMock(return_value=None),
         ) as mock_predict,
     ):
@@ -161,19 +161,19 @@ async def test_sector_trace_consumer_prediction_failure_does_not_raise() -> None
     event = _make_event("2026-07-16")
     with (
         patch(
-            "aistock_agent.services.event_consumers.node_api.get_analysis_report",
+            "aistock_agent.domain.event.event_consumers.node_api.get_analysis_report",
             AsyncMock(return_value={}),
         ),
         patch(
-            "aistock_agent.services.event_consumers.extract_primary_sectors",
+            "aistock_agent.domain.event.event_consumers.extract_primary_sectors",
             return_value=[_hit()],
         ),
         patch(
-            "aistock_agent.services.event_consumers.run_sector_trace",
+            "aistock_agent.domain.event.event_consumers.run_sector_trace",
             AsyncMock(return_value=_trace_result()),
         ),
         patch(
-            "aistock_agent.services.event_consumers.predict_sector",
+            "aistock_agent.domain.event.event_consumers.predict_sector",
             AsyncMock(side_effect=RuntimeError("resolve down")),
         ) as mock_predict,
     ):
@@ -195,35 +195,35 @@ async def test_sector_trace_consumer_keeps_weak_fallback_with_marks(
     trace_result = _trace_result(sector="金属铅")
     with (
         patch(
-            "aistock_agent.services.event_consumers.node_api.get_analysis_report",
+            "aistock_agent.domain.event.event_consumers.node_api.get_analysis_report",
             AsyncMock(return_value={}),
         ),
         patch(
-            "aistock_agent.services.event_consumers.extract_primary_sectors",
+            "aistock_agent.domain.event.event_consumers.extract_primary_sectors",
             return_value=[_hit("金属铅", source=source)],
         ),
         patch(
-            "aistock_agent.services.event_consumers.run_sector_trace",
+            "aistock_agent.domain.event.event_consumers.run_sector_trace",
             AsyncMock(return_value=trace_result),
         ) as mock_run,
         patch(
-            "aistock_agent.services.event_consumers.predict_sector",
+            "aistock_agent.domain.event.event_consumers.predict_sector",
             AsyncMock(return_value=None),
         ) as mock_predict,
         patch(
-            "aistock_agent.services.attribution_chain.load_chain_warehouse_events",
+            "aistock_agent.domain.attribution.attribution_chain.load_chain_warehouse_events",
             AsyncMock(return_value=[]),
         ),
         patch(
-            "aistock_agent.services.attribution_chain.load_chain_peripheral_events",
+            "aistock_agent.domain.attribution.attribution_chain.load_chain_peripheral_events",
             AsyncMock(return_value=[]),
         ),
         patch(
-            "aistock_agent.services.attribution_chain.assemble_attribution_chain",
+            "aistock_agent.domain.attribution.attribution_chain.assemble_attribution_chain",
             MagicMock(return_value={"date": "2026-09-17", "root": {}, "children": []}),
         ) as mock_assemble,
         patch(
-            "aistock_agent.services.attribution_chain.AttributionChainStore",
+            "aistock_agent.domain.attribution.attribution_chain.AttributionChainStore",
             MagicMock(return_value=SimpleNamespace(save=AsyncMock(return_value=None))),
         ),
     ):
@@ -256,35 +256,35 @@ async def test_sector_trace_consumer_primary_hit_carries_no_weak_mark() -> None:
     trace_result = _trace_result()
     with (
         patch(
-            "aistock_agent.services.event_consumers.node_api.get_analysis_report",
+            "aistock_agent.domain.event.event_consumers.node_api.get_analysis_report",
             AsyncMock(return_value={}),
         ),
         patch(
-            "aistock_agent.services.event_consumers.extract_primary_sectors",
+            "aistock_agent.domain.event.event_consumers.extract_primary_sectors",
             return_value=[_hit()],
         ),
         patch(
-            "aistock_agent.services.event_consumers.run_sector_trace",
+            "aistock_agent.domain.event.event_consumers.run_sector_trace",
             AsyncMock(return_value=trace_result),
         ),
         patch(
-            "aistock_agent.services.event_consumers.predict_sector",
+            "aistock_agent.domain.event.event_consumers.predict_sector",
             AsyncMock(return_value=None),
         ),
         patch(
-            "aistock_agent.services.attribution_chain.load_chain_warehouse_events",
+            "aistock_agent.domain.attribution.attribution_chain.load_chain_warehouse_events",
             AsyncMock(return_value=[]),
         ),
         patch(
-            "aistock_agent.services.attribution_chain.load_chain_peripheral_events",
+            "aistock_agent.domain.attribution.attribution_chain.load_chain_peripheral_events",
             AsyncMock(return_value=[]),
         ),
         patch(
-            "aistock_agent.services.attribution_chain.assemble_attribution_chain",
+            "aistock_agent.domain.attribution.attribution_chain.assemble_attribution_chain",
             MagicMock(return_value={"date": "2026-09-17", "root": {}, "children": []}),
         ),
         patch(
-            "aistock_agent.services.attribution_chain.AttributionChainStore",
+            "aistock_agent.domain.attribution.attribution_chain.AttributionChainStore",
             MagicMock(return_value=SimpleNamespace(save=AsyncMock(return_value=None))),
         ),
     ):
@@ -351,28 +351,28 @@ def _fallback_stack(
     store = SimpleNamespace(save=AsyncMock(return_value=None))
     patches = (
         patch(
-            "aistock_agent.services.event_consumers.node_api.get_analysis_report",
+            "aistock_agent.domain.event.event_consumers.node_api.get_analysis_report",
             AsyncMock(return_value=_FALLBACK_REVIEW_REPORT),
         ),
         patch(
-            "aistock_agent.services.event_consumers.extract_primary_sectors",
+            "aistock_agent.domain.event.event_consumers.extract_primary_sectors",
             return_value=hits,
         ),
-        patch("aistock_agent.services.event_consumers.run_sector_trace", run),
+        patch("aistock_agent.domain.event.event_consumers.run_sector_trace", run),
         patch(
-            "aistock_agent.services.event_consumers.predict_sector",
+            "aistock_agent.domain.event.event_consumers.predict_sector",
             AsyncMock(return_value=None),
         ),
         patch(
-            "aistock_agent.services.attribution_chain.load_chain_warehouse_events",
+            "aistock_agent.domain.attribution.attribution_chain.load_chain_warehouse_events",
             AsyncMock(return_value=[]),
         ),
         patch(
-            "aistock_agent.services.attribution_chain.load_chain_peripheral_events",
+            "aistock_agent.domain.attribution.attribution_chain.load_chain_peripheral_events",
             AsyncMock(return_value=[]),
         ),
         patch(
-            "aistock_agent.services.attribution_chain.AttributionChainStore",
+            "aistock_agent.domain.attribution.attribution_chain.AttributionChainStore",
             MagicMock(return_value=store),
         ),
     )

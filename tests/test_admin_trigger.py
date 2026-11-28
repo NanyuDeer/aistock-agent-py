@@ -64,7 +64,7 @@ def test_trigger_evening_chain_returns_200(client):
     from unittest.mock import AsyncMock, patch
 
     with patch(
-        "aistock_agent.services.scheduler._run_evening_chain_task",
+        "aistock_agent.common.scheduler._run_evening_chain_task",
         new_callable=AsyncMock,
     ) as mock_chain:
         mock_chain.return_value = {

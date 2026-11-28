@@ -14,7 +14,7 @@
 
 import pytest
 
-from aistock_agent.services.event_origin import derive_event_origin, is_peripheral
+from aistock_agent.domain.event.event_origin import derive_event_origin, is_peripheral
 
 
 def test_whitelist_and_mixed_sources():
@@ -91,7 +91,7 @@ def test_content_rule_marks_overseas_macro():
 
 
 def test_domestic_entity_and_unknown_fallback(monkeypatch):
-    import aistock_agent.services.event_origin as eo
+    import aistock_agent.domain.event.event_origin as eo
     # 单测环境股票名称索引为空（stock_basic_index 降级设计），注入命中以验证 entity_rule
     monkeypatch.setattr(eo, "match_stock_names", lambda text: ["宁德时代"] if "宁德时代" in text else [])
     assert derive_event_origin("cls", "宁德时代发布新品", "")[0] == "domestic"

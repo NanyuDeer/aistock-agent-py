@@ -27,7 +27,7 @@ from aistock_agent.schemas.prediction import (
     PredictionResult,
     PredictionRisk,
 )
-from aistock_agent.services.phenomenon_discovery import discover_market_phenomenon
+from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
 
 REPORT_DATE = "2026-08-10"
 _CAPTURED_AT = datetime(2026, 8, 10, 15, 30, tzinfo=UTC)
@@ -167,9 +167,9 @@ def _patch_success_path(mocker):
 
 def _patch_review_done(mocker, bus):
     """mock 总线与发布器；bus=None 表示无默认总线。"""
-    mocker.patch("aistock_agent.services.event_bus.get_default_bus", return_value=bus)
+    mocker.patch("aistock_agent.domain.event.event_bus.get_default_bus", return_value=bus)
     return mocker.patch(
-        "aistock_agent.services.event_consumers.publish_review_done",
+        "aistock_agent.domain.event.event_consumers.publish_review_done",
         new=AsyncMock(),
     )
 

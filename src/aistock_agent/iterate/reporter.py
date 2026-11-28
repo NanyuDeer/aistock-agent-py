@@ -254,7 +254,7 @@ async def _profile_brief(case_id: str) -> str:
     回退到单条实验记录的 score_detail.hit_rate 展示。
     """
     try:
-        from aistock_agent.services.target_profile import make_target
+        from aistock_agent.domain.target_profile import make_target
         from aistock_agent.skills.prediction_validation import read_validation_profile
 
         target_raw = _case_target_name(case_id)

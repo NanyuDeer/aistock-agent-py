@@ -3,8 +3,8 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from aistock_agent.schemas.prediction import PredictionRisk
-from aistock_agent.services import prediction_invalidation
-from aistock_agent.services.prediction_invalidation import (
+from aistock_agent.domain.prediction import prediction_invalidation
+from aistock_agent.domain.prediction.prediction_invalidation import (
     scan_active_pending,
     update_trigger_state,
 )

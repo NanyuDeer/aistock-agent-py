@@ -8,9 +8,9 @@
 
 patch 路径说明：
 - load_event_scrape 在 morning.run() 内通过
-  ``from aistock_agent.services.event_store import load_event_scrape`` 引入
+  ``from aistock_agent.domain.event.event_store import load_event_scrape`` 引入
   （函数级 import，运行期从 event_store 模块取属性），因此 patch
-  aistock_agent.services.event_store.load_event_scrape 生效。
+  aistock_agent.domain.event.event_store.load_event_scrape 生效。
 - get_cached_briefing / is_trading_day / _invoke_morning_agent / set_cached_briefing /
   archive_morning / persist_morning_report / _safe_process_market_push 均在
   morning 模块顶层 import 或定义，patch aistock_agent.agents.workers.morning.<name>。
@@ -68,10 +68,10 @@ def _normal_morning_report() -> dict[str, object]:
 @pytest.mark.asyncio
 async def test_morning_reads_event_store_first():
     """晨报事件来源：事件库优先（有数据时不走自主抓取）。"""
-    from aistock_agent.services.event_store import load_event_scrape
+    from aistock_agent.domain.event.event_store import load_event_scrape
 
     with patch(
-        "aistock_agent.services.event_store.node_api",
+        "aistock_agent.domain.event.event_store.node_api",
     ) as mock_api:
         mock_api.get_analysis_report_quiet = AsyncMock(
             return_value={"content": {"events": [{"event_id": "e1", "title": "事件A"}]}}
@@ -116,7 +116,7 @@ def _patch_morning_run_deps(event_store_events: object, *, load_error: bool = Fa
         )
     )
     stack.enter_context(
-        patch("aistock_agent.services.event_store.load_event_scrape", new=load_mock)
+        patch("aistock_agent.domain.event.event_store.load_event_scrape", new=load_mock)
     )
     stack.enter_context(
         patch("aistock_agent.agents.workers.morning.is_trading_day", return_value=True)
@@ -264,7 +264,7 @@ async def test_morning_cache_hit_major_events_from_event_store():
             new=AsyncMock(return_value=cached),
         ),
         patch(
-            "aistock_agent.services.event_store.load_event_scrape",
+            "aistock_agent.domain.event.event_store.load_event_scrape",
             new=AsyncMock(return_value=events),
         ),
         patch(
@@ -315,7 +315,7 @@ async def test_morning_cache_hit_falls_back_to_details_when_event_store_empty():
             new=AsyncMock(return_value=cached),
         ),
         patch(
-            "aistock_agent.services.event_store.load_event_scrape",
+            "aistock_agent.domain.event.event_store.load_event_scrape",
             new=AsyncMock(return_value=[]),
         ),
         patch(
@@ -380,7 +380,7 @@ async def test_morning_cache_hit_filters_minor_events_from_event_store():
             new=AsyncMock(return_value=_cached_briefing_json()),
         ),
         patch(
-            "aistock_agent.services.event_store.load_event_scrape",
+            "aistock_agent.domain.event.event_store.load_event_scrape",
             new=AsyncMock(return_value=events),
         ),
         patch(
@@ -414,7 +414,7 @@ async def test_morning_cache_hit_falls_back_to_details_when_all_events_minor():
             new=AsyncMock(return_value=_cached_briefing_json()),
         ),
         patch(
-            "aistock_agent.services.event_store.load_event_scrape",
+            "aistock_agent.domain.event.event_store.load_event_scrape",
             new=AsyncMock(return_value=events),
         ),
         patch(
@@ -454,7 +454,7 @@ async def test_morning_cache_hit_passes_through_app_event_id():
             new=AsyncMock(return_value=_cached_briefing_json()),
         ),
         patch(
-            "aistock_agent.services.event_store.load_event_scrape",
+            "aistock_agent.domain.event.event_store.load_event_scrape",
             new=AsyncMock(return_value=events),
         ),
         patch(
@@ -486,7 +486,7 @@ async def test_morning_cache_hit_omits_app_event_keys_when_absent():
             new=AsyncMock(return_value=_cached_briefing_json()),
         ),
         patch(
-            "aistock_agent.services.event_store.load_event_scrape",
+            "aistock_agent.domain.event.event_store.load_event_scrape",
             new=AsyncMock(return_value=events),
         ),
         patch(

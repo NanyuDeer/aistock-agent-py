@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from aistock_agent.services import forward_event_sources as src
+from aistock_agent.domain.event import forward_event_sources as src
 from aistock_agent.memory.cache.search_cache import SearchCache
 
 

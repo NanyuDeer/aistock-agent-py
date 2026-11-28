@@ -20,7 +20,7 @@ def test_sector_trace_adapter_registered_attribution() -> None:
 def test_sector_prediction_adapter_registered_verification() -> None:
     a = get_adapter("sector_prediction")
     assert a.ground_truth_kind == "verification"
-    assert a.module_path == "aistock_agent.services.prediction_service"
+    assert a.module_path == "aistock_agent.domain.prediction.prediction_service"
 
 
 def test_stock_prediction_adapter_registered_verification() -> None:
@@ -28,7 +28,7 @@ def test_stock_prediction_adapter_registered_verification() -> None:
     a = get_adapter("stock_prediction")
     assert a.ground_truth_kind == "verification"
     assert a.run_entry == "predict_stock"
-    assert a.module_path == "aistock_agent.services.prediction_service"
+    assert a.module_path == "aistock_agent.domain.prediction.prediction_service"
     assert "prediction_verified_scan" in [s.provider for s in a.case_sources]
 
 

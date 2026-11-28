@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from aistock_agent.config import settings
-from aistock_agent.services import attribution_feedback as af
+from aistock_agent.domain.attribution import attribution_feedback as af
 from scripts.attribution_feedback import _parse_args, render_divergence_report, render_report
 
 D = "2026-09-17"

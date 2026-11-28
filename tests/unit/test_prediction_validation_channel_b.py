@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from aistock_agent.services.target_profile import make_target
+from aistock_agent.domain.target_profile import make_target
 from aistock_agent.skills.prediction_validation import (
     _collect_target_confirmations,
     _extract_root_confirmed,

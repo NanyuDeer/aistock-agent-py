@@ -9,7 +9,7 @@
 
 mock 路径说明：
 - 路由在函数内 from-import run_event_scrape，
-  patch import 源 aistock_agent.services.event_scraper.run_event_scrape 即生效。
+  patch import 源 aistock_agent.domain.event.event_scraper.run_event_scrape 即生效。
 """
 
 from unittest.mock import AsyncMock, patch
@@ -50,7 +50,7 @@ class TestTriggerEventScrape:
         """正常触发 → {"success": True, "data": run_event_scrape 结果}。"""
         expected = _scrape_result("full_daily", persisted=3, deduped=2)
         with patch(
-            "aistock_agent.services.event_scraper.run_event_scrape",
+            "aistock_agent.domain.event.event_scraper.run_event_scrape",
             new_callable=AsyncMock,
             return_value=expected,
         ) as mock_run:
@@ -68,7 +68,7 @@ class TestTriggerEventScrape:
     def test_passes_score_date_and_event(self, client):
         """score_date / event 透传给 run_event_scrape。"""
         with patch(
-            "aistock_agent.services.event_scraper.run_event_scrape",
+            "aistock_agent.domain.event.event_scraper.run_event_scrape",
             new_callable=AsyncMock,
             return_value=_scrape_result("event_triggered"),
         ) as mock_run:
@@ -93,7 +93,7 @@ class TestTriggerEventScrape:
     def test_unknown_scrape_mode_returns_structured_error(self, client):
         """非法 scrape_mode → {"success": False, ...}（不抛 500，run_event_scrape 不被调用）。"""
         with patch(
-            "aistock_agent.services.event_scraper.run_event_scrape",
+            "aistock_agent.domain.event.event_scraper.run_event_scrape",
             new_callable=AsyncMock,
         ) as mock_run:
             resp = client.post(
@@ -110,7 +110,7 @@ class TestTriggerEventScrape:
     def test_run_exception_degrades_gracefully(self, client):
         """run_event_scrape 抛异常 → {"success": False, "message": ...}（不抛 500）。"""
         with patch(
-            "aistock_agent.services.event_scraper.run_event_scrape",
+            "aistock_agent.domain.event.event_scraper.run_event_scrape",
             new_callable=AsyncMock,
             side_effect=RuntimeError("db down"),
         ):

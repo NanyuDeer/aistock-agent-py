@@ -47,9 +47,9 @@ from aistock_agent.common.archiver import (
 from aistock_agent.memory.cache.cache import get_cached_review, set_cached_review
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.model.llm import get_deep_think
-from aistock_agent.services.market_trace_snapshot import build_market_trace_snapshot
-from aistock_agent.services.phenomenon_discovery import discover_market_phenomenon
-from aistock_agent.services.target_profile import make_target
+from aistock_agent.domain.attribution.market_trace_snapshot import build_market_trace_snapshot
+from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
+from aistock_agent.domain.target_profile import make_target
 from aistock_agent.state.schema import AgentState
 from aistock_agent.trace.chain import (
     TRACE_CHAIN_STAGES,
@@ -1223,8 +1223,8 @@ async def _publish_review_done_if_available(report_date: str) -> None:
     import 避免与 event_consumers（顶层 import review）形成循环依赖。
     发布失败仅告警不阻断 review（永不 500）。
     """
-    from aistock_agent.services.event_bus import get_default_bus
-    from aistock_agent.services.event_consumers import publish_review_done
+    from aistock_agent.domain.event.event_bus import get_default_bus
+    from aistock_agent.domain.event.event_consumers import publish_review_done
 
     bus = get_default_bus()
     if bus is None:
@@ -1522,13 +1522,13 @@ async def run_review(
 
     # 选择快照构建函数
     if snapshot_kind == "quick":
-        from aistock_agent.services.market_trace_snapshot import (
+        from aistock_agent.domain.attribution.market_trace_snapshot import (
             build_quick_snapshot,
         )
 
         build_fn = build_quick_snapshot
     else:
-        from aistock_agent.services.market_trace_snapshot import (
+        from aistock_agent.domain.attribution.market_trace_snapshot import (
             build_market_trace_snapshot,
         )
 

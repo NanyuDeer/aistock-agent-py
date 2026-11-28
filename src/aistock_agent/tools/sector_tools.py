@@ -46,7 +46,7 @@ async def predict_sector_trend(sector_name: str) -> str:
     Args:
         sector_name: 板块中文名，如 存储、半导体、白酒（带"板块/概念/行业"后缀亦可）；非 BK 码
     """
-    from aistock_agent.services.prediction_service import (
+    from aistock_agent.domain.prediction.prediction_service import (
         predict_sector,
         render_prediction_markdown,
     )

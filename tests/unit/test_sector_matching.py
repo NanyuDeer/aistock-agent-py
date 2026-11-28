@@ -27,7 +27,7 @@ def test_sector_aliases_values_are_lists():
 
 def test_sector_code_match_exact():
     """第一级：代码字典精确匹配 — 板块名完全一致"""
-    from aistock_agent.services.snapshot_builder import match_sectors_code_level
+    from aistock_agent.domain.attribution.snapshot_builder import match_sectors_code_level
 
     morning_sectors = ["黄金", "军工", "新能源车"]
     review_sectors = ["黄金", "军工", "半导体"]
@@ -42,7 +42,7 @@ def test_sector_code_match_exact():
 
 def test_sector_code_match_alias():
     """第一级：代码字典别名匹配 — 晨报"黄金" 匹配 复盘"贵金属" """
-    from aistock_agent.services.snapshot_builder import match_sectors_code_level
+    from aistock_agent.domain.attribution.snapshot_builder import match_sectors_code_level
 
     morning_sectors = ["黄金", "军工"]
     review_sectors = ["贵金属", "国防军工", "半导体"]
@@ -61,7 +61,7 @@ def test_sector_code_match_aliases_for_granularity_gap():
     晨报预测"AI/CPO/半导体"，复盘实际领涨"存储芯片/光刻机/中芯国际概念"，
     语义同属半导体产业链，应判定命中而非全部落空。
     """
-    from aistock_agent.services.snapshot_builder import match_sectors_code_level
+    from aistock_agent.domain.attribution.snapshot_builder import match_sectors_code_level
 
     morning_sectors = ["AI/CPO/半导体", "新型电力系统/特高压", "CRO/医药", "石油石化", "黄金/有色"]
     review_sectors = [
@@ -88,7 +88,7 @@ def test_sector_code_match_aliases_for_granularity_gap():
 
 def test_sector_code_match_contains_fallback():
     """包含匹配兜底：未登记别名但语义包含的板块也能命中。"""
-    from aistock_agent.services.snapshot_builder import match_sectors_code_level
+    from aistock_agent.domain.attribution.snapshot_builder import match_sectors_code_level
 
     morning_sectors = ["半导体"]
     review_sectors = ["半导体设备", "银行"]
@@ -100,7 +100,7 @@ def test_sector_code_match_contains_fallback():
 
 def test_sector_code_match_no_false_positive_on_unrelated():
     """包含匹配不得把不相关板块误判为命中。"""
-    from aistock_agent.services.snapshot_builder import match_sectors_code_level
+    from aistock_agent.domain.attribution.snapshot_builder import match_sectors_code_level
 
     morning_sectors = ["银行", "白酒"]
     review_sectors = ["半导体", "煤炭"]

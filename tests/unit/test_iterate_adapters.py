@@ -83,7 +83,7 @@ def test_all_registered_agents_have_case_sources() -> None:
 def test_prediction_adapter_fields() -> None:
     """Spec C §4.1：prediction 走验证驱动迭代（ground_truth_kind=verification）。"""
     adapter = get_adapter("prediction")
-    assert adapter.module_path == "aistock_agent.services.prediction_service"
+    assert adapter.module_path == "aistock_agent.domain.prediction.prediction_service"
     assert adapter.run_entry == "predict_from_trace"
     assert adapter.ground_truth_kind == "verification"
     assert set(adapter.data_deps) == {"market"}

@@ -33,7 +33,7 @@ def test_semantic_fallback_short_circuits_in_replay(monkeypatch: pytest.MonkeyPa
     """B-2：回放模式 _try_semantic_fallback 显式短路（不发 embedding、不二次查询）。"""
     import asyncio
 
-    from aistock_agent.services import event_graph_resolver as resolver
+    from aistock_agent.domain.event import event_graph_resolver as resolver
 
     monkeypatch.setenv("REPLAY_CASE_ID", _REPLAY_CASE_ID)
     # 若未短路，会真实调用 semantic_match_industries（embedding）——用会抛错的
@@ -482,14 +482,14 @@ def test_market_patch_targets_both_bindings() -> None:
     """market patch 必须同时覆盖绑定模块与源模块（防函数体内 from-import 绕过）。"""
     targets = set(replay_layer._REPLAY_PATCH_TARGETS.values())
     assert "aistock_agent.agents.workers.review.build_market_trace_snapshot" in targets
-    assert "aistock_agent.services.market_trace_snapshot.build_market_trace_snapshot" in targets
+    assert "aistock_agent.domain.attribution.market_trace_snapshot.build_market_trace_snapshot" in targets
 
 
 @pytest.mark.asyncio
 async def test_run_review_rejects_replay_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     """回放模式下 run_review 必须显式拒绝（B11/G11 修复）。
 
-    run_review 函数体内有 `from aistock_agent.services.market_trace_snapshot import
+    run_review 函数体内有 `from aistock_agent.domain.attribution.market_trace_snapshot import
     build_market_trace_snapshot` 等运行时 from-import，会从源模块重新绑定原函数、
     绕过 iterate replay 的模块属性 patch；守卫在函数体开头（is_replay_mode 读 env
     REPLAY_CASE_ID）直接抛错，防止未来委托接入时静默泄漏。
@@ -564,7 +564,7 @@ async def test_run_once_prediction_branch_serializes_prediction(
     with patch("aistock_agent.iterate.replay_runner._load_case", return_value=case), patch(
         "aistock_agent.iterate.replay_runner.apply_replay_patches"
     ), patch(
-        "aistock_agent.services.prediction_service.predict_from_trace", new=fake_run
+        "aistock_agent.domain.prediction.prediction_service.predict_from_trace", new=fake_run
     ):
         result = await run_once("prediction", "case_p4_replay", "h")
 
@@ -666,7 +666,7 @@ async def test_run_once_sector_prediction_branch_calls_keyword_only_signature() 
     with patch("aistock_agent.iterate.replay_runner._load_case", return_value=case), patch(
         "aistock_agent.iterate.replay_runner.apply_replay_patches"
     ), patch(
-        "aistock_agent.services.prediction_service.predict_sector", new=fake_run
+        "aistock_agent.domain.prediction.prediction_service.predict_sector", new=fake_run
     ):
         result = await run_once("sector_prediction", "case_sp_replay", "h")
 
@@ -772,7 +772,7 @@ async def test_run_once_stock_prediction_branch_calls_keyword_only_signature() -
     with patch("aistock_agent.iterate.replay_runner._load_case", return_value=case), patch(
         "aistock_agent.iterate.replay_runner.apply_replay_patches"
     ), patch(
-        "aistock_agent.services.prediction_service.predict_stock", new=fake_run
+        "aistock_agent.domain.prediction.prediction_service.predict_stock", new=fake_run
     ):
         result = await run_once("stock_prediction", "case_stock_replay", "h")
 

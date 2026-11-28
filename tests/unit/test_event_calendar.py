@@ -3,8 +3,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from aistock_agent.services import event_calendar
-from aistock_agent.services.event_calendar import (
+from aistock_agent.domain.event import event_calendar
+from aistock_agent.domain.event.event_calendar import (
     load_event_window,
     split_analysis_window,
 )

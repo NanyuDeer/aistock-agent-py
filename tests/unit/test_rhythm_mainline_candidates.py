@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from aistock_agent.services.mainline_engine import (
+from aistock_agent.domain.market.mainline_engine import (
     build_mainline_notes,
     candidate_name_matches,
     load_mainline_candidates,
@@ -220,7 +220,7 @@ def test_loader_honors_env_path_override_and_restores_default(
     """
     import importlib
 
-    engine = importlib.import_module("aistock_agent.services.mainline_engine")
+    engine = importlib.import_module("aistock_agent.domain.market.mainline_engine")
     tmp_cfg = tmp_path / "cand.json"
     tmp_cfg.write_text(json.dumps({"candidates": [
         {"name": "A", "group": "ai_tech", "tag_code": "111111.TI", "aliases": []},
@@ -249,7 +249,7 @@ def test_loader_drops_duplicates_keeping_first(
         {"name": "A", "group": "default", "tag_code": "222222.TI", "aliases": []},
     ]}, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setattr(
-        "aistock_agent.services.mainline_engine.CANDIDATES_PATH", p
+        "aistock_agent.domain.market.mainline_engine.CANDIDATES_PATH", p
     )
     ok, cands = load_mainline_candidates()
     assert ok is True

@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services.event_store import (
+from aistock_agent.domain.event.event_store import (
     EventRecord,
     _safe_float,
     event_content_hash,
@@ -112,8 +112,8 @@ def test_normalize_event_cls_url_fallback_only_for_cls() -> None:
 @pytest.mark.asyncio
 async def test_save_event_scrape_posts_to_analysis_reports() -> None:
     events = [_make_event()]
-    with patch("aistock_agent.services.event_store.node_api") as mock_api, patch(
-        "aistock_agent.services.event_store.load_event_scrape",
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api, patch(
+        "aistock_agent.domain.event.event_store.load_event_scrape",
         new=AsyncMock(return_value=[]),
     ):
         mock_api.save_analysis_report = AsyncMock(return_value={"id": "r1"})
@@ -135,8 +135,8 @@ async def test_save_event_scrape_posts_to_analysis_reports() -> None:
 async def test_save_event_scrape_dedupes_same_batch() -> None:
     ev1 = _make_event()
     ev2 = _make_event(event_id="e2")
-    with patch("aistock_agent.services.event_store.node_api") as mock_api, patch(
-        "aistock_agent.services.event_store.load_event_scrape",
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api, patch(
+        "aistock_agent.domain.event.event_store.load_event_scrape",
         new=AsyncMock(return_value=[]),
     ):
         mock_api.save_analysis_report = AsyncMock(return_value={"id": "r1"})
@@ -154,8 +154,8 @@ async def test_save_event_scrape_merges_with_existing_same_day() -> None:
     old_event = _make_event(event_id="old", content_hash="oldhash")
     # 标题与 old 不同（近似去重层只吸收同源+高相似标题，标题不同必须新增）
     new_event = _make_event(event_id="new", content_hash="newhash", title="事件B")
-    with patch("aistock_agent.services.event_store.node_api") as mock_api, patch(
-        "aistock_agent.services.event_store.load_event_scrape",
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api, patch(
+        "aistock_agent.domain.event.event_store.load_event_scrape",
         new=AsyncMock(return_value=[old_event]),
     ):
         mock_api.save_analysis_report = AsyncMock(return_value={"id": "r1"})
@@ -178,8 +178,8 @@ async def test_save_event_scrape_all_deduped_added_zero() -> None:
     合并后 persisted>0 但 added=0 —— 传导守卫必须据此不重复触发。"""
     existing = [_make_event(event_id="e1", content_hash="h1", title="存量事件")]
     batch = [_make_event(event_id="e1", content_hash="h1", title="存量事件")]
-    with patch("aistock_agent.services.event_store.node_api") as mock_api, patch(
-        "aistock_agent.services.event_store.load_event_scrape",
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api, patch(
+        "aistock_agent.domain.event.event_store.load_event_scrape",
         new=AsyncMock(return_value=existing),
     ):
         mock_api.save_analysis_report = AsyncMock(return_value={"id": "r1"})
@@ -194,8 +194,8 @@ async def test_save_event_scrape_all_deduped_added_zero() -> None:
 async def test_save_event_scrape_returns_error_on_exception() -> None:
     # 异常降级：save_analysis_report 抛异常 → 不抛，返回 error 非空
     events = [_make_event()]
-    with patch("aistock_agent.services.event_store.node_api") as mock_api, patch(
-        "aistock_agent.services.event_store.load_event_scrape",
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api, patch(
+        "aistock_agent.domain.event.event_store.load_event_scrape",
         new=AsyncMock(return_value=[]),
     ):
         mock_api.save_analysis_report = AsyncMock(side_effect=RuntimeError("node down"))
@@ -211,8 +211,8 @@ async def test_save_event_scrape_returns_error_on_exception() -> None:
 async def test_save_event_scrape_returns_zero_persisted_on_none() -> None:
     # 异常降级：save_analysis_report 返回 None → persisted 0 且 error 为 None
     events = [_make_event()]
-    with patch("aistock_agent.services.event_store.node_api") as mock_api, patch(
-        "aistock_agent.services.event_store.load_event_scrape",
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api, patch(
+        "aistock_agent.domain.event.event_store.load_event_scrape",
         new=AsyncMock(return_value=[]),
     ):
         mock_api.save_analysis_report = AsyncMock(return_value=None)
@@ -225,7 +225,7 @@ async def test_save_event_scrape_returns_zero_persisted_on_none() -> None:
 @pytest.mark.asyncio
 async def test_save_event_scrape_returns_error_dict_when_events_empty() -> None:
     """空事件列表：直接返回零值（含 added/added_events 键，契约完整）。"""
-    with patch("aistock_agent.services.event_store.node_api") as mock_api:
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api:
         result = await save_event_scrape([], "2026-08-12")
         assert result == {
             "persisted": 0,
@@ -248,14 +248,14 @@ async def test_save_event_scrape_returns_error_dict_when_events_empty() -> None:
 )
 async def test_load_event_scrape_returns_empty_on_bad_payload(report: object) -> None:
     # 异常降级：报告为 None / content 非 dict / events 非 list → 均返回 []
-    with patch("aistock_agent.services.event_store.node_api") as mock_api:
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api:
         mock_api.get_analysis_report_quiet = AsyncMock(return_value=report)
         assert await load_event_scrape("2026-08-12") == []
 
 
 @pytest.mark.asyncio
 async def test_load_event_scrape_reads_by_date() -> None:
-    with patch("aistock_agent.services.event_store.node_api") as mock_api:
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api:
         mock_api.get_analysis_report_quiet = AsyncMock(
             return_value={"content": {"events": [_make_event()]}}
         )
@@ -275,7 +275,7 @@ async def test_load_event_scrape_preserves_source_name() -> None:
     「未知来源」。历史数据无该键 → None（不臆造）。
     """
     with_source = _make_event(source_name="外盘行情")
-    with patch("aistock_agent.services.event_store.node_api") as mock_api:
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api:
         mock_api.get_analysis_report_quiet = AsyncMock(
             return_value={"content": {"events": [with_source, _make_event()]}}
         )
@@ -293,7 +293,7 @@ async def test_load_event_scrape_skips_malformed_event_keeps_rest() -> None:
         "title": "畸形事件",
         "impact_score": "not-a-number",
     }
-    with patch("aistock_agent.services.event_store.node_api") as mock_api:
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api:
         mock_api.get_analysis_report_quiet = AsyncMock(
             return_value={"content": {"events": [malformed, good]}}
         )
@@ -311,7 +311,7 @@ async def test_load_event_scrape_not_found_logs_warning(
     structlog 默认 ConsoleRenderer 直写 stdout（不经 logging 模块），
     因此用 capsys 断言输出，而非 caplog。
     """
-    with patch("aistock_agent.services.event_store.node_api") as mock_api:
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api:
         mock_api.get_analysis_report_quiet = AsyncMock(return_value=None)
         events = await load_event_scrape("2026-08-12")
     assert events == []
@@ -358,7 +358,7 @@ def test_normalize_event_defaults_scope_unknown_without_stock_signal() -> None:
 async def test_load_event_scrape_defaults_missing_scope_to_unknown() -> None:
     # 历史数据无 event_scope 字段：加载后默认 UNKNOWN，不报错、不影响读取
     legacy = _make_event()
-    with patch("aistock_agent.services.event_store.node_api") as mock_api:
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api:
         mock_api.get_analysis_report_quiet = AsyncMock(
             return_value={"content": {"events": [legacy]}}
         )
@@ -383,8 +383,8 @@ async def test_save_event_scrape_persists_scope_fields() -> None:
             industry="白酒",
         )
     ]
-    with patch("aistock_agent.services.event_store.node_api") as mock_api, patch(
-        "aistock_agent.services.event_store.load_event_scrape",
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api, patch(
+        "aistock_agent.domain.event.event_store.load_event_scrape",
         new=AsyncMock(return_value=[]),
     ):
         mock_api.save_analysis_report = AsyncMock(return_value={"id": "r1"})
@@ -439,7 +439,7 @@ async def test_save_event_scrape_concurrent_batches_no_loss() -> None:
         store[report_date] = list(content["events"])  # type: ignore[arg-type]
         return {"id": "r1"}
 
-    with patch("aistock_agent.services.event_store.node_api") as mock_api:
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api:
         mock_api.get_analysis_report_quiet = AsyncMock(side_effect=fake_load)
         mock_api.save_analysis_report = AsyncMock(side_effect=fake_save)
         await asyncio.gather(
@@ -467,8 +467,8 @@ async def test_save_event_scrape_absorbs_near_duplicate_title_same_source() -> N
         title="中国汽车流通协会：9月汽车经销商库存预警指数63.2%",
         url="https://www.cls.cn/detail/2495923",
     )
-    with patch("aistock_agent.services.event_store.node_api") as mock_api, patch(
-        "aistock_agent.services.event_store.load_event_scrape",
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api, patch(
+        "aistock_agent.domain.event.event_store.load_event_scrape",
         new=AsyncMock(return_value=[old_event]),
     ):
         mock_api.save_analysis_report = AsyncMock(return_value={"id": "r1"})
@@ -493,8 +493,8 @@ async def test_save_event_scrape_keeps_similar_title_different_source() -> None:
         event_id="e_new", content_hash="h_new", title="央行宣布降准0.5个百分点",
         source="eastmoney",
     )
-    with patch("aistock_agent.services.event_store.node_api") as mock_api, patch(
-        "aistock_agent.services.event_store.load_event_scrape",
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api, patch(
+        "aistock_agent.domain.event.event_store.load_event_scrape",
         new=AsyncMock(return_value=[old_event]),
     ):
         mock_api.save_analysis_report = AsyncMock(return_value={"id": "r1"})
@@ -509,8 +509,8 @@ async def test_save_event_scrape_absorbs_near_duplicate_within_batch() -> None:
     """同批内两条近似标题（同 source）：后到者吸收，只新增 1 条。"""
     ev1 = _make_event(event_id="e1", content_hash="h1", title="央行宣布降准0.5个百分点")
     ev2 = _make_event(event_id="e2", content_hash="h2", title="央行宣布降准0.50个百分点")
-    with patch("aistock_agent.services.event_store.node_api") as mock_api, patch(
-        "aistock_agent.services.event_store.load_event_scrape",
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api, patch(
+        "aistock_agent.domain.event.event_store.load_event_scrape",
         new=AsyncMock(return_value=[]),
     ):
         mock_api.save_analysis_report = AsyncMock(return_value={"id": "r1"})
@@ -524,7 +524,7 @@ async def test_save_event_scrape_absorbs_near_duplicate_within_batch() -> None:
 
 def test_title_similarity_helpers() -> None:
     """_normalize_title / _title_similarity 契约：轻归一化后相似度判定。"""
-    from aistock_agent.services.event_store import (
+    from aistock_agent.domain.event.event_store import (
         _normalize_title,
         _title_similarity,
     )
@@ -549,7 +549,7 @@ def test_normalize_event_sets_origin_and_scope():
 
 def test_load_event_scrape_recomputes_legacy_rows():
     # 存量行无 event_origin 键 → 读时按 source 重算，不回落空串
-    import aistock_agent.services.event_store as es
+    import aistock_agent.domain.event.event_store as es
     legacy = {"event_id": "2026-10-08-abc", "title": "恒生指数 隔夜表现", "summary": "",
               "url": "", "impact_score": 5, "direction": "neutral",
               "involved_keywords": [], "source": "global_markets", "source_level": "C",
@@ -562,7 +562,7 @@ def test_load_event_scrape_recomputes_legacy_rows():
 
 def test_rebuild_event_record_recomputes_mixed_source_origin():
     # 存量 jin10 行曾按整源白名单写成 peripheral → 读时按内容重算，境内事实改判 domestic
-    import aistock_agent.services.event_store as es
+    import aistock_agent.domain.event.event_store as es
 
     legacy = {
         "event_id": "2026-11-04-abc",
@@ -601,7 +601,7 @@ def test_rebuild_event_record_recomputes_mixed_source_origin():
 
 
 def test_cross_source_absorb_rules():
-    from aistock_agent.services.event_store import _is_cross_source_absorbable
+    from aistock_agent.domain.event.event_store import _is_cross_source_absorbable
 
     peripheral = _make_event(source="jin10", event_origin="peripheral", title="美联储维持利率不变")
     domestic = _make_event(source="cls", event_origin="domestic", title="美联储维持利率不变")
@@ -652,8 +652,8 @@ async def test_save_event_scrape_absorbs_cross_source_same_event() -> None:
         title="商务部：对原产于欧盟、日本的进口乙叉降冰片烯发起反倾销立案调查",
         url="https://flash.jin10.com/detail/20261106150116265800",
     )
-    with patch("aistock_agent.services.event_store.node_api") as mock_api, patch(
-        "aistock_agent.services.event_store.load_event_scrape",
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api, patch(
+        "aistock_agent.domain.event.event_store.load_event_scrape",
         new=AsyncMock(return_value=[]),
     ):
         mock_api.save_analysis_report = AsyncMock(return_value={"id": "r1"})
@@ -674,8 +674,8 @@ async def test_save_event_scrape_keeps_cross_source_different_numbers() -> None:
         event_id="e2", content_hash="h2", source="jin10",
         title="某银行：第三季度净利润同比增长20.5%",
     )
-    with patch("aistock_agent.services.event_store.node_api") as mock_api, patch(
-        "aistock_agent.services.event_store.load_event_scrape",
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api, patch(
+        "aistock_agent.domain.event.event_store.load_event_scrape",
         new=AsyncMock(return_value=[]),
     ):
         mock_api.save_analysis_report = AsyncMock(return_value={"id": "r1"})
@@ -686,7 +686,7 @@ async def test_save_event_scrape_keeps_cross_source_different_numbers() -> None:
 
 def test_dedupe_batch_events_before_materialize() -> None:
     """物化前的批内去重：同一事件的跨源重复只保留先到者。"""
-    from aistock_agent.services.event_store import dedupe_batch_events
+    from aistock_agent.domain.event.event_store import dedupe_batch_events
 
     cls_event = _make_event(
         event_id="e_cls", content_hash="h_cls", source="cls",
@@ -705,7 +705,7 @@ def test_dedupe_batch_events_before_materialize() -> None:
 
 
 def test_dedupe_batch_events_keeps_distinct_numbers() -> None:
-    from aistock_agent.services.event_store import dedupe_batch_events
+    from aistock_agent.domain.event.event_store import dedupe_batch_events
 
     ev1 = _make_event(
         event_id="e1", content_hash="h1", source="cls",

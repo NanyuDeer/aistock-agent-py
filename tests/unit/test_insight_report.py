@@ -16,7 +16,7 @@ Block 判别联合（`type` 区分）：
 `*Key` 为机器可读枚举值，供前端做中性弱化判定，不参与展示。
 """
 
-from aistock_agent.services.insight_report import (
+from aistock_agent.domain.insight.insight_report import (
     build_report_blocks,
     build_report_header,
     build_report_response,

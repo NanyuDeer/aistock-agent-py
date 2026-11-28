@@ -18,7 +18,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from aistock_agent.schemas.market_trace import SourceRecord
-from aistock_agent.services.phenomenon_discovery import discover_market_phenomenon
+from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
 
 CAPTURED_AT = datetime(2026, 11, 20, 7, 30, tzinfo=UTC)
 
@@ -204,7 +204,7 @@ def test_gate_only_affects_the_gated_rule() -> None:
 
 
 def test_rarity_from_close_parses_and_guards() -> None:
-    from aistock_agent.services.market_trace_snapshot import phenomenon_rarity_from_close
+    from aistock_agent.domain.attribution.market_trace_snapshot import phenomenon_rarity_from_close
 
     # 正常
     parsed = phenomenon_rarity_from_close({

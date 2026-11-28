@@ -885,7 +885,7 @@ def test_variant_hash_differs_for_different_patches() -> None:
 def _prediction_adapter(ground_truth_kind: str = "verification") -> IterableAgentAdapter:
     return IterableAgentAdapter(
         agent_id="prediction",
-        module_path="aistock_agent.services.prediction_service",
+        module_path="aistock_agent.domain.prediction.prediction_service",
         run_entry="predict_from_trace",
         prompt_files=("src/aistock_agent/prompts/workers/prediction.py",),
         workflow_files=("src/aistock_agent/services/prediction_service.py",),

@@ -16,7 +16,7 @@ def test_scheduler_midday_cron_config():
 
 @pytest.mark.asyncio
 async def test_run_midday_task_skips_non_trading_day():
-    from aistock_agent.services import scheduler as sched_mod
+    from aistock_agent.common import scheduler as sched_mod
 
     with patch.object(sched_mod, "is_trading_day", return_value=False):
         result = await sched_mod._run_midday_task(report_date="2026-08-23")
@@ -26,7 +26,7 @@ async def test_run_midday_task_skips_non_trading_day():
 
 @pytest.mark.asyncio
 async def test_run_midday_task_invokes_worker():
-    from aistock_agent.services import scheduler as sched_mod
+    from aistock_agent.common import scheduler as sched_mod
 
     worker_run_mock = AsyncMock(return_value={"final_response": "{\"schema_version\":\"2.0\"}"})
     with (
@@ -40,7 +40,7 @@ async def test_run_midday_task_invokes_worker():
 
 @pytest.mark.asyncio
 async def test_midday_ai_semaphore_limits_concurrency_to_1():
-    from aistock_agent.services.scheduler import _midday_llm_semaphore
+    from aistock_agent.common.scheduler import _midday_llm_semaphore
     # 默认 Semaphore(1) 证明存在且值为1
     assert _midday_llm_semaphore._value == 1
 
@@ -56,7 +56,7 @@ def test_scheduler_midday_broadcast_cron_config():
 
 @pytest.mark.asyncio
 async def test_run_midday_broadcast_task_skips_non_trading_day():
-    from aistock_agent.services import scheduler as sched_mod
+    from aistock_agent.common import scheduler as sched_mod
 
     with patch.object(sched_mod, "is_trading_day", return_value=False):
         result = await sched_mod._run_midday_broadcast_task(report_date="2026-08-23")
@@ -66,7 +66,7 @@ async def test_run_midday_broadcast_task_skips_non_trading_day():
 
 @pytest.mark.asyncio
 async def test_run_midday_broadcast_task_invokes_worker():
-    from aistock_agent.services import scheduler as sched_mod
+    from aistock_agent.common import scheduler as sched_mod
 
     worker_run_mock = AsyncMock(
         return_value={
@@ -88,7 +88,7 @@ async def test_run_midday_broadcast_task_invokes_worker():
 
 @pytest.mark.asyncio
 async def test_run_midday_broadcast_task_partial_on_no_audio():
-    from aistock_agent.services import scheduler as sched_mod
+    from aistock_agent.common import scheduler as sched_mod
 
     worker_run_mock = AsyncMock(
         return_value={

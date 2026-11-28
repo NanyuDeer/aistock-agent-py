@@ -203,7 +203,7 @@ async def test_position_band_single_source_when_inherited_prev_day():
     """2026-11-04 单一真相源：档位沿用前一交易日时，仓位仍由 derive_position_index 产出
     （不再按 stage 查表降级），文案必须等于 POSITION_LADDER[position_index]。"""
     from aistock_agent.agents.workers.rhythm_master import _build_rhythm_card
-    from aistock_agent.services.rhythm_engine import POSITION_LADDER
+    from aistock_agent.domain.rhythm.rhythm_engine import POSITION_LADDER
 
     # 基日必须相对「今天」取：resolve_prev_phase 有 max_gap_days=3 的时效闸，
     # 硬编码 2026-10-30 会随真实日期推移超过窗口而必然被拒（时间炸弹）。
@@ -237,7 +237,7 @@ async def test_position_band_single_source_when_inherited_prev_day():
 async def test_position_band_keeps_gate_when_stage_computed():
     """硬判场景仍走 derive_position_index（破位闸门语义不被削弱）。"""
     from aistock_agent.agents.workers.rhythm_master import _build_rhythm_card
-    from aistock_agent.services.rhythm_engine import POSITION_LADDER
+    from aistock_agent.domain.rhythm.rhythm_engine import POSITION_LADDER
 
     card, rows, win, _ = await _run_compose_full(
         "after_close",
@@ -254,7 +254,7 @@ async def test_position_band_keeps_gate_when_stage_computed():
     assert idx is not None
     assert rhythm_card["position_band"]["text"] == "建议仓位：" + POSITION_LADDER[idx]
     # T8 接线：观察点已回填进账本，溯源文案从同一份账本派生
-    from aistock_agent.services.rhythm_position_ledger import render_causality
+    from aistock_agent.domain.rhythm.rhythm_position_ledger import render_causality
 
     ledger = card.evidence.position_ledger
     assert ledger is not None
@@ -269,8 +269,8 @@ async def test_position_band_keeps_gate_when_stage_computed():
 async def test_morning_inherits_basis_ledger_without_recompute():
     """继承路径沿用基准卡的序号/账本/观察点，不得用盘中 K 线重算（单一真相源）。"""
     from aistock_agent.agents.workers.rhythm_master import _build_rhythm_card
-    from aistock_agent.services.rhythm_engine import derive_position_index
-    from aistock_agent.services.rhythm_position_ledger import (
+    from aistock_agent.domain.rhythm.rhythm_engine import derive_position_index
+    from aistock_agent.domain.rhythm.rhythm_position_ledger import (
         build_watch_points,
         render_causality,
     )
@@ -541,7 +541,7 @@ async def test_resolve_basis_card_tail_falls_back_to_morning(monkeypatch):
 
 def test_intraday_snapshot_suffixes_distinguish_decision_points():
     """1225 / 1430 两个口径各落一个文件，互不覆盖。"""
-    from aistock_agent.services import intraday_snapshot_archive as archive
+    from aistock_agent.common import intraday_snapshot_archive as archive
 
     assert archive.SNAPSHOT_SUFFIX_MIDDAY == "1225"
     assert archive.SNAPSHOT_SUFFIX_TAIL == "1430"

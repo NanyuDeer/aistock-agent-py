@@ -4,7 +4,7 @@ import json
 
 from aistock_agent.research.methods.method_selector import load_method_card, select_method
 from aistock_agent.research.problem_definer import define_problem
-from aistock_agent.services.dual_layer import (
+from aistock_agent.projection.dual_layer import (
     build_dual_layer_report,
     ensure_dual_layer,
     is_degraded_report,

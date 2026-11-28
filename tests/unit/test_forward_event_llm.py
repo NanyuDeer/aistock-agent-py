@@ -3,8 +3,8 @@ from datetime import date
 
 import pytest
 
-from aistock_agent.services.forward_event_llm import _extract_consensus, judge_expectation_diff
-from aistock_agent.services.forward_events import run_expectation_diff
+from aistock_agent.domain.event.forward_event_llm import _extract_consensus, judge_expectation_diff
+from aistock_agent.domain.event.forward_events import run_expectation_diff
 
 
 def test_extract_consensus_from_detail():
@@ -54,14 +54,14 @@ async def test_run_expectation_diff_only_yesterday_today(monkeypatch):
     m.setattr(
         "aistock_agent.tools.data.data_client.NodeApiClient.post_calendar_event", fake_post)
     m.setattr(
-        "aistock_agent.services.forward_events.shanghai_today",
+        "aistock_agent.domain.event.forward_events.shanghai_today",
         lambda: date(2026, 9, 22))
     m.setattr(
-        "aistock_agent.services.forward_events.prev_trading_day",
+        "aistock_agent.domain.event.forward_events.prev_trading_day",
         lambda d: date(2026, 9, 21))
     m.setattr(
-        "aistock_agent.services.forward_events._search_actual_value", fake_search)
-    m.setattr("aistock_agent.services.forward_events._llm_judge", fake_judge)
+        "aistock_agent.domain.event.forward_events._search_actual_value", fake_search)
+    m.setattr("aistock_agent.domain.event.forward_events._llm_judge", fake_judge)
 
     result = await run_expectation_diff("2026-09-22")
     assert result["judged"] == 1  # 仅昨日事件被判（两天前被谓词过滤）
@@ -90,10 +90,10 @@ async def test_run_expectation_diff_consensus_unreachable_skips(monkeypatch):
     m.setattr(
         "aistock_agent.tools.data.data_client.NodeApiClient.post_calendar_event", fake_post)
     m.setattr(
-        "aistock_agent.services.forward_events.shanghai_today",
+        "aistock_agent.domain.event.forward_events.shanghai_today",
         lambda: date(2026, 9, 22))
     m.setattr(
-        "aistock_agent.services.forward_events.prev_trading_day",
+        "aistock_agent.domain.event.forward_events.prev_trading_day",
         lambda d: date(2026, 9, 21))
 
     result = await run_expectation_diff("2026-09-22")
@@ -126,10 +126,10 @@ async def test_run_expectation_diff_importance_guard_skips_medium(monkeypatch):
     m.setattr(
         "aistock_agent.tools.data.data_client.NodeApiClient.post_calendar_event", fake_post)
     m.setattr(
-        "aistock_agent.services.forward_events.shanghai_today",
+        "aistock_agent.domain.event.forward_events.shanghai_today",
         lambda: date(2026, 9, 22))
     m.setattr(
-        "aistock_agent.services.forward_events.prev_trading_day",
+        "aistock_agent.domain.event.forward_events.prev_trading_day",
         lambda d: date(2026, 9, 21))
 
     result = await run_expectation_diff("2026-09-22")

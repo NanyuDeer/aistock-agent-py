@@ -3,7 +3,7 @@
 映射口径来源：docs/superpowers/specs/2026-10-06-双向印证闭环与个股情报改造-design.md §6.2/§6.3。
 红线：conditions 恒空、horizons 恒 1 档、prediction_status 恒 hypothesis、summary 原文引用。
 """
-from aistock_agent.services.stock_info_prediction import (
+from aistock_agent.domain.stock.stock_info_prediction import (
     REASON_BELOW_THRESHOLD,
     REASON_INVALID_INPUT,
     REASON_SAVED,

@@ -8,9 +8,9 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services import event_scraper as scr
+from aistock_agent.domain.event import event_scraper as scr
 
-_PIPELINE_PATH = "aistock_agent.services.event_analysis_pipeline.run_event_analysis_pipeline"
+_PIPELINE_PATH = "aistock_agent.domain.event.event_analysis_pipeline.run_event_analysis_pipeline"
 
 
 def _ev(event_id, title, *, event_scope="MARKET", event_origin="peripheral", source="cls"):

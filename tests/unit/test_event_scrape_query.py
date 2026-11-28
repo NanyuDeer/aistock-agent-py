@@ -12,7 +12,7 @@
 
 mock 路径说明：
 - 路由在函数内 from-import load_event_scrape / load_event_scrape_by_symbol，
-  patch import 源 aistock_agent.services.event_store.* 即生效
+  patch import 源 aistock_agent.domain.event.event_store.* 即生效
   （对齐 test_routes_event_scrape.py 先例）。
 """
 
@@ -24,7 +24,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from aistock_agent.api.routes import router
-from aistock_agent.services.event_store import load_event_scrape_by_symbol
+from aistock_agent.domain.event.event_store import load_event_scrape_by_symbol
 
 
 @pytest.fixture
@@ -46,7 +46,7 @@ def _report_with_events(events: list[dict[str, Any]]) -> dict[str, Any]:
 @pytest.mark.asyncio
 async def test_load_by_symbol_filters_payload() -> None:
     """按 payload.symbol 子串过滤（"000" 类短符号误命中为已知限制，Task 2 评审备注）。"""
-    with patch("aistock_agent.services.event_store.node_api") as mock_api:
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api:
         mock_api.get_analysis_report_quiet = AsyncMock(
             return_value=_report_with_events(
                 [
@@ -63,7 +63,7 @@ async def test_load_by_symbol_filters_payload() -> None:
 @pytest.mark.asyncio
 async def test_load_by_symbol_filters_involved_keywords() -> None:
     """按 involved_keywords 子串匹配（与 payload.symbol 双匹配语义）。"""
-    with patch("aistock_agent.services.event_store.node_api") as mock_api:
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api:
         mock_api.get_analysis_report_quiet = AsyncMock(
             return_value=_report_with_events(
                 [
@@ -88,7 +88,7 @@ def test_scrape_list_returns_events(client: TestClient) -> None:
     """正常查询 → {"events": [...]}，date 透传。"""
     expected = [{"event_id": "e1", "title": "A股事件"}]
     with patch(
-        "aistock_agent.services.event_store.load_event_scrape",
+        "aistock_agent.domain.event.event_store.load_event_scrape",
         new_callable=AsyncMock,
         return_value=expected,
     ) as mock_load:
@@ -101,7 +101,7 @@ def test_scrape_list_returns_events(client: TestClient) -> None:
 def test_scrape_list_invalid_date_returns_400(client: TestClient) -> None:
     """非法 date 格式 → 400 结构化错误（不调用 load_event_scrape）。"""
     with patch(
-        "aistock_agent.services.event_store.load_event_scrape",
+        "aistock_agent.domain.event.event_store.load_event_scrape",
         new_callable=AsyncMock,
     ) as mock_load:
         resp = client.get("/api/agent/event/scrape-list", params={"date": "2026/08/12"})
@@ -131,7 +131,7 @@ def test_scrape_list_degrades_on_node_error(client: TestClient) -> None:
     对齐本文件头部 mock 路径说明），验证路由在 node 抛异常时不 500。
     """
     with patch(
-        "aistock_agent.services.event_store.node_api.get_analysis_report_quiet",
+        "aistock_agent.domain.event.event_store.node_api.get_analysis_report_quiet",
         new=AsyncMock(side_effect=RuntimeError("node down")),
     ):
         resp = client.get("/api/agent/event/scrape-list", params={"date": "2026-08-12"})
@@ -146,7 +146,7 @@ def test_scrape_by_symbol_returns_filtered_events(client: TestClient) -> None:
     """按标的查询 → 过滤后事件列表，symbol/date 透传。"""
     expected = [{"event_id": "e1", "title": "A股事件"}]
     with patch(
-        "aistock_agent.services.event_store.load_event_scrape_by_symbol",
+        "aistock_agent.domain.event.event_store.load_event_scrape_by_symbol",
         new_callable=AsyncMock,
         return_value=expected,
     ) as mock_load:
@@ -163,7 +163,7 @@ def test_scrape_by_symbol_returns_filtered_events(client: TestClient) -> None:
 def test_scrape_by_symbol_passes_parsed_sectors(client: TestClient) -> None:
     """sectors 逗号分隔 → 去空/去重/上限 10 后透传服务层（非法值忽略、不 400）。"""
     with patch(
-        "aistock_agent.services.event_store.load_event_scrape_by_symbol",
+        "aistock_agent.domain.event.event_store.load_event_scrape_by_symbol",
         new_callable=AsyncMock,
         return_value=[],
     ) as mock_load:
@@ -178,7 +178,7 @@ def test_scrape_by_symbol_passes_parsed_sectors(client: TestClient) -> None:
 def test_scrape_by_symbol_invalid_date_returns_400(client: TestClient) -> None:
     """非法 date → 400，不调用服务层。"""
     with patch(
-        "aistock_agent.services.event_store.load_event_scrape_by_symbol",
+        "aistock_agent.domain.event.event_store.load_event_scrape_by_symbol",
         new_callable=AsyncMock,
     ) as mock_load:
         resp = client.get(

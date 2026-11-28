@@ -64,7 +64,7 @@ def test_build_rhythm_card_position_band_has_no_min_max():
 
 def test_build_technical_branches_zero_amounts_falls_back_to_index_point():
     """amounts 全 0 → 成交额三档不可用，退化为指数点位三档并留痕（不产"放量（>0亿）"伪分支）。"""
-    from aistock_agent.services.rhythm_engine import build_technical_branches
+    from aistock_agent.domain.rhythm.rhythm_engine import build_technical_branches
 
     missing: list[str] = []
     branches = build_technical_branches(
@@ -227,7 +227,7 @@ def test_branches_no_deferral_trace_when_event_out_of_branch_window() -> None:
     不得把它归因为"因分支预算未展示"（对外可见的错误归因）。"""
     from datetime import date as _date
 
-    from aistock_agent.services.rhythm_engine import EVENT_BRANCH_MAX_D
+    from aistock_agent.domain.rhythm.rhythm_engine import EVENT_BRANCH_MAX_D
     from aistock_agent.utils.date import trading_days_between
 
     target, event_date = "2026-09-14", "2026-09-18"
@@ -259,7 +259,7 @@ def test_branches_event_only_source_used_when_technical_unavailable() -> None:
 
 def test_branches_exception_path_records_degradation_once(monkeypatch) -> None:
     """§5.7：分支生成异常 → branches=[] + 留痕，且不与正常路径重复写同一条。"""
-    from aistock_agent.services import rhythm_engine
+    from aistock_agent.domain.rhythm import rhythm_engine
 
     def _boom(**_kwargs: object) -> list[dict[str, object]]:
         raise RuntimeError("boom")

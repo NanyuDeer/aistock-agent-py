@@ -321,11 +321,11 @@ async def test_forbidden_functions_not_called():
             mock_run_review,
         ),
         patch(
-            "aistock_agent.services.market_trace_snapshot.build_market_trace_snapshot",
+            "aistock_agent.domain.attribution.market_trace_snapshot.build_market_trace_snapshot",
             mock_build_trace,
         ),
         patch(
-            "aistock_agent.services.market_trace_snapshot.build_quick_snapshot",
+            "aistock_agent.domain.attribution.market_trace_snapshot.build_quick_snapshot",
             mock_build_quick,
         ),
         patch(

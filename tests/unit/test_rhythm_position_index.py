@@ -7,7 +7,7 @@
 import pytest
 
 from aistock_agent.schemas.rhythm_master import PositionBand, PositionLedger
-from aistock_agent.services.rhythm_engine import (
+from aistock_agent.domain.rhythm.rhythm_engine import (
     POSITION_LADDER,
     derive_position_index,
     derive_position_text,

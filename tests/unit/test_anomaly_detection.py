@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from aistock_agent.services.anomaly_detection import assess_anomaly
+from aistock_agent.domain.market.anomaly_detection import assess_anomaly
 
 
 def _facts(

@@ -1,4 +1,4 @@
-from aistock_agent.services.prediction_horizon_policy import (
+from aistock_agent.domain.prediction.prediction_horizon_policy import (
     DRIVER_TYPES,
     classify_driver,
     infer_horizon_policy,

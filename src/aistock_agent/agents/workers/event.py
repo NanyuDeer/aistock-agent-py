@@ -29,8 +29,8 @@ from aistock_agent.prompts.workers.event import (
     EVENT_UNDERSTANDING_PROMPT,
 )
 from aistock_agent.memory.cache.cache import get_cached_event, set_cached_event
-from aistock_agent.services.event_graph_resolver import resolve_industry_graph_evidence
-from aistock_agent.services.event_persister import persist_event_report
+from aistock_agent.domain.event.event_graph_resolver import resolve_industry_graph_evidence
+from aistock_agent.domain.event.event_persister import persist_event_report
 from aistock_agent.model.llm import get_deep_think, get_quick_think
 from aistock_agent.state.schema import AgentState
 from aistock_agent.tools.registry import get_tools

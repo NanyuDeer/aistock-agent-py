@@ -3,7 +3,7 @@
 覆盖 Task 6 Step 3 用例（时效系数 + 分类映射 + 去重 + 边界）。
 """
 
-from aistock_agent.services.insight_candidate import (
+from aistock_agent.domain.insight.insight_candidate import (
     _time_factor,
     extract_candidates_from_evidence,
 )

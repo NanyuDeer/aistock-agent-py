@@ -17,7 +17,7 @@ from aistock_agent.config import settings
 from aistock_agent.observability.logging import get_logger, setup_logging
 from aistock_agent.tools.data.http_client import HttpClientPool, LlmHttpClient
 from aistock_agent.memory.cache.redis_pool import RedisPool
-from aistock_agent.services.scheduler import shutdown_scheduler, start_scheduler
+from aistock_agent.common.scheduler import shutdown_scheduler, start_scheduler
 
 # 配置 structlog JSON 日志（应用启动前；输出含 timestamp/level/event/request_id）
 setup_logging(settings.log_level)
@@ -67,8 +67,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # 启动事件消费者（quick_snapshot_enabled 时）
     if settings.quick_snapshot_enabled:
         try:
-            from aistock_agent.services.event_bus import EventBus, set_default_bus
-            from aistock_agent.services.event_consumers import ConsumerContext, start_all_consumers
+            from aistock_agent.domain.event.event_bus import EventBus, set_default_bus
+            from aistock_agent.domain.event.event_consumers import ConsumerContext, start_all_consumers
             from aistock_agent.memory.cache.redis_pool import RedisPool as _RP  # noqa: N814
 
             redis = await _RP.get_client()
@@ -173,8 +173,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
     if settings.quick_snapshot_enabled:
         try:
-            from aistock_agent.services.event_bus import set_default_bus
-            from aistock_agent.services.event_consumers import stop_all_consumers
+            from aistock_agent.domain.event.event_bus import set_default_bus
+            from aistock_agent.domain.event.event_consumers import stop_all_consumers
 
             await stop_all_consumers()
             set_default_bus(None)  # 清除默认总线引用，防止关闭后泄漏

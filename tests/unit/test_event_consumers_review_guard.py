@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from aistock_agent.agents.workers.review import ReviewRunResult
-from aistock_agent.services.event_bus import Event, EventBus
-from aistock_agent.services.event_consumers import (
+from aistock_agent.domain.event.event_bus import Event, EventBus
+from aistock_agent.domain.event.event_consumers import (
     CHANNEL_REVIEW_DONE,
     CHANNEL_REVIEW_FULL,
     CHANNEL_SNAPSHOT,
@@ -54,7 +54,7 @@ async def test_full_consumer_skips_review_done_when_db_missing():
     )
 
     with patch(
-        "aistock_agent.services.event_consumers.run_review",
+        "aistock_agent.domain.event.event_consumers.run_review",
         new_callable=AsyncMock,
     ) as mock_run:
         mock_run.return_value = ReviewRunResult(

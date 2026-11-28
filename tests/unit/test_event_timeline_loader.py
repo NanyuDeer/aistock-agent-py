@@ -1,7 +1,7 @@
 import pytest
 
-from aistock_agent.services import event_timeline
-from aistock_agent.services.event_timeline import _merge_events, load_event_timeline
+from aistock_agent.domain.event import event_timeline
+from aistock_agent.domain.event.event_timeline import _merge_events, load_event_timeline
 
 
 def test_merge_events_schedules_first_and_dedup_and_sorted():

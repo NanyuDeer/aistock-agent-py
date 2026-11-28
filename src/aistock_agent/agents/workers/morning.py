@@ -36,15 +36,15 @@ from aistock_agent.memory.cache.cache import (
     try_set_cached_market_push_sent,
 )
 from aistock_agent.tools.data.data_client import node_api
-from aistock_agent.services.dual_layer import (
+from aistock_agent.projection.dual_layer import (
     build_dual_layer_report,
     ensure_dual_layer,
     is_degraded_report,
     report_details,
 )
 from aistock_agent.model.llm import get_deep_think
-from aistock_agent.services.morning_persister import persist_morning_report
-from aistock_agent.services.sentiment_temp import (
+from aistock_agent.domain.briefing.morning_persister import persist_morning_report
+from aistock_agent.domain.market.sentiment_temp import (
     build_morning_sentiment_context,
     load_latest_sentiment,
 )
@@ -410,7 +410,7 @@ def _event_records_to_major_events(
     """
     # 函数级 import：与 run() 内 load_event_scrape 的引入方式一致（避免顶层
     # import 引入 event_store 的隐式依赖；MAJOR_IMPACT_THRESHOLD 阈值常量）
-    from aistock_agent.services.event_store import MAJOR_IMPACT_THRESHOLD  # noqa: PLC0415
+    from aistock_agent.domain.event.event_store import MAJOR_IMPACT_THRESHOLD  # noqa: PLC0415
 
     result: list[dict[str, object]] = []
     for ev in events:
@@ -476,7 +476,7 @@ async def run(state: AgentState) -> dict[str, object]:
         # 优先事件库）两条路径共用同一份数据。
         event_store_events: list[dict[str, object]] = []
         try:
-            from aistock_agent.services.event_store import (  # noqa: PLC0415
+            from aistock_agent.domain.event.event_store import (  # noqa: PLC0415
                 MAJOR_IMPACT_THRESHOLD,
                 load_event_scrape,
             )

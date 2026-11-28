@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from aistock_agent.config import settings
-from aistock_agent.services import scheduler as sched
+from aistock_agent.common import scheduler as sched
 from aistock_agent.common.task_runner import TaskRunResult
 from aistock_agent.state.schema import AgentState
 

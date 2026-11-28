@@ -227,7 +227,7 @@ async def test_missing_scope_fields_default_to_allow() -> None:
 async def test_conduction_maps_agent_skip_to_skipped_output() -> None:
     """event_conduction 识别 agent 返回的 event_conduction_skipped → 返回跳过输出，
     不当作异常，不进入 GI（analysis_report=None）。"""
-    from aistock_agent.services.event_conduction import run_single_event_conduction
+    from aistock_agent.domain.event.event_conduction import run_single_event_conduction
 
     skipped_reports = {
         "event_id": "evt_skip",
@@ -267,8 +267,8 @@ async def test_conduction_maps_agent_skip_to_skipped_output() -> None:
 @pytest.mark.asyncio
 async def test_pipeline_to_gi_filters_skipped_events() -> None:
     """_to_gi_events 必须过滤 event_conduction_skipped=true 的事件（即使 success=true）。"""
-    from aistock_agent.services.event_analysis_pipeline import _to_gi_events
-    from aistock_agent.services.event_conduction import (
+    from aistock_agent.domain.event.event_analysis_pipeline import _to_gi_events
+    from aistock_agent.domain.event.event_conduction import (
         AnalysisReportPayload,
         EventConductionOutput,
         EventConductionResult,

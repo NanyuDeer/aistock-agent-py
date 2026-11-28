@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from aistock_agent.tools.data.data_client import IndustryChainReadResult
-from aistock_agent.services.event_graph_resolver import (
+from aistock_agent.domain.event.event_graph_resolver import (
     normalize_industry_name,
     resolve_industry_graph_evidence,
 )
@@ -64,7 +64,7 @@ async def test_resolve_found_returns_one_hop_evidence() -> None:
         "updatedAt": "2026-07-27T08:00:00Z",
     }
     with patch(
-        "aistock_agent.services.event_graph_resolver.node_api.get_industry_chain",
+        "aistock_agent.domain.event.event_graph_resolver.node_api.get_industry_chain",
         new=AsyncMock(
             return_value=IndustryChainReadResult("found", mock_data, "IndustryKGService")
         ),
@@ -92,12 +92,12 @@ async def test_resolve_not_found_returns_degraded_but_keeps_name() -> None:
     语义 fallback（semantic_match_industries）返回空候选时保持 degraded。
     """
     with patch(
-        "aistock_agent.services.event_graph_resolver.node_api.get_industry_chain",
+        "aistock_agent.domain.event.event_graph_resolver.node_api.get_industry_chain",
         new=AsyncMock(
             return_value=IndustryChainReadResult("not_found")
         ),
     ), patch(
-        "aistock_agent.services.event_graph_resolver.semantic_match_industries",
+        "aistock_agent.domain.event.event_graph_resolver.semantic_match_industries",
         new=AsyncMock(return_value=[]),
     ):
         result = await resolve_industry_graph_evidence("不存在的行业")
@@ -119,7 +119,7 @@ async def test_resolve_not_found_returns_degraded_but_keeps_name() -> None:
 async def test_resolve_exception_returns_degraded() -> None:
     """测试 3：Node 接口异常 → 不抛异常，返回 degraded 证据。"""
     with patch(
-        "aistock_agent.services.event_graph_resolver.node_api.get_industry_chain",
+        "aistock_agent.domain.event.event_graph_resolver.node_api.get_industry_chain",
         new=AsyncMock(side_effect=RuntimeError("connection refused")),
     ):
         result = await resolve_industry_graph_evidence("半导体")
@@ -135,7 +135,7 @@ async def test_resolve_exception_returns_degraded() -> None:
 async def test_resolve_empty_name_returns_degraded() -> None:
     """空行业名 → 不请求 Node，直接返回 invalid_input。"""
     with patch(
-        "aistock_agent.services.event_graph_resolver.node_api.get_industry_chain",
+        "aistock_agent.domain.event.event_graph_resolver.node_api.get_industry_chain",
         new=AsyncMock(),
     ) as mock_get_chain:
         result = await resolve_industry_graph_evidence("   ")

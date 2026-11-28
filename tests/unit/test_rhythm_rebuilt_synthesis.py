@@ -33,7 +33,7 @@ def test_synthesis_prompt_pins_enums_and_anchor_guard():
 
 def test_prune_invalid_drops_only_bad_elements():
     from aistock_agent.schemas.rhythm_master import LaunchOutlook, RhythmSynthesis
-    from aistock_agent.services.rhythm_rebuilt_validate import prune_invalid
+    from aistock_agent.domain.rhythm.rhythm_rebuilt_validate import prune_invalid
 
     ok_out = LaunchOutlook(anchor_date="2026-09-18", title="交割日",
                            if_confirmed_direction="neutral", confidence="low")

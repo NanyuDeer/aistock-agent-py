@@ -5,7 +5,7 @@
 """
 import pytest
 
-from aistock_agent.services.forward_event_sources import (
+from aistock_agent.domain.event.forward_event_sources import (
     L3_DAILY_SOFT_LIMIT,
     L3_FORWARD_QUERIES,
     L3_QUERY_HARD_LIMIT,
@@ -55,7 +55,7 @@ async def test_collect_l3_forward_respects_soft_limit_and_cache(monkeypatch):
         called.append(query)
         return {"outcome": "ok", "results": [{"title": f"{query} 10 月 28 日事件", "content": "10 月 28 日"}]}
 
-    monkeypatch.setattr("aistock_agent.services.forward_event_sources._run_search", fake_search)
+    monkeypatch.setattr("aistock_agent.domain.event.forward_event_sources._run_search", fake_search)
     posted: list[dict[str, object]] = []
 
     async def fake_post(_self, body):

@@ -11,8 +11,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services import event_scraper as scraper_mod
-from aistock_agent.services.event_store import EventRecord
+from aistock_agent.domain.event import event_scraper as scraper_mod
+from aistock_agent.domain.event.event_store import EventRecord
 
 
 def _rec(app_event_id=None, app_event_status=None) -> EventRecord:
@@ -52,7 +52,7 @@ async def test_trigger_conduction_carries_app_event_id(monkeypatch):
     # _trigger_conduction 函数内 `from ... import run_event_analysis_pipeline`，
     # 故 patch 目标为 event_analysis_pipeline 模块属性（每次调用重新读取）。
     monkeypatch.setattr(
-        "aistock_agent.services.event_analysis_pipeline.run_event_analysis_pipeline",
+        "aistock_agent.domain.event.event_analysis_pipeline.run_event_analysis_pipeline",
         fake_pipeline,
     )
     with patch.object(scraper_mod, "_mark_conduction_triggered", AsyncMock()):
@@ -74,7 +74,7 @@ async def test_trigger_conduction_omits_app_event_id_when_absent(monkeypatch):
         return {"status": "ok"}
 
     monkeypatch.setattr(
-        "aistock_agent.services.event_analysis_pipeline.run_event_analysis_pipeline",
+        "aistock_agent.domain.event.event_analysis_pipeline.run_event_analysis_pipeline",
         fake_pipeline,
     )
     with patch.object(scraper_mod, "_mark_conduction_triggered", AsyncMock()):
@@ -92,7 +92,7 @@ async def test_trigger_conduction_carries_app_event_status(monkeypatch):
         return {"status": "ok"}
 
     monkeypatch.setattr(
-        "aistock_agent.services.event_analysis_pipeline.run_event_analysis_pipeline",
+        "aistock_agent.domain.event.event_analysis_pipeline.run_event_analysis_pipeline",
         fake_pipeline,
     )
     with patch.object(scraper_mod, "_mark_conduction_triggered", AsyncMock()):
@@ -134,13 +134,13 @@ async def test_scrape_intraday_backfills_app_ids_before_conduction(monkeypatch):
     }
     monkeypatch.setattr(settings, "event_entity_enabled", True)
     with patch(
-        "aistock_agent.services.event_scrape_sources.collect_cls_telegraph",
+        "aistock_agent.domain.event.event_scrape_sources.collect_cls_telegraph",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_eastmoney_judgements",
+        "aistock_agent.domain.event.event_scrape_sources.collect_eastmoney_judgements",
         new=AsyncMock(return_value=[major]),
     ), patch(
-        "aistock_agent.services.event_store.save_event_scrape",
+        "aistock_agent.domain.event.event_store.save_event_scrape",
         new=AsyncMock(
             return_value={
                 "persisted": 1,
@@ -151,13 +151,13 @@ async def test_scrape_intraday_backfills_app_ids_before_conduction(monkeypatch):
             }
         ),
     ), patch(
-        "aistock_agent.services.event_scrape_sources._materialize_event_entity",
+        "aistock_agent.domain.event.event_scrape_sources._materialize_event_entity",
         new=AsyncMock(return_value={"event_id": "EVT-0001", "event_status": "scheduled"}),
     ), patch(
-        "aistock_agent.services.event_scraper._spawn_conduction",
+        "aistock_agent.domain.event.event_scraper._spawn_conduction",
         new=MagicMock(),
     ) as mock_spawn:
-        from aistock_agent.services.event_scraper import scrape_intraday
+        from aistock_agent.domain.event.event_scraper import scrape_intraday
 
         await scrape_intraday("2026-09-15")
     passed = mock_spawn.call_args.args[0]
@@ -204,7 +204,7 @@ async def test_scrape_intraday_persists_app_event_id_into_event_store(monkeypatc
     from unittest.mock import AsyncMock, MagicMock, patch
 
     from aistock_agent.config import settings
-    from aistock_agent.services.event_scraper import scrape_intraday
+    from aistock_agent.domain.event.event_scraper import scrape_intraday
 
     monkeypatch.setattr(settings, "event_entity_enabled", True)
     # 模拟真实 node_api：在调用时刻就把 content 序列化为 JSON 快照（而非持有
@@ -217,18 +217,18 @@ async def test_scrape_intraday_persists_app_event_id_into_event_store(monkeypatc
         return {"id": "r1"}
 
     with patch(
-        "aistock_agent.services.event_scrape_sources.collect_cls_telegraph",
+        "aistock_agent.domain.event.event_scrape_sources.collect_cls_telegraph",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_eastmoney_judgements",
+        "aistock_agent.domain.event.event_scrape_sources.collect_eastmoney_judgements",
         new=AsyncMock(return_value=[_major_event()]),
     ), patch(
-        "aistock_agent.services.event_store.node_api",
+        "aistock_agent.domain.event.event_store.node_api",
     ) as mock_api, patch(
-        "aistock_agent.services.event_scrape_sources._materialize_event_entity",
+        "aistock_agent.domain.event.event_scrape_sources._materialize_event_entity",
         new=AsyncMock(return_value={"event_id": "EVT-0001", "event_status": "occurred"}),
     ), patch(
-        "aistock_agent.services.event_scraper._spawn_conduction",
+        "aistock_agent.domain.event.event_scraper._spawn_conduction",
         new=MagicMock(),
     ) as mock_spawn:
         # save_event_scrape 内部先读当日已有（空库 → 空列表）再合并落库
@@ -259,7 +259,7 @@ async def test_scrape_full_daily_persists_app_event_id_into_event_store(monkeypa
     from unittest.mock import AsyncMock, MagicMock, patch
 
     from aistock_agent.config import settings
-    from aistock_agent.services.event_scraper import scrape_full_daily
+    from aistock_agent.domain.event.event_scraper import scrape_full_daily
 
     monkeypatch.setattr(settings, "event_entity_enabled", True)
     captured_content: dict[str, object] = {}
@@ -269,30 +269,30 @@ async def test_scrape_full_daily_persists_app_event_id_into_event_store(monkeypa
         return {"id": "r1"}
 
     with patch(
-        "aistock_agent.services.event_scrape_sources.collect_cls_telegraph",
+        "aistock_agent.domain.event.event_scrape_sources.collect_cls_telegraph",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_eastmoney_judgements",
+        "aistock_agent.domain.event.event_scrape_sources.collect_eastmoney_judgements",
         new=AsyncMock(return_value=[_major_event()]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_ths_original",
+        "aistock_agent.domain.event.event_scrape_sources.collect_ths_original",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_tavily",
+        "aistock_agent.domain.event.event_scrape_sources.collect_tavily",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_global_markets",
+        "aistock_agent.domain.event.event_scrape_sources.collect_global_markets",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scraper.forward_event_sources.collect_l3_forward",
+        "aistock_agent.domain.event.event_scraper.forward_event_sources.collect_l3_forward",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_store.node_api",
+        "aistock_agent.domain.event.event_store.node_api",
     ) as mock_api, patch(
-        "aistock_agent.services.event_scrape_sources._materialize_event_entity",
+        "aistock_agent.domain.event.event_scrape_sources._materialize_event_entity",
         new=AsyncMock(return_value={"event_id": "EVT-0001", "event_status": "occurred"}),
     ), patch(
-        "aistock_agent.services.event_scraper._spawn_conduction",
+        "aistock_agent.domain.event.event_scraper._spawn_conduction",
         new=MagicMock(),
     ) as mock_spawn:
         mock_api.get_analysis_report_quiet = AsyncMock(return_value=None)
@@ -316,22 +316,22 @@ async def test_scrape_intraday_switch_off_skips_materialize_but_conduces(monkeyp
     from unittest.mock import AsyncMock, MagicMock, patch
 
     from aistock_agent.config import settings
-    from aistock_agent.services.event_scraper import scrape_intraday
+    from aistock_agent.domain.event.event_scraper import scrape_intraday
 
     monkeypatch.setattr(settings, "event_entity_enabled", False)
     with patch(
-        "aistock_agent.services.event_scrape_sources.collect_cls_telegraph",
+        "aistock_agent.domain.event.event_scrape_sources.collect_cls_telegraph",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_eastmoney_judgements",
+        "aistock_agent.domain.event.event_scrape_sources.collect_eastmoney_judgements",
         new=AsyncMock(return_value=[_major_event()]),
     ), patch(
-        "aistock_agent.services.event_store.node_api",
+        "aistock_agent.domain.event.event_store.node_api",
     ) as mock_api, patch(
-        "aistock_agent.services.event_scrape_sources._materialize_event_entity",
+        "aistock_agent.domain.event.event_scrape_sources._materialize_event_entity",
         new=AsyncMock(return_value={"event_id": "EVT-0001", "event_status": "occurred"}),
     ) as mock_materialize, patch(
-        "aistock_agent.services.event_scraper._spawn_conduction",
+        "aistock_agent.domain.event.event_scraper._spawn_conduction",
         new=MagicMock(),
     ) as mock_spawn:
         mock_api.get_analysis_report_quiet = AsyncMock(return_value=None)

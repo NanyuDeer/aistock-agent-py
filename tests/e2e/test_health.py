@@ -40,7 +40,7 @@ def mock_deps():
 
     # 模拟调度器已启动且心跳新鲜（ASGITransport 不执行 lifespan，调度器不会真启动）。
     # readiness 的 scheduler 检查依赖这两个进程内时间戳。
-    import aistock_agent.services.scheduler as scheduler_module
+    import aistock_agent.common.scheduler as scheduler_module
 
     now = time.time()
     scheduler_module._scheduler_started_at = now
@@ -240,7 +240,7 @@ async def test_readiness_llm_failure_returns_degraded(mock_deps, monkeypatch):
 @pytest.mark.asyncio
 async def test_readiness_scheduler_stale_heartbeat_returns_503(mock_deps):
     """心跳超过阈值（7 分钟）→ 503，scheduler 标记 error（真实停摆可被发现）。"""
-    import aistock_agent.services.scheduler as scheduler_module
+    import aistock_agent.common.scheduler as scheduler_module
 
     scheduler_module._scheduler_last_heartbeat = time.time() - 600
 
@@ -258,7 +258,7 @@ async def test_readiness_scheduler_stale_heartbeat_returns_503(mock_deps):
 @pytest.mark.asyncio
 async def test_readiness_scheduler_not_started_returns_503(mock_deps):
     """调度启用但从未 start（启动失败）→ 503，不能静默降级成“无调度运行”。"""
-    import aistock_agent.services.scheduler as scheduler_module
+    import aistock_agent.common.scheduler as scheduler_module
 
     scheduler_module._scheduler_started_at = None
     scheduler_module._scheduler_last_heartbeat = None
@@ -276,7 +276,7 @@ async def test_readiness_scheduler_not_started_returns_503(mock_deps):
 @pytest.mark.asyncio
 async def test_readiness_scheduler_pending_before_first_heartbeat(mock_deps):
     """刚启动、首个心跳（≤2 分钟）未到 → pending，不算失败。"""
-    import aistock_agent.services.scheduler as scheduler_module
+    import aistock_agent.common.scheduler as scheduler_module
 
     scheduler_module._scheduler_started_at = time.time()
     scheduler_module._scheduler_last_heartbeat = None

@@ -18,7 +18,7 @@ from aistock_agent.prompts.general.system import PREDICT_DEGRADED_HINT
 from aistock_agent.schemas.chat_contract import ChatSource, Evidence, InsightGoal
 from aistock_agent.schemas.prediction import PredictionResult
 from aistock_agent.tools.data.data_client import node_api
-from aistock_agent.services.prediction_service import run_chat_prediction
+from aistock_agent.domain.prediction.prediction_service import run_chat_prediction
 from aistock_agent.skills.base import skill
 from aistock_agent.tools.stock_tools import get_capital_flow, get_quote
 from aistock_agent.utils.date import shanghai_today

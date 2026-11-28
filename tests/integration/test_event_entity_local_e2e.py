@@ -116,8 +116,8 @@ async def test_event_entity_e2e_agent_materialize_path(monkeypatch):
     无日期 → None（publish_time_fallback 语义，不 SUP 注入）。
     """
     from aistock_agent.config import settings
-    from aistock_agent.services.event_scrape_sources import _materialize_event_entity
-    from aistock_agent.services.event_store import EventRecord
+    from aistock_agent.domain.event.event_scrape_sources import _materialize_event_entity
+    from aistock_agent.domain.event.event_store import EventRecord
 
     monkeypatch.setattr(settings, "event_entity_enabled", True)
     today = shanghai_today().isoformat()

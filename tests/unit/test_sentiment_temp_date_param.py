@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from aistock_agent.services import sentiment_temp
+from aistock_agent.domain.market import sentiment_temp
 
 _COMPLETE_SNAPSHOT = {
     "status": "complete",

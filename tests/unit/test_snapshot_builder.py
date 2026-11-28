@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 
 def test_match_sectors_code_level_basic():
     """第一级板块匹配：精确 + 别名"""
-    from aistock_agent.services.snapshot_builder import match_sectors_code_level
+    from aistock_agent.domain.attribution.snapshot_builder import match_sectors_code_level
 
     morning = ["黄金", "军工", "新能源车"]
     review = ["贵金属", "国防军工", "半导体"]
@@ -20,7 +20,7 @@ def test_match_sectors_code_level_basic():
 
 def test_calculate_ma5_empty_manifest():
     """空 manifest 时 MA5 返回零值"""
-    from aistock_agent.services.snapshot_builder import calculate_ma
+    from aistock_agent.domain.attribution.snapshot_builder import calculate_ma
 
     stats = calculate_ma([], window=5)
     assert stats["hit_rate"] == 0.0
@@ -29,7 +29,7 @@ def test_calculate_ma5_empty_manifest():
 
 def test_calculate_ma5_with_records():
     """5条记录计算 MA5"""
-    from aistock_agent.services.snapshot_builder import calculate_ma
+    from aistock_agent.domain.attribution.snapshot_builder import calculate_ma
 
     records = [
         {"hit_rate": 0.6, "direction_accuracy": 0.5, "mean_deviation": 1.0,
@@ -50,7 +50,7 @@ def test_calculate_ma5_with_records():
 
 def test_update_manifest_append():
     """manifest 追加新记录"""
-    from aistock_agent.services.snapshot_builder import update_manifest
+    from aistock_agent.domain.attribution.snapshot_builder import update_manifest
 
     existing = {"records": [{"date": "2026-07-07", "snapshot_file": "...", "hit_rate": 0.6}]}
     new_record = {"date": "2026-07-08", "snapshot_file": "...", "hit_rate": 0.7}
@@ -65,10 +65,10 @@ def test_build_snapshot_degraded_when_files_missing():
     通过 mock _find_report 返回 None 隔离真实文件系统，确保降级路径稳定触发，
     不依赖 docs/agent-outputs/{morning,review}/ 中是否恰好存在该日期的报告。
     """
-    from aistock_agent.services.snapshot_builder import build_snapshot
+    from aistock_agent.domain.attribution.snapshot_builder import build_snapshot
 
     with patch(
-        "aistock_agent.services.snapshot_builder._find_report",
+        "aistock_agent.domain.attribution.snapshot_builder._find_report",
         return_value=None,
     ):
         result = build_snapshot(date_str="2026-07-08")
@@ -79,11 +79,11 @@ def test_build_snapshot_degraded_when_files_missing():
     )
 
 
-@patch("aistock_agent.services.snapshot_builder._append_new_aliases")
-@patch("aistock_agent.services.snapshot_builder.get_deep_think")
+@patch("aistock_agent.domain.attribution.snapshot_builder._append_new_aliases")
+@patch("aistock_agent.domain.attribution.snapshot_builder.get_deep_think")
 def test_llm_evaluate_dimensions_success(mock_get_llm, mock_append_aliases):
     """LLM 返回有效 JSON，4 维度全部填充"""
-    from aistock_agent.services.snapshot_builder import llm_evaluate_dimensions
+    from aistock_agent.domain.attribution.snapshot_builder import llm_evaluate_dimensions
 
     mock_llm = mock_get_llm.return_value
     mock_llm.invoke.return_value = MagicMock(content=json.dumps({
@@ -129,10 +129,10 @@ def test_llm_evaluate_dimensions_success(mock_get_llm, mock_append_aliases):
     assert mock_append_aliases.call_args.args[1] == {"新能源", "绿色能源"}
 
 
-@patch("aistock_agent.services.snapshot_builder.get_deep_think", side_effect=Exception("LLM down"))
+@patch("aistock_agent.domain.attribution.snapshot_builder.get_deep_think", side_effect=Exception("LLM down"))
 def test_llm_evaluate_dimensions_degraded(mock_get_llm):
     """LLM 异常时返回降级结果（零值）"""
-    from aistock_agent.services.snapshot_builder import llm_evaluate_dimensions
+    from aistock_agent.domain.attribution.snapshot_builder import llm_evaluate_dimensions
 
     result = llm_evaluate_dimensions("morning", "review", [], [])
     assert result["dimension_2"]["direction_accuracy"] == 0.0
@@ -141,10 +141,10 @@ def test_llm_evaluate_dimensions_degraded(mock_get_llm):
     assert result.get("error") is not None
 
 
-@patch("aistock_agent.services.snapshot_builder.get_deep_think")
+@patch("aistock_agent.domain.attribution.snapshot_builder.get_deep_think")
 def test_llm_evaluate_dimensions_malformed(mock_get_llm):
     """LLM 返回畸形结构时降级"""
-    from aistock_agent.services.snapshot_builder import llm_evaluate_dimensions
+    from aistock_agent.domain.attribution.snapshot_builder import llm_evaluate_dimensions
 
     mock_llm = mock_get_llm.return_value
     mock_llm.invoke.return_value = MagicMock(content=json.dumps({
@@ -164,8 +164,8 @@ def test_llm_evaluate_dimensions_malformed(mock_get_llm):
     assert result["dimension_4"]["bias"] == 0.5
 
 
-@patch("aistock_agent.services.snapshot_builder._append_new_aliases")
-@patch("aistock_agent.services.snapshot_builder.get_deep_think")
+@patch("aistock_agent.domain.attribution.snapshot_builder._append_new_aliases")
+@patch("aistock_agent.domain.attribution.snapshot_builder.get_deep_think")
 def test_llm_evaluate_dimensions_malformed_new_aliases(
     mock_get_llm, mock_append_aliases
 ):
@@ -175,7 +175,7 @@ def test_llm_evaluate_dimensions_malformed_new_aliases(
     因此畸形值会原样传递给 ``_append_new_aliases``。其内部校验（见下方直接测试）
     确保 sector_aliases.json 不会被逐字符迭代损坏。
     """
-    from aistock_agent.services.snapshot_builder import llm_evaluate_dimensions
+    from aistock_agent.domain.attribution.snapshot_builder import llm_evaluate_dimensions
 
     mock_llm = mock_get_llm.return_value
     mock_llm.invoke.return_value = MagicMock(content=json.dumps({
@@ -203,7 +203,7 @@ def test_append_new_aliases_rejects_non_list_values(tmp_path: Path) -> None:
     迭代，将 "绿"/"色"/"能"/"源" 四个单字写入字典。此测试验证该值被整体跳过。
     """
     from aistock_agent.tools.data import sector_aliases_store
-    from aistock_agent.services.snapshot_builder import _append_new_aliases
+    from aistock_agent.domain.attribution.snapshot_builder import _append_new_aliases
 
     learned = tmp_path / "sector_aliases_learned.json"
     malformed = {"新能源": "绿色能源"}  # type: ignore[list-item]
@@ -216,7 +216,7 @@ def test_append_new_aliases_rejects_non_list_values(tmp_path: Path) -> None:
 def test_append_new_aliases_rejects_non_str_entries(tmp_path: Path) -> None:
     """_append_new_aliases 拒绝 list 中的非 str 别名，仅保留合法别名"""
     from aistock_agent.tools.data import sector_aliases_store
-    from aistock_agent.services.snapshot_builder import _append_new_aliases
+    from aistock_agent.domain.attribution.snapshot_builder import _append_new_aliases
 
     learned = tmp_path / "sector_aliases_learned.json"
     mixed = {"新能源": [123, "绿色能源"]}  # type: ignore[list-item]
@@ -234,7 +234,7 @@ def test_append_new_aliases_rejects_non_str_entries(tmp_path: Path) -> None:
 
 
 def test_snapshot_builder_reads_sector_list_from_market_trace_markdown():
-    from aistock_agent.services.snapshot_builder import _extract_sectors
+    from aistock_agent.domain.attribution.snapshot_builder import _extract_sectors
 
     markdown = (
         "# A股收盘溯源\n"

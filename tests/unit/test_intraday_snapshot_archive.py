@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from aistock_agent.services import intraday_snapshot_archive as archive
+from aistock_agent.common import intraday_snapshot_archive as archive
 
 SNAPSHOT_DATE = date(2026, 11, 4)
 CAPTURED_AT = datetime(2026, 11, 4, 12, 25, 0, tzinfo=ZoneInfo("Asia/Shanghai"))

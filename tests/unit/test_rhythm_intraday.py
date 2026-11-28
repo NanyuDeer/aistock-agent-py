@@ -19,8 +19,8 @@ import pytest
 
 from aistock_agent.agents.workers import rhythm_master as wm
 from aistock_agent.schemas.rhythm_master import LedgerItem, PositionLedger
-from aistock_agent.services import rhythm_engine as engine
-from aistock_agent.services.rhythm_intraday import (
+from aistock_agent.domain.rhythm import rhythm_engine as engine
+from aistock_agent.domain.rhythm.rhythm_intraday import (
     IntradayFactors,
     apply_intraday_rules,
     derive_intraday_factors,

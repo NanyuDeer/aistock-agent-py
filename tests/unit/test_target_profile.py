@@ -3,7 +3,7 @@
 import pytest
 
 from aistock_agent.schemas.target import Target, TargetProfile
-from aistock_agent.services.target_profile import (
+from aistock_agent.domain.target_profile import (
     TARGET_PROFILES,
     canonical_ts_code,
     get_iterate_threshold,

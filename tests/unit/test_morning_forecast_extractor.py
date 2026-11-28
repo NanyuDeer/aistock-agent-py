@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from aistock_agent.schemas.market_trace import MorningForecast
-from aistock_agent.services.morning_forecast_extractor import (
+from aistock_agent.domain.briefing.morning_forecast_extractor import (
     _enrich_morning_summary_with_profile,
     extract_morning_forecast,
 )
@@ -18,7 +18,7 @@ def _isolate_profile_read():
         new_callable=AsyncMock,
         return_value={"sufficient_sample": False, "n": 0, "hit_rate": 0.0},
     ), patch(
-        "aistock_agent.services.target_profile.make_target",
+        "aistock_agent.domain.target_profile.make_target",
         return_value=object(),
     ):
         yield
@@ -67,19 +67,19 @@ async def test_extract_morning_forecast_success():
     """
 
     with patch(
-        "aistock_agent.services.morning_forecast_extractor.node_api.get_analysis_report",
+        "aistock_agent.domain.briefing.morning_forecast_extractor.node_api.get_analysis_report",
         new_callable=AsyncMock,
         return_value=mock_report,
     ), patch(
-        "aistock_agent.services.morning_forecast_extractor.get_cached_morning_forecast",
+        "aistock_agent.domain.briefing.morning_forecast_extractor.get_cached_morning_forecast",
         new_callable=AsyncMock,
         return_value=None,
     ), patch(
-        "aistock_agent.services.morning_forecast_extractor.set_cached_morning_forecast",
+        "aistock_agent.domain.briefing.morning_forecast_extractor.set_cached_morning_forecast",
         new_callable=AsyncMock,
         return_value=True,
     ), patch(
-        "aistock_agent.services.morning_forecast_extractor.get_quick_think",
+        "aistock_agent.domain.briefing.morning_forecast_extractor.get_quick_think",
     ) as mock_llm:
         mock_llm.return_value.ainvoke = AsyncMock(return_value=type("M", (), {"content": mock_llm_response})())
         result = await extract_morning_forecast("2026-08-02")
@@ -99,11 +99,11 @@ async def test_extract_morning_forecast_success():
 async def test_extract_morning_forecast_report_missing():
     """morning 报告不存在时返回 None。"""
     with patch(
-        "aistock_agent.services.morning_forecast_extractor.node_api.get_analysis_report",
+        "aistock_agent.domain.briefing.morning_forecast_extractor.node_api.get_analysis_report",
         new_callable=AsyncMock,
         return_value=None,
     ), patch(
-        "aistock_agent.services.morning_forecast_extractor.get_cached_morning_forecast",
+        "aistock_agent.domain.briefing.morning_forecast_extractor.get_cached_morning_forecast",
         new_callable=AsyncMock,
         return_value=None,
     ):
@@ -123,11 +123,11 @@ async def test_extract_morning_forecast_cache_hit():
         "source_report_id": None,
     }
     with patch(
-        "aistock_agent.services.morning_forecast_extractor.get_cached_morning_forecast",
+        "aistock_agent.domain.briefing.morning_forecast_extractor.get_cached_morning_forecast",
         new_callable=AsyncMock,
         return_value=cached,
     ), patch(
-        "aistock_agent.services.morning_forecast_extractor.node_api.get_analysis_report",
+        "aistock_agent.domain.briefing.morning_forecast_extractor.node_api.get_analysis_report",
         new_callable=AsyncMock,
     ) as mock_fetch:
         result = await extract_morning_forecast("2026-08-02")
@@ -147,15 +147,15 @@ async def test_extract_morning_forecast_llm_failure():
         },
     }
     with patch(
-        "aistock_agent.services.morning_forecast_extractor.node_api.get_analysis_report",
+        "aistock_agent.domain.briefing.morning_forecast_extractor.node_api.get_analysis_report",
         new_callable=AsyncMock,
         return_value=mock_report,
     ), patch(
-        "aistock_agent.services.morning_forecast_extractor.get_cached_morning_forecast",
+        "aistock_agent.domain.briefing.morning_forecast_extractor.get_cached_morning_forecast",
         new_callable=AsyncMock,
         return_value=None,
     ), patch(
-        "aistock_agent.services.morning_forecast_extractor.get_quick_think",
+        "aistock_agent.domain.briefing.morning_forecast_extractor.get_quick_think",
         side_effect=RuntimeError("LLM 不可用"),
     ):
         result = await extract_morning_forecast("2026-08-02")
@@ -203,7 +203,7 @@ async def test_enrich_morning_summary_with_profile_read_failure():
 async def test_enrich_morning_summary_with_profile_no_target():
     """target 解析失败时返回原 forecast。"""
     forecast = _make_forecast()
-    with patch("aistock_agent.services.target_profile.make_target", return_value=None):
+    with patch("aistock_agent.domain.target_profile.make_target", return_value=None):
         result = await _enrich_morning_summary_with_profile(forecast)
     assert result.summary == "原文摘要"
 
@@ -234,19 +234,19 @@ async def test_extract_morning_forecast_enriches_summary():
     }
     """
     with patch(
-        "aistock_agent.services.morning_forecast_extractor.node_api.get_analysis_report",
+        "aistock_agent.domain.briefing.morning_forecast_extractor.node_api.get_analysis_report",
         new_callable=AsyncMock,
         return_value=mock_report,
     ), patch(
-        "aistock_agent.services.morning_forecast_extractor.get_cached_morning_forecast",
+        "aistock_agent.domain.briefing.morning_forecast_extractor.get_cached_morning_forecast",
         new_callable=AsyncMock,
         return_value=None,
     ), patch(
-        "aistock_agent.services.morning_forecast_extractor.set_cached_morning_forecast",
+        "aistock_agent.domain.briefing.morning_forecast_extractor.set_cached_morning_forecast",
         new_callable=AsyncMock,
         return_value=True,
     ), patch(
-        "aistock_agent.services.morning_forecast_extractor.get_quick_think",
+        "aistock_agent.domain.briefing.morning_forecast_extractor.get_quick_think",
     ) as mock_llm, patch(
         "aistock_agent.skills.prediction_validation.read_validation_profile",
         new_callable=AsyncMock,

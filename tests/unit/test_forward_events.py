@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from aistock_agent.services import forward_events
+from aistock_agent.domain.event import forward_events
 
 SEED = __import__("pathlib").Path("src/aistock_agent/data/calendar_seed.json")
 
@@ -175,9 +175,9 @@ async def test_run_expectation_diff_overnight_writeback_uses_original_event_date
     m = monkeypatch
     m.setattr(type(forward_events.node_api), "get_calendar_events", fake_get)
     m.setattr(type(forward_events.node_api), "post_calendar_event", fake_post)
-    m.setattr("aistock_agent.services.forward_events._search_actual_value", fake_search)
-    m.setattr("aistock_agent.services.forward_events._llm_judge", fake_judge)
-    m.setattr("aistock_agent.services.forward_events.prev_trading_day",
+    m.setattr("aistock_agent.domain.event.forward_events._search_actual_value", fake_search)
+    m.setattr("aistock_agent.domain.event.forward_events._llm_judge", fake_judge)
+    m.setattr("aistock_agent.domain.event.forward_events.prev_trading_day",
               lambda d: __import__("datetime").date(2026, 10, 28))
 
     result = await forward_events.run_expectation_diff("2026-10-29")

@@ -1,6 +1,6 @@
 """midday 板块筛选器测试（deterministic opportunity/risk selection）。"""
 
-from aistock_agent.services.midday_sectors import (
+from aistock_agent.domain.briefing.midday_sectors import (
     classify_regime,
     select_opportunities,
     select_risks,

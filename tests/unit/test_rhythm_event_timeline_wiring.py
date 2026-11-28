@@ -18,7 +18,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from aistock_agent.agents.workers import rhythm_master as rm
-from aistock_agent.services.event_calendar import EventWindow
+from aistock_agent.domain.event.event_calendar import EventWindow
 
 _TIMELINE_TITLE = "时间线哨兵事件（CPI）"
 _CALENDAR_TITLE = "日历哨兵事件（不得出现）"

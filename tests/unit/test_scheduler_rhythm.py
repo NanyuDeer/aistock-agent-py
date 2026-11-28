@@ -5,7 +5,7 @@ import pytest
 from apscheduler.triggers.cron import CronTrigger
 
 from aistock_agent.config import settings
-from aistock_agent.services import scheduler
+from aistock_agent.common import scheduler
 
 
 @pytest.fixture(autouse=True)

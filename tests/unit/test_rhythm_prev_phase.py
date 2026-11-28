@@ -1,6 +1,6 @@
 """前阶段沿用双闸（D2）：时效约束 + 拒绝二手阶段。"""
 
-from aistock_agent.services.rhythm_rebuilt_evidence import (
+from aistock_agent.domain.rhythm.rhythm_rebuilt_evidence import (
     INHERIT_PREV_PHASE_REASON,
     resolve_prev_phase,
 )

@@ -6,7 +6,7 @@ import pytest
 from redis import exceptions as redis_exceptions
 
 from aistock_agent.config import settings
-from aistock_agent.services.event_bus import Event, EventBus, get_default_bus, set_default_bus
+from aistock_agent.domain.event.event_bus import Event, EventBus, get_default_bus, set_default_bus
 
 
 @pytest.fixture

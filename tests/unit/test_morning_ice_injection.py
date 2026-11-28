@@ -49,7 +49,7 @@ async def test_morning_inject_ice_prediction() -> None:
             AsyncMock(return_value=_ICE_LATEST),
         ),
         patch(
-            "aistock_agent.services.event_store.load_event_scrape",
+            "aistock_agent.domain.event.event_store.load_event_scrape",
             AsyncMock(return_value=[]),
         ),
     ):
@@ -80,7 +80,7 @@ async def test_morning_inject_normal_overview() -> None:
             AsyncMock(return_value=_NORMAL_LATEST),
         ),
         patch(
-            "aistock_agent.services.event_store.load_event_scrape",
+            "aistock_agent.domain.event.event_store.load_event_scrape",
             AsyncMock(return_value=[]),
         ),
     ):
@@ -104,7 +104,7 @@ async def test_morning_no_file_no_injection() -> None:
         patch.object(morning_mod, "archive_morning", lambda _: None),
         patch.object(morning_mod, "load_latest_sentiment", AsyncMock(return_value=None)),
         patch(
-            "aistock_agent.services.event_store.load_event_scrape",
+            "aistock_agent.domain.event.event_store.load_event_scrape",
             AsyncMock(return_value=[]),
         ),
     ):

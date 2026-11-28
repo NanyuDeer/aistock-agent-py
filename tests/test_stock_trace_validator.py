@@ -13,7 +13,7 @@ from aistock_agent.schemas.stock_trace import (
     TraceCandidate,
     TriggerEvent,
 )
-from aistock_agent.services.stock_trace_validator import (
+from aistock_agent.domain.stock.stock_trace_validator import (
     StockTraceValidationError,
     validate_stock_trace_result,
 )

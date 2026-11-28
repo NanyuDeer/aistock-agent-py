@@ -8,7 +8,7 @@ from aistock_agent.schemas.rhythm_master import (
     DeltaReview,
     RhythmDelta,
 )
-from aistock_agent.services.rhythm_delta_narrative import fallback_text, validate_narrative
+from aistock_agent.domain.rhythm.rhythm_delta_narrative import fallback_text, validate_narrative
 from aistock_agent.common.user_facing_copy import check_copy, find_engineering_terms
 
 
@@ -101,7 +101,7 @@ def test_fallback_text_for_no_change() -> None:
 @pytest.mark.asyncio
 async def test_run_falls_back_when_llm_raises(monkeypatch) -> None:
     """LLM 调用异常不得冒泡：一律落模板句（永不空、不抛）。"""
-    from aistock_agent.services import rhythm_delta_narrative as mod
+    from aistock_agent.domain.rhythm import rhythm_delta_narrative as mod
 
     class _Boom:
         async def ainvoke(self, *_args: object, **_kwargs: object) -> object:
@@ -116,7 +116,7 @@ async def test_run_falls_back_when_llm_raises(monkeypatch) -> None:
 @pytest.mark.asyncio
 async def test_run_falls_back_when_output_is_not_json(monkeypatch) -> None:
     """模型输出解析不出 JSON → 校验判失败 → 落模板句。"""
-    from aistock_agent.services import rhythm_delta_narrative as mod
+    from aistock_agent.domain.rhythm import rhythm_delta_narrative as mod
 
     class _Resp:
         content = "我认为主要矛盾是条件还差一点"

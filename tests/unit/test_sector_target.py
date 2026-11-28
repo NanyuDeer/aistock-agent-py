@@ -1,6 +1,6 @@
 import pytest
 
-from aistock_agent.services.sector_target import sector_target_from_resolved, sector_target_strategy
+from aistock_agent.domain.sector.sector_target import sector_target_from_resolved, sector_target_strategy
 
 
 def test_sector_target_from_resolved_builds_target() -> None:

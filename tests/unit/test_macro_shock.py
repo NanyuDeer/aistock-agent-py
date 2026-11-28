@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from aistock_agent.services.macro_shock import (
+from aistock_agent.domain.market.macro_shock import (
     DEFAULT_THRESHOLDS,
     compute_macro_shock,
     compute_macro_shocks,

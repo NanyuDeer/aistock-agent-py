@@ -84,7 +84,7 @@ ITERABLE_AGENTS: dict[str, IterableAgentAdapter] = {
     # 产片源从已验证的 prediction 记录切历史案例（prediction_verified_scan）。
     "prediction": IterableAgentAdapter(
         agent_id="prediction",
-        module_path="aistock_agent.services.prediction_service",
+        module_path="aistock_agent.domain.prediction.prediction_service",
         run_entry="predict_from_trace",
         prompt_files=("src/aistock_agent/prompts/workers/prediction.py",),
         workflow_files=("src/aistock_agent/services/prediction_service.py",),
@@ -119,7 +119,7 @@ ITERABLE_AGENTS: dict[str, IterableAgentAdapter] = {
     ),
     "sector_prediction": IterableAgentAdapter(
         agent_id="sector_prediction",
-        module_path="aistock_agent.services.prediction_service",
+        module_path="aistock_agent.domain.prediction.prediction_service",
         run_entry="predict_sector",
         prompt_files=("src/aistock_agent/prompts/workers/prediction.py",),
         workflow_files=("src/aistock_agent/services/prediction_service.py",),
@@ -141,7 +141,7 @@ ITERABLE_AGENTS: dict[str, IterableAgentAdapter] = {
     # stock 记录均会被 prediction_verified_scan 采到）。
     "stock_prediction": IterableAgentAdapter(
         agent_id="stock_prediction",
-        module_path="aistock_agent.services.prediction_service",
+        module_path="aistock_agent.domain.prediction.prediction_service",
         run_entry="predict_stock",
         prompt_files=("src/aistock_agent/prompts/workers/prediction.py",),
         workflow_files=("src/aistock_agent/services/prediction_service.py",),

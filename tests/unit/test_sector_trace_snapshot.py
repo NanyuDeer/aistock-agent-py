@@ -21,10 +21,10 @@ def _fake_search_result(text: str) -> list[dict]:
 @pytest.mark.asyncio
 async def test_sector_snapshot_builds_evidence_and_facts() -> None:
     """板块快照含板块行情 market_fact + 定向检索来源，成功路径。"""
-    from aistock_agent.services.sector_trace_snapshot import build_sector_snapshot
+    from aistock_agent.domain.sector.sector_trace_snapshot import build_sector_snapshot
 
     with patch(
-        "aistock_agent.services.sector_trace_snapshot._run_directed_searches",
+        "aistock_agent.domain.sector.sector_trace_snapshot._run_directed_searches",
         AsyncMock(return_value={"暴跌原因": _fake_search_result("韩检突袭存储三巨头")}),
     ):
         snap = await build_sector_snapshot(
@@ -41,10 +41,10 @@ async def test_sector_snapshot_builds_evidence_and_facts() -> None:
 @pytest.mark.asyncio
 async def test_sector_snapshot_search_failure_degrades() -> None:
     """定向搜索全部失败 → 静默降级，仍产快照（并入板块行情事实，不抛错）。"""
-    from aistock_agent.services.sector_trace_snapshot import build_sector_snapshot
+    from aistock_agent.domain.sector.sector_trace_snapshot import build_sector_snapshot
 
     with patch(
-        "aistock_agent.services.sector_trace_snapshot._run_directed_searches",
+        "aistock_agent.domain.sector.sector_trace_snapshot._run_directed_searches",
         AsyncMock(return_value={}),
     ):
         snap = await build_sector_snapshot(
@@ -60,7 +60,7 @@ async def test_sector_snapshot_search_failure_degrades() -> None:
 @pytest.mark.asyncio
 async def test_sector_queries_include_regulatory() -> None:
     """定向 query 覆盖监管/事件词（与大盘溯源 query 的关键区别）。"""
-    from aistock_agent.services.sector_trace_snapshot import _sector_evidence_queries
+    from aistock_agent.domain.sector.sector_trace_snapshot import _sector_evidence_queries
 
     queries = _sector_evidence_queries("存储板块", "2026-07-16")
     joined = " ".join(queries)
@@ -81,7 +81,7 @@ async def test_sector_queries_are_event_oriented_not_phenomenon() -> None:
     「XX 大涨八个点」「全线上涨！涨幅第一」这类行情综述，而准入层（`is_driving_event`）
     刚写好规则专门拒它们：等于**捞回来再扔掉**，白花检索配额。现改为 5 个事件族，族间词不重叠。
     """
-    from aistock_agent.services.sector_trace_snapshot import _sector_evidence_queries
+    from aistock_agent.domain.sector.sector_trace_snapshot import _sector_evidence_queries
 
     queries = _sector_evidence_queries("汽车芯片", "2026-09-18")
     joined = " ".join(queries)
@@ -100,10 +100,10 @@ async def test_sector_queries_are_event_oriented_not_phenomenon() -> None:
 async def test_sector_snapshot_real_search_path_returns_sources() -> None:
     """真实检索路径可用（D4.5 防断链）：不 mock _run_directed_searches，仅 mock
     TavilyService.search → sources 非空且 attribution_status == "sufficient"。"""
-    from aistock_agent.services.sector_trace_snapshot import build_sector_snapshot
+    from aistock_agent.domain.sector.sector_trace_snapshot import build_sector_snapshot
 
     with patch(
-        "aistock_agent.services.sector_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.sector.sector_trace_snapshot.TavilyService.search",
         return_value={
             "results": [{"title": "x", "content": "y", "url": "https://e.com/a"}],
             "provider": "tavily",

@@ -17,11 +17,11 @@ import structlog
 
 from aistock_agent.prompts.workers.midday import MIDDAY_PROMPT
 from aistock_agent.tools.data.data_client import node_api
-from aistock_agent.services.midday_persister import (
+from aistock_agent.domain.briefing.midday_persister import (
     _is_degraded_report,
     persist_midday_report,
 )
-from aistock_agent.services.midday_sectors import (
+from aistock_agent.domain.briefing.midday_sectors import (
     select_opportunities,
     select_risks,
 )

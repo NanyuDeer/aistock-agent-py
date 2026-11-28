@@ -35,7 +35,7 @@ def test_new_copy_passes():
 
 def _ledger(**kwargs):
     """用真实 builder 产出账本，覆盖各分支。"""
-    from aistock_agent.services.rhythm_engine import _build_position_ledger
+    from aistock_agent.domain.rhythm.rhythm_engine import _build_position_ledger
 
     defaults = dict(
         state="none", strength=None, mainline=None, bars=25,
@@ -88,7 +88,7 @@ CAUSALITY_CASES = {
 @pytest.mark.parametrize("name,kwargs", CAUSALITY_CASES.items())
 def test_causality_copy_passes_guard(name, kwargs):
     """溯源主区文案（lead + lines）全分支过门禁。"""
-    from aistock_agent.services.rhythm_position_ledger import render_causality
+    from aistock_agent.domain.rhythm.rhythm_position_ledger import render_causality
 
     text = render_causality(_ledger(**kwargs))
     for piece in [text.lead, *text.lines]:
@@ -98,7 +98,7 @@ def test_causality_copy_passes_guard(name, kwargs):
 def test_watch_point_copy_passes_guard():
     """变奏观察点 condition / current_text 全分支过门禁。"""
     from aistock_agent.schemas.rhythm_master import CandidateOutlook
-    from aistock_agent.services.rhythm_position_ledger import build_watch_points
+    from aistock_agent.domain.rhythm.rhythm_position_ledger import build_watch_points
 
     closes = [3600.0] * 19 + [3689.91]
     candidates = [
@@ -126,7 +126,7 @@ def test_watch_point_copy_passes_guard():
 
 def test_causality_keeps_stock_words():
     """L1 炒股词（主线/超额/均线）必须放行——禁的是计算机语言，不是炒股语言。"""
-    from aistock_agent.services.rhythm_position_ledger import render_causality
+    from aistock_agent.domain.rhythm.rhythm_position_ledger import render_causality
 
     text = render_causality(_ledger(gate_hit=False, gate_blocked=True, state="none", base=0))
     joined = " ".join([text.lead, *text.lines])
@@ -136,7 +136,7 @@ def test_causality_keeps_stock_words():
 
 def test_mainline_notes_pass_guard():
     """主线留痕文案全分支过门禁，且四类根因仍可区分（硬约束 12）。"""
-    from aistock_agent.services.mainline_engine import build_mainline_notes
+    from aistock_agent.domain.market.mainline_engine import build_mainline_notes
     from aistock_agent.common.user_facing_copy import find_engineering_terms
 
     combos = [
@@ -177,7 +177,7 @@ def test_data_missing_has_no_legacy_jargon():
 
 def test_causality_joined_sentence_has_no_broken_punctuation():
     """lead + lines 是按「；」拼接上屏的：lead 以冒号收尾会拼出「：；」，读起来断掉。"""
-    from aistock_agent.services.rhythm_position_ledger import render_causality
+    from aistock_agent.domain.rhythm.rhythm_position_ledger import render_causality
 
     for name, kwargs in CAUSALITY_CASES.items():
         text = render_causality(_ledger(**kwargs))
@@ -216,7 +216,7 @@ def test_fallback_templates_pass_copy_guard(key, pos):
         DeltaRef,
         RhythmDelta,
     )
-    from aistock_agent.services.rhythm_delta_narrative import fallback_text
+    from aistock_agent.domain.rhythm.rhythm_delta_narrative import fallback_text
 
     delta = RhythmDelta(
         prev=DeltaRef(target_date="2026-11-05", slot="after_close"),

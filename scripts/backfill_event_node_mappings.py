@@ -27,7 +27,7 @@ import structlog
 
 from aistock_agent.config import settings
 from aistock_agent.tools.data.data_client import node_api
-from aistock_agent.services.event_node_mapping import (
+from aistock_agent.domain.event.event_node_mapping import (
     DataClientMappingIO,
     get_event_node_mappings,
 )

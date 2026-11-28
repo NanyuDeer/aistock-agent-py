@@ -52,12 +52,12 @@ from aistock_agent.verification.prediction_stats import (
     build_validation_profile,
     hit_rate_summary,
 )
-from aistock_agent.services.prediction_targets import (
+from aistock_agent.domain.prediction.prediction_targets import (
     INDEX_TARGETS,
     classify_target,
     resolve_sector_target,
 )
-from aistock_agent.services.prediction_targets import (
+from aistock_agent.domain.prediction.prediction_targets import (
     resolve_index_or_stock_code as _resolve_index_or_stock,
 )
 from aistock_agent.utils.date import shanghai_today

@@ -16,7 +16,7 @@ from aistock_agent.schemas.market_trace import (
     PhenomenonDiscoveryResult,
 )
 from aistock_agent.tools.data.data_client import node_api
-from aistock_agent.services.market_trace_snapshot import (
+from aistock_agent.domain.attribution.market_trace_snapshot import (
     MarketTraceSnapshotUnavailable,
     build_market_trace_snapshot,
     build_quick_snapshot,
@@ -222,11 +222,11 @@ def test_snapshot_requires_frozen_phenomenon_discovery() -> None:
 async def test_snapshot_keeps_facts_and_evidence_separate(mocker):
     mocker.patch.object(node_api, "get", AsyncMock(return_value=COMPLETE_CLOSE))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[GLOBAL_FACT]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value=TAVILY_RESULT,
     )
 
@@ -248,11 +248,11 @@ async def test_snapshot_normalizes_a_share_indexes_without_mutating_node_payload
     original = copy.deepcopy(close_data)
     mocker.patch.object(node_api, "get", AsyncMock(side_effect=[close_data, {"items": []}]))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
 
@@ -377,11 +377,11 @@ async def test_snapshot_omits_aggregate_source_without_real_numeric_facts(
     close_data[field] = missing_value
     mocker.patch.object(node_api, "get", AsyncMock(side_effect=[close_data, {"items": []}]))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
 
@@ -416,11 +416,11 @@ async def test_snapshot_omits_breadth_source_without_real_numeric_facts(mocker) 
     }
     mocker.patch.object(node_api, "get", AsyncMock(side_effect=[close_data, {"items": []}]))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
 
@@ -459,11 +459,11 @@ async def test_snapshot_omits_sectors_source_when_all_rankings_are_empty(mocker)
     }
     mocker.patch.object(node_api, "get", AsyncMock(side_effect=[close_data, {"items": []}]))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
 
@@ -490,11 +490,11 @@ async def test_snapshot_raises_when_node_returns_none(mocker):
     """Node 返回 None 时抛出 MarketTraceSnapshotUnavailable。"""
     mocker.patch.object(node_api, "get", AsyncMock(return_value=None))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
     with pytest.raises(MarketTraceSnapshotUnavailable):
@@ -507,11 +507,11 @@ async def test_snapshot_raises_when_status_not_complete(mocker):
     incomplete = {**COMPLETE_CLOSE, "status": "partial"}
     mocker.patch.object(node_api, "get", AsyncMock(return_value=incomplete))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
     with pytest.raises(MarketTraceSnapshotUnavailable):
@@ -530,11 +530,11 @@ async def test_snapshot_raises_when_coverage_incomplete(mocker):
     }
     mocker.patch.object(node_api, "get", AsyncMock(return_value=incomplete))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
     with pytest.raises(MarketTraceSnapshotUnavailable):
@@ -551,11 +551,11 @@ async def test_missing_external_sources_go_to_missing_fields(mocker):
     """境外行情、Tavily 结果缺失时进入 missing_fields，不阻塞快照构建。"""
     mocker.patch.object(node_api, "get", AsyncMock(return_value=COMPLETE_CLOSE))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),  # 无境外行情
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},  # 无 Tavily 结果
     )
     snapshot = await build_market_trace_snapshot("2026-07-19")
@@ -594,11 +594,11 @@ async def test_future_news_excluded_from_snapshot(mocker):
     }
     mocker.patch.object(node_api, "get", AsyncMock(return_value=close_with_future_news))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[GLOBAL_FACT]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value=TAVILY_RESULT,
     )
     snapshot = await build_market_trace_snapshot("2026-07-19")
@@ -628,11 +628,11 @@ async def test_snapshot_raises_when_previous_daily_incomplete(mocker):
     }
     mocker.patch.object(node_api, "get", AsyncMock(return_value=incomplete))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
     with pytest.raises(MarketTraceSnapshotUnavailable):
@@ -650,11 +650,11 @@ async def test_snapshot_raises_when_trade_date_mismatches_report_date(mocker):
     stale = {**COMPLETE_CLOSE, "trade_date": "20260717"}
     mocker.patch.object(node_api, "get", AsyncMock(return_value=stale))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
     with pytest.raises(MarketTraceSnapshotUnavailable):
@@ -672,11 +672,11 @@ async def test_snapshot_normalizes_trade_date_for_report_date_check(mocker, trad
     }
     mocker.patch.object(node_api, "get", AsyncMock(return_value=normalized))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
     snapshot = await build_market_trace_snapshot("2026-07-19")
@@ -729,11 +729,11 @@ async def test_snapshot_date_mismatch_blocks_external_calls(mocker):
     # 不再使用 side_effect 抛 AssertionError，因为生产代码 try/except Exception
     # 会吞掉该异常，导致假阳性。
     global_market_mock = mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     tavily_search_mock = mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
 
@@ -765,11 +765,11 @@ async def test_build_market_trace_snapshot_passes_report_date_to_close_snapshot(
 
     mocker.patch.object(node_api, "get", side_effect=_node_get_side_effect)
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
 
@@ -796,11 +796,11 @@ async def test_snapshot_last_close_fallback_date_mismatch_raises(mocker):
         node_api, "get_last_close_snapshot", AsyncMock(return_value=last_close)
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
 
@@ -827,11 +827,11 @@ async def test_snapshot_id_includes_captured_at_for_safe_retry(mocker):
 
     mocker.patch.object(node_api, "get", AsyncMock(return_value=COMPLETE_CLOSE))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
 
@@ -846,7 +846,7 @@ async def test_snapshot_id_includes_captured_at_for_safe_retry(mocker):
             return real_datetime.now(tz)
 
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.datetime",
+        "aistock_agent.domain.attribution.market_trace_snapshot.datetime",
         _FakeDateTime,
     )
 
@@ -871,7 +871,7 @@ async def test_snapshot_id_includes_captured_at_for_safe_retry(mocker):
 @pytest.mark.asyncio
 async def test_build_quick_snapshot_success(mocker):
     """quick snapshot 成功构建：Node 返回 quick 数据 + 外部来源正常。"""
-    from aistock_agent.services.market_trace_snapshot import (
+    from aistock_agent.domain.attribution.market_trace_snapshot import (
         build_quick_snapshot,
     )
 
@@ -902,11 +902,11 @@ async def test_build_quick_snapshot_success(mocker):
 
     mocker.patch.object(node_api, "get_quick_snapshot", AsyncMock(return_value=quick_data))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
 
@@ -919,7 +919,7 @@ async def test_build_quick_snapshot_success(mocker):
 @pytest.mark.asyncio
 async def test_build_quick_snapshot_raises_when_node_returns_none(mocker):
     """Node quick-snapshot 返回 None 时抛出 MarketTraceSnapshotUnavailable。"""
-    from aistock_agent.services.market_trace_snapshot import (
+    from aistock_agent.domain.attribution.market_trace_snapshot import (
         MarketTraceSnapshotUnavailable,
         build_quick_snapshot,
     )
@@ -933,7 +933,7 @@ async def test_build_quick_snapshot_raises_when_node_returns_none(mocker):
 @pytest.mark.asyncio
 async def test_build_quick_snapshot_raises_on_trade_date_mismatch(mocker):
     """trade_date 不匹配时抛出异常（需先满足 previous_daily 硬门槛，见编排缺口 #3）。"""
-    from aistock_agent.services.market_trace_snapshot import (
+    from aistock_agent.domain.attribution.market_trace_snapshot import (
         MarketTraceSnapshotUnavailable,
         build_quick_snapshot,
     )
@@ -962,7 +962,7 @@ async def test_build_quick_snapshot_raises_on_trade_date_mismatch(mocker):
 @pytest.mark.asyncio
 async def test_build_quick_snapshot_raises_on_previous_daily_incomplete(mocker):
     """编排缺口 #3（硬门槛 fail-loud）：previous_daily.complete 非 True 即拒绝产片。"""
-    from aistock_agent.services.market_trace_snapshot import (
+    from aistock_agent.domain.attribution.market_trace_snapshot import (
         MarketTraceSnapshotUnavailable,
         build_quick_snapshot,
     )
@@ -1066,11 +1066,11 @@ def test_snapshot_diagnostics_defaults_preserve_historical_report_parsing() -> N
 async def test_build_quick_snapshot_uses_canonical_breadth_ratio(mocker) -> None:
     mocker.patch.object(node_api, "get_quick_snapshot", AsyncMock(return_value=_quick_payload()))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
     mocker.patch.object(node_api, "get", AsyncMock(return_value={"items": []}))
@@ -1092,11 +1092,11 @@ async def test_build_quick_snapshot_omits_unavailable_zero_placeholder_facts(moc
     )
     mocker.patch.object(node_api, "get_quick_snapshot", AsyncMock(return_value=quick_data))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
     mocker.patch.object(node_api, "get", AsyncMock(return_value={"items": []}))
@@ -1117,11 +1117,11 @@ async def test_snapshot_persists_empty_and_invalid_source_collection_statuses(mo
     mocker.patch.object(node_api, "get_quick_snapshot", AsyncMock(return_value=_quick_payload()))
     mocker.patch.object(node_api, "get", AsyncMock(return_value={"items": []}))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         side_effect=[
             {"results": [{"title": "无 URL", "published_date": "2020-01-01T00:00:00Z"}]},
             {"results": []},
@@ -1171,11 +1171,11 @@ async def test_quick_partial_limits_preserve_any_declared_numeric_field_and_safe
     mocker.patch.object(node_api, "get_quick_snapshot", AsyncMock(return_value=quick_data))
     mocker.patch.object(node_api, "get", AsyncMock(return_value={"items": []}))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
 
@@ -1203,11 +1203,11 @@ async def test_quick_available_zero_market_observations_remain_facts(mocker) -> 
     mocker.patch.object(node_api, "get_quick_snapshot", AsyncMock(return_value=quick_data))
     mocker.patch.object(node_api, "get", AsyncMock(return_value={"items": []}))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
 
@@ -1228,7 +1228,7 @@ async def test_quick_available_zero_market_observations_remain_facts(mocker) -> 
 async def test_build_market_trace_snapshot_with_morning_forecast(mocker):
     """snapshot 成功注入 morning_forecast。"""
     from aistock_agent.schemas.market_trace import MorningForecast
-    from aistock_agent.services import market_trace_snapshot as mts
+    from aistock_agent.domain.attribution import market_trace_snapshot as mts
 
     mock_forecast = MorningForecast(
         report_date="2026-07-19",
@@ -1242,15 +1242,15 @@ async def test_build_market_trace_snapshot_with_morning_forecast(mocker):
     # 复用现有 COMPLETE_CLOSE 作为 close-snapshot + news/latest 共用 mock
     mocker.patch.object(node_api, "get", AsyncMock(return_value=COMPLETE_CLOSE))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.extract_morning_forecast",
+        "aistock_agent.domain.attribution.market_trace_snapshot.extract_morning_forecast",
         AsyncMock(return_value=mock_forecast),
     )
 
@@ -1265,20 +1265,20 @@ async def test_build_market_trace_snapshot_with_morning_forecast(mocker):
 @pytest.mark.asyncio
 async def test_build_market_trace_snapshot_morning_failure_degraded(mocker):
     """morning 提取失败时 snapshot.morning_forecast=None，写入 missing_fields。"""
-    from aistock_agent.services import market_trace_snapshot as mts
+    from aistock_agent.domain.attribution import market_trace_snapshot as mts
 
     mocker.patch.object(node_api, "get", AsyncMock(return_value=COMPLETE_CLOSE))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
     # extract_morning_forecast 返回 None（报告缺失/提取失败）
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.extract_morning_forecast",
+        "aistock_agent.domain.attribution.market_trace_snapshot.extract_morning_forecast",
         AsyncMock(return_value=None),
     )
 
@@ -1295,7 +1295,7 @@ async def test_build_market_trace_snapshot_morning_failure_degraded(mocker):
 @pytest.mark.asyncio
 async def test_build_market_trace_snapshot_with_telegraph(mocker):
     """电报接口成功时，snapshot.sources 含 NEWS_* 来自电报。"""
-    from aistock_agent.services import market_trace_snapshot as mts
+    from aistock_agent.domain.attribution import market_trace_snapshot as mts
 
     telegraph_data = {
         "date": "2026-07-19",
@@ -1328,16 +1328,16 @@ async def test_build_market_trace_snapshot_with_telegraph(mocker):
 
     mocker.patch.object(node_api, "get", AsyncMock(side_effect=fake_get))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
     # 避免 morning_forecast 干扰 news 测试
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.extract_morning_forecast",
+        "aistock_agent.domain.attribution.market_trace_snapshot.extract_morning_forecast",
         AsyncMock(return_value=None),
     )
 
@@ -1352,7 +1352,7 @@ async def test_build_market_trace_snapshot_with_telegraph(mocker):
 @pytest.mark.asyncio
 async def test_build_market_trace_snapshot_telegraph_fallback_to_latest(mocker):
     """电报接口失败时降级到 /internal/news/latest。"""
-    from aistock_agent.services import market_trace_snapshot as mts
+    from aistock_agent.domain.attribution import market_trace_snapshot as mts
 
     latest_data = {
         "stockName": "",
@@ -1383,16 +1383,16 @@ async def test_build_market_trace_snapshot_telegraph_fallback_to_latest(mocker):
 
     mocker.patch.object(node_api, "get", AsyncMock(side_effect=fake_get))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
     # 避免 morning_forecast 干扰 news 测试
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.extract_morning_forecast",
+        "aistock_agent.domain.attribution.market_trace_snapshot.extract_morning_forecast",
         AsyncMock(return_value=None),
     )
 
@@ -1408,7 +1408,7 @@ async def test_build_market_trace_snapshot_telegraph_fallback_to_latest(mocker):
 
 def test_normalize_search_provider_propagates_to_status() -> None:
     """T4：_normalize_search_facts 消费 result 的 provider 键，透传进 status/source。"""
-    from aistock_agent.services.market_trace_snapshot import _normalize_search_facts
+    from aistock_agent.domain.attribution.market_trace_snapshot import _normalize_search_facts
 
     src: dict[str, object] = {}
     missing: list[str] = []
@@ -1428,7 +1428,7 @@ def test_normalize_search_provider_propagates_to_status() -> None:
 
 def test_normalize_search_degraded_state_from_non_tavily_provider() -> None:
     """T4：outcome=degraded 且 provider 非 tavily（doubao failover 命中）→ state=degraded。"""
-    from aistock_agent.services.market_trace_snapshot import _normalize_search_facts
+    from aistock_agent.domain.attribution.market_trace_snapshot import _normalize_search_facts
 
     src: dict[str, object] = {}
     missing: list[str] = []
@@ -1453,7 +1453,7 @@ def test_normalize_search_degraded_guard_tavily_provider_stays_available() -> No
     degraded 仅标记低质 fallback（非 tavily）；原生 tavily 命中即使声明
     outcome=degraded 也不得降级，保持既有 available 语义。
     """
-    from aistock_agent.services.market_trace_snapshot import _normalize_search_facts
+    from aistock_agent.domain.attribution.market_trace_snapshot import _normalize_search_facts
 
     src: dict[str, object] = {}
     missing: list[str] = []
@@ -1483,7 +1483,7 @@ async def test_snapshot_targeted_search_queries_loser_sectors(mocker) -> None:
     """
     import copy
 
-    from aistock_agent.services.market_trace_snapshot import (
+    from aistock_agent.domain.attribution.market_trace_snapshot import (
         build_market_trace_snapshot,
         node_api,
     )
@@ -1516,11 +1516,11 @@ async def test_snapshot_targeted_search_queries_loser_sectors(mocker) -> None:
     }
     mocker.patch.object(node_api, "get", AsyncMock(side_effect=[close_data, {"items": []}]))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.extract_morning_forecast",
+        "aistock_agent.domain.attribution.market_trace_snapshot.extract_morning_forecast",
         AsyncMock(return_value=None),
     )
 
@@ -1541,7 +1541,7 @@ async def test_snapshot_targeted_search_queries_loser_sectors(mocker) -> None:
         return {"results": [], "provider": "anysearch", "outcome": "empty"}
 
     search_spy = mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         side_effect=fake_search,
     )
 
@@ -1575,7 +1575,7 @@ async def test_snapshot_search_filters_undated_items_in_historical_backfill(mock
     """
     import copy
 
-    from aistock_agent.services.market_trace_snapshot import (
+    from aistock_agent.domain.attribution.market_trace_snapshot import (
         build_market_trace_snapshot,
         node_api,
     )
@@ -1590,11 +1590,11 @@ async def test_snapshot_search_filters_undated_items_in_historical_backfill(mock
     }
     mocker.patch.object(node_api, "get", AsyncMock(side_effect=[close_data, {"items": []}]))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.extract_morning_forecast",
+        "aistock_agent.domain.attribution.market_trace_snapshot.extract_morning_forecast",
         AsyncMock(return_value=None),
     )
 
@@ -1613,7 +1613,7 @@ async def test_snapshot_search_filters_undated_items_in_historical_backfill(mock
         }
 
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         side_effect=fake_search,
     )
 

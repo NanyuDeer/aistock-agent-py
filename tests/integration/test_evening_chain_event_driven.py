@@ -6,8 +6,8 @@ import pytest
 
 from aistock_agent.agents.workers.review import ReviewRunResult
 from aistock_agent.schemas.prediction import PredictionHorizon, PredictionResult
-from aistock_agent.services.event_bus import Event, EventBus
-from aistock_agent.services.event_consumers import (
+from aistock_agent.domain.event.event_bus import Event, EventBus
+from aistock_agent.domain.event.event_consumers import (
     CHANNEL_BROADCAST,
     CHANNEL_ITERATE,
     CHANNEL_REVIEW_DONE,
@@ -20,7 +20,7 @@ from aistock_agent.services.event_consumers import (
     ReviewQuickConsumer,
     SnapshotConsumer,
 )
-from aistock_agent.services.prediction_service import PredictionRunResult
+from aistock_agent.domain.prediction.prediction_service import PredictionRunResult
 
 
 @pytest.fixture
@@ -65,7 +65,7 @@ async def test_quick_chain_review_to_snapshot(ctx):
     )
 
     with patch(
-        "aistock_agent.services.event_consumers.run_review",
+        "aistock_agent.domain.event.event_consumers.run_review",
         new_callable=AsyncMock,
     ) as mock_review:
         mock_review.return_value = ReviewRunResult(
@@ -100,7 +100,7 @@ async def test_full_chain_review_to_snapshot_to_iterate_to_broadcast(ctx):
     )
 
     with patch(
-        "aistock_agent.services.event_consumers.run_review",
+        "aistock_agent.domain.event.event_consumers.run_review",
         new_callable=AsyncMock,
     ) as mock_review:
         mock_review.return_value = ReviewRunResult(
@@ -132,7 +132,7 @@ async def test_full_chain_review_to_snapshot_to_iterate_to_broadcast(ctx):
     )
 
     with patch(
-        "aistock_agent.services.event_consumers.build_snapshot",
+        "aistock_agent.domain.event.event_consumers.build_snapshot",
         return_value={"date": "20260730", "data": {}},
     ):
         await snap_consumer.handle(snap_event)
@@ -160,7 +160,7 @@ async def test_quick_snapshot_triggers_broadcast(ctx):
     )
 
     with patch(
-        "aistock_agent.services.event_consumers.build_snapshot",
+        "aistock_agent.domain.event.event_consumers.build_snapshot",
         return_value={"date": "20260730", "data": {}},
     ):
         await snap_consumer.handle(snap_event)
@@ -188,7 +188,7 @@ async def test_quick_review_skipped_when_full_report_exists(ctx):
     )
 
     with patch(
-        "aistock_agent.services.event_consumers.run_review",
+        "aistock_agent.domain.event.event_consumers.run_review",
         new_callable=AsyncMock,
     ) as mock_review:
         mock_review.return_value = ReviewRunResult(
@@ -216,7 +216,7 @@ async def test_consumer_failure_triggers_retry(ctx):
     )
 
     with patch(
-        "aistock_agent.services.event_consumers.run_review",
+        "aistock_agent.domain.event.event_consumers.run_review",
         new_callable=AsyncMock,
     ) as mock_review:
         mock_review.side_effect = Exception("LLM unavailable")
@@ -247,7 +247,7 @@ async def test_full_chain_review_done_to_prediction_save(ctx):
         group="evening_chain",
     )
     with patch(
-        "aistock_agent.services.event_consumers.run_review",
+        "aistock_agent.domain.event.event_consumers.run_review",
         new_callable=AsyncMock,
     ) as mock_review:
         mock_review.return_value = ReviewRunResult(
@@ -328,12 +328,12 @@ async def test_full_chain_review_done_to_prediction_save(ctx):
 
     with (
         patch(
-            "aistock_agent.services.prediction_service.get_cached_review",
+            "aistock_agent.domain.prediction.prediction_service.get_cached_review",
             new_callable=AsyncMock,
         ) as mock_cache,
-        patch("aistock_agent.services.prediction_service.node_api", fake_node),
+        patch("aistock_agent.domain.prediction.prediction_service.node_api", fake_node),
         patch(
-            "aistock_agent.services.prediction_service.run_predict",
+            "aistock_agent.domain.prediction.prediction_service.run_predict",
             new_callable=AsyncMock,
         ) as mock_run_predict,
     ):

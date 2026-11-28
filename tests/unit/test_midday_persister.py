@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services.midday_persister import persist_midday_report
+from aistock_agent.domain.briefing.midday_persister import persist_midday_report
 
 
 @pytest.mark.asyncio
@@ -19,7 +19,7 @@ async def test_persist_midday_uses_midday_type():
         "schema_version": "2.0",
     }
     # 降级判定应放行（stocks 空属大盘预期，见 Task 5 专属判定）
-    with patch("aistock_agent.services.midday_persister.node_api.post",
+    with patch("aistock_agent.domain.briefing.midday_persister.node_api.post",
                new_callable=AsyncMock) as mock_post:
         mock_post.return_value = {"id": 1, "status": "completed"}
         ok = await persist_midday_report(report, report_date="2026-08-24")
@@ -39,7 +39,7 @@ async def test_persist_midday_skips_degraded():
         "podcast_brief": "",
         "schema_version": "1.0",
     }
-    with patch("aistock_agent.services.midday_persister.node_api.post",
+    with patch("aistock_agent.domain.briefing.midday_persister.node_api.post",
                new_callable=AsyncMock) as mock_post:
         ok = await persist_midday_report(degraded, report_date="2026-08-24")
     assert ok is False

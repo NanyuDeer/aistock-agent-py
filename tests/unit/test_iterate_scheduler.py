@@ -219,7 +219,7 @@ async def test_produce_cases_loops_all_agents_and_isolates_failure(monkeypatch) 
 async def test_eligible_threshold_miss_invokes_sourcer() -> None:
     """画像命中率低于分层阈值且样本充足 → 触发产片（return True）。"""
     from aistock_agent.iterate.case_sourcers import _prediction_case_source_eligible
-    from aistock_agent.services.target_profile import make_target
+    from aistock_agent.domain.target_profile import make_target
 
     target = make_target("上证指数")
     assert target is not None
@@ -234,7 +234,7 @@ async def test_eligible_threshold_miss_invokes_sourcer() -> None:
 async def test_eligible_insufficient_sample_barred() -> None:
     """样本不足（sufficient_sample=False）不触发，防小样本抖动误触发。"""
     from aistock_agent.iterate.case_sourcers import _prediction_case_source_eligible
-    from aistock_agent.services.target_profile import make_target
+    from aistock_agent.domain.target_profile import make_target
 
     target = make_target("上证指数")
     assert target is not None
@@ -249,7 +249,7 @@ async def test_eligible_insufficient_sample_barred() -> None:
 async def test_eligible_uses_layered_threshold() -> None:
     """sector 用 get_iterate_threshold（horizon×scenario 分层），不读裸 score_threshold float。"""
     from aistock_agent.iterate.case_sourcers import _prediction_case_source_eligible
-    from aistock_agent.services.target_profile import make_target
+    from aistock_agent.domain.target_profile import make_target
 
     target = make_target("半导体板块")
     assert target is not None and target.kind == "sector"

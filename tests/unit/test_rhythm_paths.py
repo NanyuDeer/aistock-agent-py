@@ -1,7 +1,7 @@
 """归档目录不得依赖 CWD（P1-2）：须为绝对路径且位于仓库根之下。"""
 
 from aistock_agent.agents.workers import rhythm_master
-from aistock_agent.services import rhythm_verification
+from aistock_agent.domain.rhythm import rhythm_verification
 from aistock_agent.utils.paths import project_root
 
 

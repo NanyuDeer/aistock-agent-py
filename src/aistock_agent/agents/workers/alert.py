@@ -39,7 +39,7 @@ from aistock_agent.prompts.workers.alert_reasoning import (
 )
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.model.llm import get_deep_think, get_quick_think
-from aistock_agent.services.reasoning_stream import stream_reasoning_text
+from aistock_agent.projection.reasoning_stream import stream_reasoning_text
 from aistock_agent.state.schema import AgentState
 from aistock_agent.tools.registry import get_tools
 from aistock_agent.utils.date import shanghai_today

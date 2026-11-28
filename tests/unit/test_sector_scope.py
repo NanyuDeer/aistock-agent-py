@@ -1,6 +1,6 @@
 import json
 
-from aistock_agent.services.sector_scope import (
+from aistock_agent.domain.sector.sector_scope import (
     DEFAULT_MAP_PATH,
     load_concept_industry_map,
     resolve_industry,

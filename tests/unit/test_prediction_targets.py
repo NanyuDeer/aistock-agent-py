@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services.prediction_targets import (
+from aistock_agent.domain.prediction.prediction_targets import (
     INDEX_TARGETS,
     classify_target,
     resolve_sector_target,

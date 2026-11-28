@@ -15,9 +15,9 @@ import pytest
 
 from aistock_agent.schemas.prediction import PredictionResult
 from aistock_agent.schemas.target import Target
-from aistock_agent.services import prediction_service as ps
-from aistock_agent.services import sector_wind_prediction as swp
-from aistock_agent.services.sector_target import sector_target_from_resolved
+from aistock_agent.domain.prediction import prediction_service as ps
+from aistock_agent.domain.sector import sector_wind_prediction as swp
+from aistock_agent.domain.sector.sector_target import sector_target_from_resolved
 from aistock_agent.skills import prediction_validation as pv
 
 _RESOLVED: dict[str, str] = {"ts_code": "BK1001", "name": "存储板块"}

@@ -15,7 +15,7 @@ from aistock_agent.prompts.workers.prediction import (
 )
 from aistock_agent.schemas.market_trace import CandidateExplanation
 from aistock_agent.schemas.prediction import PredictionResult
-from aistock_agent.services.prediction_service import (
+from aistock_agent.domain.prediction.prediction_service import (
     _extract_driver_for_sector,
     _extract_driver_for_trace,
     _inject_horizon_policy,

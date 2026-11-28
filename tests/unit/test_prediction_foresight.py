@@ -14,7 +14,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from aistock_agent.config import settings
-from aistock_agent.services.prediction_service import (
+from aistock_agent.domain.prediction.prediction_service import (
     PredictionRunResult,
     _run_foresight_agent,
     run_predict,
@@ -53,9 +53,9 @@ async def test_run_predict_flag_false_uses_single_shot(monkeypatch) -> None:
     llm = AsyncMock()
     llm.ainvoke.return_value = AsyncMock(content=_VALID_LLM_JSON)
     with patch(
-        "aistock_agent.services.prediction_service.get_deep_think", return_value=llm
+        "aistock_agent.domain.prediction.prediction_service.get_deep_think", return_value=llm
     ), patch(
-        "aistock_agent.services.prediction_service._run_foresight_agent",
+        "aistock_agent.domain.prediction.prediction_service._run_foresight_agent",
         new=AsyncMock(return_value=_VALID_LLM_JSON),
     ) as foresight:
         result = await run_predict(_make_trace(), _make_snapshot())
@@ -71,10 +71,10 @@ async def test_run_predict_flag_true_uses_foresight_agent(monkeypatch) -> None:
     """flag true → 走 _run_foresight_agent（多轮 ReAct），旧单次推理不触发，结果正常解析。"""
     monkeypatch.setattr(settings, "prediction_foresight_enabled", True)
     with patch(
-        "aistock_agent.services.prediction_service._run_foresight_agent",
+        "aistock_agent.domain.prediction.prediction_service._run_foresight_agent",
         new=AsyncMock(return_value=_VALID_LLM_JSON),
     ) as foresight, patch(
-        "aistock_agent.services.prediction_service.get_deep_think"
+        "aistock_agent.domain.prediction.prediction_service.get_deep_think"
     ) as llm_factory:
         result = await run_predict(_make_trace(), _make_snapshot())
 
@@ -100,7 +100,7 @@ async def test_run_foresight_agent_builds_react_agent_and_extracts_final_message
     fake_agent.ainvoke.return_value = {"messages": messages}
 
     with patch(
-        "aistock_agent.services.prediction_service.get_deep_think", return_value=MagicMock()
+        "aistock_agent.domain.prediction.prediction_service.get_deep_think", return_value=MagicMock()
     ), patch(
         "langgraph.prebuilt.create_react_agent", return_value=fake_agent
     ) as create_agent, patch(
@@ -124,7 +124,7 @@ async def test_run_foresight_agent_returns_empty_when_no_ai_message() -> None:
     fake_agent.ainvoke.return_value = {"messages": [SystemMessage(content="sys")]}
 
     with patch(
-        "aistock_agent.services.prediction_service.get_deep_think", return_value=MagicMock()
+        "aistock_agent.domain.prediction.prediction_service.get_deep_think", return_value=MagicMock()
     ), patch("langgraph.prebuilt.create_react_agent", return_value=fake_agent), patch(
         "aistock_agent.tools.registry.get_tools", return_value=[]
     ):

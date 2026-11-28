@@ -12,7 +12,7 @@ def test_calendar_cron_config_exists():
 
 
 def test_scheduler_registers_jobs():
-    import aistock_agent.services.scheduler as mod  # noqa: PLC0415
+    import aistock_agent.common.scheduler as mod  # noqa: PLC0415
 
     # 验证 start_scheduler 内 add_job 的 id 集合含日历三 job
     src = inspect.getsource(mod.start_scheduler)
