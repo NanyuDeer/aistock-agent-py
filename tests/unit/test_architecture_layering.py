@@ -252,10 +252,10 @@ def test_no_module_level_import_cycles() -> None:
 
 
 def test_frozen_brain_v4_only_reachable_from_scheduler() -> None:
-    """brain_v4 是待删目录：除 scheduler 的 V4 影子任务外，不许再新增依赖。
+    """brain_v4 已于 2026-11-28 删除；禁止重新引入对该目录的依赖。
 
-    总纲决定不再重建 V4，最小依赖集已实体化到 research/ + verification/。
-    任何新代码 import brain_v4 都是往回走。
+    总纲决定不再重建 V4，最小依赖集已实体化到 research/ + verification/ + iterate/。
+    若有人从 git 恢复 brain_v4 并让主代码重新依赖它，此断言会失败。
     """
     allowed = {"common/scheduler.py"}
     offenders: list[str] = []

@@ -35,6 +35,17 @@ from .deliberation import (  # noqa: E402
     Rebuttal,
     RevisionProposal,
 )
+from .briefing import (  # noqa: E402
+    BriefingEnvelope,
+    EveningBody,
+    MiddayBody,
+    MorningBody,
+    Scenario,
+)
+from .events import (  # noqa: E402
+    CanonicalEventRecord,
+    EventObservation,
+)
 from .evidence import (  # noqa: E402
     EvidenceItem,
     EvidenceKind,
@@ -58,6 +69,15 @@ from .research import (  # noqa: E402
 __all__ = [
     "V4Contract",
     "V4Judgment",
+    # briefing
+    "BriefingEnvelope",
+    "EveningBody",
+    "MiddayBody",
+    "MorningBody",
+    "Scenario",
+    # events
+    "CanonicalEventRecord",
+    "EventObservation",
     # evidence
     "EvidenceItem",
     "EvidenceLedger",

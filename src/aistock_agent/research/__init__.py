@@ -1,10 +1,11 @@
 """研究内核层（六层之「层2 编排」）—— 从 brain_v4 迁移 + 新增的共享研究节点。
 
 只建一次，所有深度 profile 共享。P0 提供 debate_gate（反证）+ judgment_writer（单写者）。
-后续 P1-P3 在此目录追加 method_selector / problem_definer / risk_override / deliberation 等。
+后续 P1-P3 在此目录追加 method_selector / problem_definer / risk_override / collaboration 等。
 
-约束（north-star / brain-v4 README）：
-- 不复制 brain_v4 代码，用 import 引用；
+约束（north-star）：
+- 研究内核**在本目录实体实现**（2026-11-28 从 brain_v4 实体化，brain_v4 目录已删除）；
+  子包 contracts/（契约）、controller/（回改/充分性/停止）为唯一实现，不再有外部来源；
 - 节点只产生中间产物或裁决结果，不替换 worker 的 ReAct 链路。
 """
 

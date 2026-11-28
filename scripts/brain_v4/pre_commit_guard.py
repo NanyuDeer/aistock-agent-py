@@ -16,6 +16,10 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 #: 红区路径前缀（与 AGENTS.md「红区清单」保持同步）。
+#: 2026-11-28：brain_v4/ 与 brain_v4_evals/ 已整体删除，下列路径当前不存在；
+#: 保留规则作为「若从 git 恢复该目录则仍生效」的护栏，勿删。
+#: 2026-11-28：brain_v4/ 与 brain_v4_evals/ 已整体删除，下列路径当前不存在；
+#: 保留规则作为「若从 git 恢复该目录则仍生效」的护栏，勿删。
 RED_ZONE_PREFIXES: tuple[str, ...] = (
     "src/aistock_agent/brain_v4/contracts/",
     "src/aistock_agent/brain_v4/graph/",

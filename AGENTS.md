@@ -810,6 +810,10 @@ content = {
 
 ### 红区清单（改动前必须确认）
 
+> **状态（2026-11-28）：`brain_v4/` 与 `brain_v4_evals/` 已整体删除**（总纲决定不重建 V4，
+> 被实际依赖的最小集已实体化到 `research/` + `verification/` + `iterate/`）。
+> 下列清单**保留为"若从 git 恢复该目录则仍然生效"的护栏**，以及 app-api 侧仍在的路径。
+
 ~~~text
 aistock-agent-py/src/aistock_agent/brain_v4/contracts/
 aistock-agent-py/src/aistock_agent/brain_v4/graph/
