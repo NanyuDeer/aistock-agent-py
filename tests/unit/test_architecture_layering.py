@@ -64,14 +64,17 @@ FORBIDDEN: dict[str, set[str]] = {
 # ---- 存量违规冻结（新增违约会失败；修掉一条就从这里删一条）----
 # 说明：3 条是函数内惰性导入的工程妥协（为避开循环依赖），1 条是真实顶层耦合，
 # 3 条是 scheduler.py 的已知错位。
-BASELINE: set[tuple[str, str]] = {
-    # 工具层函数内惰性依赖编排层（回放模式短路判断），为避开循环依赖。
-    ("tools/industry_vector_search.py", "iterate"),
-    # 工具层函数内惰性依赖业务层（板块预测），为避开循环依赖。
-    ("tools/sector_tools.py", "domain"),
-    # 工具层函数内惰性依赖 worker 的校验函数，为避开循环依赖。
-    ("tools/data/trace_loader.py", "agents"),
-}
+BASELINE: set[tuple[str, str]] = set()
+"""存量违规冻结表（空 = 零违规）。
+
+2026-11-28 三条历史遗留全部消除后清空：
+- is_replay_mode 归位 common/replay_mode.py（横切运行时开关）
+- trace_loader 不再做语义校验（产出方 review 已保证，消费端只校结构+日期）
+- 板块预判工具改为依赖注入（组合根 main.py 注入 prediction_service 实现）
+
+未来若出现有意的工程妥协，在这里登记 (文件相对路径, 目标包顶层名) 并写明
+原因与修法；新增违规必须失败，不允许静默放宽。
+"""
 
 
 def _iter_modules() -> list[pathlib.Path]:

@@ -1490,7 +1490,7 @@ async def run_review(
     （iterate/run_case）回放必须显式拒绝本入口，防止未来接入时静默泄漏。
     签名保持不变，仅加守卫（is_replay_mode 读 env REPLAY_CASE_ID）。
     """
-    from aistock_agent.iterate.replay_layer import is_replay_mode
+    from aistock_agent.common.replay_mode import is_replay_mode
 
     if is_replay_mode():
         raise RuntimeError("run_review 禁止在 iterate 回放模式调用：请使用 run() 入口")

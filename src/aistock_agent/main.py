@@ -19,6 +19,11 @@ from aistock_agent.common.http_client import HttpClientPool, LlmHttpClient
 from aistock_agent.memory.cache.redis_pool import RedisPool
 from aistock_agent.common.scheduler import shutdown_scheduler, start_scheduler
 from aistock_agent.domain.jobs import register_all_jobs
+from aistock_agent.domain.prediction.prediction_service import (
+    predict_sector,
+    render_prediction_markdown,
+)
+from aistock_agent.tools.sector_tools import set_sector_prediction_provider
 
 # 配置 structlog JSON 日志（应用启动前；输出含 timestamp/level/event/request_id）
 setup_logging(settings.log_level)
@@ -58,6 +63,13 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         await LlmHttpClient.init(timeout=_LLM_HTTP_TIMEOUT)
     except Exception:
         logger.error("llm_http_client_init_failed", exc_info=True)
+
+    # 组合根注入：板块预判工具的实现（工具层不 import 业务层，依赖倒置）。
+    # 用 try 包住：注入失败只让该工具降级返回"未就绪"，不影响进程启动。
+    try:
+        set_sector_prediction_provider(predict_sector, render_prediction_markdown)
+    except Exception:
+        logger.error("sector_prediction_provider_inject_failed", exc_info=True)
 
     # 启动定时调度（在连接池初始化之后；异常不崩溃，降级为无调度运行）
     # 组合根在此注入任务注册表：引擎(common/scheduler)不认识任何业务模块，

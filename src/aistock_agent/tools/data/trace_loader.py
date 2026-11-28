@@ -1,4 +1,13 @@
-"""报告工件读取服务：只消费已持久化且通过校验的 review 工件。"""
+"""报告工件读取服务：只消费已持久化且通过校验的 review 工件。
+
+校验分工（2026-11-28，六层原则4「工具独立可演化」）：
+- **语义校验的权威在产出方**：review worker 在生成后（含失败重试）与落库前
+  （``_persist_review_report``）都调用 ``validate_trace_against_snapshot``，
+  落库的报告必已通过 discovery 重算、来源引用、选链等跨对象校验。
+- **消费端只做结构与日期校验**：反序列化、字段完整性、trade_date 一致性。
+  消费端不再重跑语义校验——那需要 ``domain.attribution.discover_market_phenomenon``
+  （层2），会让工具层反向依赖编排层；而重算一遍也不增值（产出方已保证）。
+"""
 
 from datetime import date as date_type
 
@@ -24,9 +33,8 @@ async def load_validated_trace(
         date_str: 报告日期 YYYY-MM-DD。
 
     Returns:
-        (snapshot, trace) 元组；报告不存在或校验失败时返回 None。
+        (snapshot, trace) 元组；报告不存在或结构/日期校验失败时返回 None。
     """
-    from aistock_agent.agents.workers.review import validate_trace_against_snapshot
     from aistock_agent.tools.data.data_client import NodeApiClient
 
     try:
@@ -82,7 +90,6 @@ async def load_validated_trace(
                 snapshot_date=snapshot.trade_date,
             )
             return None
-        validate_trace_against_snapshot(trace, snapshot)
         return snapshot, trace
     except Exception as exc:
         logger.warning(

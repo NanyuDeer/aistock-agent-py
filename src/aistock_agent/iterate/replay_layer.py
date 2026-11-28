@@ -252,16 +252,13 @@ _CACHE_READ_ISOLATION_TARGETS: tuple[str, ...] = (
 _PATCHED_PATHS: set[str] = set()
 
 
-def get_replay_case_id() -> str | None:
-    return os.environ.get("REPLAY_CASE_ID") or None
-
-
-def get_replay_agent_id() -> str | None:
-    return os.environ.get("REPLAY_AGENT") or None
-
-
-def is_replay_mode() -> bool:
-    return get_replay_case_id() is not None
+# 回放开关是运行时状态，实体在 common（横切）：本层与 tools/agents 都得判断它，
+# 放在 iterate 会让各层反向依赖层6。此处 re-export 保持既有调用与 patch 目标不变。
+from aistock_agent.common.replay_mode import (  # noqa: E402
+    get_replay_agent_id,
+    get_replay_case_id,
+    is_replay_mode,
+)
 
 
 def load_replay_snapshot() -> dict[str, object] | None:
