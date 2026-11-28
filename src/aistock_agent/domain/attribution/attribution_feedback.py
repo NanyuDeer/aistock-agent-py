@@ -363,6 +363,37 @@ class _TraceView:
         self.primary_chain_id = data.get("primary_chain_id")
 
 
+def _report_with_trace(reports: object) -> dict[str, object] | None:
+    """归档报告列表 → 首份「completed 且含 ``market_trace.trace``」的报告。
+
+    取数口径的唯一实现：本模块的 driver 回读（``_driver_type_for_date``）与 A3
+    跨期溯源摘要（``historical_trace_summary``）共用，避免两处各写一套「挑哪份
+    报告」的规则而漂移。形状不符/无 completed 报告 → None（不猜）。
+    """
+    if not isinstance(reports, list):
+        return None
+    for report in reports:
+        if not isinstance(report, dict) or report.get("status") != "completed":
+            continue
+        content = report.get("content")
+        market_trace = content.get("market_trace") if isinstance(content, dict) else None
+        trace = market_trace.get("trace") if isinstance(market_trace, dict) else None
+        if isinstance(trace, dict):
+            return report
+    return None
+
+
+def _trace_from_reports(reports: object) -> dict[str, object] | None:
+    """同 :func:`_report_with_trace` 的取舍，只取 trace（driver 提取只需它）。"""
+    report = _report_with_trace(reports)
+    if report is None:
+        return None
+    content = report.get("content")
+    market_trace = content.get("market_trace") if isinstance(content, dict) else None
+    trace = market_trace.get("trace") if isinstance(market_trace, dict) else None
+    return trace if isinstance(trace, dict) else None
+
+
 async def _driver_type_for_date(date_str: str) -> str | None:
     """回读该日复盘报告的大盘溯源主因类别 → driver_type（复用既有映射，不新增口径）。
 
@@ -377,16 +408,10 @@ async def _driver_type_for_date(date_str: str) -> str | None:
     except Exception:  # noqa: BLE001 —— 观测层读失败降级，不影响主链路
         logger.warning("attribution_feedback_report_read_failed", date=date_str, exc_info=True)
         return None
-    for report in reports or []:
-        if not isinstance(report, dict) or report.get("status") != "completed":
-            continue
-        content = report.get("content")
-        market_trace = content.get("market_trace") if isinstance(content, dict) else None
-        trace = market_trace.get("trace") if isinstance(market_trace, dict) else None
-        if not isinstance(trace, dict):
-            continue
-        return _extract_driver_for_trace(_TraceView(trace))
-    return None
+    trace = _trace_from_reports(reports)
+    if trace is None:
+        return None
+    return _extract_driver_for_trace(_TraceView(trace))
 
 
 # ────────────────────────────── 聚合 ──────────────────────────────

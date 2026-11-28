@@ -24,6 +24,7 @@ from aistock_agent.domain.prediction.prediction_service import (
 from aistock_agent.memory.cache.redis_pool import RedisPool
 from aistock_agent.observability.logging import get_logger, setup_logging
 from aistock_agent.tools.sector_tools import set_sector_prediction_provider
+from aistock_agent.tools.trace_tools import set_historical_trace_provider
 
 # 配置 structlog JSON 日志（应用启动前；输出含 timestamp/level/event/request_id）
 setup_logging(settings.log_level)
@@ -70,6 +71,18 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         set_sector_prediction_provider(predict_sector, render_prediction_markdown)
     except Exception:
         logger.error("sector_prediction_provider_inject_failed", exc_info=True)
+
+    # 组合根注入：A3 跨期溯源摘要实现（同上，工具层不 import 业务层）。
+    # 注入失败只让 read_historical_market_traces 返回"未就绪"，不影响进程启动；
+    # 本地 import：避免 main 顶层在启动前拉全部 domain.attribution 依赖链。
+    try:
+        from aistock_agent.domain.attribution.historical_trace_summary import (
+            load_trace_history,
+        )
+
+        set_historical_trace_provider(load_trace_history)
+    except Exception:
+        logger.error("historical_trace_provider_inject_failed", exc_info=True)
 
     # 启动定时调度（在连接池初始化之后；异常不崩溃，降级为无调度运行）
     # 组合根在此注入任务注册表：引擎(common/scheduler)不认识任何业务模块，

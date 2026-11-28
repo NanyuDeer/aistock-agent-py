@@ -530,6 +530,11 @@ class Settings(BaseSettings):
     # 复用 PredictionResult 结构（horizons/phase/evolution_narrative/risks/metric_projection/
     # conditions），不新增固定字段；旧单次推理路径保留（flag false 零回归）。
     prediction_foresight_enabled: bool = False
+    # A3 跨期溯源：预见 agent 的 read_historical_market_traces 默认读多少个交易日的
+    # 大盘溯源摘要（北极星 §2.5「过去 N 天溯源序列」）。N 只参数化窗口，
+    # 「趋势 vs 暂时 / 回归 / 观望」由 LLM 判断（不新增固定字段）。
+    # env: REGIME_PERSPECTIVE_WINDOW
+    regime_perspective_window: int = 5
 
     # ===== 研究内核 P2：event.py 增强（传导链反证 + 单写者裁决，C → C+）=====
     # 默认 False 走旧链路（5 步模块化，无反证/单写者）；灰度切 True 后，
