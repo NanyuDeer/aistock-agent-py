@@ -1,5 +1,33 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/p0-review-research-loop] 2026-11-30 — P0 研究闭环：review 深度链 + 灰度硬化
+
+**开发者**: Aria
+
+### 新增
+
+- `research/review_sufficiency.py`：`MarketTraceResult + snapshot + 检索登记表 → Hypothesis/EvidenceItem/CausalEdge` 确定性适配器；只映射 supported/weak 的 live 候选，证据全量，`as_of/data_cutoff` 取 `snapshot.captured_at`。
+- `research/gap_loop.py`：充分性门 → 定向补证 → 重裁决的纯编排；最多 2 轮，每轮 ≤3 条缺口，回调边界清晰、无 IO。
+- `review` 增强链：A2 研究循环后接充分性门与定向补证；`insufficient`/无 live 候选时跳过门控；补证轮带冻结快照上下文并复用本 run 账本。
+- 单写者扩权：`research/judgment_writer.py` 可裁决 `attribution_status / primary_chain_id / alternative_chain_id / confidence / candidate_statuses`，非法裁决整份回滚；review 层增加「校验失败回滚原 trace」安全网。
+- 影子模式：`review_research_shadow` 只跑研究并落账本/日志，输出仍走 base synthesis；影子研究使用独立 `review_shadow` TokenMeter，影子账本不进入增强链。
+- 灰度 Runbook：`docs/superpowers/specs/2026-11-30-p0-review-rollout-runbook.md`（S0-S6 阶段、flag_gate 命令、观察指标、回滚、证据模板）。
+
+### 修复
+
+- `run_review` 调增强链时补上 `extra_sources` / `revision_sink`，与 `run` 共用 `_enhance_with_context`。
+- A1/P3/C13/stop_check 子 flag 独立生效：`_enhancement_plan` 逐节点 gating，全关不再进入增强链。
+- 纯投影（`PROJECTION_LAYER_ENABLED` 单开）改为 narrative-only，不再改写 status/primary/confidence/候选状态；master+projection 仍裁决。
+- 校验失败回滚时同步清空 `revision_sink`；裁决拒绝日志补 status/primary/alternative/candidate 信息。
+- review 适配器显式过滤 magnitude/invalidator 未评估缺口并重算 `passed`，记 `review_sufficiency_unsupported_checks`。
+
+### 测试
+
+- P0 相关 19 个测试文件：278 passed；ruff All checks passed；mypy 7 个改动源文件 Success。
+- 所有新增 flag 默认 False，默认路径零回归。
+
+---
+
 ## [refactor/six-layer-migration] 2026-11-29 — C11 阶段3 工具权限硬门禁（policy gate）
 
 **开发者**: Aria
