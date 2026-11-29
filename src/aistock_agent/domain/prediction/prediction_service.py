@@ -695,6 +695,18 @@ def _extract_driver_for_sector(ctx: dict[str, object]) -> str:
 # 个股资金），让大模型自由按需搜索历史溯源/政策/新闻/产业数据。不新增工具、不改 registry。
 _FORESIGHT_TOOL_GROUP = "advisor"
 
+# D15：现象严重度量级（low < medium < high），用于判定「重大事件」是否值得走 ReAct 搜索。
+_PHENOMENON_SEVERITY_RANK: dict[str, int] = {"low": 0, "medium": 1, "high": 2}
+
+
+def _is_major_phenomenon(snapshot: MarketTraceSnapshot) -> bool:
+    """D15 量级判定：primary.severity ≥ 配置阈值才算重大事件（才走 ReAct 搜索）。"""
+    threshold = _PHENOMENON_SEVERITY_RANK[settings.foresight_search_gate_min_severity]
+    primary = snapshot.phenomenon_discovery.primary
+    severity = primary.severity if primary is not None else None
+    rank = _PHENOMENON_SEVERITY_RANK.get(severity, -1) if severity is not None else -1
+    return rank >= threshold
+
 
 async def _run_foresight_agent(system_prompt: str, human_content: str) -> str:
     """预见 agent 执行器：多轮 ReAct + 自由选工具（P2 改动 6）。
@@ -787,21 +799,33 @@ async def run_predict(
             # Task4b 动态档位：driver 先于 prompt 组装提取，注入与后续 apply 复用
             # 同一值（大盘入口 target_kind=index，driver 依溯源主因候选类别）。
             driver_type = _extract_driver_for_trace(trace)
+            foresight_enabled = settings.prediction_foresight_enabled
             system_content = _inject_horizon_policy(
-                (
-                    PREDICTION_FORESIGHT_PROMPT
-                    if settings.prediction_foresight_enabled
-                    else PREDICTION_PROMPT
-                ),
+                PREDICTION_FORESIGHT_PROMPT if foresight_enabled else PREDICTION_PROMPT,
                 driver_type,
                 "index",
             )
             human_content = json.dumps(prompt_input, ensure_ascii=False, indent=2)
-            if settings.prediction_foresight_enabled:
+            # D15：量级门槛——gate 关闭时保持现状（foresight 开启即无条件搜索，
+            # 零回归）；gate 开启时仅重大事件（severity ≥ 阈值）才走 ReAct。
+            search_enabled = foresight_enabled and (
+                not settings.foresight_search_gate_enabled
+                or _is_major_phenomenon(snapshot)
+            )
+            if foresight_enabled:
+                primary = snapshot.phenomenon_discovery.primary
+                logger.info(
+                    "prediction.foresight_search_decision",
+                    searched=search_enabled,
+                    gate_enabled=settings.foresight_search_gate_enabled,
+                    severity=primary.severity if primary is not None else None,
+                )
+            if search_enabled:
                 # 预见 agent：多轮 ReAct + 自由选工具（长远眼光分析）
                 raw_text = await _run_foresight_agent(system_content, human_content)
             else:
-                # 旧链路：单次 LLM 推理（禁止工具，影响持续性推演）
+                # 旧链路 / D15 非重大事件：单次 LLM 推理（不注入工具，省 token；
+                # 非重大事件仍复用预见 prompt，判断语义不变）
                 llm = _build_prediction_llm(deep=True)
                 ai_message = await llm.ainvoke(
                     [

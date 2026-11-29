@@ -1,5 +1,30 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [refactor/six-layer-migration] 2026-11-29 — D15 预见 agent 搜索量级门槛（重大事件才搜）
+
+**开发者**: Aria
+
+### 新增
+
+- `src/aistock_agent/config.py`：新增 `foresight_search_gate_enabled`（默认 False = foresight 开启后仍无条件搜索，零回归）与 `foresight_search_gate_min_severity`（默认 `high`，可调 `medium`，low<medium<high）。
+
+### 改进
+
+- `src/aistock_agent/domain/prediction/prediction_service.py`：新增 `_is_major_phenomenon`（`phenomenon_discovery.primary.severity ≥ 阈值`）；`run_predict` 在 foresee 开启时按量级分流——severity 达标走 ReAct 搜索（`_run_foresight_agent` 与 advisor 工具组不变、不降深度），low/medium/no_phenomenon 走单次推理（同输入、同 foresight prompt，只省搜索 token）；gate 关闭时行为与现状一致；新增 `prediction.foresight_search_decision` 日志（searched/gate_enabled/severity）。
+
+### 测试
+
+- `tests/unit/test_prediction_foresight.py`：新增 9 例覆盖默认值、high 走 ReAct、low/medium 单次推理、no_phenomenon 单次推理、gate 关闭零回归、阈值调 medium 两档。
+
+### 验证
+
+- D15 单文件：`pytest tests/unit/test_prediction_foresight.py -q` → `14 passed`。
+- 目标 + 邻近：`pytest tests/unit/test_prediction_foresight.py tests/unit/test_prediction_service.py tests/unit/test_prediction_service_horizon_policy.py tests/unit/test_prediction_prompt.py tests/unit/test_prediction_schema.py -q` → `144 passed`。
+- 全量：`pytest tests/ -q` → `5618 passed, 5 skipped, 1 failed`；唯一失败 `tests/unit/test_method_learning.py::test_score_detail_carries_error_axes` 来自工作区并发的 D14 evaluator 改动（GT confidence → agent 自报 confidence），与 D15 无关。
+- `ruff check` 3 个改动文件通过；`mypy` 2 个源码文件 strict 通过。
+
+---
+
 ## [main] 2026-11-27 — 早/午/晚报 live 接入分析师研判（P13-briefing-live-llm）
 
 **开发者**: NanyuDeer

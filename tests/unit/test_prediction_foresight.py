@@ -19,11 +19,37 @@ from aistock_agent.domain.prediction.prediction_service import (
     _run_foresight_agent,
     run_predict,
 )
+from aistock_agent.schemas.market_trace import (
+    MarketTraceSnapshot,
+    PhenomenonDiscoveryResult,
+)
 from tests.unit.test_prediction_service import (
     _VALID_LLM_JSON,
     _make_snapshot,
     _make_trace,
 )
+
+
+def _snapshot_with_severity(severity: str) -> MarketTraceSnapshot:
+    """构造 primary.severity 指定值的 snapshot（不改 _make_snapshot 原语义）。"""
+    snap = _make_snapshot()
+    discovery = snap.phenomenon_discovery
+    assert discovery.primary is not None
+    primary = discovery.primary.model_copy(update={"severity": severity})
+    new_discovery = PhenomenonDiscoveryResult.model_copy(
+        discovery, update={"primary": primary}
+    )
+    return snap.model_copy(update={"phenomenon_discovery": new_discovery})
+
+
+def _snapshot_without_phenomenon() -> MarketTraceSnapshot:
+    """构造 no_phenomenon（primary=None）的 snapshot。"""
+    snap = _make_snapshot()
+    new_discovery = PhenomenonDiscoveryResult.model_copy(
+        snap.phenomenon_discovery,
+        update={"status": "no_phenomenon", "primary": None, "concurrent_phenomena": []},
+    )
+    return snap.model_copy(update={"phenomenon_discovery": new_discovery})
 
 
 def test_prediction_foresight_enabled_defaults_false() -> None:
@@ -131,3 +157,120 @@ async def test_run_foresight_agent_returns_empty_when_no_ai_message() -> None:
         result = await _run_foresight_agent("sys", "human")
 
     assert result == ""
+
+
+def test_foresight_search_gate_defaults() -> None:
+    """D15：量级门槛默认关闭（保持现状无条件搜索），阈值默认 high。"""
+    assert settings.foresight_search_gate_enabled is False
+    assert settings.foresight_search_gate_min_severity == "high"
+
+
+@pytest.mark.asyncio
+async def test_gate_on_severity_high_uses_foresight_agent(monkeypatch) -> None:
+    """gate on + severity high → 重大事件走 ReAct 搜索（不触发单次推理）。"""
+    monkeypatch.setattr(settings, "prediction_foresight_enabled", True)
+    monkeypatch.setattr(settings, "foresight_search_gate_enabled", True)
+    with patch(
+        "aistock_agent.domain.prediction.prediction_service._run_foresight_agent",
+        new=AsyncMock(return_value=_VALID_LLM_JSON),
+    ) as foresight, patch(
+        "aistock_agent.domain.prediction.prediction_service.get_deep_think"
+    ) as llm_factory:
+        result = await run_predict(_make_trace(), _snapshot_with_severity("high"))
+
+    assert result.status == "ok"
+    foresight.assert_awaited_once()
+    llm_factory.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("severity", ["low", "medium"])
+async def test_gate_on_minor_phenomenon_uses_single_shot(
+    monkeypatch, severity: str
+) -> None:
+    """gate on + severity low/medium → 非重大事件：单次推理，不搜索，但复用预见 prompt。"""
+    monkeypatch.setattr(settings, "prediction_foresight_enabled", True)
+    monkeypatch.setattr(settings, "foresight_search_gate_enabled", True)
+    llm = AsyncMock()
+    llm.ainvoke.return_value = AsyncMock(content=_VALID_LLM_JSON)
+    with patch(
+        "aistock_agent.domain.prediction.prediction_service.get_deep_think", return_value=llm
+    ), patch(
+        "aistock_agent.domain.prediction.prediction_service._run_foresight_agent",
+        new=AsyncMock(return_value=_VALID_LLM_JSON),
+    ) as foresight:
+        result = await run_predict(_make_trace(), _snapshot_with_severity(severity))
+
+    assert result.status == "ok"
+    llm.ainvoke.assert_awaited_once()
+    foresight.assert_not_awaited()
+    messages = llm.ainvoke.call_args.args[0]
+    system_messages = [m for m in messages if isinstance(m, SystemMessage)]
+    assert system_messages
+    assert "长远眼光" in system_messages[0].content
+
+
+@pytest.mark.asyncio
+async def test_gate_on_no_phenomenon_uses_single_shot(monkeypatch) -> None:
+    """gate on + no_phenomenon（primary=None）→ 单次推理，不搜索。"""
+    monkeypatch.setattr(settings, "prediction_foresight_enabled", True)
+    monkeypatch.setattr(settings, "foresight_search_gate_enabled", True)
+    llm = AsyncMock()
+    llm.ainvoke.return_value = AsyncMock(content=_VALID_LLM_JSON)
+    with patch(
+        "aistock_agent.domain.prediction.prediction_service.get_deep_think", return_value=llm
+    ), patch(
+        "aistock_agent.domain.prediction.prediction_service._run_foresight_agent",
+        new=AsyncMock(return_value=_VALID_LLM_JSON),
+    ) as foresight:
+        result = await run_predict(_make_trace(), _snapshot_without_phenomenon())
+
+    assert result.status == "ok"
+    llm.ainvoke.assert_awaited_once()
+    foresight.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_gate_off_severity_low_still_uses_foresight_agent(monkeypatch) -> None:
+    """gate off（默认）→ 零回归：即使 severity low 也走 ReAct 搜索。"""
+    monkeypatch.setattr(settings, "prediction_foresight_enabled", True)
+    monkeypatch.setattr(settings, "foresight_search_gate_enabled", False)
+    with patch(
+        "aistock_agent.domain.prediction.prediction_service._run_foresight_agent",
+        new=AsyncMock(return_value=_VALID_LLM_JSON),
+    ) as foresight, patch(
+        "aistock_agent.domain.prediction.prediction_service.get_deep_think"
+    ) as llm_factory:
+        result = await run_predict(_make_trace(), _snapshot_with_severity("low"))
+
+    assert result.status == "ok"
+    foresight.assert_awaited_once()
+    llm_factory.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("severity", "expect_search"), [("medium", True), ("low", False)])
+async def test_gate_min_severity_medium(
+    monkeypatch, severity: str, expect_search: bool
+) -> None:
+    """阈值调成 medium：medium 及以上搜索，low 仍走单次推理。"""
+    monkeypatch.setattr(settings, "prediction_foresight_enabled", True)
+    monkeypatch.setattr(settings, "foresight_search_gate_enabled", True)
+    monkeypatch.setattr(settings, "foresight_search_gate_min_severity", "medium")
+    llm = AsyncMock()
+    llm.ainvoke.return_value = AsyncMock(content=_VALID_LLM_JSON)
+    with patch(
+        "aistock_agent.domain.prediction.prediction_service.get_deep_think", return_value=llm
+    ), patch(
+        "aistock_agent.domain.prediction.prediction_service._run_foresight_agent",
+        new=AsyncMock(return_value=_VALID_LLM_JSON),
+    ) as foresight:
+        result = await run_predict(_make_trace(), _snapshot_with_severity(severity))
+
+    assert result.status == "ok"
+    if expect_search:
+        foresight.assert_awaited_once()
+        llm.ainvoke.assert_not_awaited()
+    else:
+        foresight.assert_not_awaited()
+        llm.ainvoke.assert_awaited_once()

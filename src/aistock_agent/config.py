@@ -535,6 +535,14 @@ class Settings(BaseSettings):
     # 「趋势 vs 暂时 / 回归 / 观望」由 LLM 判断（不新增固定字段）。
     # env: REGIME_PERSPECTIVE_WINDOW
     regime_perspective_window: int = 5
+    # D15：预见 agent 搜索触发量级门槛（spec 2026-11-29-d15-foresight-search-gate-spec.md）。
+    # 默认 False：保持现状——foresight 开启后无条件 ReAct 搜索（零回归）。
+    # 置 True 后：仅当 snapshot.phenomenon_discovery.primary.severity ≥ 阈值才走 ReAct，
+    # 普通行情降级为单次推理（不注入工具，省 token；输入与判断语义不变）。
+    foresight_search_gate_enabled: bool = False
+    # 触发搜索的最低现象严重度（low < medium < high）。默认 high（重大事件才搜）；
+    # 调成 medium 即中等及以上现象也搜索。
+    foresight_search_gate_min_severity: Literal["low", "medium", "high"] = "high"
 
     # ===== 研究内核 P2：event.py 增强（传导链反证 + 单写者裁决，C → C+）=====
     # 默认 False 走旧链路（5 步模块化，无反证/单写者）；灰度切 True 后，
