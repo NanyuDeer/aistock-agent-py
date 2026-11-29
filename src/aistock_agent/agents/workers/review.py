@@ -15,7 +15,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
-from typing import Literal
+from typing import Literal, cast
 
 import structlog
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -31,6 +31,9 @@ from aistock_agent.domain.target_profile import make_target
 from aistock_agent.memory.cache.cache import get_cached_review, set_cached_review
 from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.model.llm import get_deep_think
+from aistock_agent.projection.base import TraceProjector
+from aistock_agent.projection.contract import build_projection_source
+from aistock_agent.projection.registry import get_projector
 from aistock_agent.prompts.workers.review import (
     REVIEW_PROMPT,
     REVIEW_RESEARCH_PROMPT,
@@ -644,7 +647,11 @@ async def _enhance_trace_v4_inner(
                 logger.warning("review_local_revision_failed", error=str(e), exc_info=True)
         if settings.review_collaboration_enabled:
             trace = await _maybe_collaborate(trace, snapshot, llm)
-        trace = await judgment_writer(trace, snapshot, llm)
+        if settings.projection_layer_enabled:
+            projector = cast(TraceProjector, get_projector("long_form", llm=llm))
+            trace = await projector.apply(build_projection_source(trace, snapshot))
+        else:
+            trace = await judgment_writer(trace, snapshot, llm)
         # B6 阶段 2：stop_conditions 确定性检查（禁 LLM）——只产出报告/告警，
         # 不改写 trace（裁决只由单写者 judgment_writer 写）。
         if card is not None:

@@ -1,5 +1,38 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [refactor/six-layer-migration] 2026-11-29 — C13 投影层独立（source/view 分离 + 投影器接口）
+
+**开发者**: Aria
+
+### 新增
+
+- `src/aistock_agent/projection/contract.py`：产物契约 `ProjectionSource` / `EvidenceRef`——从 `MarketTraceResult` + `MarketTraceSnapshot` 纯派生来源 / 主因 / 反证 / 置信度 / 下一步 / 情景 / 失效条件；来源与反证按「主因候选优先」排序。
+- `src/aistock_agent/projection/base.py`：`ProjectionForm`（long_form/card/notification）、`Projector`（`async render(source) -> str`）、`TraceProjector`（额外 `apply`，长文 narrative 回写判断）。
+- `src/aistock_agent/projection/long_form.py`：长文投影器；`judgment_writer` 的 LLM narrative 逻辑逐字迁入（prompt / context / 降级 / 截断规则不变）。
+- `src/aistock_agent/projection/card.py` / `notification.py`：代码模板确定性渲染（卡片多行；通知 ≤5 行），只读契约字段，不调 LLM、不改 source。
+- `src/aistock_agent/projection/registry.py`：`get_projector(form, **deps)` 注册中心；未注册形态抛 `KeyError`。
+
+### 改进
+
+- `src/aistock_agent/research/judgment_writer.py`：变为薄兼容入口，委托 `projection.long_form.render_long_form_narrative`；保留 `_as_str_list` / `_clip_summary` re-export，兼容 `research/collaboration/executor.py` 既有 import。
+- `src/aistock_agent/config.py`：新增 `projection_layer_enabled`（默认 False）。
+- `src/aistock_agent/agents/workers/review.py`：`_enhance_trace_v4_inner` 按 flag 选择 `get_projector("long_form").apply(...)` 或旧 `judgment_writer` 入口；两条路径对同一输入输出逐字节一致。
+
+### 测试
+
+- 新增 `tests/unit/test_projection_layer.py`（12 例：契约字段、注册中心、旧/新实现逐字节等价、insufficient 早退、LLM 失败降级、summary 截断、flag 默认值与 review 接线）。
+- 新增 `tests/unit/test_projection_forms.py`（5 例：同一 trace → 长文/卡片/通知三形态、内容一致、确定性、空字段降级、通知 ≤5 行）。
+
+### 验证
+
+- projection 定向：`pytest tests/unit/test_projection_layer.py tests/unit/test_projection_forms.py -q` → `25 passed`。
+- review 邻近：`pytest tests/unit/test_projection_layer.py tests/unit/test_review_judgment_writer.py tests/unit/test_review_feature_flag.py tests/unit/test_review_local_revision.py tests/unit/test_review_collaboration.py tests/unit/test_event_v4_enhancement.py tests/unit/test_method_card_drive.py tests/unit/test_method_card_checks.py -q` → `111 passed`。
+- 逐字节验收：从 `git HEAD` 取旧 `judgment_writer`，与迁移后实现对比 trace `model_dump(mode="json")` 与 LLM 输入 messages，完全一致；覆盖 insufficient 早退、LLM 失败、空/部分 payload。
+- 全量：`pytest tests/ -q --ignore=tests/unit/test_worker_tool_capabilities.py` → `5623 passed, 5 skipped, 6 failed`；6 个失败均为任务外 WIP（`test_method_learning::test_score_detail_carries_error_axes` 单跑即失败；`test_registry.py` 5 例单跑 21 passed、与 projection 同跑 38 passed，仅全量受其他测试污染）。
+- `ruff check src/` 全绿；`mypy src/aistock_agent/projection src/aistock_agent/research/judgment_writer.py` 0 error。
+
+---
+
 ## [refactor/six-layer-migration] 2026-11-29 — D15 预见 agent 搜索量级门槛（重大事件才搜）
 
 **开发者**: Aria

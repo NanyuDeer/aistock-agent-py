@@ -562,6 +562,11 @@ class Settings(BaseSettings):
     # （同为 supported）。默认 1.0 保守——只有真正并列才升档 2（北极星：默认低档）。
     review_collaboration_conflict_threshold: float = 1.0
 
+    # ===== C13 投影层独立（source/view 分离）=====
+    # 默认 False：review 长文仍走 judgment_writer 兼容入口（零回归）。
+    # 开启后 review 通过 projection 注册中心取 long_form 投影器；阶段 1 行为应与关闭时逐字节一致。
+    projection_layer_enabled: bool = False
+
     # ===== A4：方法学习闭环（error_tags/轴 聚合 → draft 候选 → 离线 A/B）=====
     # 默认 False：iterate 回放评分流程与改造前完全一致（零回归）。
     # 开启后，在 iterate 后置环节按「方向轴 + 周窗口」聚合错误，某轴累计达阈值

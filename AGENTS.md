@@ -421,7 +421,8 @@ src/aistock_agent/
 ├── memory/              # 持久化记忆模块
 │   ├── checkpointer.py  # LangGraph checkpointer 工厂（MemorySaver 默认）
 │   ├── session_store.py # 会话历史读写
-│   └── preferences.py   # 用户偏好/自选股记忆
+│   ├── preferences.py   # 用户偏好/自选股记忆
+│   └── facts.py         # 长期事实账本（FACT）：FactEntry + quality 确定性派生 + list_facts 只读查询
 ├── utils/               # 通用工具
 │   ├── sse.py           # LangGraph 事件 → SSE 事件映射
 │   ├── parser.py        # LLM 输出解析（parse_intent）
@@ -750,6 +751,18 @@ content = {
 
 **已改造 Agent**：wind_leader（尹辰）、broadcast（尹辰）
 **待改造 Agent**：morning（王昌泽）、hot_burst（吴涵晶）、alert（李俊良）
+
+### C13 投影层独立（2026-11-29）：source / view 分离 + 投影器接口
+
+- **目录**：`src/aistock_agent/projection/`
+  - `contract.py`：产物契约 `ProjectionSource`（来源 / 主因 / 反证 / 置信度 / 下一步 / 情景 / 失效条件），由 `MarketTraceResult` + `MarketTraceSnapshot` 纯派生；来源与反证按「主因候选优先」排序。
+  - `base.py`：`ProjectionForm`（`long_form` / `card` / `notification`）、`Projector`（`async render(source) -> str`）、`TraceProjector`（额外 `apply`，长文 narrative 回写判断）。
+  - `long_form.py`：长文 = LLM narrative；逻辑自 `research/judgment_writer.py` 逐字迁入，`judgment_writer` 保留为薄兼容入口（逐字节一致）。
+  - `card.py` / `notification.py`：代码模板确定性渲染（卡片多行；通知 ≤5 行），不调 LLM、不改 source。
+  - `registry.py`：`get_projector(form, **deps)`；未知形态抛 `KeyError`。
+- **flag**：`PROJECTION_LAYER_ENABLED`（默认 `False`）。关闭时 review 仍走 `judgment_writer`（零回归）；开启后 review 经注册中心取 `long_form` 投影器，两条路径输出逐字节一致。
+- **边界**：投影层只做表达转换，不改判断；`MarketTraceResult` schema 不动；阶段 1-2 只接 review，morning / midday / event 待铺开（阶段 3）。
+- **测试**：`tests/unit/test_projection_layer.py`（契约 / 注册 / 逐字节等价 / flag 接线）、`tests/unit/test_projection_forms.py`（同一 trace 三形态 / 确定性 / 空字段降级）。
 
 ### iterate（迭代 Agent 自动闭环）
 - 用途：自动迭代 review/event_analyst 等归因类 agent 的提示词/工作流/数据源
