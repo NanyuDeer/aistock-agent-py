@@ -579,6 +579,16 @@ class Settings(BaseSettings):
     # （省成本 / 模型异常时的 kill switch）。
     method_learning_diagnosis_enabled: bool = True
 
+    # ===== B6：方法卡硬约束真正驱动分析（结构化声明 = Config 层）=====
+    # 总开关默认 False：节点行为与改造前完全一致（零回归）。
+    # 开启后 stop_check（阶段 2）与 debate_gate / validate（阶段 3）按方法卡的
+    # evidence_requirements / falsification_conditions / stop_conditions 追加
+    # 确定性声明检查；写死规则保留为兜底。临场搜索/回改不在此开关管辖内（永不框死）。
+    method_card_drive_enabled: bool = False
+    # evidence_sufficiency 的最小证据来源数：confirmed 但去重后的支持来源数
+    # 低于该值 → 声明检查判定「证据不足」，应降级 hypothesis/insufficient。
+    method_card_evidence_sufficiency_min_sources: int = 2
+
     model_config = {
         "env_file": f".env.{os.getenv('APP_ENV', 'development')}",
         "env_file_encoding": "utf-8",

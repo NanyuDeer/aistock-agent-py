@@ -46,6 +46,7 @@ from aistock_agent.research.judgment_writer import judgment_writer
 from aistock_agent.research.local_revision import apply_local_revision
 from aistock_agent.research.on_demand_search import EvidenceLedger, run_research_loop
 from aistock_agent.research.risk_override import risk_override
+from aistock_agent.research.stop_check import stop_check
 from aistock_agent.research.token_meter import (
     TokenMeter,
     activate,
@@ -326,6 +327,22 @@ def _with_method_section(base_prompt: str) -> str:
     return f"{base_prompt}\n\n{section}"
 
 
+def _drive_method_card() -> dict[str, object] | None:
+    """B6：flag 开启时加载 review 的生产方法卡，供节点按硬约束声明驱动。
+
+    关闭（默认）→ None，节点行为与改造前完全一致（零回归）。卡缺失/写错时
+    ``load_method_card`` 已降级为空 dict → 这里也返回 None（写死规则继续兜底）。
+    """
+    if not settings.method_card_drive_enabled:
+        return None
+    from aistock_agent.research.methods.method_selector import (
+        load_method_card,
+        select_method,
+    )
+
+    return load_method_card(select_method("review")) or None
+
+
 async def _run_review_research(
     llm: object,
     snapshot: MarketTraceSnapshot,
@@ -548,6 +565,8 @@ async def _enhance_trace_v4_inner(
     - A1：``review_local_revision`` 开启时，在反证与裁决之间插入局部回改——
       反证发现矛盾 → 只改受影响的候选（陈述/状态/选链/置信）→ 重跑校验。
       回改是加分项，自身异常不阻断裁决（否则整份增强会因一次改口失败而丢失）。
+    - B6：``method_card_drive_enabled`` 开启时，裁决后按方法卡 ``stop_conditions``
+      做确定性检查（禁 LLM），失败只告警/给降级提示，不改写 trace。
     - 失败降级返回原 trace；增强后重新跑确定性校验，防止破坏 schema 语义。
 
     Args:
@@ -556,6 +575,7 @@ async def _enhance_trace_v4_inner(
             由调用方写进 AgentState / artifact（默认 None 表示不需要留痕）。
     """
     try:
+        card = _drive_method_card()
         # 没有检索登记表时保持旧调用形态（既有 monkeypatch/替身零改动）
         if extra_sources:
             trace = await debate_gate(trace, snapshot, llm, extra_sources=extra_sources)
@@ -586,6 +606,10 @@ async def _enhance_trace_v4_inner(
         if settings.review_collaboration_enabled:
             trace = await _maybe_collaborate(trace, snapshot, llm)
         trace = await judgment_writer(trace, snapshot, llm)
+        # B6 阶段 2：stop_conditions 确定性检查（禁 LLM）——只产出报告/告警，
+        # 不改写 trace（裁决只由单写者 judgment_writer 写）。
+        if card is not None:
+            stop_check(trace, snapshot, card=card, extra_sources=extra_sources)
         trace = risk_override(trace)
         validate_trace_against_snapshot(trace, snapshot, extra_sources=extra_sources)
     except Exception as e:  # noqa: BLE001
