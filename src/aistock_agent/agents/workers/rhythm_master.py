@@ -1,4 +1,4 @@
-"""节奏大师 Worker（spec §8/D13）。
+"""节奏大师 Worker（spec §8/D13）。 · 层2编排
 
 三时点统一走 `_compose_card` 三层证据流水线：
 - after_close（target_date=下一交易日）：全量证据重算 + 合成 → **定档**（唯一有权确立档位）；

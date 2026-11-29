@@ -1,4 +1,4 @@
-"""板块溯源 worker（Spec D · 溯源环 · 事件层归因）。
+"""板块溯源 worker（Spec D · 溯源环 · 事件层归因）。 · 层2编排
 
 review_done 事件触发的板块级事件归因：对主因板块回答「今天为什么暴/大跌或
 异动归因」。复用 CausalChain/ChainStage 的链结构语义；独立报告

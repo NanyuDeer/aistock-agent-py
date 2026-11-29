@@ -105,6 +105,11 @@ async def run_once(agent_id: str, case_id: str, variant_hash: str) -> dict[str, 
     sectors = result.get("sectors")
     if isinstance(sectors, list):
         structured["sectors"] = sectors
+    # D14 口径1：回传 agent 自报置信度（review 暴露的 confidence），
+    # 供 evaluate_attribution 判定 overconfidence（不用 GT 置信度）。
+    confidence = result.get("confidence")
+    if isinstance(confidence, str):
+        structured["confidence"] = confidence
     if structured:
         payload["structured"] = structured
     return payload

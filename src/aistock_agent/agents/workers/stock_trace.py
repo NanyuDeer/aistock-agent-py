@@ -1,4 +1,4 @@
-"""Stock Trace 受限 LLM Worker。
+"""Stock Trace 受限 LLM Worker。 · 层2编排
 
 该 Worker 由后续 Redis Stream Consumer 调用；当前不写入 Node Artifact，避免绕过
 Node 侧 Artifact 发布与用户授权边界。

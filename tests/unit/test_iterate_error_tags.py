@@ -117,7 +117,7 @@ def _mock_driver_judge(hit: int, total: int, quotes: list[str] | None = None) ->
 
 @pytest.mark.asyncio
 async def test_evaluate_attribution_direction_wrong_high_confidence() -> None:
-    """方向判错 + GT high 置信度 → error_tags 含 direction_wrong + overconfidence。"""
+    """方向判错 + agent 自报 high 置信度 → error_tags 含 direction_wrong + overconfidence。"""
     with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             side_effect=[
@@ -125,9 +125,33 @@ async def test_evaluate_attribution_direction_wrong_high_confidence() -> None:
                 _mock_driver_judge(0, 2),
             ]
         )
-        score = await evaluate_attribution("偏空解读", GT)
+        score = await evaluate_attribution(
+            "偏空解读", GT, agent_structured={"confidence": "high"}
+        )
     assert score.direction == 0.0
     assert set(score.error_tags) == {"direction_wrong", "overconfidence"}
+
+
+@pytest.mark.asyncio
+async def test_evaluate_attribution_confidence_uses_agent_not_gt() -> None:
+    """D14 口径1：overconfidence 用 agent 自报置信度，GT high 不背锅。
+
+    GT confidence=high 但 agent 结构化自报 low → 不应出现 overconfidence
+    （GT 高可信不代表 agent 自己高自信）。
+    """
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
+        factory.return_value.ainvoke = AsyncMock(
+            side_effect=[
+                _mock_llm_extract("bearish", ["国内政策收紧"], ["银行"]),
+                _mock_driver_judge(0, 2),
+            ]
+        )
+        score = await evaluate_attribution(
+            "偏空解读", GT, agent_structured={"confidence": "low"}
+        )
+    assert score.direction == 0.0
+    assert "direction_wrong" in score.error_tags
+    assert "overconfidence" not in score.error_tags
 
 
 @pytest.mark.asyncio

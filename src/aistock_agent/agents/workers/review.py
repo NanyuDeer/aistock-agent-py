@@ -1,4 +1,4 @@
-"""Review Agent — 收盘溯源归因（受限 JSON 推理）
+"""Review Agent — 收盘溯源归因（受限 JSON 推理） · 层2编排
 
 模式：get_deep_think().ainvoke，输入系统提示词 + JSON 快照；
 LLM 输出解析失败时重试一次（_generate_trace_with_retry，2026-08-18）
@@ -1883,6 +1883,9 @@ async def run(state: AgentState) -> dict[str, object]:
     result: dict[str, object] = {
         "final_response": markdown,
         "sectors": _extract_review_sectors(markdown),
+        # D14 口径1：agent 自报置信度（供迭代评估端判定 overconfidence，
+        # 不用 GT 置信度——GT 置信度是标准答案可信度，非 agent 自报）。
+        "confidence": trace.confidence,
     }
     if ledger is not None:
         result["evidence_ledger"] = ledger.to_state()

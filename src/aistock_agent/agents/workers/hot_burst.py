@@ -1,4 +1,4 @@
-"""Hot Burst Agent — 机构调研热门股 AI 解读（v2.0 双层输出）"""
+"""Hot Burst Agent — 机构调研热门股 AI 解读（v2.0 双层输出） · 层2编排"""
 
 import json
 import re

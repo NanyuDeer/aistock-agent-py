@@ -1,4 +1,4 @@
-"""午报播报 Agent — 盘中报双人播报（音频）生成
+"""午报播报 Agent — 盘中报双人播报（音频）生成 · 层2编排
 
 方案 A：读取已落库的 midday 报告 → deep_think 生成 host+analyst 双人对话 →
 调 app-api ``/internal/midday/generate-audio`` 合成 MP3 → audio_path 回填到

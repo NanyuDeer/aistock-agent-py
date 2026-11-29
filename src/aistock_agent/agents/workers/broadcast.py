@@ -1,4 +1,4 @@
-"""播报 Agent — 双人对话播报生成
+"""播报 Agent — 双人对话播报生成 · 层2编排
 
 从数据库（scheduler 链路）或 state.analysis_reports（实时请求）集合各 Agent 分析结果，
 生成 host + analyst 对话，并通过 Node.js 内部接口生成双人语音。

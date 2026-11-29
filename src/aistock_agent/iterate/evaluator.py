@@ -188,15 +188,16 @@ async def evaluate_attribution(
         attribution,
         extracted,
     )
-    # P2 错误标签：从评分派生"错在哪一类"（direction_wrong/cause_wrong/overconfidence）。
-    # confidence 取 GT 的置信度字符串（ground_truth.confidence，high/medium/low）。
-    gt_confidence = ground_truth.get("confidence")
+    # D14 口径1：错误标签的 confidence 用 agent 自报置信度（结构化回传），
+    # 不用 GT 置信度（GT confidence 是标准答案可信度，非 agent 自报）。
+    # 无结构化回传时回退 None（overconfidence 标签不参与判定）。
+    agent_confidence = _structured_confidence(agent_structured)
     error_tags = classify_attribution_errors(
         direction_present=direction_present,
         direction_score=direction_score,
         drivers_present=drivers_present,
         drivers_score=drivers_score,
-        confidence=gt_confidence if isinstance(gt_confidence, str) else None,
+        confidence=agent_confidence,
     )
     # A4 方向轴：与标签同源信号（口径 5：轴命中由确定性信号兜底），供方法学习闭环聚合。
     error_axes = classify_error_axes(
@@ -204,7 +205,7 @@ async def evaluate_attribution(
         direction_score=direction_score,
         drivers_present=drivers_present,
         drivers_score=drivers_score,
-        confidence=gt_confidence if isinstance(gt_confidence, str) else None,
+        confidence=agent_confidence,
     )
     return ScoreDetail(
         direction=direction_score,
@@ -291,6 +292,18 @@ def _structured_sectors(agent_structured: dict[str, object] | None) -> list[str]
     if not agent_structured:
         return []
     return _as_str_list(agent_structured.get("sectors"))
+
+
+def _structured_confidence(agent_structured: dict[str, object] | None) -> str | None:
+    """从结构化回传提取 agent 自报置信度（D14 口径1）。
+
+    只接受 high/medium/low 合法取值；缺省/非法返回 None（该错误标签不参与）。
+    不用 GT 置信度——GT confidence 是标准答案可信度，非 agent 自报。
+    """
+    if not agent_structured:
+        return None
+    value = agent_structured.get("confidence")
+    return value if value in {"high", "medium", "low"} else None
 
 
 def _quote_traceable(quote: str, corpus: str) -> bool:
