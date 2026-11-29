@@ -13,22 +13,26 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+import structlog
 import yaml
 
 from aistock_agent.iterate.candidates import MethodCandidate
+from aistock_agent.research.methods.card_schema import MethodCard
+
+logger = structlog.get_logger()
 
 _METHODS_DIR = Path(__file__).resolve().parents[2] / "prompts" / "methods"
 
 # 静态路由：worker → 默认方法卡 method_id（确定性，边缘情况才留给 LLM 动态选择）
+# B6 阶段 1：占位卡 macro_overview 已删除，morning 路由同步移除（空串降级，不崩）。
 _STATIC_ROUTES: dict[str, str] = {
     "review": "market_trace",
-    "morning": "macro_overview",
 }
 
 # 方法卡 → 关联的 driver_type（溯源弱反馈 unit=driver_type 时的聚合键前缀）。
 # 仅 market_trace（大盘追因）有 driver_type 口径映射（对齐 prediction_service
 # _TRACE_CATEGORY_TO_DRIVER 与 attribution_feedback 的 driver_type unit 语义）；
-# 其余方法卡（macro_overview 等）暂无 driver_type 口径 → 无信号可读。
+# 其余方法卡暂无 driver_type 口径 → 无信号可读。
 _METHOD_DRIVER_TYPES: dict[str, tuple[str, ...]] = {
     "market_trace": ("policy_macro", "trend_fundamental", "sector_rotation"),
 }
@@ -56,7 +60,11 @@ def list_method_ids() -> list[str]:
 
 
 def load_method_card(method_id: str) -> dict[str, Any]:
-    """加载方法卡 YAML。不存在/解析失败返回空 dict（调用方降级，不抛异常）。"""
+    """加载并按 ``MethodCard`` schema 校验方法卡。
+
+    不存在/解析失败/schema 不合法 → 空 dict（调用方降级，不抛异常）。坏卡必须
+    在日志里留证据（卡片字段写错会静默让方法卡失效，是最难排查的一类故障）。
+    """
     if not method_id:
         return {}
     path = _METHODS_DIR / f"{method_id}.yaml"
@@ -64,8 +72,10 @@ def load_method_card(method_id: str) -> dict[str, Any]:
         return {}
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except Exception:  # noqa: BLE001
+        card = MethodCard.model_validate(data)
+        return card.model_dump()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("method_card_invalid", method_id=method_id, error=str(e))
         return {}
 
 
@@ -95,7 +105,7 @@ async def read_method_feedback(
     method_id，只返回 downgrade/upgrade 信号（hold/insufficient 观望不进入）。
     **不自动降权**——应用层（自动降权）留 P4，本函数只让 method_selector 能读到信号。
 
-    无 driver_type 口径的方法卡（如 macro_overview）→ 返回空列表（无信号可读）。
+    无 driver_type 口径的方法卡（如 general_verification）→ 返回空列表（无信号可读）。
     读失败 / 响应形状不符 → 空列表（由 list_feedback_signals 降级）。
     """
     from aistock_agent.domain.attribution.attribution_feedback import list_feedback_signals

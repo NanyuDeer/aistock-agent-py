@@ -55,15 +55,48 @@ _FIELD_TITLES: tuple[tuple[str, str], ...] = (
 )
 
 
+def _render_check_decl(item: Mapping[str, Any]) -> str:
+    """结构化 CheckDecl（dict）→ 自然语言一行（期望 + check 名 + 作用字段）。
+
+    只渲染 ``expect``/``check``/``field``，不把原始 dict repr 塞进 prompt——
+    那既浪费 token，也会让 LLM 把 JSON 语法当成指令。
+    """
+    expect = str(item.get("expect") or "").strip()
+    check = str(item.get("check") or "").strip()
+    field = str(item.get("field") or "").strip()
+    if not check:
+        return expect
+    suffix = f"（check: {check}"
+    if field:
+        suffix += f" · field: {field}"
+    suffix += "）"
+    return f"{expect}{suffix}" if expect else f"check: {check}{suffix}"
+
+
 def _as_items(value: object) -> list[str]:
-    """字段值 → 非空字符串列表（容忍缺失/类型不符，不抛异常）。"""
+    """字段值 → 非空字符串列表（容忍缺失/类型不符，不抛异常）。
+
+    兼容两种形态：旧卡的自然语言字符串 + B6 起的结构化 CheckDecl（dict）。
+    """
     if value is None:
         return []
+    if isinstance(value, Mapping):
+        text = _render_check_decl(value)
+        return [text] if text else []
     if isinstance(value, str):
         text = value.strip()
         return [text] if text else []
     if isinstance(value, Sequence):
-        return [str(v).strip() for v in value if str(v).strip()]
+        items: list[str] = []
+        for entry in value:
+            text = (
+                _render_check_decl(entry)
+                if isinstance(entry, Mapping)
+                else str(entry).strip()
+            )
+            if text:
+                items.append(text)
+        return items
     return []
 
 

@@ -104,6 +104,14 @@ def _axis_hit_keywords(axes: Sequence[ErrorAxis]) -> tuple[str, ...]:
     return tuple(seen)
 
 
+def _entry_text(value: object) -> str:
+    """字段条目 → 参与匹配的文本（兼容旧卡字符串 + B6 结构化 CheckDecl）。"""
+    if isinstance(value, dict):
+        parts = [str(value.get(key) or "") for key in ("expect", "check", "field")]
+        return " ".join(part for part in parts if part)
+    return str(value)
+
+
 def _card_text(card: dict[str, Any]) -> str:
     """方法卡里参与匹配的文本字段（适用边界 + 失败案例 + 反证 + 停止条件）。"""
     parts: list[str] = []
@@ -111,9 +119,9 @@ def _card_text(card: dict[str, Any]) -> str:
                 "falsification_conditions", "stop_conditions"):
         value = card.get(key)
         if isinstance(value, list):
-            parts.extend(str(v) for v in value)
-        elif isinstance(value, str):
-            parts.append(value)
+            parts.extend(_entry_text(v) for v in value)
+        elif value:
+            parts.append(_entry_text(value))
     return "\n".join(parts)
 
 

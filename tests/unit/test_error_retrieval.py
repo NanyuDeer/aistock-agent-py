@@ -71,7 +71,7 @@ def test_axis_match_prefers_cause_method_card() -> None:
     score = axis_match_score("market_trace", ("cause",))
     assert score > 0
     # 无关方法卡（无主因/归因关键词）→ 0 或更低
-    other = axis_match_score("red_team_verification", ("cause",))
+    other = axis_match_score("general_verification", ("cause",))
     assert score >= other
 
 
@@ -98,9 +98,9 @@ def test_retrieve_empty_when_no_signal() -> None:
 
 
 def test_retrieve_scans_all_method_ids_by_default() -> None:
-    """缺省 method_ids 时扫描方法卡目录全部卡。"""
+    """缺省 method_ids 时扫描方法卡目录全部卡（B6 阶段 1 起为 2 张示范卡）。"""
     ids = list_method_ids()
-    assert len(ids) >= 5  # 至少 5 张方法卡
+    assert sorted(ids) == ["general_verification", "market_trace"]
 
 
 # ────────────────────────── 方法候选：轴 + 诊断文本 ──────────────────────────

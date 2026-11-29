@@ -1,0 +1,34 @@
+method_id: general_verification
+name: 通用反证与证据纪律
+version: "1"
+method_kind: general
+applicable_problems:
+  - 任何需要反证、证据追溯与停止条件检查的深度分析
+inapplicable_problems:
+  - 秒级事实问答
+  - 纯播报/提醒
+research_steps:
+  - 先分离事实、解释、假设与判断，再下结论
+  - 对每个假设主动找反证，而不是只找支持证据
+  - 证据不足时如实降级，不用故事填空
+evidence_requirements:
+  - check: evidence_traceable
+    field: all_candidates
+    expect: 每个假设都要有可追溯证据，来源 id 必须真实存在
+falsification_conditions:
+  - check: evidence_weight
+    field: main_hypothesis
+    expect: 反证强于支持证据时必须下调置信或改判
+stop_conditions:
+  - check: evidence_sufficiency
+    field: confirmed
+    expect: 证据不足时降级为 hypothesis/insufficient
+output_structure:
+  - "hypothesis: 假设陈述"
+  - "supporting_evidence: 支持证据"
+  - "counter_evidence: 反证"
+  - "verdict: 结论或降级说明"
+failure_cases:
+  - 只找支持证据（确认偏误）
+  - 把伴随现象当因果
+eval_cases: []

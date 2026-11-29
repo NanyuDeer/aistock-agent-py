@@ -16,7 +16,8 @@ from aistock_agent.utils.date import resolve_report_date
 
 def test_select_method_static_route():
     assert select_method("review") == "market_trace"
-    assert select_method("morning") == "macro_overview"
+    # B6 阶段 1：macro_overview 占位卡已删除，morning 静态路由同步移除（空串降级）
+    assert select_method("morning") == ""
     assert select_method("unknown_worker") == ""
 
 

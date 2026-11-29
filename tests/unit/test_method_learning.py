@@ -798,7 +798,11 @@ async def test_method_learning_task_noop_when_disabled(
 async def test_run_method_learning_skips_method_without_iterable_agent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """没有可迭代 agent 的方法（macro_overview）不回放：只留 draft 候选 + 原因。"""
+    """没有可迭代 agent 的方法不回放：只留 draft 候选 + 原因。
+
+    B6 阶段 1 删除了 macro_overview 占位卡（morning 静态路由同步移除），
+    这里改用「显式映射到空 agent」模拟仍无可回放入口的方法。
+    """
     from aistock_agent.config import settings
     from aistock_agent.iterate.method_learning import run_method_learning
 
@@ -811,7 +815,7 @@ async def test_run_method_learning_skips_method_without_iterable_agent(
     for i in range(3):
         (exp_dir / f"m{i}_r1_baseline.json").write_text(
             json.dumps(
-                _record(f"case_m{i}", agent_id="morning", tags=("direction_wrong",))
+                _record(f"case_m{i}", agent_id="review", tags=("direction_wrong",))
             ),
             encoding="utf-8",
         )
@@ -823,10 +827,11 @@ async def test_run_method_learning_skips_method_without_iterable_agent(
         replay=replay,
         score=_ScoreSpy({"old": 0.5, "new": 0.6}),
         diagnose=_no_diagnosis,
+        agent_for_method={"market_trace": ""},
     )
 
     assert len(results) == 1
-    assert results[0].skipped_reason == "no_iterable_agent:macro_overview"
+    assert results[0].skipped_reason == "no_iterable_agent:market_trace"
     assert results[0].candidate.status == "draft"
     assert replay.calls == []
 
