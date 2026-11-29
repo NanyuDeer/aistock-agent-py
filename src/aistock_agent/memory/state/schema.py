@@ -10,6 +10,38 @@ from langgraph.graph.message import add_messages
 from typing_extensions import TypedDict
 
 
+def judgment_single_writer(
+    existing: dict[str, object] | None,
+    new: dict[str, object],
+) -> dict[str, object]:
+    """judgment_layer 的状态层单写规则。
+
+    依据 north-star §3.4「最终判断由统一的单写者生成」——该条是**工程判据**，
+    不是用户原话。
+
+    语义：
+        - 首写 / 空写（``existing`` 为 None 或 {}）：允许，直接返回 ``new``。
+        - 非授权重复覆盖：抛 ``ValueError``。注意首写由 LangGraph 直接落值，
+          不会经过本 reducer；因此本 reducer 的实际职责是**拦截第二次及以后的
+          非授权覆盖**，从机制上杜绝「谁后到谁覆盖」。
+        - 受控解锁（回改携带 ``_revision_event``）属阶段 2 范围，本阶段不实现，
+          仅在冲突消息中保留契约提示。
+
+    Args:
+        existing: 当前已落库的 judgment_layer（首写时为 None）。
+        new: 本次节点返回的 judgment_layer。
+
+    Returns:
+        首写 / 空写时返回 ``new``。
+
+    Raises:
+        ValueError: 已存在 judgment_layer 且本次覆盖未携带 ``_revision_event``。
+    """
+    if not existing:
+        return new
+    raise ValueError("judgment_layer 单写冲突：重复覆盖需带 _revision_event 解锁")
+
+
 class AgentState(TypedDict):
     """LangGraph 全局状态
 
@@ -57,12 +89,16 @@ class AgentState(TypedDict):
     target_date: NotRequired[str | None]
     # 研究内核三层（P1 骨架，渐进迁移；NotRequired 兼容旧节点，旧 analysis_reports 保留）。
     # 契约（总纲 3.3 变化 1）：
-    #   - fact_layer：事实（worker 可写）
-    #   - hypothesis_layer：假设（worker 可写）
-    #   - judgment_layer：裁决（仅 judgment_writer 可写）
+    #   - fact_layer：事实（worker 可写，累积性质，不强制单写）
+    #   - hypothesis_layer：假设（worker 可写，累积性质，不强制单写）
+    #   - judgment_layer：裁决（仅 judgment_writer 可写）。状态层挂
+    #     judgment_single_writer reducer：首写允许，第二次及以后的非授权覆盖
+    #     抛冲突。依据 north-star §3.4「单写者」工程判据（非用户原话）。
     fact_layer: NotRequired[dict[str, object] | None]
     hypothesis_layer: NotRequired[dict[str, object] | None]
-    judgment_layer: NotRequired[dict[str, object] | None]
+    judgment_layer: NotRequired[
+        Annotated[dict[str, object] | None, judgment_single_writer]
+    ]
     # 证据账本（A2 按需搜索）：本次 run 内 append-only 的检索记录，每条含
     # query / 结果摘要 / 来源 / 发布时间 / 检索时刻（north-star §3.1）。
     # 只在 review 的按需搜索链路（feature flag review_on_demand_search）下写入；
