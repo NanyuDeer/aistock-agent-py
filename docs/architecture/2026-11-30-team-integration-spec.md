@@ -395,6 +395,10 @@ review（样板，已完成 D1）
 ### 11.4 候选深度 profile（待评估）
 
 - **prediction foresight**：不是新 agent，是现有 prediction 的 `prediction_foresight_enabled` 模式；需要判断“趋势 vs 暂时”，有跨期检索和证据需求，是 runner 第二消费者的首选候选。接入前先补证据契约与评估门，不直接复制 review 全链。
+- prediction 接入前必须补的三件事：
+  1. **历史预判检索**：读取同 target 过去 N 条 `PredictionResult`（含到期 hit/miss），不能只靠聚合画像。
+  2. **父子关系**：给 `PredictionResult` 增加 `parent_prediction_ids` + `relation`（confirm/weaken/revise/reverse），表达“上次说 X，这次改成 Y”。
+  3. **证据账本**：`evidence_ids` 已有，但需并入 `EvidenceLedger` 做 PIT/provenance，确保引用可回放。
 - 其他：暂不纳入本期。
 
 ---
