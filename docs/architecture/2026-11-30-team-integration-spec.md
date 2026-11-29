@@ -148,7 +148,7 @@ async def run_research_profile(
 
 1. 新建 `research/kernel/runner.py`（只抽 review 需要的通用顺序/flag/账本/预算）。
 2. review 先作为第一个 profile 接入，行为保持不变。
-3. 第二个 runner 消费者暂缺：morning 不接研究内核；等 event 或未来深度 profile 再验证通用性。
+3. morning 不接 runner；**prediction foresight 是更可能的第二消费者**（待评估），event 次之。
 4. review 回迁完成、测试全绿后，才考虑 event。
 
 ---
@@ -392,9 +392,10 @@ review（样板，已完成 D1）
 
 - general/chat、alert、hot_burst、trend_score、wind_leader、sector、stock、iterate。
 
-### 11.4 独立链路
+### 11.4 候选深度 profile（待评估）
 
-- prediction：继续独立 ReAct，等研究内核稳定后再评估，不纳入本期。
+- **prediction foresight**：不是新 agent，是现有 prediction 的 `prediction_foresight_enabled` 模式；需要判断“趋势 vs 暂时”，有跨期检索和证据需求，是 runner 第二消费者的首选候选。接入前先补证据契约与评估门，不直接复制 review 全链。
+- 其他：暂不纳入本期。
 
 ---
 
@@ -462,7 +463,7 @@ morning 的定位是**回顾隔夜大盘与亚太股市**，不是发现新信�
 | sector_trace | EventBus | 单次结构化 LLM | 无 | 只登记 manifest |
 | stock_trace | EventBus | 结构化 LLM | 无 | 只登记 manifest |
 | iterate | cron / EventBus | 纯代码 | 无 | 只登记 manifest |
-| prediction | review_done | ReAct / 单次 | 独立 | 本期不接 |
+| prediction | review_done | ReAct / 单次 | **候选**：foresight 模式可能需要 A2 研究 + 证据账本；待评估 | 未开始 |
 
 ---
 
