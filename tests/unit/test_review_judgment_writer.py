@@ -265,7 +265,12 @@ async def test_review_rolls_back_semantically_invalid_adjudication(monkeypatch):
     monkeypatch.setattr(review_module, "judgment_writer", fake_judgment)
     monkeypatch.setattr(review_module, "risk_override", fake_risk)
 
-    out = await review_module._enhance_trace_v4_inner(trace, snapshot, None)
+    revision_sink: list[dict[str, object]] = [{"x": 1}]
+    out = await review_module._enhance_trace_v4_inner(
+        trace, snapshot, None, revision_sink=revision_sink
+    )
 
     assert out.model_dump() == before
     assert out.attribution_status == "confirmed"
+    # 回滚到增强前 trace 后，回滚前追加的修改留痕不能再对外报告。
+    assert revision_sink == []

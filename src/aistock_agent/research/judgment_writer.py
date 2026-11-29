@@ -298,7 +298,15 @@ def apply_adjudication_fields(
 
     adjudicated = _apply_adjudication(trace, fields)
     if adjudicated is None:
-        logger.info("judgment_writer_adjudication_rejected")
+        # 拒绝整份裁决时保留足够上下文，便于从线上日志直接判断是哪个约束失败。
+        logger.warning(
+            "judgment_writer_adjudication_rejected",
+            status=fields.get("attribution_status"),
+            primary=fields.get("primary_chain_id"),
+            alternative=fields.get("alternative_chain_id"),
+            candidate_ids=sorted({candidate.id for candidate in trace.candidates}),
+            candidate_statuses=fields.get("candidate_statuses"),
+        )
         return trace
     return _apply_narrative_fields(adjudicated, fields)
 

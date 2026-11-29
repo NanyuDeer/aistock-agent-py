@@ -1,5 +1,6 @@
 """P0-RK-03：review trace/ledger → 研究契约的确定性映射。"""
 
+from aistock_agent.research.contracts.research import ResearchGap
 from aistock_agent.research.review_sufficiency import (
     build_review_contracts,
     evaluate_review_sufficiency,
@@ -101,3 +102,53 @@ def test_missing_support_creates_high_materiality_gap():
     block = render_gap_query_block(gaps)
     assert "missing_evidence" in block
     assert "domestic_macro_policy:v1" in block
+
+
+def test_valid_review_trace_has_no_unsupported_gaps():
+    """量级/失效条件只是 chain_to_edges 占位文本，不能产出缺口或抬高 passed。
+
+    missing_evidence / time_order / alternative / edge_support 仍是真实检查
+    （分别由上面的用例和 adapter 逻辑覆盖）。
+    """
+    snapshot = _make_valid_snapshot()
+    trace = _make_valid_trace()
+
+    report = evaluate_review_sufficiency(trace, snapshot)
+
+    assert [g for g in report.gaps if g.gap_type in {"magnitude", "invalidator"}] == []
+    assert report.passed is True
+
+
+def test_filters_unsupported_gaps_and_recomputes_passed(monkeypatch):
+    """即便上游产出 magnitude/invalidator 缺口，适配器也必须过滤并重算 passed。"""
+    snapshot = _make_valid_snapshot()
+    trace = _make_valid_trace()
+
+    base_report = evaluate_review_sufficiency(trace, snapshot)
+    assert base_report.gaps == []
+
+    fake_gaps = [
+        ResearchGap(
+            gap_id=f"gap_{gap_type}_000",
+            run_id=snapshot.snapshot_id,
+            issue_id=f"review:{snapshot.trade_date}",
+            gap_type=gap_type,
+            description=f"{gap_type}:placeholder",
+            materiality="medium",
+            status="open",
+        )
+        for gap_type in ("magnitude", "invalidator")
+    ]
+
+    def fake_evaluate(**kwargs):  # noqa: ANN003, ARG001
+        return base_report.model_copy(update={"gaps": fake_gaps, "passed": False})
+
+    monkeypatch.setattr(
+        "aistock_agent.research.review_sufficiency.evaluate_sufficiency",
+        fake_evaluate,
+    )
+
+    report = evaluate_review_sufficiency(trace, snapshot)
+
+    assert report.gaps == []
+    assert report.passed is True

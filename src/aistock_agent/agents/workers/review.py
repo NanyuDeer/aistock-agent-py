@@ -66,6 +66,7 @@ from aistock_agent.research.stop_check import stop_check
 from aistock_agent.research.token_meter import (
     TokenMeter,
     activate,
+    current_meter,
     deactivate,
     meter_kwargs,
     phase_scope,
@@ -377,6 +378,12 @@ def _sufficiency_gate_enabled() -> bool:
     return settings.review_on_demand_search and settings.review_sufficiency_gate_enabled
 
 
+#: 门控只对「仍可能被补证影响」的候选有意义（与 review_sufficiency 的
+#: ``_LIVE_STATUSES`` 口径一致）：rejected/insufficient 已判定不成立，补证它们
+#: 只会产生目标为空、永远补不齐的缺口。
+_LIVE_CANDIDATE_STATUSES: frozenset[str] = frozenset({"supported", "weak"})
+
+
 def _enhancement_search_sources(
     ledger: EvidenceLedger | None,
 ) -> dict[str, SourceRecord] | None:
@@ -561,8 +568,24 @@ async def _generate_trace_entry_inner(
             return await _generate(messages), None
 
     try:
-        with phase_scope("research"):
-            memo, ledger = await _run_review_research(llm, snapshot)
+        if settings.review_research_shadow and not settings.review_on_demand_search:
+            # 影子观察期：研究照跑，但 token 必须记到独立 meter——影子检索若计入
+            # base review_generate 预算，会把正式合成长文挤出 REVIEW_TOKEN_BUDGET，
+            # 让影子模式产生真实的行为变化（违背「零行为观察」前提）。
+            parent_meter = current_meter()
+            shadow_meter = TokenMeter(name="review_shadow", budget=0)
+            activate(shadow_meter)
+            try:
+                with phase_scope("research"):
+                    memo, ledger = await _run_review_research(llm, snapshot)
+            finally:
+                logger.info("review_shadow_tokens", **shadow_meter.summary())
+                deactivate()
+                if parent_meter is not None:
+                    activate(parent_meter)
+        else:
+            with phase_scope("research"):
+                memo, ledger = await _run_review_research(llm, snapshot)
     except Exception as e:  # noqa: BLE001
         logger.warning(
             "review_on_demand_research_failed",
@@ -609,7 +632,27 @@ async def _generate_trace_entry_inner(
             attribution_status=trace.attribution_status,
         )
 
-    if _sufficiency_gate_enabled():
+    gate_enabled = _sufficiency_gate_enabled()
+    gate_ready = False
+    if gate_enabled:
+        live_candidates = [
+            candidate
+            for candidate in trace.candidates
+            if candidate.status in _LIVE_CANDIDATE_STATUSES
+        ]
+        gate_ready = (
+            trace.attribution_status not in {"insufficient", "not_applicable"}
+            and bool(live_candidates)
+        )
+        if not gate_ready:
+            # 非因果 / 无活候选的 trace（典型：insufficient 只产出 target 为空的
+            # alternative 缺口）没有可补证对象，强跑门控只会浪费两轮空检索。
+            logger.info(
+                "review_sufficiency_gate_skipped",
+                status=trace.attribution_status,
+                live_candidates=len(live_candidates),
+            )
+    if gate_ready:
         # P0-RK-04：首次汇总裁决后跑充分性门；有高重要性缺口且预算未尽时，
         # 定向补证最多 MAX_GAP_ROUNDS 轮再重裁决。异常时保留**补证前的 trace**；
         # ledger 仅保证 append-only（补证可能已追加、是最终 trace 的超集），
@@ -935,6 +978,10 @@ async def _enhance_trace_v4_inner(
         )
     except ValueError as e:
         logger.warning("review_v4_enhancement_validation_failed", error=str(e))
+        # 回滚后原 trace 是唯一可信状态：回滚前追加的反证/回改留痕不能再对外
+        # 报告为「已发生的修改」，否则 artifact 与 trace 会互相矛盾。
+        if revision_sink is not None:
+            revision_sink.clear()
         return original_trace
     except Exception as e:  # noqa: BLE001
         logger.warning("review_v4_enhancement_failed", error=str(e))
@@ -2035,7 +2082,6 @@ async def run(state: AgentState) -> dict[str, object]:
     # A1 局部回改留痕（RevisionEvent + 改口前后）；A2 登记表供回改/校验解析 SEARCH_*
     revision_sink: list[dict[str, object]] = []
     search_sources: dict[str, SourceRecord] | None = None
-    audit_sources: dict[str, SourceRecord] | None = None
     try:
         if trace is None:
             # _build_trace_llm 统一 run/run_review 的 LLM 配置（2026-08-13
@@ -2043,10 +2089,10 @@ async def run(state: AgentState) -> dict[str, object]:
             # 显式禁用 thinking + 加大 max_tokens，见 _build_trace_llm 注释）。
             llm = _build_trace_llm()
             trace, ledger = await _generate_trace_entry(llm, snapshot)
-            # 增强链证据源：仅 A2 完整开启才放行（影子账本只审计，不进 debate/revision）。
+            # 证据源（增强 + 渲染/工件共用）：仅 A2 完整开启才放行；影子模式的账本
+            # 只进 evidence_ledger 供 C7 FACT/审计，不得进 artifact/markdown，否则
+            # 影子输出会偏离 A2 关闭基线。
             search_sources = _enhancement_search_sources(ledger)
-            # 审计/渲染用登记表：影子账本也要落 artifact，供 C7 FACT 与审计回放。
-            audit_sources = ledger.to_source_records() if ledger is not None else None
             if _enhancement_plan() is not None:
                 trace = await _enhance_with_context(
                     trace,
@@ -2071,7 +2117,7 @@ async def run(state: AgentState) -> dict[str, object]:
     #    预测改由 review_done 事件驱动 PredictionConsumer 完成。
     #    Spec Cbis：校验通过后附着渠道B场景确认（探针失败降级，不阻断渲染）。
     await _attach_scene_confirmations(trace, report_date)
-    markdown = render_market_trace_markdown(trace, snapshot, extra_sources=audit_sources)
+    markdown = render_market_trace_markdown(trace, snapshot, extra_sources=search_sources)
     artifact = ReviewArtifact(
         schema_version="1.1",
         snapshot=snapshot,
@@ -2080,7 +2126,7 @@ async def run(state: AgentState) -> dict[str, object]:
         trace_summary=_extract_trace_summary(markdown),
         sectors=_extract_review_sectors(markdown),
         prediction=None,
-        search_sources=audit_sources,
+        search_sources=search_sources,
         local_revisions=revision_sink or None,
     )
 
@@ -2285,17 +2331,16 @@ async def run_review(
     ledger: EvidenceLedger | None = None
     revision_sink: list[dict[str, object]] = []
     search_sources: dict[str, SourceRecord] | None = None
-    audit_sources: dict[str, SourceRecord] | None = None
     try:
         if trace is None:
             # 统一配置见 _build_trace_llm（8-13 事故：deepseek thinking 占满
             # max_tokens → 空输出 → EOF → 整份降级，run_review 曾遗漏此配置）。
             llm = _build_trace_llm()
             trace, ledger = await _generate_trace_entry(llm, snapshot)
-            # 增强链证据源：仅 A2 完整开启才放行（影子账本只审计，不进 debate/revision）。
+            # 证据源（增强 + 渲染/工件共用）：仅 A2 完整开启才放行；影子模式的账本
+            # 只进 evidence_ledger 供 C7 FACT/审计，不得进 artifact/markdown，否则
+            # 影子输出会偏离 A2 关闭基线。
             search_sources = _enhancement_search_sources(ledger)
-            # 审计/渲染用登记表：影子账本也要落 artifact，供 C7 FACT 与审计回放。
-            audit_sources = ledger.to_source_records() if ledger is not None else None
             if _enhancement_plan() is not None:
                 trace = await _enhance_with_context(
                     trace,
@@ -2325,7 +2370,7 @@ async def run_review(
     # 由 ReviewFullConsumer 在 status=ok 时发布 review_done 驱动预测，T2 已实现）
     # Spec Cbis：校验通过后附着渠道B场景确认（探针失败降级，不阻断渲染）。
     await _attach_scene_confirmations(trace, report_date)
-    markdown = render_market_trace_markdown(trace, snapshot, extra_sources=audit_sources)
+    markdown = render_market_trace_markdown(trace, snapshot, extra_sources=search_sources)
     artifact = ReviewArtifact(
         schema_version="1.1",
         snapshot=snapshot,
@@ -2334,7 +2379,7 @@ async def run_review(
         trace_summary=_extract_trace_summary(markdown),
         sectors=_extract_review_sectors(markdown),
         prediction=None,
-        search_sources=audit_sources,
+        search_sources=search_sources,
         local_revisions=revision_sink or None,
     )
 

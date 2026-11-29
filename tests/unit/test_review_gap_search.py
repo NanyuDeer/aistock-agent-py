@@ -188,3 +188,76 @@ async def test_gap_round_includes_budget_and_snapshot_context(monkeypatch):
     assert "NEWS_001" in human
     assert "缺口块" in human
 
+
+@pytest.mark.asyncio
+async def test_gate_skips_insufficient_trace(monkeypatch):
+    """insufficient/not_applicable 是非因果结论，门控不得跑空检索。"""
+    snapshot = _make_valid_snapshot()
+    ledger = _ledger_with_entry(snapshot)
+    insufficient_trace = _make_valid_trace().model_copy(
+        update={
+            "attribution_status": "insufficient",
+            "primary_chain_id": None,
+            "alternative_chain_id": None,
+        }
+    )
+    calls: list[object] = []
+
+    _enable_gate(monkeypatch)
+    _stub_research_trace(monkeypatch, ledger, insufficient_trace)
+
+    async def fake_loop(*args, **kwargs):  # noqa: ANN002, ANN003
+        calls.append((args, kwargs))
+        raise AssertionError("gate 不应在 insufficient trace 上运行")
+
+    monkeypatch.setattr(
+        "aistock_agent.research.gap_loop.run_gap_search_loop", fake_loop
+    )
+
+    out_trace, out_ledger = await review_module._generate_trace_entry_inner(
+        None, snapshot
+    )
+
+    assert calls == []
+    assert out_trace is insufficient_trace
+    assert out_ledger is ledger
+
+
+@pytest.mark.asyncio
+async def test_gate_skips_trace_without_live_candidates(monkeypatch):
+    """没有 supported/weak 候选 = 没有可补证对象，门控必须跳过。"""
+    snapshot = _make_valid_snapshot()
+    ledger = _ledger_with_entry(snapshot)
+    base_trace = _make_valid_trace()
+    no_live_trace = base_trace.model_copy(
+        update={
+            "attribution_status": "hypothesis",
+            "primary_chain_id": None,
+            "alternative_chain_id": None,
+            "candidates": [
+                candidate.model_copy(update={"status": "rejected"})
+                for candidate in base_trace.candidates
+            ],
+        }
+    )
+    calls: list[object] = []
+
+    _enable_gate(monkeypatch)
+    _stub_research_trace(monkeypatch, ledger, no_live_trace)
+
+    async def fake_loop(*args, **kwargs):  # noqa: ANN002, ANN003
+        calls.append((args, kwargs))
+        raise AssertionError("gate 不应在没有 live 候选时运行")
+
+    monkeypatch.setattr(
+        "aistock_agent.research.gap_loop.run_gap_search_loop", fake_loop
+    )
+
+    out_trace, out_ledger = await review_module._generate_trace_entry_inner(
+        None, snapshot
+    )
+
+    assert calls == []
+    assert out_trace is no_live_trace
+    assert out_ledger is ledger
+

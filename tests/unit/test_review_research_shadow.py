@@ -7,6 +7,12 @@ import pytest
 from aistock_agent.agents.workers import review as review_module
 from aistock_agent.config import settings
 from aistock_agent.research.on_demand_search import EvidenceLedger, SearchItem
+from aistock_agent.research.token_meter import (
+    TokenMeter,
+    activate,
+    current_meter,
+    deactivate,
+)
 from tests.unit.test_review_validation import _make_valid_snapshot, _make_valid_trace
 
 
@@ -142,3 +148,43 @@ async def test_a2_takes_priority_over_shadow(monkeypatch):
     # base system+human + 研究小结/账本 → A2 汇总裁决，而非影子基础链
     assert len(captured_messages) == 1
     assert len(captured_messages[0]) == 3
+
+
+@pytest.mark.asyncio
+async def test_shadow_research_uses_isolated_token_meter(monkeypatch):
+    """影子研究必须记到独立 review_shadow meter，不挤占 base review_generate 预算。"""
+    snapshot = _make_valid_snapshot()
+    trace = _make_valid_trace()
+    ledger = _ledger_with_one_evidence()
+    captured: dict[str, object] = {}
+
+    async def fake_research(llm, snapshot_, **kwargs):  # noqa: ARG001
+        meter = current_meter()
+        captured["name"] = meter.name if meter is not None else None
+        captured["budget"] = meter.budget if meter is not None else None
+        return "研究小结", ledger
+
+    async def fake_generate(llm, messages, snapshot_, **kwargs):  # noqa: ARG001
+        return trace
+
+    monkeypatch.setattr(settings, "review_on_demand_search", False)
+    monkeypatch.setattr(settings, "review_research_shadow", True)
+    monkeypatch.setattr(settings, "method_card_drive_enabled", False)
+    monkeypatch.setattr(settings, "method_card_injection_enabled", False)
+    monkeypatch.setattr(review_module, "_run_review_research", fake_research)
+    monkeypatch.setattr(review_module, "_generate_validated_trace", fake_generate)
+
+    parent = TokenMeter(name="review_generate", budget=1000)
+    activate(parent)
+    try:
+        out_trace, out_ledger = await review_module._generate_trace_entry_inner(
+            None, snapshot
+        )
+        # 影子研究结束后必须恢复父 meter，后续 base synthesis 仍记在父账本上。
+        assert current_meter() is parent
+    finally:
+        deactivate()
+
+    assert captured == {"name": "review_shadow", "budget": 0}
+    assert out_trace is trace
+    assert out_ledger is ledger

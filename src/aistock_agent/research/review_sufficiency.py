@@ -21,6 +21,8 @@ import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+import structlog
+
 from aistock_agent.research.contracts.evidence import EvidenceItem
 from aistock_agent.research.contracts.research import CausalEdge, Hypothesis, ResearchGap
 from aistock_agent.research.controller.sufficiency import SufficiencyReport, evaluate_sufficiency
@@ -32,12 +34,16 @@ from aistock_agent.schemas.market_trace import (
     SourceRecord,
 )
 
+logger = structlog.get_logger()
+
 #: 进入门禁的候选状态。
 #:
 #: 只映射仍「可被补证影响」的候选：rejected / insufficient 已经是「本日不成立」或
 #: 「证据不足到无法解释」，把它们也当成 hypothesis 会让门禁的 alternative 判据被
 #: 已排除的候选满足（单一故事也能过关），且必然产生永远无法补齐的 missing_evidence。
 _LIVE_STATUSES: frozenset[str] = frozenset({"supported", "weak"})
+#: 适配器尚未真正评估的检查维度（见 ``evaluate_review_sufficiency`` 注释）。
+_UNSUPPORTED_GAP_TYPES: frozenset[str] = frozenset({"magnitude", "invalidator"})
 #: 映射到 V4 契约时统一用版本 1（回改版本化由 local_revision 负责，这里只做首次映射）。
 _VERSION = 1
 
@@ -156,7 +162,7 @@ def evaluate_review_sufficiency(
 ) -> SufficiencyReport:
     """对一次 review 结果跑确定性充分性门禁（不写叙述文本）。"""
     bundle = build_review_contracts(trace, snapshot, extra_sources=extra_sources)
-    return evaluate_sufficiency(
+    report = evaluate_sufficiency(
         run_id=snapshot.snapshot_id,
         issue_id=f"review:{snapshot.trade_date}",
         as_of=snapshot.captured_at,
@@ -165,6 +171,19 @@ def evaluate_review_sufficiency(
         evidence=bundle.evidence,
         causal_edges=bundle.edges,
     )
+    # review 适配器目前把 chain_to_edges 的占位文本（"局部回改未评估量级/反事实"）
+    # 当作 magnitude_check / counterfactual_check，等于这两个维度**从未真正被评估**：
+    # 它们的"通过"只是占位字符串非空造成的假阳性，不能用来抬高 passed。
+    # 过滤掉这两类缺口；等适配器能映射真实的量级/反事实判断后再放开。
+    filtered = [gap for gap in report.gaps if gap.gap_type in _UNSUPPORTED_GAP_TYPES]
+    kept = [gap for gap in report.gaps if gap.gap_type not in _UNSUPPORTED_GAP_TYPES]
+    if filtered:
+        logger.info(
+            "review_sufficiency_unsupported_checks",
+            count=len(filtered),
+            types=sorted({gap.gap_type for gap in filtered}),
+        )
+    return report.model_copy(update={"gaps": kept, "passed": not kept})
 
 
 def high_materiality_gaps(report: SufficiencyReport) -> tuple[ResearchGap, ...]:
