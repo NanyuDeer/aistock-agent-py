@@ -525,7 +525,7 @@ completion_evidence:
 
 ---
 
-## 15. 当前状态与下一步
+## 15. 当前状态
 
 - review：D1 完成，P0/P0.1 已合并前就绪；D2 需要在生产开 `review_research_shadow` 观察至少 3 个交易日。
 - morning：**不接研究内核**；按 §12 只做契约/单写者/投影（M0–M3）。
@@ -533,25 +533,4 @@ completion_evidence:
 - event：自研 C+，不共享研究内核；等 review 验证后再评估。
 - 其他 worker：保持 legacy，只补 manifest。
 
-### 15.1 执行顺序（确认后按此顺序派子代理）
-
-| 顺序 | 包 | 目标 | 完成标志 |
-|---|---|---|---|
-| 1 | P1-1 review runner 回迁 | 新建 `research/kernel/runner.py`，review 作为第一个 profile 接入 | 行为不变；278 个相关测试全绿；flag 全关输出一致 |
-| 2 | P1-2 review S0 影子 | 生产开 `review_research_shadow=true` | 3 个交易日 `review_research_shadow` / `review_shadow_tokens` / 输出基线一致 |
-| 3 | P1-3 morning 契约/投影 | M0 manifest/archive → M1 BriefingEnvelope 单写者 → M2 dual_layer 投影影子 | 影子归档可对比；不接研究 |
-| 4 | P1-4 团队落地物 | review/morning manifest、RunArchive schema、PR 检查清单、轻量 CI 规则 | manifest 校验通过；PR 模板可用 |
-| 5 | P1-5 prediction foresight 设计 | 历史预判检索、`parent_prediction_ids` + `relation`、EvidenceLedger | 设计文档 + 失败测试，不直接上线 |
-| 6 | P1-6 event 评估 | 判断 C+ 是否抽共享传导链 | 评估结论，不强行接 |
-
-> prediction 的详细讨论放在 review 稳定之后；morning 不接研究，不能作为 runner 的第二消费者。
-
-### 15.2 部署与灰度
-
-- 代码：本地分支 → PR → merge main；服务器 `git pull` 后 `pm2 restart`。
-- 不建议长期让生产直接跟踪 feature 分支；临时验证可以，但必须记录分支、commit、env 和回滚方式。
-- D2 分两种，不能混：
-  - **review D2**：`REVIEW_RESEARCH_SHADOW=true`，`REVIEW_ON_DEMAND_SEARCH=false`，其余研究 flag false；观察 `review_research_shadow`、`review_shadow_tokens`、`review_tokens`。
-  - **morning D2**：只有 morning M1/M2 代码合并后才存在；`MORNING_JUDGMENT_SHADOW=true`；观察 `morning_judgment_shadow` 与 RunArchive。
-- 当前 morning 还没有新链路代码，直接开 morning shadow 不会产生新链路日志；必须先完成 P1-3。
-- 回滚：关对应 shadow/enabled flag；保留 archive 和 ledger 供复盘。
+本规范只定义接入规则、红黄绿、契约、flag、完成定义与 PR 要求；具体执行包/排期由平台 owner 的本地执行计划维护，不写入本规范。
