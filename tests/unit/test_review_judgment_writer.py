@@ -11,6 +11,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from aistock_agent.agents.workers import review as review_module
+from aistock_agent.config import settings
 from aistock_agent.research.judgment_writer import judgment_writer
 from tests.unit.test_review_validation import _make_valid_snapshot, _make_valid_trace
 
@@ -89,3 +91,181 @@ async def test_judgment_writer_populates_projection_fields():
     assert out.scenarios == ["基准：震荡上行", "乐观：放量大涨"]
     assert out.invalidation_conditions == ["降准被证伪"]
     assert out.observation_items == ["北向资金流向"]
+
+
+# ============================================================================
+# P0-RK-05：单写者裁决扩权（主因 / 备选 / 候选状态 / 置信）
+# ============================================================================
+
+
+@pytest.mark.asyncio
+async def test_judgment_writer_can_adjudicate_primary_and_status():
+    snapshot = _make_valid_snapshot()
+    trace = _make_valid_trace()
+    candidates = [
+        c.model_copy(update={"status": "supported"}) if c.id == "global_risk_liquidity"
+        else c.model_copy(update={"status": "weak"}) if c.id == "domestic_macro_policy"
+        else c
+        for c in trace.candidates
+    ]
+    trace = trace.model_copy(update={
+        "candidates": candidates,
+        "primary_chain_id": "domestic_macro_policy",
+        "alternative_chain_id": "global_risk_liquidity",
+    })
+    llm = _FakeLLM({
+        "attribution_status": "confirmed",
+        "primary_chain_id": "global_risk_liquidity",
+        "alternative_chain_id": "domestic_macro_policy",
+        "confidence": "medium",
+        "candidate_statuses": {
+            "global_risk_liquidity": "supported",
+            "domestic_macro_policy": "weak",
+        },
+        "attribution_summary": "全球流动性改善是主因",
+    })
+    out = await judgment_writer(trace, snapshot, llm)
+    assert out.primary_chain_id == "global_risk_liquidity"
+    assert out.alternative_chain_id == "domestic_macro_policy"
+    assert out.confidence == "medium"
+    assert {c.id: c.status for c in out.candidates}["global_risk_liquidity"] == "supported"
+    assert {c.id: c.status for c in out.candidates}["domestic_macro_policy"] == "weak"
+
+
+@pytest.mark.asyncio
+async def test_judgment_writer_rejects_unknown_candidate_without_mutation():
+    snapshot = _make_valid_snapshot()
+    trace = _make_valid_trace()
+    before = trace.model_dump()
+    llm = _FakeLLM({
+        "attribution_status": "confirmed",
+        "primary_chain_id": "not_a_candidate",
+        "attribution_summary": "不应生效",
+    })
+    out = await judgment_writer(trace, snapshot, llm)
+    assert out.model_dump() == before
+
+
+# ============================================================================
+# 质量复核：hypothesis / insufficient / 深拷贝 / review 安全网
+# ============================================================================
+
+
+@pytest.mark.asyncio
+async def test_judgment_writer_can_demote_confirmed_to_hypothesis():
+    snapshot = _make_valid_snapshot()
+    trace = _make_valid_trace()
+    llm = _FakeLLM({
+        "attribution_status": "hypothesis",
+        "primary_chain_id": None,
+        "alternative_chain_id": "global_risk_liquidity",
+        "confidence": "low",
+        "candidate_statuses": {
+            "domestic_macro_policy": "weak",
+            "global_risk_liquidity": "weak",
+        },
+        "attribution_summary": "证据不足，主因待验证",
+    })
+
+    out = await judgment_writer(trace, snapshot, llm)
+
+    assert out.attribution_status == "hypothesis"
+    assert out.primary_chain_id is None
+    assert out.alternative_chain_id == "global_risk_liquidity"
+    statuses = {c.id: c.status for c in out.candidates}
+    assert statuses["domestic_macro_policy"] == "weak"
+    assert statuses["global_risk_liquidity"] == "weak"
+    assert "supported" not in statuses.values()
+
+
+@pytest.mark.asyncio
+async def test_judgment_writer_applies_insufficient_when_all_demoted():
+    snapshot = _make_valid_snapshot()
+    trace = _make_valid_trace()
+    llm = _FakeLLM({
+        "attribution_status": "insufficient",
+        "primary_chain_id": None,
+        "alternative_chain_id": None,
+        "candidate_statuses": {
+            "domestic_macro_policy": "insufficient",
+            "global_risk_liquidity": "insufficient",
+        },
+    })
+
+    out = await judgment_writer(trace, snapshot, llm)
+
+    assert out.attribution_status == "insufficient"
+    assert out.primary_chain_id is None
+    assert out.alternative_chain_id is None
+    assert all(c.status in {"insufficient", "rejected"} for c in out.candidates)
+
+
+@pytest.mark.asyncio
+async def test_judgment_writer_rejects_insufficient_with_lingering_weak():
+    snapshot = _make_valid_snapshot()
+    trace = _make_valid_trace()
+    before = trace.model_dump()
+    llm = _FakeLLM({
+        "attribution_status": "insufficient",
+        "primary_chain_id": None,
+        "alternative_chain_id": None,
+        # 只降级 domestic，global 仍为 weak —— 不足以判 insufficient
+        "candidate_statuses": {"domestic_macro_policy": "insufficient"},
+    })
+
+    out = await judgment_writer(trace, snapshot, llm)
+
+    assert out.model_dump() == before
+
+
+@pytest.mark.asyncio
+async def test_judgment_writer_deep_copies_adjudicated_candidates():
+    snapshot = _make_valid_snapshot()
+    trace = _make_valid_trace()
+    llm = _FakeLLM({
+        "attribution_status": "confirmed",
+        "primary_chain_id": "global_risk_liquidity",
+        "alternative_chain_id": "domestic_macro_policy",
+        "confidence": "high",
+        "candidate_statuses": {
+            "global_risk_liquidity": "supported",
+            "domestic_macro_policy": "weak",
+        },
+    })
+
+    out = await judgment_writer(trace, snapshot, llm)
+
+    assert out.candidates[0] is not trace.candidates[0]
+    assert (
+        out.candidates[0].supporting_evidence_ids
+        is not trace.candidates[0].supporting_evidence_ids
+    )
+
+
+@pytest.mark.asyncio
+async def test_review_rolls_back_semantically_invalid_adjudication(monkeypatch):
+    """review 安全网：单写者产出语义非法 trace 时，必须回滚到增强前的 trace。"""
+    snapshot = _make_valid_snapshot()
+    trace = _make_valid_trace()
+    before = trace.model_dump()
+
+    async def fake_debate(t, s, llm):  # noqa: ARG001
+        return t
+
+    async def fake_judgment(t, s, llm):  # noqa: ARG001
+        # 制造非法状态：insufficient 但仍保留 supported/primary
+        t.attribution_status = "insufficient"
+        return t
+
+    def fake_risk(t):  # noqa: ANN001
+        return t
+
+    monkeypatch.setattr(settings, "review_v4_enhancement", True)
+    monkeypatch.setattr(review_module, "debate_gate", fake_debate)
+    monkeypatch.setattr(review_module, "judgment_writer", fake_judgment)
+    monkeypatch.setattr(review_module, "risk_override", fake_risk)
+
+    out = await review_module._enhance_trace_v4_inner(trace, snapshot, None)
+
+    assert out.model_dump() == before
+    assert out.attribution_status == "confirmed"

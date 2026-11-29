@@ -843,6 +843,9 @@ async def _enhance_trace_v4_inner(
     plan = _enhancement_plan()
     if plan is None:
         return trace
+    # 安全网：增强链路任何环节产出语义非法的 trace，都不能让它逃出本函数。
+    # 校验失败时回滚到进入增强前的深拷贝；非校验异常保留旧的「返回当前 trace」语义。
+    original_trace = trace.model_copy(deep=True)
     try:
         card = _drive_method_card()
         # 没有检索登记表时保持旧调用形态（既有 monkeypatch/替身零改动）
@@ -899,6 +902,9 @@ async def _enhance_trace_v4_inner(
         validate_trace_against_snapshot(
             trace, snapshot, extra_sources=extra_sources, card=card
         )
+    except ValueError as e:
+        logger.warning("review_v4_enhancement_validation_failed", error=str(e))
+        return original_trace
     except Exception as e:  # noqa: BLE001
         logger.warning("review_v4_enhancement_failed", error=str(e))
     return trace
