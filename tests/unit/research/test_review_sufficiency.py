@@ -1,6 +1,9 @@
 """P0-RK-03：review trace/ledger → 研究契约的确定性映射。"""
 
+from datetime import timedelta
+
 from aistock_agent.research.contracts.research import ResearchGap
+from aistock_agent.research.controller.sufficiency import evaluate_sufficiency
 from aistock_agent.research.review_sufficiency import (
     build_review_contracts,
     evaluate_review_sufficiency,
@@ -105,10 +108,10 @@ def test_missing_support_creates_high_materiality_gap():
 
 
 def test_valid_review_trace_has_no_unsupported_gaps():
-    """量级/失效条件只是 chain_to_edges 占位文本，不能产出缺口或抬高 passed。
+    """有效 trace 的占位量级/反事实缺口必须被过滤，不能抬高 passed。
 
     missing_evidence / time_order / alternative / edge_support 仍是真实检查
-    （分别由上面的用例和 adapter 逻辑覆盖）。
+    （分别由下面的用例覆盖）。
     """
     snapshot = _make_valid_snapshot()
     trace = _make_valid_trace()
@@ -117,6 +120,77 @@ def test_valid_review_trace_has_no_unsupported_gaps():
 
     assert [g for g in report.gaps if g.gap_type in {"magnitude", "invalidator"}] == []
     assert report.passed is True
+
+
+def _gap_types(report) -> set[str]:  # noqa: ANN001
+    return {gap.gap_type for gap in report.gaps}
+
+
+def test_unsupported_checks_are_real_and_filtered():
+    """占位文本被清空后上游真的产出 magnitude/invalidator，再被适配器过滤。"""
+    snapshot = _make_valid_snapshot()
+    trace = _make_valid_trace()
+
+    bundle = build_review_contracts(trace, snapshot)
+    raw = evaluate_sufficiency(
+        run_id=snapshot.snapshot_id,
+        issue_id=f"review:{snapshot.trade_date}",
+        as_of=snapshot.captured_at,
+        data_cutoff=snapshot.captured_at,
+        hypotheses=bundle.hypotheses,
+        evidence=bundle.evidence,
+        causal_edges=bundle.edges,
+    )
+    # 证明过滤不是 no-op：真实 trace 的边已清空占位文本，上游必然产出这类缺口。
+    assert {"magnitude", "invalidator"} <= _gap_types(raw)
+    assert raw.passed is False
+
+    report = evaluate_review_sufficiency(trace, snapshot)
+    assert not [g for g in report.gaps if g.gap_type in {"magnitude", "invalidator"}]
+    assert report.passed is True
+
+
+def test_filter_keeps_real_gap_types():
+    """过滤只针对未评估维度，真实检查的缺口必须保留。"""
+    snapshot = _make_valid_snapshot()
+    base = _make_valid_trace()
+
+    # alternative：只剩一个 live 候选（单一故事无法排除竞争解释）。
+    single = base.model_copy(
+        update={
+            "candidates": [
+                candidate
+                for candidate in base.candidates
+                if candidate.id == "domestic_macro_policy"
+            ]
+        }
+    )
+    assert _gap_types(evaluate_review_sufficiency(single, snapshot)) == {"alternative"}
+
+    # time_order：检索证据的事件时间晚于冻结快照。
+    late = _extra_source(snapshot, source_id="SEARCH_02_09").model_copy(
+        update={"occurred_at": snapshot.captured_at + timedelta(hours=1)}
+    )
+    time_report = evaluate_review_sufficiency(
+        base, snapshot, extra_sources={"SEARCH_02_09": late}
+    )
+    assert "time_order" in _gap_types(time_report)
+
+    # edge_support：清空链节点证据 → 边无支撑，必须拦截。
+    def strip_node_evidence(candidate):  # noqa: ANN001
+        if candidate.chain is None:
+            return candidate
+        nodes = [
+            node.model_copy(update={"evidence_ids": []}) for node in candidate.chain.nodes
+        ]
+        return candidate.model_copy(
+            update={"chain": candidate.chain.model_copy(update={"nodes": nodes})}
+        )
+
+    no_support = base.model_copy(
+        update={"candidates": [strip_node_evidence(c) for c in base.candidates]}
+    )
+    assert "edge_support" in _gap_types(evaluate_review_sufficiency(no_support, snapshot))
 
 
 def test_filters_unsupported_gaps_and_recomputes_passed(monkeypatch):

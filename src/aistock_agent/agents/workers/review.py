@@ -843,7 +843,8 @@ def _enhancement_plan() -> _EnhancementPlan | None:
         collaboration=collaboration,
         projection=projection,
         stop_check=stop_check,
-        risk_override=master or projection,
+        # 纯投影只负责长文叙事，不改判断：risk_override 会降置信，必须留给 master。
+        risk_override=master,
         judgment=master or projection,
     )
 

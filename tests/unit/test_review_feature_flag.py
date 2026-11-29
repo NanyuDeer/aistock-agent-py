@@ -118,7 +118,7 @@ _PLAN_FIELDS = (
         ("review_v4_enhancement", {"debate", "judgment", "risk_override"}),
         ("review_local_revision", {"revision"}),
         ("review_collaboration_enabled", {"collaboration"}),
-        ("projection_layer_enabled", {"projection", "judgment", "risk_override"}),
+        ("projection_layer_enabled", {"projection", "judgment"}),
         ("method_card_drive_enabled", {"stop_check"}),
     ],
 )
@@ -130,3 +130,14 @@ def test_single_flag_enables_only_its_nodes(monkeypatch, flag, expected):
     assert plan is not None
     enabled = {name for name in _PLAN_FIELDS if getattr(plan, name) is True}
     assert enabled == expected
+
+
+def test_projection_only_plan_does_not_override_risk(monkeypatch):
+    """纯投影是叙事层，不得改判断；risk_override 只由 master 打开。"""
+    _all_off(monkeypatch)
+    monkeypatch.setattr(settings, "projection_layer_enabled", True)
+    plan = _enhancement_plan()
+    assert plan is not None
+    assert plan.projection is True
+    assert plan.judgment is True
+    assert plan.risk_override is False

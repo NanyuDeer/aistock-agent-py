@@ -131,8 +131,14 @@ def build_review_contracts(
         candidate_to_hypothesis(candidate, version=_VERSION, confidence=trace.confidence)
         for candidate in candidates
     )
+    # review 适配器暂不评估量级/反事实：清空 chain_to_edges 的占位文本，让
+    # evaluate_sufficiency 如实产出 magnitude/invalidator 缺口，再由
+    # evaluate_review_sufficiency 统一过滤并记 review_sufficiency_unsupported_checks，
+    # 避免占位文本伪装成「已通过」。实现真实量级/反事实检查后，连同过滤一起删除。
     edges = tuple(
-        edge
+        edge.model_copy(
+            update={"magnitude_check": "", "counterfactual_check": ""}
+        )
         for candidate in candidates
         for edge in chain_to_edges(
             candidate,

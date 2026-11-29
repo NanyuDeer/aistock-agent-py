@@ -302,6 +302,7 @@ async def test_review_uses_projector_when_flag_on(monkeypatch):
     monkeypatch.setattr(review_module, "build_projection_source", fake_build)
     monkeypatch.setattr(settings, "projection_layer_enabled", True)
 
+    before = trace.model_dump()
     out = await review_module._enhance_trace_v4_inner(trace, snapshot, None)
 
     assert calls == []
@@ -309,3 +310,8 @@ async def test_review_uses_projector_when_flag_on(monkeypatch):
     assert len(fake_projector.applied) == 1
     assert fake_projector.applied[0].trace is trace
     assert out is trace
+    # 纯投影只写长文叙事，必须保持判断字段不变（risk_override 曾把 high 降为 medium）。
+    assert out.confidence == "high"
+    assert out.attribution_status == "confirmed"
+    assert out.primary_chain_id == "domestic_macro_policy"
+    assert out.model_dump() == before
