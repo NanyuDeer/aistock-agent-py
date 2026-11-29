@@ -1,4 +1,4 @@
-"""风口龙头 Agent — 长短线风口趋势分析
+"""风口龙头 Agent — 长短线风口趋势分析 · 层2编排
 
 工具集：get_wind_leaders（从 sector_tools 注册到 wind_leader category）
 模型：deep_think（多维度风口研判）
@@ -31,6 +31,9 @@ logger = get_logger(__name__)
 # 风口分析归档目录
 WIND_LEADER_OUTPUT_DIR = Path("docs/agent-outputs/wind_leader")
 
+# C11 阶段 2：风口龙头只依赖行情类工具（get_wind_leaders 打 quote 标签）
+TOOL_CAPABILITIES: tuple[str, ...] = ("quote",)
+
 
 def _is_wind_leaders_empty(data: dict[str, object] | None) -> bool:
     """检查风口龙头数据是否为空"""
@@ -59,7 +62,7 @@ async def run(state: AgentState) -> dict[str, object]:
                 return {"final_response": "风口龙头分析暂时不可用：后端数据源为空，请稍后重试"}
 
         llm = get_deep_think()
-        tools = get_tools("wind_leader")
+        tools = get_tools("wind_leader", capabilities=TOOL_CAPABILITIES)
         agent = create_react_agent(llm, tools)
 
         result = await agent.ainvoke(

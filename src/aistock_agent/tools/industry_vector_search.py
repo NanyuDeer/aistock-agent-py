@@ -125,4 +125,4 @@ async def match_industry_by_keywords(keywords: list[str]) -> str:
 # ── 自注册到 Tool Registry ──
 from aistock_agent.tools.registry import register  # noqa: E402
 
-register("event", match_industry_by_keywords)
+register("event", match_industry_by_keywords, capabilities=["relation"])

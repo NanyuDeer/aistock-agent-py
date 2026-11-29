@@ -1,4 +1,4 @@
-"""Sector Analyst Agent — 板块分析
+"""Sector Analyst Agent — 板块分析 · 层2编排
 
 工具集：get_leader_stocks, get_capital_flow
 """
@@ -15,6 +15,9 @@ from aistock_agent.utils.message import extract_final_ai_response
 
 logger = structlog.get_logger()
 
+# C11 阶段 2：板块分析需要行情（资金/龙头）与衍生指标（板块预测）两类能力
+TOOL_CAPABILITIES: tuple[str, ...] = ("quote", "indicator")
+
 
 async def run(state: AgentState) -> dict[str, object]:
     """板块分析：龙头筛选 + 资金动向
@@ -30,7 +33,7 @@ async def run(state: AgentState) -> dict[str, object]:
 
     try:
         llm = get_deep_think()
-        tools = get_tools("sector")
+        tools = get_tools("sector", capabilities=TOOL_CAPABILITIES)
         agent = create_react_agent(llm, tools)
 
         result = await agent.ainvoke(

@@ -1,4 +1,4 @@
-"""Midday Agent — 盘中报（12:05 大盘报，MVP）
+"""Midday Agent — 盘中报（12:05 大盘报，MVP） · 层2编排
 
 模式：create_react_agent + get_quick_think（H4：不跑独立 deep_think）
 工具集：get_tools("morning")（外盘 get_global_markets + 新闻 get_cls_news + 搜索
@@ -31,6 +31,9 @@ from aistock_agent.utils.message import extract_final_ai_response
 from aistock_agent.utils.output_parser import parse_event_output
 
 logger = structlog.get_logger()
+
+# C11 阶段 2：盘中报复用 morning category，但独立声明所需能力（新闻 + 外盘行情）
+TOOL_CAPABILITIES: tuple[str, ...] = ("news", "quote")
 
 
 def _build_midday_report(
@@ -147,7 +150,7 @@ async def _invoke_agent(system_prompt: str) -> dict[str, object]:
     from aistock_agent.tools.registry import get_tools
 
     llm = get_quick_think()
-    tools = get_tools("morning")
+    tools = get_tools("morning", capabilities=TOOL_CAPABILITIES)
     agent = create_react_agent(llm, tools)
 
     result = await agent.ainvoke(

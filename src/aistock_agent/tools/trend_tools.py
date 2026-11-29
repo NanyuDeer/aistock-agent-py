@@ -194,9 +194,9 @@ def _format_top_stocks(data: list[dict[str, object]]) -> str:
 # ── 自注册到 Tool Registry ──────────────────────────────────────────
 from aistock_agent.tools.registry import register  # noqa: E402
 
-register("trend_score", get_trend_score)
-register("trend_score", get_trend_score_detail)
-register("trend_score", get_trend_top_stocks)
+register("trend_score", get_trend_score, capabilities=["indicator"])
+register("trend_score", get_trend_score_detail, capabilities=["indicator"])
+register("trend_score", get_trend_top_stocks, capabilities=["indicator"])
 
 # 同时注册到 general category，供 trend_score 等 worker 兜底使用
 register("general", get_trend_score)

@@ -1,4 +1,4 @@
-"""Morning Agent — 晨报宏观分析（最高优先级）
+"""Morning Agent — 晨报宏观分析（最高优先级） · 层2编排
 
 模式：create_react_agent，LLM 自主决定搜索策略
 工具集：tavily_finance_search, get_global_markets, get_cls_news
@@ -56,6 +56,10 @@ from aistock_agent.utils.output_parser import extract_major_events, parse_event_
 
 logger = structlog.get_logger()
 
+# C11 阶段 2：按能力维度声明工具集（与 morning category 取交集）。
+# 外盘行情 + 新闻资讯；阶段 1 的 morning 全集恰好覆盖这两类能力。
+TOOL_CAPABILITIES: tuple[str, ...] = ("news", "quote")
+
 # 双层输出（ensure_dual_layer / report_details / validate_podcast_brief /
 # build_dual_layer_report / is_degraded_report）+ 日期解析（resolve_report_date）
 # 已抽离到 services/dual_layer.py 与 utils/date.py（P1 共享逻辑抽离，零行为变化）。
@@ -78,7 +82,7 @@ async def _run_agent_once(
         标准化双层报告 dict。
     """
     llm = get_deep_think()
-    tools = get_tools("morning")
+    tools = get_tools("morning", capabilities=TOOL_CAPABILITIES)
     agent = create_react_agent(llm, tools)
 
     result = await agent.ainvoke(

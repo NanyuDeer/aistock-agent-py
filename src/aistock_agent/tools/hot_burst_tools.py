@@ -151,8 +151,8 @@ def _format_history(data: dict[str, object]) -> str:
 # ── 自注册到 Tool Registry ──────────────────────────────────────────
 from aistock_agent.tools.registry import register  # noqa: E402
 
-register("hot_burst", get_hot_burst)
-register("hot_burst", get_hot_burst_history)
+register("hot_burst", get_hot_burst, capabilities=["indicator"])
+register("hot_burst", get_hot_burst_history, capabilities=["indicator"])
 register("general", get_hot_burst)
 register("general", get_hot_burst_history)
 # advisor agent 复用

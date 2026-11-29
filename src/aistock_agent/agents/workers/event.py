@@ -1,4 +1,4 @@
-"""事件传导链分析 Agent — v3 模块化版本
+"""事件传导链分析 Agent — v3 模块化版本 · 层2编排
 
 将事件分析拆分为 5 个独立 LLM 调用，通过 transform_to_frontend 对齐前端格式。
 
@@ -41,6 +41,9 @@ logger = structlog.get_logger()
 
 # 前端对齐的工具集名称
 _TOOL_GROUP = "event"
+
+# C11 阶段 2：事件传导需要行情锚定 + 新闻检索 + 关系（产业链/行业匹配）
+TOOL_CAPABILITIES: tuple[str, ...] = ("quote", "news", "relation")
 _INDUSTRY_GRAPH_MISSING_BOUNDARY = "本次未取得 IndustryKG 图谱事实，上下游关系未展开，不能补造。"
 _INDUSTRY_GRAPH_DEGRADED_STATUSES = {
     "invalid_input",
@@ -427,7 +430,7 @@ async def _call_llm_with_tools(
     """
     try:
         llm = get_deep_think() if model == "deep" else get_quick_think()
-        tools = get_tools(_TOOL_GROUP)
+        tools = get_tools(_TOOL_GROUP, capabilities=TOOL_CAPABILITIES)
         agent = create_react_agent(llm, tools)
         result = await agent.ainvoke(
             {

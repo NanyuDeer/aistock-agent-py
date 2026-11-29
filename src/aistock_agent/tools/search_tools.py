@@ -85,7 +85,7 @@ async def tavily_finance_search(query: str) -> str:
 # ── 自注册到 Tool Registry ──────────────────────────────────────────
 from aistock_agent.tools.registry import register  # noqa: E402
 
-register("morning", tavily_finance_search)
+register("morning", tavily_finance_search, capabilities=["news"])
 register("event", tavily_finance_search)
 register("alert_news", tavily_finance_search)
 # advisor agent 复用

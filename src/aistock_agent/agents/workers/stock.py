@@ -1,4 +1,4 @@
-"""Stock Analyst Agent — 个股综合分析
+"""Stock Analyst Agent — 个股综合分析 · 层2编排
 
 工具集：get_quote, get_capital_flow, get_profit_forecast, search_cls_news
 """
@@ -15,6 +15,9 @@ from aistock_agent.utils.message import extract_final_ai_response
 
 logger = structlog.get_logger()
 
+# C11 阶段 2：个股分析需要行情 + 基本面 + 新闻三类能力
+TOOL_CAPABILITIES: tuple[str, ...] = ("quote", "fundamental", "news")
+
 
 async def run(state: AgentState) -> dict[str, object]:
     """个股分析：行情 + 资金流向 + 机构预测 + 相关新闻"""
@@ -24,7 +27,7 @@ async def run(state: AgentState) -> dict[str, object]:
 
     try:
         llm = get_deep_think()
-        tools = get_tools("stock")
+        tools = get_tools("stock", capabilities=TOOL_CAPABILITIES)
         agent = create_react_agent(llm, tools)
 
         result = await agent.ainvoke(

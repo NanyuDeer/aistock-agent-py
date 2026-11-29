@@ -79,7 +79,7 @@ def _format_events(events: list[dict[str, object]], *, title: str) -> str:
 # ── 自注册到 Tool Registry ──────────────────────────────────────────
 from aistock_agent.tools.registry import register  # noqa: E402
 
-register("general", get_stock_monitor)
-register("general", get_alert_history)
+register("general", get_stock_monitor, capabilities=["monitor"])
+register("general", get_alert_history, capabilities=["monitor"])
 register("alert", get_stock_monitor)
 register("alert", get_alert_history)

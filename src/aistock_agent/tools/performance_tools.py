@@ -144,6 +144,6 @@ async def get_latest_performance_reports(report_type: str = "formal", limit: int
 
 
 # ── 注册到工具注册中心（registry）─────────────────────────────────
-register("stock", get_performance_report)
+register("stock", get_performance_report, capabilities=["fundamental"])
 register("general", get_performance_report)
-register("general", get_latest_performance_reports)
+register("general", get_latest_performance_reports, capabilities=["fundamental"])

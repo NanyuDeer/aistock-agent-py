@@ -220,8 +220,8 @@ def _append_industries(lines: list[str], industries: list[object]) -> None:
 # ── 自注册到 Tool Registry ──────────────────────────────────────────
 from aistock_agent.tools.registry import register  # noqa: E402
 
-register("general", get_concepts)
-register("general", get_graph_by_concept)
+register("general", get_concepts, capabilities=["relation"])
+register("general", get_graph_by_concept, capabilities=["relation"])
 register("alert_graph", get_concepts)
 register("alert_graph", get_graph_by_concept)
-register("event", get_industry_chain, expose=False)
+register("event", get_industry_chain, capabilities=["relation"], expose=False)

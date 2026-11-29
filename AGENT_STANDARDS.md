@@ -245,6 +245,27 @@ register("review", get_sector_performance)   # review 专属（expose=True，前
 
 **跨 category 注册要点**：同一工具可注册到多个 category（如 `tavily_finance_search` 同时属于 `"search"` 和 `"review"`），`register()` 自动去重。复盘 agent 通过 `get_tools("review")` 一次性获取全部 5 个工具，无需手动 import + 拼接。
 
+### 能力标签与按能力筛选（C11）
+
+工具注册时可声明受控能力标签（`quote` 取行情 / `news` 搜新闻 / `indicator` 算指标 /
+`relation` 查关系 / `fundamental` 查基本面 / `monitor` 查监控）：
+
+```python
+register("stock", get_quote, capabilities=["quote"])
+```
+
+worker 同时声明 category 与所需能力，`get_tools` 取交集：
+
+```python
+TOOL_CAPABILITIES = ("quote", "fundamental", "news")
+tools = get_tools("stock", capabilities=TOOL_CAPABILITIES)
+```
+
+- `capabilities` 默认空 → 旧调用零破坏；显式传空序列 → 返回空列表（fail-closed）。
+- 能力是**候选池维度**，category 仍是分组/权限边界，二者职责分离（权限硬门禁留到阶段 3）。
+- 每个 worker 的新旧工具集严格相等由 `tests/unit/test_worker_tool_capabilities.py` 守护；
+  改标签或新增工具后若某 worker 集合变化，该测试会失败。
+
 `api/routes.py` 的 `list_skills` 不再手动维护 `all_tools`，直接调用 `get_exposed_skills()`。
 
 ### 绑定到 Agent

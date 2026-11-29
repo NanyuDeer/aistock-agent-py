@@ -179,10 +179,10 @@ def _format_news_list(data: dict[str, object]) -> str:
 # ── 自注册到 Tool Registry ──────────────────────────────────────────
 from aistock_agent.tools.registry import register  # noqa: E402
 
-register("morning", get_cls_news)
-register("stock", search_cls_news)
+register("morning", get_cls_news, capabilities=["news"])
+register("stock", search_cls_news, capabilities=["news"])
 register("event", search_cls_news)
-register("event", get_news_fulltext)
+register("event", get_news_fulltext, capabilities=["news"])
 register("alert", search_cls_news)
 register("alert_news", search_cls_news)
 # advisor agent 复用

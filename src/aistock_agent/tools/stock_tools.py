@@ -87,9 +87,9 @@ def _format_forecast(data: dict[str, object]) -> str:
 # ── 自注册到 Tool Registry ──────────────────────────────────────────
 from aistock_agent.tools.registry import register  # noqa: E402
 
-register("stock", get_quote)
-register("stock", get_capital_flow)
-register("stock", get_profit_forecast)
+register("stock", get_quote, capabilities=["quote"])
+register("stock", get_capital_flow, capabilities=["quote"])
+register("stock", get_profit_forecast, capabilities=["fundamental"])
 # get_quote 也被 event agent 使用
 register("event", get_quote)
 # get_capital_flow 也被 sector agent 使用

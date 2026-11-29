@@ -1,4 +1,4 @@
-"""Alert Agent — 异动提醒多维分析
+"""Alert Agent — 异动提醒多维分析 · 层2编排
 
 架构（Phase 6 重构，2026-07-10）：
   - 3 个子 Agent 并行执行（资讯情报 / 盘口风控 / 图谱发散）
@@ -46,6 +46,12 @@ from aistock_agent.utils.date import shanghai_today
 from aistock_agent.utils.message import extract_final_ai_response
 
 logger = structlog.get_logger()
+
+# C11 阶段 2：三个子 Agent 按各自职责声明能力，与对应 category 取交集。
+# 资讯情报只搜新闻；盘口风控只用行情；图谱发散只查关系，互不越界。
+NEWS_TOOL_CAPABILITIES: tuple[str, ...] = ("news",)
+RISK_TOOL_CAPABILITIES: tuple[str, ...] = ("quote",)
+GRAPH_TOOL_CAPABILITIES: tuple[str, ...] = ("relation",)
 
 # cycle 参数值 → 中文标签映射
 _CYCLE_MAP: dict[str, str] = {
@@ -353,18 +359,18 @@ async def stream(state: dict[str, object]) -> AsyncGenerator[dict[str, object], 
         pending.extend(phase1_bg)
         work1 = asyncio.gather(
             _run_sub_agent(
-                name="资讯情报", prompt_template=NEWS_INTEL_PROMPT, tools=get_tools("alert_news"),
+                name="资讯情报", prompt_template=NEWS_INTEL_PROMPT, tools=get_tools("alert_news", capabilities=NEWS_TOOL_CAPABILITIES),
                 model_type="quick", symbol=symbol, cycle_label=cycle_label,
                 user_instruction=f"查询 {symbol} 的最新资讯，找出异动原因",
             ),
             _run_sub_agent(
-                name="盘口风控", prompt_template=RISK_DIAG_PROMPT, tools=get_tools("alert_risk"),
+                name="盘口风控", prompt_template=RISK_DIAG_PROMPT, tools=get_tools("alert_risk", capabilities=RISK_TOOL_CAPABILITIES),
                 model_type="deep", symbol=symbol, cycle_label=cycle_label,
                 user_instruction=f"分析 {symbol} 的盘口结构和资金面，判断真实意图",
             ),
             _run_sub_agent(
                 name="图谱发散", prompt_template=GRAPH_DIVERGE_PROMPT,
-                tools=get_tools("alert_graph"),
+                tools=get_tools("alert_graph", capabilities=GRAPH_TOOL_CAPABILITIES),
                 model_type="quick", symbol=symbol, cycle_label=cycle_label,
                 user_instruction=f"以 {symbol} 为中心，用知识图谱寻找产业链补涨标的",
             ),
@@ -486,19 +492,19 @@ async def run(state: AgentState) -> dict[str, object]:
     try:
         results = await asyncio.gather(
             _run_sub_agent(
-                name="资讯情报", prompt_template=NEWS_INTEL_PROMPT, tools=get_tools("alert_news"),
+                name="资讯情报", prompt_template=NEWS_INTEL_PROMPT, tools=get_tools("alert_news", capabilities=NEWS_TOOL_CAPABILITIES),
                 model_type="quick", symbol=str(symbol), cycle_label=cycle_label,
                 user_instruction=f"查询 {symbol} 的最新资讯，找出异动原因",
             ),
             _run_sub_agent(
-                name="盘口风控", prompt_template=RISK_DIAG_PROMPT, tools=get_tools("alert_risk"),
+                name="盘口风控", prompt_template=RISK_DIAG_PROMPT, tools=get_tools("alert_risk", capabilities=RISK_TOOL_CAPABILITIES),
                 model_type="deep", symbol=str(symbol), cycle_label=cycle_label,
                 user_instruction=f"分析 {symbol} 的盘口结构和资金面，判断真实意图",
             ),
             _run_sub_agent(
                 name="图谱发散",
                 prompt_template=GRAPH_DIVERGE_PROMPT,
-                tools=get_tools("alert_graph"),
+                tools=get_tools("alert_graph", capabilities=GRAPH_TOOL_CAPABILITIES),
                 model_type="quick", symbol=str(symbol), cycle_label=cycle_label,
                 user_instruction=f"以 {symbol} 为中心，用知识图谱寻找产业链补涨标的",
             ),

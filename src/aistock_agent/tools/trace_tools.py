@@ -129,4 +129,9 @@ async def read_historical_market_traces(window: int | None = None) -> str:
 from aistock_agent.tools.registry import register  # noqa: E402
 
 # 预见 agent 工具组（advisor）；内部工具不暴露给前端 /skills
-register("advisor", read_historical_market_traces, expose=False)
+register(
+    "advisor",
+    read_historical_market_traces,
+    capabilities=["indicator"],
+    expose=False,
+)

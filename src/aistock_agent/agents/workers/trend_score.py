@@ -1,4 +1,4 @@
-"""趋势股评分 Agent — K线趋势分析 + 4维度评分解读
+"""趋势股评分 Agent — K线趋势分析 + 4维度评分解读 · 层2编排
 
 工具集：get_trend_score, get_trend_score_detail, get_trend_top_stocks
 模型：deep_think（多维度趋势研判）
@@ -31,6 +31,9 @@ logger = get_logger(__name__)
 TREND_SCORE_OUTPUT_DIR = Path("docs/agent-outputs/trend_score")
 PERSISTED_TRIGGER_SOURCES = frozenset({"manual", "scheduler"})
 
+# C11 阶段 2：趋势评分只依赖衍生指标类工具
+TOOL_CAPABILITIES: tuple[str, ...] = ("indicator",)
+
 
 async def run(state: AgentState) -> dict[str, object]:
     """趋势股评分分析：4维度评分 + K线趋势解读"""
@@ -46,7 +49,7 @@ async def run(state: AgentState) -> dict[str, object]:
                 return {"final_response": "趋势股评分分析暂时不可用：评分数据尚未生成，请稍后重试"}
 
         llm = get_deep_think()
-        tools = get_tools("trend_score")
+        tools = get_tools("trend_score", capabilities=TOOL_CAPABILITIES)
         agent = create_react_agent(llm, tools)
 
         result = await agent.ainvoke(

@@ -1,5 +1,29 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [refactor/six-layer-migration] 2026-11-29 — C11 工具能力标签 + 按能力筛选（阶段 1+2）
+
+**开发者**: Aria
+
+### 新增
+
+- `src/aistock_agent/tools/registry.py`：受控能力词表 `CAPABILITIES`（quote 取行情 / news 搜新闻 / indicator 算指标 / relation 查关系 / fundamental 查基本面 / monitor 查监控）、`_TOOL_CAPABILITIES`、`get_tool_capabilities()`；`register(..., capabilities=...)` 校验非法标签与同一工具标签漂移（均抛 `ValueError`），默认空保持旧调用零破坏。
+- `get_tools(category=None, capabilities=None)`：新增按能力筛选——None 走旧路径；非 None 校验后按「工具标签 ∩ 声明能力非空」筛选；显式空序列 fail-closed 返回 `[]`。
+- 8 个 worker 静态声明 `TOOL_CAPABILITIES` 并切换：morning/midday（news+quote）、stock（quote+fundamental+news）、event（quote+news+relation）、sector（quote+indicator）、alert 三个子 agent（news / quote / relation）、wind_leader（quote）、trend_score（indicator）。
+- 测试：新增 `tests/unit/test_worker_tool_capabilities.py`（12 组「旧 category 全集 vs 新筛选结果」严格相等对照，含 general/advisor 覆盖校验）；`test_registry.py` 补能力元数据、筛选、非法标签、标签漂移用例。
+
+### 改进
+
+- 25 个工具全部补能力标签（11 个 tool 模块的首次 `register` 调用）。
+- `tests/unit/test_trend_score_persistence.py`：`get_tools` 打桩改为兼容 `capabilities` 关键字。
+- `AGENT_STANDARDS.md`：补「能力标签与按能力筛选」小节，说明 `category ∩ capabilities` 口径与阶段 3 边界。
+
+### 测试
+
+- 目标+邻近 9 个测试文件 93 passed；ruff、mypy 通过。
+- 全量 `pytest -q` = 5657 passed / 5 skipped / 2 failed；两个失败均为工作区并发改动（`memory/state/schema.py` 的 C13 分层违规、`test_method_learning.py` 的 D14 confidence 轴），与 C11 无关。
+
+---
+
 ## [refactor/six-layer-migration] 2026-11-29 — C7+C9 长期事实账本 + 证据 provenance quality
 
 **开发者**: Aria

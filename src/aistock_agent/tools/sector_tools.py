@@ -163,9 +163,9 @@ def _format_wind_leaders(data: dict[str, object]) -> str:
 # ── 自注册到 Tool Registry ──────────────────────────────────────────
 from aistock_agent.tools.registry import register  # noqa: E402
 
-register("sector", get_leader_stocks)
-register("sector", get_wind_leaders)
-register("sector", predict_sector_trend)
+register("sector", get_leader_stocks, capabilities=["quote"])
+register("sector", get_wind_leaders, capabilities=["quote"])
+register("sector", predict_sector_trend, capabilities=["indicator"])
 register("wind_leader", get_wind_leaders)
 # advisor agent 复用
 register("advisor", get_leader_stocks)
