@@ -1,5 +1,27 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [refactor/six-layer-migration] 2026-11-29 — C8 状态层单写规则（judgment_layer 单写 reducer + 受控解锁）
+
+**开发者**: Aria
+
+### 新增
+
+- `src/aistock_agent/memory/state/schema.py`：新增 `judgment_single_writer` reducer 并挂到 `judgment_layer`（`NotRequired[Annotated[...]]`）。首写/空写允许；已存在时无凭证覆盖抛 `ValueError`；回改携带 `_revision_event` 时解锁，`data` 按 new 覆盖（缺省保留旧值），revision 累积进 `_revision_events`（旧在前、新在后）。
+- 凭证复用 A1 `RevisionEvent`：六层守卫规定 L4 memory 不得依赖 L2 research（BASELINE 为空），状态层按契约必填/允许字段做结构校验；测试用真实 `RevisionEvent.model_fields` 锁死字段集合，防契约漂移。
+- 测试：新增 `tests/unit/test_state_judgment_single_writer.py` 16 例（首写/空写/重复写冲突/合法凭证解锁/未知字段/缺字段/三次累积/仅凭证保留旧 data/真实 AgentState 图接线/build_graph 不破坏/契约字段镜像）。
+
+### 改进
+
+- 探查坐实：全仓 `judgment_layer` 无任何生产写入点（只在 schema 声明）；LangGraph 探针实测首写不经过 reducer、第二次写入才调用，故运行时惰性，flag/调用关闭零回归。
+
+### 测试
+
+- C8 定向 16 passed；状态/图/A1 回归 56 passed；架构分层守卫 4 passed；ruff、mypy 通过。
+- 全量 5670 passed / 1 failed / 5 skipped；唯一失败为并发 D14 的 `test_method_learning.py::test_score_detail_carries_error_axes`（`evaluator.py` 处于未提交修改中，单跑必现），与本任务两文件无交集。
+- 阶段 3（fact/hypothesis 写权限约束 + 公共/私有分离）按 C8 spec §7 留后，已在 gap-inventory 记录需另开 spec。
+
+---
+
 ## [refactor/six-layer-migration] 2026-11-29 — C11 工具能力标签 + 按能力筛选（阶段 1+2）
 
 **开发者**: Aria
