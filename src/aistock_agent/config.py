@@ -514,6 +514,9 @@ class Settings(BaseSettings):
     # + 账本产出完整 MarketTraceResult（schema 不变，复用同一套确定性校验）。
     # 北极星 §1.1/§3.1：分析过程中发现缺口 → 搜索 → 继续分析或矫正思路。
     review_on_demand_search: bool = False
+    # 研究影子模式（P0-RK-06）：只跑研究循环 + 落账本/日志，输出仍走基础单次链。
+    # 用于生产观察检索质量与 token，不改变用户可见结论。A2 完整开关优先于本开关。
+    review_research_shadow: bool = False
     # 充分性门 + 定向补证（P0-RK-04）：默认 False，A2 先影子/灰度观察后再开。
     review_sufficiency_gate_enabled: bool = False
 
