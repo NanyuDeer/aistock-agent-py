@@ -50,6 +50,7 @@ from aistock_agent.research.collaboration.router import (
 )
 from aistock_agent.research.debate_gate import debate_gate
 from aistock_agent.research.judgment_writer import judgment_writer
+from aistock_agent.research.kernel import Stage, StageContext, run_profile
 from aistock_agent.research.local_revision import apply_local_revision
 from aistock_agent.research.methods.card_interpreter import (
     failed_declarations,
@@ -849,6 +850,226 @@ def _enhancement_plan() -> _EnhancementPlan | None:
     )
 
 
+# ============================================================================
+# 增强链 Stage（P1-1b）：把原 _enhance_trace_v4_inner 的巨型函数拆成可编排阶段
+# ============================================================================
+
+# StageContext.metadata 是 ``dict[str, object]``（内核骨架刻意不依赖业务类型），
+# 这里集中做一次收窄，避免每个 Stage 重复手写 cast。
+
+
+def _stage_trace(context: StageContext) -> MarketTraceResult:
+    return cast(MarketTraceResult, context.metadata["trace"])
+
+
+def _stage_snapshot(context: StageContext) -> MarketTraceSnapshot:
+    return cast(MarketTraceSnapshot, context.metadata["snapshot"])
+
+
+def _stage_extra_sources(context: StageContext) -> Mapping[str, SourceRecord] | None:
+    return cast(Mapping[str, SourceRecord] | None, context.metadata["extra_sources"])
+
+
+def _stage_card(context: StageContext) -> dict[str, object] | None:
+    return cast(dict[str, object] | None, context.metadata["card"])
+
+
+def _stage_revision_sink(context: StageContext) -> list[dict[str, object]] | None:
+    return cast(list[dict[str, object]] | None, context.metadata["revision_sink"])
+
+
+class _ReviewDebateStage:
+    """反证门：按方法卡/检索登记表的有无选择调用形态（与拆分前完全一致）。"""
+
+    name = "debate"
+
+    def __init__(self, plan: _EnhancementPlan) -> None:
+        self._plan = plan
+
+    def enabled(self, context: StageContext) -> bool:
+        return self._plan.debate
+
+    async def run(self, context: StageContext) -> StageContext:
+        trace = _stage_trace(context)
+        snapshot = _stage_snapshot(context)
+        llm = context.metadata["llm"]
+        extra_sources = _stage_extra_sources(context)
+        card = _stage_card(context)
+        # 没有检索登记表时保持旧调用形态（既有 monkeypatch/替身零改动）
+        if card is not None:
+            trace = await debate_gate(trace, snapshot, llm, extra_sources=extra_sources, card=card)
+        elif extra_sources:
+            trace = await debate_gate(trace, snapshot, llm, extra_sources=extra_sources)
+        else:
+            trace = await debate_gate(trace, snapshot, llm)
+        context.metadata["trace"] = trace
+        return context
+
+
+class _ReviewRevisionStage:
+    """A1 局部回改：反证发现矛盾 → 只改受影响候选 → 重跑校验。
+
+    回改是加分项，自身异常不阻断裁决（否则整份增强会因一次改口失败而丢失）。
+    """
+
+    name = "revision"
+
+    def __init__(self, plan: _EnhancementPlan) -> None:
+        self._plan = plan
+
+    def enabled(self, context: StageContext) -> bool:
+        return self._plan.revision
+
+    async def run(self, context: StageContext) -> StageContext:
+        trace = _stage_trace(context)
+        snapshot = _stage_snapshot(context)
+        llm = context.metadata["llm"]
+        extra_sources = _stage_extra_sources(context)
+        card = _stage_card(context)
+        revision_sink = _stage_revision_sink(context)
+        try:
+            outcome = await apply_local_revision(
+                trace,
+                snapshot,
+                run_id=snapshot.snapshot_id,
+                extra_sources=extra_sources,
+                max_run_revisions=settings.review_local_revision_max_per_run,
+                # 回改后的校验同样按方法卡声明执行（回改不能绕过硬约束）
+                validate=(
+                    partial(validate_trace_against_snapshot, card=card)
+                    if card is not None
+                    else validate_trace_against_snapshot
+                ),
+                llm=llm,  # 下游 claim 定点重写
+            )
+            trace = outcome.trace
+            if revision_sink is not None:
+                revision_sink.extend(outcome.state)
+            logger.info(
+                "review_local_revision_done",
+                applied=len(outcome.events),
+                rolled_back=outcome.rollback_count,
+                skipped=outcome.skipped_by_budget,
+            )
+        except Exception as e:  # noqa: BLE001
+            logger.warning("review_local_revision_failed", error=str(e), exc_info=True)
+        context.metadata["trace"] = trace
+        return context
+
+
+class _ReviewCollaborationStage:
+    """P3 分档位协作：debate_gate 之后按「冲突 + 影响度」确定性升档。"""
+
+    name = "collaboration"
+
+    def __init__(self, plan: _EnhancementPlan) -> None:
+        self._plan = plan
+
+    def enabled(self, context: StageContext) -> bool:
+        return self._plan.collaboration
+
+    async def run(self, context: StageContext) -> StageContext:
+        trace = _stage_trace(context)
+        snapshot = _stage_snapshot(context)
+        llm = context.metadata["llm"]
+        context.metadata["trace"] = await _maybe_collaborate(trace, snapshot, llm)
+        return context
+
+
+class _ReviewWriterStage:
+    """单写者裁决：投影层（master 裁决）或 judgment_writer，二选一。"""
+
+    name = "writer"
+
+    def __init__(self, plan: _EnhancementPlan) -> None:
+        self._plan = plan
+
+    def enabled(self, context: StageContext) -> bool:
+        return self._plan.judgment
+
+    async def run(self, context: StageContext) -> StageContext:
+        trace = _stage_trace(context)
+        snapshot = _stage_snapshot(context)
+        llm = context.metadata["llm"]
+        if self._plan.projection:
+            # 只有 master（plan.debate）才允许投影层裁决；projection-only
+            # 必须保持叙事模式，否则关闭 enhancement 时投影层会改写判断。
+            projector = cast(
+                TraceProjector,
+                get_projector("long_form", llm=llm, adjudicate=self._plan.debate),
+            )
+            trace = await projector.apply(build_projection_source(trace, snapshot))
+        else:
+            trace = await judgment_writer(trace, snapshot, llm)
+        context.metadata["trace"] = trace
+        return context
+
+
+class _ReviewStopCheckStage:
+    """B6 stop_conditions 确定性检查（禁 LLM）：只产报告/告警，不改写 trace。
+
+    裁决只由单写者 judgment_writer 写，故本阶段不替换 trace。
+    """
+
+    name = "stop_check"
+
+    def __init__(self, plan: _EnhancementPlan) -> None:
+        self._plan = plan
+
+    def enabled(self, context: StageContext) -> bool:
+        return self._plan.stop_check and _stage_card(context) is not None
+
+    async def run(self, context: StageContext) -> StageContext:
+        trace = _stage_trace(context)
+        snapshot = _stage_snapshot(context)
+        stop_check(
+            trace,
+            snapshot,
+            card=_stage_card(context),
+            extra_sources=_stage_extra_sources(context),
+        )
+        return context
+
+
+class _ReviewRiskStage:
+    """裁决后保守风险覆盖（只降置信，不抬高）。"""
+
+    name = "risk"
+
+    def __init__(self, plan: _EnhancementPlan) -> None:
+        self._plan = plan
+
+    def enabled(self, context: StageContext) -> bool:
+        return self._plan.risk_override
+
+    async def run(self, context: StageContext) -> StageContext:
+        context.metadata["trace"] = risk_override(_stage_trace(context))
+        return context
+
+
+class _ReviewValidateStage:
+    """尾部确定性校验：增强链路任何环节产出语义非法的 trace 都不能逃出去。"""
+
+    name = "validate"
+
+    def __init__(self, plan: _EnhancementPlan) -> None:
+        self._plan = plan
+
+    def enabled(self, context: StageContext) -> bool:
+        return True
+
+    async def run(self, context: StageContext) -> StageContext:
+        trace = _stage_trace(context)
+        snapshot = _stage_snapshot(context)
+        validate_trace_against_snapshot(
+            trace,
+            snapshot,
+            extra_sources=_stage_extra_sources(context),
+            card=_stage_card(context),
+        )
+        return context
+
+
 async def _enhance_trace_v4(
     trace: MarketTraceResult,
     snapshot: MarketTraceSnapshot,
@@ -921,69 +1142,36 @@ async def _enhance_trace_v4_inner(
     # 安全网：增强链路任何环节产出语义非法的 trace，都不能让它逃出本函数。
     # 校验失败时回滚到进入增强前的深拷贝；非校验异常保留旧的「返回当前 trace」语义。
     original_trace = trace.model_copy(deep=True)
+    # card 加载与上下文构建都在 try 内：拆分前 _drive_method_card() 就在 try 里，
+    # 它若抛错必须走同一套 ValueError/Exception 兜底，而不是逃出本函数。
+    context: StageContext | None = None
     try:
         card = _drive_method_card()
-        # 没有检索登记表时保持旧调用形态（既有 monkeypatch/替身零改动）
-        if plan.debate:
-            if card is not None:
-                trace = await debate_gate(
-                    trace, snapshot, llm, extra_sources=extra_sources, card=card
-                )
-            elif extra_sources:
-                trace = await debate_gate(trace, snapshot, llm, extra_sources=extra_sources)
-            else:
-                trace = await debate_gate(trace, snapshot, llm)
-        if plan.revision:
-            try:
-                outcome = await apply_local_revision(
-                    trace,
-                    snapshot,
-                    run_id=snapshot.snapshot_id,
-                    extra_sources=extra_sources,
-                    max_run_revisions=settings.review_local_revision_max_per_run,
-                    # 回改后的校验同样按方法卡声明执行（回改不能绕过硬约束）
-                    validate=(
-                        partial(validate_trace_against_snapshot, card=card)
-                        if card is not None
-                        else validate_trace_against_snapshot
-                    ),
-                    llm=llm,  # 下游 claim 定点重写
-                )
-                trace = outcome.trace
-                if revision_sink is not None:
-                    revision_sink.extend(outcome.state)
-                logger.info(
-                    "review_local_revision_done",
-                    applied=len(outcome.events),
-                    rolled_back=outcome.rollback_count,
-                    skipped=outcome.skipped_by_budget,
-                )
-            except Exception as e:  # noqa: BLE001
-                logger.warning("review_local_revision_failed", error=str(e), exc_info=True)
-        if plan.collaboration:
-            trace = await _maybe_collaborate(trace, snapshot, llm)
-        if plan.judgment:
-            if plan.projection:
-                # 只有 master（plan.debate）才允许投影层裁决；projection-only
-                # 必须保持叙事模式，否则关闭 enhancement 时投影层会改写判断。
-                projector = cast(
-                    TraceProjector,
-                    get_projector(
-                        "long_form", llm=llm, adjudicate=plan.debate
-                    ),
-                )
-                trace = await projector.apply(build_projection_source(trace, snapshot))
-            else:
-                trace = await judgment_writer(trace, snapshot, llm)
-        # B6 阶段 2：stop_conditions 确定性检查（禁 LLM）——只产出报告/告警，
-        # 不改写 trace（裁决只由单写者 judgment_writer 写）。
-        if plan.stop_check and card is not None:
-            stop_check(trace, snapshot, card=card, extra_sources=extra_sources)
-        if plan.risk_override:
-            trace = risk_override(trace)
-        validate_trace_against_snapshot(
-            trace, snapshot, extra_sources=extra_sources, card=card
+        context = StageContext(
+            run_id=snapshot.snapshot_id,
+            profile="review",
+            as_of=snapshot.captured_at,
+            data_cutoff=snapshot.captured_at,
+            snapshot_id=snapshot.snapshot_id,
+            metadata={
+                "trace": trace,
+                "snapshot": snapshot,
+                "llm": llm,
+                "card": card,
+                "extra_sources": extra_sources,
+                "revision_sink": revision_sink,
+            },
         )
+        stages: list[Stage] = [
+            _ReviewDebateStage(plan),
+            _ReviewRevisionStage(plan),
+            _ReviewCollaborationStage(plan),
+            _ReviewWriterStage(plan),
+            _ReviewStopCheckStage(plan),
+            _ReviewRiskStage(plan),
+            _ReviewValidateStage(plan),
+        ]
+        context = await run_profile(stages, context)
     except ValueError as e:
         logger.warning("review_v4_enhancement_validation_failed", error=str(e))
         # 回滚后原 trace 是唯一可信状态：回滚前追加的反证/回改留痕不能再对外
@@ -993,7 +1181,10 @@ async def _enhance_trace_v4_inner(
         return original_trace
     except Exception as e:  # noqa: BLE001
         logger.warning("review_v4_enhancement_failed", error=str(e))
-    return trace
+    if context is None:
+        # card 加载失败：上下文尚未建立，当前 trace 仍是输入 trace。
+        return trace
+    return _stage_trace(context)
 
 
 # ============================================================================
