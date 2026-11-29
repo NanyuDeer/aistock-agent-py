@@ -19,7 +19,7 @@ from functools import partial
 from typing import Literal, cast
 
 import structlog
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
 from aistock_agent.common.archiver import (
     archive_fact_entries,
@@ -56,7 +56,11 @@ from aistock_agent.research.methods.card_interpreter import (
     interpret_declarations,
     summarize_failures,
 )
-from aistock_agent.research.on_demand_search import EvidenceLedger, run_research_loop
+from aistock_agent.research.on_demand_search import (
+    EvidenceLedger,
+    SearchBudget,
+    run_research_loop,
+)
 from aistock_agent.research.risk_override import risk_override
 from aistock_agent.research.stop_check import stop_check
 from aistock_agent.research.token_meter import (
@@ -364,9 +368,47 @@ def _drive_method_card() -> dict[str, object] | None:
     return load_method_card(select_method("review")) or None
 
 
+def _sufficiency_gate_enabled() -> bool:
+    """P0-RK-04：充分性门总开关 = A2 按需搜索 AND 门控 flag（默认关）。
+
+    两个 flag 缺一不可：门控依赖 A2 产出的账本与研究小结；A2 先灰度，门控再
+    影子/灰度观察后开启，避免默认部署改变主链路（零回归）。
+    """
+    return settings.review_on_demand_search and settings.review_sufficiency_gate_enabled
+
+
+def _build_synthesis_messages(
+    base_messages: Sequence[BaseMessage],
+    memo: str,
+    ledger: EvidenceLedger,
+    *,
+    fallback_memo: str,
+) -> list[BaseMessage]:
+    """构造「研究小结 + 账本」汇总裁决消息（A2 首裁与定向补证重裁共用）。
+
+    抽成单一实现：两处若各写一份，任何模板字段调整都会悄悄分叉（一处改了、
+    另一处忘改），且重复代码本身会掩盖「两处输入不一致」这类真问题。
+    """
+    return [
+        *base_messages,
+        HumanMessage(
+            content=REVIEW_SYNTHESIS_MEMO_TEMPLATE.format(
+                search_count=len(ledger.entries),
+                memo=memo or fallback_memo,
+                ledger=ledger.to_prompt_text(),
+                search_sources=ledger.to_prompt_registry(),
+            )
+        ),
+    ]
+
+
 async def _run_review_research(
     llm: object,
     snapshot: MarketTraceSnapshot,
+    *,
+    human_content: str | None = None,
+    ledger: EvidenceLedger | None = None,
+    budget: SearchBudget | None = None,
 ) -> tuple[str, EvidenceLedger]:
     """研究阶段：多轮 ReAct + 按需搜索，产出「研究小结 + 证据账本」。
 
@@ -376,6 +418,12 @@ async def _run_review_research(
     时间边界（A2 限制 1 修复）：Tavily 通道把 ``end_date=as_of`` +
     ``filter_by_published_date`` 下推到请求层（服务端按发布时间截断，连无发布时间的
     也丢），再按 ``published_at`` 精确到时刻复核——不再靠猜正文日期。
+
+    Args:
+        human_content: 研究提示（默认：冻结快照的 research_view）；定向补证轮传
+            缺口提示块（P0-RK-04）。
+        ledger: 已有账本（定向补证轮复用本 run 账本，append-only）；默认新建。
+        budget: 本轮检索预算；默认 ``SearchBudget()``。
     """
     # 函数内 import：避免 review（agents 层）与 tools 注册表在模块加载期互相牵制
     from aistock_agent.research.on_demand_search import as_of_date, build_read_source_tool
@@ -388,6 +436,11 @@ async def _run_review_research(
     # 一次调用可取回（不占检索预算，也不进账本——它读的是冻结快照）
     read_source = build_read_source_tool(snapshot)
     window_end = as_of_date(snapshot.captured_at).isoformat()
+    content = (
+        human_content
+        if human_content is not None
+        else json.dumps(snapshot.research_view(), ensure_ascii=False, indent=2)
+    )
 
     async def _tavily_pit(**kwargs: object) -> dict[str, object]:
         """Tavily 通道：as-of 上界下推到 provider（严格 PIT）。"""
@@ -413,7 +466,7 @@ async def _run_review_research(
             llm,
             tools=tools,
             system_prompt=_with_method_section(REVIEW_RESEARCH_PROMPT),
-            human_content=json.dumps(snapshot.research_view(), ensure_ascii=False, indent=2),
+            human_content=content,
             side_tools=[read_source],
             as_of=snapshot.captured_at,
             structured_searches={
@@ -421,6 +474,8 @@ async def _run_review_research(
                 "search_cls_news": _cls_stock_news,
                 "get_cls_news": _cls_latest,
             },
+            ledger=ledger,
+            budget=budget,
         )
 
 
@@ -453,7 +508,9 @@ async def _generate_trace_entry_inner(
     单次链路（搜索是加分项，不是产出前提）。
 
     Returns:
-        ``(trace, ledger)``；未发生检索时 ledger 为 None（旧链路语义：无检索即无账本）。
+        ``(trace, ledger)``。``review_on_demand_search`` 关闭时 ledger 为 None（旧链路
+        语义：无检索即无账本）；开启但 A2 本轮零检索时返回**空 EvidenceLedger**——
+        门控仍需用它评估快照证据（不是 None）。
         返回账本对象而非序列化结果，是因为上层既要写 ``AgentState.evidence_ledger``，
         又要用它构造**证据登记表**（``to_source_records``）落进 artifact。
     """
@@ -498,31 +555,106 @@ async def _generate_trace_entry_inner(
 
     if not ledger.entries:
         logger.info("review_on_demand_search_no_search")
+        if not _sufficiency_gate_enabled():
+            with phase_scope("synthesis"):
+                return await _generate(messages), None
+        # 门控开启：即使本轮没发生检索，也要用快照证据评估充分性（可能触发定向
+        # 补证）。先产出基础裁决作为门禁输入，再落到下面统一的 gate 块。
         with phase_scope("synthesis"):
-            return await _generate(messages), None
+            trace = await _generate(messages)
+    else:
+        # 证据登记表：检索证据拿到稳定 ID（SEARCH_xx_yy），汇总裁决可**引用**它们，
+        # 校验按登记表核对（模型只能选，不能造）；快照本身不被改写。
+        search_sources = ledger.to_source_records()
+        synthesis_messages = _build_synthesis_messages(
+            messages, memo, ledger, fallback_memo="（研究阶段未产出小结）"
+        )
+        with phase_scope("synthesis"):
+            trace = await _generate(synthesis_messages, extra_sources=search_sources)
+        logger.info(
+            "review_on_demand_search_applied",
+            searches=len(ledger.entries),
+            citable_sources=len(search_sources),
+            attribution_status=trace.attribution_status,
+        )
 
-    # 证据登记表：检索证据拿到稳定 ID（SEARCH_xx_yy），汇总裁决可**引用**它们，
-    # 校验按登记表核对（模型只能选，不能造）；快照本身不被改写。
-    search_sources = cast(dict[str, SourceRecord], ledger.to_source_records())
-    synthesis_messages = [
-        *messages,
-        HumanMessage(
-            content=REVIEW_SYNTHESIS_MEMO_TEMPLATE.format(
-                search_count=len(ledger.entries),
-                memo=memo or "（研究阶段未产出小结）",
-                ledger=ledger.to_prompt_text(),
-                search_sources=ledger.to_prompt_registry(),
+    if _sufficiency_gate_enabled():
+        # P0-RK-04：首次汇总裁决后跑充分性门；有高重要性缺口且预算未尽时，
+        # 定向补证最多 MAX_GAP_ROUNDS 轮再重裁决。异常时保留**补证前的 trace**；
+        # ledger 仅保证 append-only（补证可能已追加、是最终 trace 的超集），
+        # 不阻断主链路（搜索是加分项，不是产出前提）。
+        assert ledger is not None
+        from aistock_agent.research.controller.sufficiency import SufficiencyReport
+        from aistock_agent.research.gap_loop import MAX_GAP_ROUNDS, run_gap_search_loop
+        from aistock_agent.research.review_sufficiency import evaluate_review_sufficiency
+
+        # 补证轮不能只给缺口块：模型仍需冻结快照的事实上下文才能判断新证据是否
+        # 真的补上缺口（只给缺口 = 让它在真空里搜）。
+        snapshot_view = json.dumps(
+            snapshot.research_view(), ensure_ascii=False, indent=2
+        )
+
+        def _evaluate(
+            candidate: MarketTraceResult, current_ledger: EvidenceLedger
+        ) -> SufficiencyReport:
+            """确定性门禁：以快照来源 ∪ 已登记检索来源为证据集合（不新增事实源）。"""
+            return evaluate_review_sufficiency(
+                candidate,
+                snapshot,
+                extra_sources=current_ledger.to_source_records(),
             )
-        ),
-    ]
-    with phase_scope("synthesis"):
-        trace = await _generate(synthesis_messages, extra_sources=search_sources)
-    logger.info(
-        "review_on_demand_search_applied",
-        searches=len(ledger.entries),
-        citable_sources=len(search_sources),
-        attribution_status=trace.attribution_status,
-    )
+
+        async def _research_round(
+            block: str, current_ledger: EvidenceLedger
+        ) -> tuple[str, EvidenceLedger]:
+            """一轮定向补证：缺口 + 冻结快照事实，复用本 run 账本，小预算硬约束。"""
+            human = (
+                "【本轮预算】最多 2 次检索，超出会被硬终止。\n\n"
+                f"{block}\n\n【冻结快照事实（只读）】\n{snapshot_view}"
+            )
+            # 补证消耗的 token 记到 research 阶段（与首次研究同口径）。
+            with phase_scope("research"):
+                return await _run_review_research(
+                    llm,
+                    snapshot,
+                    human_content=human,
+                    ledger=current_ledger,
+                    budget=SearchBudget(max_searches=2, max_rounds=3),
+                )
+
+        async def _synthesize(
+            gap_memo: str, current_ledger: EvidenceLedger
+        ) -> MarketTraceResult:
+            """带补证小结与最新账本重新裁决（schema 不变，走同一套确定性校验）。"""
+            current_sources = current_ledger.to_source_records()
+            current_messages = _build_synthesis_messages(
+                messages,
+                gap_memo,
+                current_ledger,
+                fallback_memo="（定向补证未产出小结）",
+            )
+            with phase_scope("synthesis"):
+                return await _generate(current_messages, extra_sources=current_sources)
+
+        try:
+            outcome = await run_gap_search_loop(
+                trace,
+                ledger,
+                evaluate=_evaluate,
+                research_round=_research_round,
+                synthesize=_synthesize,
+                max_rounds=MAX_GAP_ROUNDS,
+            )
+        except Exception as e:  # noqa: BLE001
+            logger.warning("review_gap_search_failed", error=str(e), exc_info=True)
+        else:
+            trace, ledger = outcome.trace, outcome.ledger
+            logger.info(
+                "review_gap_search_done",
+                rounds=outcome.rounds,
+                passed=outcome.report.passed,
+            )
+
     return trace, ledger
 
 
@@ -1873,7 +2005,7 @@ async def run(state: AgentState) -> dict[str, object]:
             # 显式禁用 thinking + 加大 max_tokens，见 _build_trace_llm 注释）。
             llm = _build_trace_llm()
             trace, ledger = await _generate_trace_entry(llm, snapshot)
-            search_sources = cast(dict[str, SourceRecord], ledger.to_source_records()) if ledger is not None else None
+            search_sources = ledger.to_source_records() if ledger is not None else None
             if _enhancement_plan() is not None:
                 trace = await _enhance_with_context(
                     trace,
@@ -2116,7 +2248,7 @@ async def run_review(
             # max_tokens → 空输出 → EOF → 整份降级，run_review 曾遗漏此配置）。
             llm = _build_trace_llm()
             trace, ledger = await _generate_trace_entry(llm, snapshot)
-            search_sources = cast(dict[str, SourceRecord], ledger.to_source_records()) if ledger is not None else None
+            search_sources = ledger.to_source_records() if ledger is not None else None
             if _enhancement_plan() is not None:
                 trace = await _enhance_with_context(
                     trace,

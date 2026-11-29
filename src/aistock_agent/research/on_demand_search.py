@@ -178,21 +178,21 @@ def _items_from_text(raw_text: str) -> list[SearchItem]:
 
     时间来源按优先级：``[epoch]`` 时间戳 > 文本里的日期时间 > 纯日期。
     """
-    items: list[SearchItem] = []
+    blocks: list[str] = []
     current: list[str] = []
     for line in (raw_text or "").splitlines():
         stripped = line.strip()
         if stripped.startswith("- "):
             if current:
-                items.append("\n".join(current))
+                blocks.append("\n".join(current))
             current = [stripped[2:].strip()]
         elif current and stripped:
             current.append(stripped)
     if current:
-        items.append("\n".join(current))
+        blocks.append("\n".join(current))
 
     out: list[SearchItem] = []
-    for block in items:
+    for block in blocks:
         if not block.strip():
             continue
         first_line = block.splitlines()[0].strip()
@@ -458,7 +458,7 @@ class EvidenceLedger:
         """转成 AgentState.evidence_ledger（JSON 可序列化、顺序即 seq）。"""
         return [entry.to_dict() for entry in self._entries]
 
-    def to_source_records(self) -> dict[str, object]:
+    def to_source_records(self) -> dict[str, SourceRecord]:
         """把入账证据登记成可在 MarketTraceResult 里引用的 SourceRecord。
 
         Citation Attribution 模式（业界通用）：检索时给每条证据发**稳定 ID**，
@@ -472,7 +472,7 @@ class EvidenceLedger:
         """
         from aistock_agent.domain.event.event_origin import derive_event_origin
 
-        records: dict[str, object] = {}
+        records: dict[str, SourceRecord] = {}
         for entry in self._entries:
             for idx, item in enumerate(entry.booked_items, start=1):
                 source_id = f"SEARCH_{entry.seq:02d}_{idx:02d}"
@@ -509,12 +509,12 @@ class EvidenceLedger:
         lines: list[str] = []
         for source_id, record in records.items():
             stamp = (
-                record.occurred_at.astimezone(_SHANGHAI).strftime("%Y-%m-%d %H:%M")  # type: ignore[union-attr]
-                if record.occurred_at  # type: ignore[union-attr]
+                record.occurred_at.astimezone(_SHANGHAI).strftime("%Y-%m-%d %H:%M")
+                if record.occurred_at
                 else "unknown"
             )
             lines.append(
-                f"- {source_id}｜{record.title}｜{stamp}｜{record.url or '无 URL'}"  # type: ignore[union-attr]
+                f"- {source_id}｜{record.title}｜{stamp}｜{record.url or '无 URL'}"
             )
         return "\n".join(lines)
 
@@ -808,6 +808,7 @@ async def run_research_loop(
     structured_searches: dict[str, StructuredSearch] | None = None,
     side_tools: Sequence[BaseTool] | None = None,
     budget: SearchBudget | None = None,
+    ledger: EvidenceLedger | None = None,
 ) -> tuple[str, EvidenceLedger]:
     """跑一轮「发现缺口 → 搜索 → 继续分析」的研究循环，返回 (研究小结, 证据账本)。
 
@@ -827,13 +828,16 @@ async def run_research_loop(
         side_tools: 只读型辅助工具（如 ``read_source``）——**不参与**预算与账本包装：
             它们读的是冻结快照，不产生新证据，也不该消耗检索配额。
         budget: 预算（默认：搜索 ≤3 / 轮次 = 搜索+1）；注入点便于测试与灰度调参
+        ledger: 已有证据账本（P0-RK-04 定向补证复用本 run 的账本，append-only）；
+            默认新建一个（旧链路语义不变）
     """
     from langchain.agents import create_agent
     from langchain_core.messages import HumanMessage, SystemMessage
     from langgraph.errors import GraphRecursionError
 
     budget = budget or SearchBudget()
-    ledger = EvidenceLedger(as_of)
+    if ledger is None:
+        ledger = EvidenceLedger(as_of)
     overrides = structured_searches or {}
     wrapped = [
         wrap_evidence_tool(
@@ -842,7 +846,8 @@ async def run_research_loop(
         for tool in tools
     ]
     wrapped.extend(side_tools or [])
-    agent = create_agent(
+    # llm 在本层保持 object（调用方/测试替身形态不一），运行时是 BaseChatModel。
+    agent = create_agent(  # type: ignore[call-overload]
         model=llm,
         tools=wrapped,
         middleware=[
