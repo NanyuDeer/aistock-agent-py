@@ -17,6 +17,7 @@ from aistock_agent.observability.logging import get_logger
 from aistock_agent.prompts.workers.wind_leader import WIND_LEADER_ANALYST_PROMPT
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.tools.data_guard import DataCheck, ensure_data_available
+from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.tools.registry import get_tools
 from aistock_agent.utils.date import shanghai_today
 from aistock_agent.utils.message import extract_final_ai_response
@@ -65,14 +66,16 @@ async def run(state: AgentState) -> dict[str, object]:
         tools = get_tools("wind_leader", capabilities=TOOL_CAPABILITIES)
         agent = create_react_agent(llm, tools)
 
-        result = await agent.ainvoke(
-            {
-                "messages": [
-                    SystemMessage(content=WIND_LEADER_ANALYST_PROMPT),
-                    *state.get("messages", [])[-5:],
-                ]
-            }
-        )
+        # C11 阶段 3：声明当前 agent，供工具执行前做「agent × 工具」授权检查。
+        with tool_policy_scope("wind_leader_agent"):
+            result = await agent.ainvoke(
+                {
+                    "messages": [
+                        SystemMessage(content=WIND_LEADER_ANALYST_PROMPT),
+                        *state.get("messages", [])[-5:],
+                    ]
+                }
+            )
 
         final_response = extract_final_ai_response(result.get("messages", []))
 

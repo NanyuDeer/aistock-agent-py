@@ -1,5 +1,30 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [refactor/six-layer-migration] 2026-11-29 — C11 阶段3 工具权限硬门禁（policy gate）
+
+**开发者**: Aria
+
+### 新增
+
+- `src/aistock_agent/tools/policy.py`：`AGENT_TOOL_POLICY`（agent → 精确工具名白名单）、`tool_policy_scope(agent)`（ContextVar）、`enforce_tool_policy(func_name)`（flag 关恒放行；flag 开未声明 agent / 未列工具 / 无上下文 → 拒绝）、固定拒绝文本 `TOOL_POLICY_DENIED`、函数名→工具名别名（`get_hot_burst_report_history → get_hot_burst_history`）。
+- `src/aistock_agent/tools/base.py`：`safe_tool_call` 在原函数执行前查授权；拒绝直接返回文本，原工具绝不执行。
+- `src/aistock_agent/config.py`：`tool_policy_gate_enabled`（默认 False，env `TOOL_POLICY_GATE_ENABLED`）。
+- 14 处 agent 执行入口设置 scope（morning/midday/stock/event/sector/alert×3/wind_leader/trend_score/general×2/hot_burst/prediction/review/skill_executor）。
+- 动态工具补检查：`read_source`（review 动态工具）与 `wrap_evidence_tool`（structured_search 分支会绕过底层 `safe_tool_call`）。
+- 测试：新增 `tests/unit/test_tool_policy.py`（33 例：策略快照、默认拒绝、allow/deny、原函数不执行、flag 默认/关闭、scope 复位、真实 ReAct 图上下文穿透、动态工具特例、A~E 入口 scope 守卫）。
+
+### 改进
+
+- `.env.example`：补 `TOOL_POLICY_GATE_ENABLED=false` 与开启前检查说明。
+- `AGENT_STANDARDS.md`：补「工具权限硬门禁」小节，明确默认拒绝与新增 agent/工具需同步 scope + 白名单。
+
+### 测试
+
+- 门禁 33 passed；全量 `pytest -q`（flag 默认关）= 5739 passed / 5 skipped / 1 failed；唯一失败为既有 D14 `test_score_detail_carries_error_axes`（与 C11 无关）。
+- ruff 全绿；mypy 除 `research/on_demand_search.py` 既有报错外全绿（新增两行不引入新错误）。
+
+---
+
 ## [refactor/six-layer-migration] 2026-11-29 — C8 阶段3 评估（现状已够用，无代码变更）
 
 **开发者**: Aria

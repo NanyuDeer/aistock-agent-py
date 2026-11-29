@@ -12,6 +12,7 @@ from aistock_agent.model.llm import get_deep_think
 from aistock_agent.prompts.workers.hot_burst import HOT_BURST_ANALYST_PROMPT
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.tools.hot_burst_tools import get_hot_burst_report_history
+from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.utils.date import shanghai_today
 from aistock_agent.utils.message import extract_final_ai_response
 from aistock_agent.utils.report_parser import (
@@ -159,14 +160,16 @@ async def run(state: AgentState) -> dict[str, object]:
         tools = [get_hot_burst_report_history]
         agent = create_react_agent(llm, tools)
 
-        result = await agent.ainvoke(
-            {
-                "messages": [
-                    SystemMessage(content=HOT_BURST_ANALYST_PROMPT),
-                    *state.get("messages", [])[-5:],
-                ]
-            }
-        )
+        # C11 阶段 3：声明当前 agent，供工具执行前做「agent × 工具」授权检查。
+        with tool_policy_scope("hot_burst_agent"):
+            result = await agent.ainvoke(
+                {
+                    "messages": [
+                        SystemMessage(content=HOT_BURST_ANALYST_PROMPT),
+                        *state.get("messages", [])[-5:],
+                    ]
+                }
+            )
 
         final_response = extract_final_ai_response(result.get("messages", []))
 

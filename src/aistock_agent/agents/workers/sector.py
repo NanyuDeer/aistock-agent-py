@@ -10,6 +10,7 @@ from langgraph.prebuilt import create_react_agent
 from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.model.llm import get_deep_think
 from aistock_agent.prompts.workers.sector import SECTOR_ANALYST_PROMPT
+from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.tools.registry import get_tools
 from aistock_agent.utils.message import extract_final_ai_response
 
@@ -36,14 +37,16 @@ async def run(state: AgentState) -> dict[str, object]:
         tools = get_tools("sector", capabilities=TOOL_CAPABILITIES)
         agent = create_react_agent(llm, tools)
 
-        result = await agent.ainvoke(
-            {
-                "messages": [
-                    SystemMessage(content=system_content),
-                    *state.get("messages", [])[-5:],
-                ]
-            }
-        )
+        # C11 阶段 3：声明当前 agent，供工具执行前做「agent × 工具」授权检查。
+        with tool_policy_scope("sector_analyst"):
+            result = await agent.ainvoke(
+                {
+                    "messages": [
+                        SystemMessage(content=system_content),
+                        *state.get("messages", [])[-5:],
+                    ]
+                }
+            )
 
         final_response = extract_final_ai_response(result.get("messages", []))
 

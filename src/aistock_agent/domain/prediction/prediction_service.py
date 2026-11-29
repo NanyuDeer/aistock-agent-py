@@ -52,6 +52,7 @@ from aistock_agent.schemas.market_trace import (
 from aistock_agent.schemas.prediction import OmittedHorizon, PredictionHorizon, PredictionResult
 from aistock_agent.schemas.target import Target
 from aistock_agent.tools.data.data_client import node_api
+from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.utils.date import add_trading_days
 
 logger = structlog.get_logger()
@@ -721,14 +722,16 @@ async def _run_foresight_agent(system_prompt: str, human_content: str) -> str:
     llm = _build_prediction_llm(deep=True)
     tools = get_tools(_FORESIGHT_TOOL_GROUP)
     agent = create_react_agent(llm, tools)
-    result = await agent.ainvoke(
-        {
-            "messages": [
-                SystemMessage(content=system_prompt),
-                HumanMessage(content=human_content),
-            ]
-        }
-    )
+    # C11 阶段 3：声明当前 agent，供工具执行前做「agent × 工具」授权检查。
+    with tool_policy_scope("prediction_foresight"):
+        result = await agent.ainvoke(
+            {
+                "messages": [
+                    SystemMessage(content=system_prompt),
+                    HumanMessage(content=human_content),
+                ]
+            }
+        )
     messages = result.get("messages", []) if isinstance(result, dict) else []
     for msg in reversed(messages):
         if isinstance(msg, AIMessage) and isinstance(msg.content, str) and msg.content.strip():

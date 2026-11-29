@@ -158,6 +158,12 @@ class Settings(BaseSettings):
     # 默认 False 走老路径；上线时切 True，出问题立即切回。
     chat_graph_enabled: bool = False
 
+    # C11 阶段 3：工具权限硬门禁（policy gate，env TOOL_POLICY_GATE_ENABLED）。
+    # 默认 False = 不检查、行为与改造前逐字一致（零回归）。
+    # 开启后 safe_tool_call / 动态工具执行前按 tools/policy.py 的「agent × 精确工具名」
+    # 白名单授权；未声明即拒绝（fail-closed），拒绝返回固定文本、原工具不执行。
+    tool_policy_gate_enabled: bool = False
+
     # LangSmith 追踪（默认关闭，生产按需开启）
     langsmith_enabled: bool = False
     langsmith_api_key: str | None = None

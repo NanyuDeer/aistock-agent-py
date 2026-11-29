@@ -41,6 +41,7 @@ from aistock_agent.prompts.workers.alert_reasoning import (
     render_alert_reasoning_prompt,
 )
 from aistock_agent.tools.data.data_client import node_api
+from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.tools.registry import get_tools
 from aistock_agent.utils.date import shanghai_today
 from aistock_agent.utils.message import extract_final_ai_response
@@ -58,6 +59,15 @@ _CYCLE_MAP: dict[str, str] = {
     "short": "短线（1-5天）",
     "mid": "中线（1-4周）",
     "long": "长线（1-6月）",
+}
+
+# C11 阶段 3：子 agent 中文名 → 工具授权策略里的 agent 名。
+# 不改 _run_sub_agent 的函数签名（多处 autospec 测试依赖签名），只在函数内按
+# name 映射出 scope；未知名字退化为自身（未声明 → fail-closed，且打 warning）。
+_SUB_AGENT_POLICY_SCOPES: dict[str, str] = {
+    "资讯情报": "alert_news",
+    "盘口风控": "alert_risk",
+    "图谱发散": "alert_graph",
 }
 
 
@@ -82,12 +92,14 @@ async def _run_sub_agent(
         agent = create_react_agent(llm, tools)
         prompt = prompt_template.format(symbol=symbol, cycle=cycle_label)
 
-        result = await agent.ainvoke({
-            "messages": [
-                SystemMessage(content=prompt),
-                HumanMessage(content=user_instruction),
-            ]
-        })
+        # C11 阶段 3：声明当前子 agent，供工具执行前做「agent × 工具」授权检查。
+        with tool_policy_scope(_SUB_AGENT_POLICY_SCOPES.get(name, name)):
+            result = await agent.ainvoke({
+                "messages": [
+                    SystemMessage(content=prompt),
+                    HumanMessage(content=user_instruction),
+                ]
+            })
 
         response = extract_final_ai_response(result.get("messages", []))
         return response

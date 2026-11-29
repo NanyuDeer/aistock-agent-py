@@ -53,6 +53,7 @@ from aistock_agent.research.token_meter import (
     meter_kwargs,
 )
 from aistock_agent.schemas.market_trace import MarketTraceSnapshot, SourceRecord
+from aistock_agent.tools.policy import enforce_tool_policy
 
 logger = structlog.get_logger()
 
@@ -622,6 +623,11 @@ def wrap_evidence_tool(
     """
 
     async def _call(**kwargs: Any) -> str:
+        # C11 阶段 3：structured_search 分支绕过底层工具的 safe_tool_call，
+        # 故包装层必须自己查授权（否则该通道成为门禁缺口）。
+        denial = enforce_tool_policy(tool.name)
+        if denial is not None:
+            return denial
         query = describe_query(tool.name, kwargs)
         previous = ledger.find(query)
         if previous is not None:
@@ -666,6 +672,11 @@ def build_read_source_tool(
     state = {"calls": 0}
 
     async def _read(source_id: str) -> str:
+        # C11 阶段 3：read_source 是动态工具（不在 registry），无法靠 safe_tool_call
+        # 的门禁，必须显式检查；拒绝时直接返回拒绝文本，不读快照。
+        denial = enforce_tool_policy("read_source")
+        if denial is not None:
+            return denial
         source = snapshot.sources.get(source_id)
         if source is None:
             return f"（source_id {source_id} 不存在于冻结快照，请改用索引里的 id）"

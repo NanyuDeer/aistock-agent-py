@@ -49,6 +49,7 @@ from aistock_agent.prompts.workers.morning import (
     SENTIMENT_ICE_CONTEXT_PLACEHOLDER,
 )
 from aistock_agent.tools.data.data_client import node_api
+from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.tools.registry import get_tools
 from aistock_agent.utils.date import is_trading_day, resolve_report_date
 from aistock_agent.utils.message import extract_final_ai_response
@@ -85,10 +86,12 @@ async def _run_agent_once(
     tools = get_tools("morning", capabilities=TOOL_CAPABILITIES)
     agent = create_react_agent(llm, tools)
 
-    result = await agent.ainvoke(
-        {"messages": [SystemMessage(content=system_prompt)]},
-        config={"recursion_limit": recursion_limit},
-    )
+    # C11 阶段 3：声明当前 agent，供工具执行前做「agent × 工具」授权检查。
+    with tool_policy_scope("morning_agent"):
+        result = await agent.ainvoke(
+            {"messages": [SystemMessage(content=system_prompt)]},
+            config={"recursion_limit": recursion_limit},
+        )
 
     display_report, podcast_brief = parse_event_output(result.get("messages", []))
     raw_text = extract_final_ai_response(result.get("messages", []))

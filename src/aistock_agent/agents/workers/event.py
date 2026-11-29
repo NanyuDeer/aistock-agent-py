@@ -34,6 +34,7 @@ from aistock_agent.prompts.workers.event import (
     EVENT_TRANSMISSION_PROMPT,
     EVENT_UNDERSTANDING_PROMPT,
 )
+from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.tools.registry import get_tools
 from aistock_agent.utils.date import shanghai_today
 from aistock_agent.utils.message import extract_last_human_message
@@ -434,14 +435,16 @@ async def _call_llm_with_tools(
         llm = get_deep_think() if model == "deep" else get_quick_think()
         tools = get_tools(_TOOL_GROUP, capabilities=TOOL_CAPABILITIES)
         agent = create_react_agent(llm, tools)
-        result = await agent.ainvoke(
-            {
-                "messages": [
-                    SystemMessage(content=system_prompt),
-                    HumanMessage(content=user_msg),
-                ]
-            }
-        )
+        # C11 阶段 3：声明当前 agent，供工具执行前做「agent × 工具」授权检查。
+        with tool_policy_scope("event_analyst"):
+            result = await agent.ainvoke(
+                {
+                    "messages": [
+                        SystemMessage(content=system_prompt),
+                        HumanMessage(content=user_msg),
+                    ]
+                }
+            )
         messages = result.get("messages", [])
         # ReAct agent 返回 messages 列表，取最后一条 AI 消息
         text = ""

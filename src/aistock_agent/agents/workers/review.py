@@ -77,6 +77,7 @@ from aistock_agent.schemas.market_trace import (
 )
 from aistock_agent.schemas.target import Target
 from aistock_agent.tools.data.data_client import node_api
+from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.trace.chain import (
     TRACE_CHAIN_STAGES,
     PredictionConfirmation,
@@ -405,19 +406,22 @@ async def _run_review_research(
         limit = kwargs.get("limit", 10)
         return await latest_news(int(limit) if isinstance(limit, int | str) else 10)
 
-    return await run_research_loop(
-        llm,
-        tools=tools,
-        system_prompt=_with_method_section(REVIEW_RESEARCH_PROMPT),
-        human_content=json.dumps(snapshot.research_view(), ensure_ascii=False, indent=2),
-        side_tools=[read_source],
-        as_of=snapshot.captured_at,
-        structured_searches={
-            "tavily_finance_search": _tavily_pit,
-            "search_cls_news": _cls_stock_news,
-            "get_cls_news": _cls_latest,
-        },
-    )
+    # C11 阶段 3：研究阶段是 review 唯一真正执行外部工具的地方（汇总裁决无工具）。
+    # 在此声明 agent，供工具执行前做「agent × 工具」授权检查；嵌套同 agent 无害。
+    with tool_policy_scope("review_agent"):
+        return await run_research_loop(
+            llm,
+            tools=tools,
+            system_prompt=_with_method_section(REVIEW_RESEARCH_PROMPT),
+            human_content=json.dumps(snapshot.research_view(), ensure_ascii=False, indent=2),
+            side_tools=[read_source],
+            as_of=snapshot.captured_at,
+            structured_searches={
+                "tavily_finance_search": _tavily_pit,
+                "search_cls_news": _cls_stock_news,
+                "get_cls_news": _cls_latest,
+            },
+        )
 
 
 async def _generate_trace_entry(

@@ -17,6 +17,8 @@ from typing import ParamSpec
 
 import structlog
 
+from aistock_agent.tools.policy import enforce_tool_policy
+
 logger = structlog.get_logger()
 
 P = ParamSpec("P")
@@ -41,6 +43,8 @@ def safe_tool_call(func: Callable[P, Awaitable[str]]) -> Callable[P, Awaitable[s
 
     行为契约：
     - 正常：透传原函数返回值（含 falsy 值，不吞掉空串等合法返回）。
+    - 权限：执行前查 :func:`enforce_tool_policy`（C11 阶段 3）；未授权直接返回固定
+      拒绝文本，**原函数绝不执行**。flag 关闭时该检查恒放行（零行为变化）。
     - 异常：捕获 ``Exception``，structlog error 记录工具名+错误+堆栈，
       返回 :data:`DEGRADED_MESSAGE`，使 graph 收到降级文本而非崩溃。
     - 元数据：``functools.wraps`` 保留 ``__name__``/``__doc__``/signature，
@@ -51,6 +55,11 @@ def safe_tool_call(func: Callable[P, Awaitable[str]]) -> Callable[P, Awaitable[s
 
     @functools.wraps(func)
     async def wrapper(*args: P.args, **kwargs: P.kwargs) -> str:
+        # 权限检查必须在 try 之前：拒绝不是「异常」，不能走降级文本；
+        # 且必须在原函数执行之前，保证未授权工具的副作用一次都不发生。
+        denial = enforce_tool_policy(func.__name__)
+        if denial is not None:
+            return denial
         try:
             return await func(*args, **kwargs)
         except Exception as e:
