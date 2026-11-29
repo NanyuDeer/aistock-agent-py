@@ -384,6 +384,7 @@ async def test_revision_rolls_back_when_validation_would_break():
 @pytest.mark.asyncio
 async def test_enhance_v4_flag_off_keeps_old_order(monkeypatch):
     """flag 关：debate → judgment → risk_override，与 A2 后完全一致（零回归）。"""
+    monkeypatch.setattr(settings, "review_v4_enhancement", True)
     snapshot = _make_valid_snapshot()
     trace = _make_valid_trace()
     calls: list[str] = []
@@ -418,6 +419,7 @@ async def test_enhance_v4_flag_off_keeps_old_order(monkeypatch):
 @pytest.mark.asyncio
 async def test_enhance_v4_flag_on_revises_between_debate_and_judgment(monkeypatch):
     """flag 开：debate → revision → judgment，且回改留痕被塞进 sink。"""
+    monkeypatch.setattr(settings, "review_v4_enhancement", True)
     snapshot = _make_valid_snapshot()
     trace = _make_valid_trace()
     calls: list[str] = []
@@ -459,6 +461,7 @@ async def test_enhance_v4_flag_on_revises_between_debate_and_judgment(monkeypatc
 @pytest.mark.asyncio
 async def test_enhance_v4_revision_failure_does_not_block_judgment(monkeypatch):
     """回改是加分项：它抛异常也不能阻断裁决（否则整份增强丢失）。"""
+    monkeypatch.setattr(settings, "review_v4_enhancement", True)
     snapshot = _make_valid_snapshot()
     trace = _make_valid_trace()
     calls: list[str] = []

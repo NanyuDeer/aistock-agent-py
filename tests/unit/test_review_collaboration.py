@@ -89,6 +89,7 @@ async def test_maybe_collaborate_swallows_errors(monkeypatch):
 @pytest.mark.asyncio
 async def test_enhance_trace_v4_flag_off_skips_collab(monkeypatch):
     """feature flag 默认 false → 不调用 _maybe_collaborate（等价 P0，零回归）。"""
+    monkeypatch.setattr(review_module.settings, "review_v4_enhancement", True)
     snapshot = _make_valid_snapshot()
     trace = _make_valid_trace()
     calls: list[str] = []
@@ -117,6 +118,7 @@ async def test_enhance_trace_v4_flag_off_skips_collab(monkeypatch):
 @pytest.mark.asyncio
 async def test_enhance_trace_v4_flag_on_calls_collab_between(monkeypatch):
     """flag 开启 → 顺序 debate_gate → 协作 → judgment_writer。"""
+    monkeypatch.setattr(review_module.settings, "review_v4_enhancement", True)
     snapshot = _make_valid_snapshot()
     trace = _make_valid_trace()
     calls: list[str] = []

@@ -424,6 +424,8 @@ async def test_enhance_trace_does_not_run_stop_check_when_flag_off(
     monkeypatch.setattr(settings, "method_card_drive_enabled", False)
     monkeypatch.setattr(settings, "review_local_revision", False)
     monkeypatch.setattr(settings, "review_collaboration_enabled", False)
+    # 增强链必须真正跑起来，否则 early-return 会让 stop_check 断言变成空转。
+    monkeypatch.setattr(settings, "review_v4_enhancement", True)
     calls: list[object] = []
 
     async def _passthrough(trace, *args, **kwargs):  # noqa: ANN001, ARG001

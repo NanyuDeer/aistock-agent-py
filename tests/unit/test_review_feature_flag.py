@@ -7,6 +7,7 @@ flag 的分支判断在 run()/run_review() 内（需完整 mock 链路，放集�
 import pytest
 
 from aistock_agent.agents.workers import review as review_module
+from aistock_agent.agents.workers.review import _enhancement_plan
 from aistock_agent.config import settings
 from tests.unit.test_review_validation import _make_valid_snapshot, _make_valid_trace
 
@@ -19,6 +20,7 @@ def test_review_v4_enhancement_defaults_false():
 @pytest.mark.asyncio
 async def test_enhance_trace_v4_calls_debate_then_judgment(monkeypatch):
     """_enhance_trace_v4 按 debate_gate → judgment_writer 顺序调用。"""
+    monkeypatch.setattr(settings, "review_v4_enhancement", True)
     snapshot = _make_valid_snapshot()
     trace = _make_valid_trace()
     calls: list[str] = []
@@ -42,6 +44,7 @@ async def test_enhance_trace_v4_calls_debate_then_judgment(monkeypatch):
 @pytest.mark.asyncio
 async def test_enhance_trace_v4_swallows_errors(monkeypatch):
     """debate_gate 抛异常 → 吞掉并返回原 trace（增强不阻断主链路）。"""
+    monkeypatch.setattr(settings, "review_v4_enhancement", True)
     snapshot = _make_valid_snapshot()
     trace = _make_valid_trace()
 
@@ -52,3 +55,78 @@ async def test_enhance_trace_v4_swallows_errors(monkeypatch):
 
     out = await review_module._enhance_trace_v4(trace, snapshot, None)
     assert out is trace
+
+
+# ============================================================================
+# P0-RK-02：子 flag 独立生效 — master 不再是唯一总闸
+# ============================================================================
+
+_FLAGS = (
+    "review_v4_enhancement",
+    "review_local_revision",
+    "review_collaboration_enabled",
+    "projection_layer_enabled",
+    "method_card_drive_enabled",
+)
+
+
+def _all_off(monkeypatch):
+    for flag in _FLAGS:
+        monkeypatch.setattr(settings, flag, False)
+
+
+def test_no_flags_means_no_enhancement(monkeypatch):
+    _all_off(monkeypatch)
+    assert _enhancement_plan() is None
+
+
+@pytest.mark.parametrize(
+    ("flag", "field"),
+    [
+        ("review_v4_enhancement", "debate"),
+        ("review_v4_enhancement", "judgment"),
+        ("review_v4_enhancement", "risk_override"),
+        ("review_local_revision", "revision"),
+        ("review_collaboration_enabled", "collaboration"),
+        ("projection_layer_enabled", "projection"),
+        ("projection_layer_enabled", "judgment"),
+        ("method_card_drive_enabled", "stop_check"),
+    ],
+)
+def test_each_subflag_produces_its_node(monkeypatch, flag, field):
+    _all_off(monkeypatch)
+    monkeypatch.setattr(settings, flag, True)
+    plan = _enhancement_plan()
+    assert plan is not None
+    assert getattr(plan, field) is True
+
+
+_PLAN_FIELDS = (
+    "debate",
+    "revision",
+    "collaboration",
+    "projection",
+    "stop_check",
+    "risk_override",
+    "judgment",
+)
+
+
+@pytest.mark.parametrize(
+    ("flag", "expected"),
+    [
+        ("review_v4_enhancement", {"debate", "judgment", "risk_override"}),
+        ("review_local_revision", {"revision"}),
+        ("review_collaboration_enabled", {"collaboration"}),
+        ("projection_layer_enabled", {"projection", "judgment", "risk_override"}),
+        ("method_card_drive_enabled", {"stop_check"}),
+    ],
+)
+def test_single_flag_enables_only_its_nodes(monkeypatch, flag, expected):
+    """单开一个 flag 时，只允许它授权的节点集合为真（互斥性回归）。"""
+    _all_off(monkeypatch)
+    monkeypatch.setattr(settings, flag, True)
+    plan = _enhancement_plan()
+    assert plan is not None
+    enabled = {name for name in _PLAN_FIELDS if getattr(plan, name) is True}
+    assert enabled == expected

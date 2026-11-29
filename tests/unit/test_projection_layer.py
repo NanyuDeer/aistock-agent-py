@@ -200,6 +200,7 @@ def test_projection_layer_flag_defaults_false():
 
 @pytest.mark.asyncio
 async def test_review_uses_judgment_writer_when_flag_off(monkeypatch):
+    monkeypatch.setattr(settings, "review_v4_enhancement", True)
     snapshot = _make_valid_snapshot()
     trace = _make_valid_trace()
     calls: list[str] = []

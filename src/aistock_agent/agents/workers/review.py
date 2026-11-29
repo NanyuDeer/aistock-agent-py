@@ -605,6 +605,43 @@ async def _maybe_collaborate(
         return trace
 
 
+@dataclass(frozen=True)
+class _EnhancementPlan:
+    """把一组独立子 flag 解析成节点开关（P0-RK-02）。"""
+
+    debate: bool
+    revision: bool
+    collaboration: bool
+    projection: bool
+    stop_check: bool
+    risk_override: bool
+    judgment: bool
+
+
+def _enhancement_plan() -> _EnhancementPlan | None:
+    """把一组独立子 flag 解析成节点开关；全关返回 None。
+
+    为什么不再用 review_v4_enhancement 单闸：子 flag 写在 inner 里，
+    外层只看 master，会导致「打开 A1/P3/C13 但没有任何效果」的静默失效。
+    """
+    master = settings.review_v4_enhancement
+    revision = settings.review_local_revision
+    collaboration = settings.review_collaboration_enabled
+    projection = settings.projection_layer_enabled
+    stop_check = settings.method_card_drive_enabled
+    if not (master or revision or collaboration or projection or stop_check):
+        return None
+    return _EnhancementPlan(
+        debate=master,
+        revision=revision,
+        collaboration=collaboration,
+        projection=projection,
+        stop_check=stop_check,
+        risk_override=master or projection,
+        judgment=master or projection,
+    )
+
+
 async def _enhance_trace_v4(
     trace: MarketTraceResult,
     snapshot: MarketTraceSnapshot,
@@ -671,18 +708,22 @@ async def _enhance_trace_v4_inner(
         revision_sink: 留痕出口：回改的 RevisionEvent + RevisionDecision 追加到这里，
             由调用方写进 AgentState / artifact（默认 None 表示不需要留痕）。
     """
+    plan = _enhancement_plan()
+    if plan is None:
+        return trace
     try:
         card = _drive_method_card()
         # 没有检索登记表时保持旧调用形态（既有 monkeypatch/替身零改动）
-        if card is not None:
-            trace = await debate_gate(
-                trace, snapshot, llm, extra_sources=extra_sources, card=card
-            )
-        elif extra_sources:
-            trace = await debate_gate(trace, snapshot, llm, extra_sources=extra_sources)
-        else:
-            trace = await debate_gate(trace, snapshot, llm)
-        if settings.review_local_revision:
+        if plan.debate:
+            if card is not None:
+                trace = await debate_gate(
+                    trace, snapshot, llm, extra_sources=extra_sources, card=card
+                )
+            elif extra_sources:
+                trace = await debate_gate(trace, snapshot, llm, extra_sources=extra_sources)
+            else:
+                trace = await debate_gate(trace, snapshot, llm)
+        if plan.revision:
             try:
                 outcome = await apply_local_revision(
                     trace,
@@ -709,18 +750,20 @@ async def _enhance_trace_v4_inner(
                 )
             except Exception as e:  # noqa: BLE001
                 logger.warning("review_local_revision_failed", error=str(e), exc_info=True)
-        if settings.review_collaboration_enabled:
+        if plan.collaboration:
             trace = await _maybe_collaborate(trace, snapshot, llm)
-        if settings.projection_layer_enabled:
-            projector = cast(TraceProjector, get_projector("long_form", llm=llm))
-            trace = await projector.apply(build_projection_source(trace, snapshot))
-        else:
-            trace = await judgment_writer(trace, snapshot, llm)
+        if plan.judgment:
+            if plan.projection:
+                projector = cast(TraceProjector, get_projector("long_form", llm=llm))
+                trace = await projector.apply(build_projection_source(trace, snapshot))
+            else:
+                trace = await judgment_writer(trace, snapshot, llm)
         # B6 阶段 2：stop_conditions 确定性检查（禁 LLM）——只产出报告/告警，
         # 不改写 trace（裁决只由单写者 judgment_writer 写）。
-        if card is not None:
+        if plan.stop_check and card is not None:
             stop_check(trace, snapshot, card=card, extra_sources=extra_sources)
-        trace = risk_override(trace)
+        if plan.risk_override:
+            trace = risk_override(trace)
         validate_trace_against_snapshot(
             trace, snapshot, extra_sources=extra_sources, card=card
         )
@@ -1831,7 +1874,7 @@ async def run(state: AgentState) -> dict[str, object]:
             llm = _build_trace_llm()
             trace, ledger = await _generate_trace_entry(llm, snapshot)
             search_sources = cast(dict[str, SourceRecord], ledger.to_source_records()) if ledger is not None else None
-            if settings.review_v4_enhancement:
+            if _enhancement_plan() is not None:
                 trace = await _enhance_with_context(
                     trace,
                     snapshot,
@@ -2074,7 +2117,7 @@ async def run_review(
             llm = _build_trace_llm()
             trace, ledger = await _generate_trace_entry(llm, snapshot)
             search_sources = cast(dict[str, SourceRecord], ledger.to_source_records()) if ledger is not None else None
-            if settings.review_v4_enhancement:
+            if _enhancement_plan() is not None:
                 trace = await _enhance_with_context(
                     trace,
                     snapshot,

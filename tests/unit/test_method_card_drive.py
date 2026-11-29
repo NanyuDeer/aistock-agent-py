@@ -315,6 +315,7 @@ async def test_enhance_passes_card_to_debate_gate_and_validate(
     monkeypatch.setattr(settings, "method_card_drive_enabled", True)
     monkeypatch.setattr(settings, "review_local_revision", False)
     monkeypatch.setattr(settings, "review_collaboration_enabled", False)
+    monkeypatch.setattr(settings, "review_v4_enhancement", True)
     seen: dict[str, object] = {}
 
     async def _fake_debate(trace, snapshot, llm, **kwargs):  # noqa: ANN001, ARG001
@@ -353,6 +354,7 @@ async def test_enhance_does_not_pass_card_when_flag_off(monkeypatch: pytest.Monk
     monkeypatch.setattr(settings, "method_card_drive_enabled", False)
     monkeypatch.setattr(settings, "review_local_revision", False)
     monkeypatch.setattr(settings, "review_collaboration_enabled", False)
+    monkeypatch.setattr(settings, "review_v4_enhancement", True)
     seen: dict[str, object] = {}
 
     async def _fake_debate(trace, snapshot, llm, **kwargs):  # noqa: ANN001, ARG001
