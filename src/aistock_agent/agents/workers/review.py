@@ -630,6 +630,24 @@ async def _enhance_trace_v4(
         logger.info("review_tokens", **meter.summary())
 
 
+async def _enhance_with_context(
+    trace: MarketTraceResult,
+    snapshot: MarketTraceSnapshot,
+    llm: object,
+    *,
+    extra_sources: Mapping[str, SourceRecord] | None,
+    revision_sink: list[dict[str, object]] | None,
+) -> MarketTraceResult:
+    """两个入口共用的增强调用：强制带上检索证据与回改留痕。"""
+    return await _enhance_trace_v4(
+        trace,
+        snapshot,
+        llm,
+        extra_sources=extra_sources,
+        revision_sink=revision_sink,
+    )
+
+
 async def _enhance_trace_v4_inner(
     trace: MarketTraceResult,
     snapshot: MarketTraceSnapshot,
@@ -1814,7 +1832,7 @@ async def run(state: AgentState) -> dict[str, object]:
             trace, ledger = await _generate_trace_entry(llm, snapshot)
             search_sources = cast(dict[str, SourceRecord], ledger.to_source_records()) if ledger is not None else None
             if settings.review_v4_enhancement:
-                trace = await _enhance_trace_v4(
+                trace = await _enhance_with_context(
                     trace,
                     snapshot,
                     llm,
@@ -2057,7 +2075,13 @@ async def run_review(
             trace, ledger = await _generate_trace_entry(llm, snapshot)
             search_sources = cast(dict[str, SourceRecord], ledger.to_source_records()) if ledger is not None else None
             if settings.review_v4_enhancement:
-                trace = await _enhance_trace_v4(trace, snapshot, llm)
+                trace = await _enhance_with_context(
+                    trace,
+                    snapshot,
+                    llm,
+                    extra_sources=search_sources,
+                    revision_sink=revision_sink,
+                )
         else:
             validate_trace_against_snapshot(trace, snapshot)
     except Exception as e:
