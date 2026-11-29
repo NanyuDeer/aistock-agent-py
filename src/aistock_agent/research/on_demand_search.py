@@ -45,6 +45,8 @@ import structlog
 from langchain.agents.middleware import AgentMiddleware, ModelCallLimitMiddleware
 from langchain_core.tools import BaseTool, StructuredTool
 
+from aistock_agent.config import settings
+from aistock_agent.memory.facts import derive_quality
 from aistock_agent.research.token_meter import (
     TokenBudgetExceededError,
     meter_config,
@@ -486,6 +488,14 @@ class EvidenceLedger:
                     occurred_at=item.published_at,
                     captured_at=entry.searched_at,
                     source_level="reporting",
+                    # C9：检索证据的 quality 与 FACT 账本同源（同一确定性推导）
+                    quality=derive_quality(
+                        "reporting",
+                        captured_at=entry.searched_at,
+                        as_of=self.as_of,
+                        fresh_hours=settings.fact_quality_fresh_hours,
+                        stale_hours=settings.fact_quality_stale_hours,
+                    ),
                     origin="domestic" if derived == "domestic" else "peripheral",
                 )
         return records

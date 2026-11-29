@@ -8,9 +8,17 @@ Task 5 新增不可变事实归档：
   ``<snapshot_id>-facts.json``，使用 ``Path.open("x")`` 保证不可覆盖。
 - ``archive_review`` 仅在 facts.json 存在时才创建 Markdown，确保事实先于
   展示层归档。
+
+C7/C9 新增长期事实账本（FACT）通道：
+- ``archive_fact_entries`` 把一次 run 的事实条目 append 到
+  ``docs/agent-outputs/facts/<YYYY-MM-DD>.jsonl``，按 ``fact_id`` 幂等去重；
+- ``read_fact_records`` 读取指定交易日的事实条目（跨 run 溯源用）；
+- 均为附加动作：写入失败只 warning，不阻断主链路。
 """
 
 import json
+from collections.abc import Mapping, Sequence
+from datetime import date
 from pathlib import Path
 
 import structlog
@@ -23,6 +31,8 @@ logger = structlog.get_logger()
 # 归档目录
 MORNING_OUTPUT_DIR = Path("docs/agent-outputs/morning")
 REVIEW_OUTPUT_DIR = Path("docs/agent-outputs/review")
+# C7/C9：长期事实账本（按交易日一个 JSONL，append-only）
+FACT_OUTPUT_DIR = Path("docs/agent-outputs/facts")
 
 
 def _date_prefix(report_date: str | None) -> str:
@@ -122,3 +132,122 @@ def archive_review(
     except Exception as e:
         logger.warning("review_archive_failed", error=str(e))
         return False
+
+
+# ============================================================================
+# C7/C9：长期事实账本（FACT）— 按交易日 JSONL，append-only
+# ============================================================================
+
+
+def _validate_fact_day(day: str) -> None:
+    """校验交易日为严格 ``YYYY-MM-DD``（回补历史日必须显式传入，禁止猜自然日）。
+
+    宽松格式（``2026-7-17``）与路径穿越（``../evil``）都挡在落盘之前。
+    """
+    try:
+        parsed = date.fromisoformat(day)
+    except ValueError as e:
+        raise ValueError(
+            f"非法事实账本日期：{day!r}（要求严格 YYYY-MM-DD）"
+        ) from e
+    if parsed.isoformat() != day:
+        raise ValueError(f"非法事实账本日期：{day!r}（要求严格 YYYY-MM-DD）")
+
+
+def _read_existing_fact_ids(path: Path) -> set[str]:
+    """读文件内已有的 ``fact_id`` 集合（用于幂等去重）；坏行跳过。"""
+    if not path.exists():
+        return set()
+    ids: set[str] = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            parsed = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(parsed, dict):
+            continue
+        fact_id = parsed.get("fact_id")
+        if isinstance(fact_id, str):
+            ids.add(fact_id)
+    return ids
+
+
+def archive_fact_entries(
+    records: Sequence[Mapping[str, object]],
+    *,
+    report_date: str,
+) -> int:
+    """把一次 run 的事实条目追加到 <report_date>.jsonl，返回本次新写入条数。
+
+    - report_date 必须严格 YYYY-MM-DD（回补历史日必须显式传入，禁止用当前自然日猜）；
+    - append-only：按 fact_id 对文件内已有记录去重（同一文件重复写入幂等）；
+    - records 为空时直接返回 0，不创建空文件；
+    - 任何写入异常只 warning 并返回 0，不向上抛（持久化是附加动作，不阻断主链路）。
+    """
+    if not records:
+        return 0
+
+    # 日期非法是调用方错误：必须在落盘之前暴露，不能被下面的 warning 吞掉。
+    _validate_fact_day(report_date)
+
+    try:
+        FACT_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        path = FACT_OUTPUT_DIR / f"{report_date}.jsonl"
+        seen_ids = _read_existing_fact_ids(path)
+        written = 0
+        deduped = 0
+        with path.open("a", encoding="utf-8") as f:
+            for record in records:
+                data = dict(record)
+                fact_id = data.get("fact_id")
+                # fact_id 缺失的记录照常写入（不猜、不丢），只是无法参与去重
+                if isinstance(fact_id, str):
+                    if fact_id in seen_ids:
+                        deduped += 1
+                        continue
+                    seen_ids.add(fact_id)
+                f.write(json.dumps(data, ensure_ascii=False) + "\n")
+                written += 1
+        logger.info(
+            "fact_entries_archived",
+            report_date=report_date,
+            written=written,
+            deduped=deduped,
+        )
+        return written
+    except Exception as e:
+        logger.warning(
+            "fact_archive_failed",
+            report_date=report_date,
+            error=str(e),
+        )
+        return 0
+
+
+def read_fact_records(day: str) -> list[dict[str, object]]:
+    """读取 <day>.jsonl；文件不存在返回 []；坏行跳过并汇总 warning。"""
+    _validate_fact_day(day)
+    path = FACT_OUTPUT_DIR / f"{day}.jsonl"
+    if not path.exists():
+        return []
+
+    records: list[dict[str, object]] = []
+    skipped = 0
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            parsed = json.loads(line)
+        except json.JSONDecodeError:
+            skipped += 1
+            continue
+        if not isinstance(parsed, dict):
+            skipped += 1
+            continue
+        records.append({str(key): value for key, value in parsed.items()})
+
+    if skipped:
+        logger.warning("fact_record_line_invalid", day=day, skipped=skipped)
+    return records

@@ -36,6 +36,9 @@ class SourceRecord(BaseModel):
     # 溯源证据地域（外围资讯标记，2026-10-15 批次）：domestic/peripheral；
     # 无 extra="forbid"，加性可选字段，旧缓存/旧 facts 缺省 None 兼容。
     origin: Literal["domestic", "peripheral"] | None = None
+    # C9：质量（来源权威性 + captured_at 距 as_of 新鲜度确定性推导，零 LLM）。
+    # 加性可选字段：旧缓存/旧 facts 缺省 None 兼容；由快照构建与检索证据登记时填充。
+    quality: Literal["high", "medium", "low"] | None = None
 
 
 class DataReadiness(BaseModel):

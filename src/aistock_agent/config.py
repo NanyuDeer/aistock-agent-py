@@ -509,6 +509,15 @@ class Settings(BaseSettings):
     # 北极星 §1.1/§3.1：分析过程中发现缺口 → 搜索 → 继续分析或矫正思路。
     review_on_demand_search: bool = False
 
+    # ===== C7/C9：长期事实账本（FACT）=====
+    # 默认 False：review run 结束不落长期账本，主链路与改造前逐字节一致（零回归）。
+    # 开启后把 A2 evidence_ledger 的每条证据追加到 docs/agent-outputs/facts/YYYY-MM-DD.jsonl。
+    review_fact_ledger_enabled: bool = False
+    # quality 确定性派生阈值（小时）：captured_at 距 as_of <= fresh → 新鲜；
+    # fresh < age <= stale → 轻微过期；> stale → 过期。仅影响质量标签，不参与研判。
+    fact_quality_fresh_hours: int = 24
+    fact_quality_stale_hours: int = 72
+
     # ===== A1：review 局部回改（反证 → 回改 → 裁决）=====
     # 默认 False：流程与 A2 后完全一致（debate_gate → [协作] → judgment_writer）。
     # 开启后，debate_gate 发现反证时先做「局部回改」：定位受影响的候选 → 只改它

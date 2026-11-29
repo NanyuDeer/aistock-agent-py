@@ -22,9 +22,11 @@ from typing import Literal
 
 import structlog
 
+from aistock_agent.config import settings
 from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
 from aistock_agent.domain.briefing.morning_forecast_extractor import extract_morning_forecast
 from aistock_agent.domain.event.event_store import EventRecord
+from aistock_agent.memory.facts import derive_quality
 from aistock_agent.schemas.market_trace import (
     DataAvailability,
     MarketTraceSnapshot,
@@ -36,6 +38,30 @@ from aistock_agent.tools.data.tavily import TavilyService
 from aistock_agent.tools.market_tools import collect_global_market_facts
 
 logger = structlog.get_logger()
+
+
+def annotate_source_quality(
+    snapshot: MarketTraceSnapshot,
+    *,
+    fresh_hours: int | None = None,
+    stale_hours: int | None = None,
+) -> MarketTraceSnapshot:
+    """C9：给快照内所有 ``SourceRecord`` 补 quality（确定性、零 LLM、幂等）。
+
+    以 ``snapshot.captured_at`` 为 as_of（冻结快照即分析知识时刻）；阈值默认读
+    config，可显式覆盖（测试/回放用）。返回同一实例，便于在 return 处链式调用。
+    """
+    fresh = settings.fact_quality_fresh_hours if fresh_hours is None else fresh_hours
+    stale = settings.fact_quality_stale_hours if stale_hours is None else stale_hours
+    for source in snapshot.sources.values():
+        source.quality = derive_quality(
+            source.source_level,
+            captured_at=source.captured_at,
+            as_of=snapshot.captured_at,
+            fresh_hours=fresh,
+            stale_hours=stale,
+        )
+    return snapshot
 
 
 class MarketTraceSnapshotUnavailable(Exception):  # noqa: N818
@@ -1344,7 +1370,7 @@ async def build_market_trace_snapshot(report_date: str) -> MarketTraceSnapshot:
     captured_at_suffix = captured_at.strftime("%Y%m%dT%H%M%S%fZ")
     snapshot_id = f"trace-{trade_date_yyyymmdd}-{captured_at_suffix}"
 
-    return MarketTraceSnapshot(
+    snapshot = MarketTraceSnapshot(
         snapshot_id=snapshot_id,
         trade_date=report_date,
         captured_at=captured_at,
@@ -1357,6 +1383,7 @@ async def build_market_trace_snapshot(report_date: str) -> MarketTraceSnapshot:
         collection_status=collection_status,
         morning_forecast=morning_forecast,
     )
+    return annotate_source_quality(snapshot)
 
 
 
@@ -1616,7 +1643,7 @@ async def build_quick_snapshot(report_date: str) -> MarketTraceSnapshot:
     captured_at_suffix = captured_at.strftime("%Y%m%dT%H%M%S%fZ")
     snapshot_id = f"trace-quick-{trade_date_yyyymmdd}-{captured_at_suffix}"
 
-    return MarketTraceSnapshot(
+    snapshot = MarketTraceSnapshot(
         snapshot_id=snapshot_id,
         trade_date=report_date,
         captured_at=captured_at,
@@ -1629,3 +1656,4 @@ async def build_quick_snapshot(report_date: str) -> MarketTraceSnapshot:
         collection_status=collection_status,
         morning_forecast=morning_forecast,
     )
+    return annotate_source_quality(snapshot)

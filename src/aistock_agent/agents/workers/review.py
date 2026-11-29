@@ -14,6 +14,7 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from functools import partial
 from typing import Literal, cast
 
@@ -21,6 +22,7 @@ import structlog
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from aistock_agent.common.archiver import (
+    archive_fact_entries,
     archive_market_trace_snapshot,
     archive_review,
 )
@@ -29,6 +31,7 @@ from aistock_agent.domain.attribution.market_trace_snapshot import build_market_
 from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
 from aistock_agent.domain.target_profile import make_target
 from aistock_agent.memory.cache.cache import get_cached_review, set_cached_review
+from aistock_agent.memory.facts import facts_from_evidence_ledger
 from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.model.llm import get_deep_think
 from aistock_agent.projection.base import TraceProjector
@@ -496,7 +499,7 @@ async def _generate_trace_entry_inner(
 
     # 证据登记表：检索证据拿到稳定 ID（SEARCH_xx_yy），汇总裁决可**引用**它们，
     # 校验按登记表核对（模型只能选，不能造）；快照本身不被改写。
-    search_sources = ledger.to_source_records()
+    search_sources = cast(dict[str, SourceRecord], ledger.to_source_records())
     synthesis_messages = [
         *messages,
         HumanMessage(
@@ -517,6 +520,45 @@ async def _generate_trace_entry_inner(
         attribution_status=trace.attribution_status,
     )
     return trace, ledger
+
+
+def _persist_fact_ledger(
+    ledger: EvidenceLedger | None,
+    *,
+    report_date: str,
+    as_of: datetime,
+) -> int:
+    """C7/C9：run 结束时把 A2 证据账本落到长期事实账本。
+
+    附加动作：flag 关闭 / 无账本 / 任何异常都返回 0，不阻断主链路。
+    """
+    if not settings.review_fact_ledger_enabled or ledger is None:
+        return 0
+    try:
+        facts = facts_from_evidence_ledger(
+            ledger.to_state(),
+            as_of=as_of,
+            fresh_hours=settings.fact_quality_fresh_hours,
+            stale_hours=settings.fact_quality_stale_hours,
+        )
+        written = archive_fact_entries(
+            [fact.model_dump(mode="json") for fact in facts],
+            report_date=report_date,
+        )
+    except Exception as e:  # noqa: BLE001
+        logger.warning(
+            "review_fact_ledger_persist_failed",
+            report_date=report_date,
+            error=str(e),
+        )
+        return 0
+    logger.info(
+        "review_fact_ledger_persisted",
+        report_date=report_date,
+        facts=len(facts),
+        written=written,
+    )
+    return written
 
 
 async def _maybe_collaborate(
@@ -1758,7 +1800,7 @@ async def run(state: AgentState) -> dict[str, object]:
     ledger: EvidenceLedger | None = None
     # A1 局部回改留痕（RevisionEvent + 改口前后）；A2 登记表供回改/校验解析 SEARCH_*
     revision_sink: list[dict[str, object]] = []
-    search_sources: Mapping[str, SourceRecord] | None = None
+    search_sources: dict[str, SourceRecord] | None = None
     try:
         if trace is None:
             # _build_trace_llm 统一 run/run_review 的 LLM 配置（2026-08-13
@@ -1766,7 +1808,7 @@ async def run(state: AgentState) -> dict[str, object]:
             # 显式禁用 thinking + 加大 max_tokens，见 _build_trace_llm 注释）。
             llm = _build_trace_llm()
             trace, ledger = await _generate_trace_entry(llm, snapshot)
-            search_sources = ledger.to_source_records() if ledger is not None else None
+            search_sources = cast(dict[str, SourceRecord], ledger.to_source_records()) if ledger is not None else None
             if settings.review_v4_enhancement:
                 trace = await _enhance_trace_v4(
                     trace,
@@ -1832,6 +1874,9 @@ async def run(state: AgentState) -> dict[str, object]:
     # 旧串行断链（无总线）由 helper 显式告警。
     if persisted and state.get("trigger_source") in {"scheduler", "manual"}:
         await _publish_review_done_if_available(report_date)
+
+    # C7/C9：run 结束把本次证据账本落到长期事实账本（附加动作，flag 关闭零回归）
+    _persist_fact_ledger(ledger, report_date=report_date, as_of=snapshot.captured_at)
 
     # A-5 N2：附带结构化结果（sectors 确定性提取，供迭代评估端优先使用）
     # A2：发生了按需检索则回传证据账本（append-only），无检索不写空账本
@@ -1996,14 +2041,14 @@ async def run_review(
     # LLM 推理 + 校验（A2：flag 开启时先按需搜索，再汇总裁决；关闭时单次生成）
     ledger: EvidenceLedger | None = None
     revision_sink: list[dict[str, object]] = []
-    search_sources: Mapping[str, SourceRecord] | None = None
+    search_sources: dict[str, SourceRecord] | None = None
     try:
         if trace is None:
             # 统一配置见 _build_trace_llm（8-13 事故：deepseek thinking 占满
             # max_tokens → 空输出 → EOF → 整份降级，run_review 曾遗漏此配置）。
             llm = _build_trace_llm()
             trace, ledger = await _generate_trace_entry(llm, snapshot)
-            search_sources = ledger.to_source_records() if ledger is not None else None
+            search_sources = cast(dict[str, SourceRecord], ledger.to_source_records()) if ledger is not None else None
             if settings.review_v4_enhancement:
                 trace = await _enhance_trace_v4(trace, snapshot, llm)
         else:
@@ -2094,6 +2139,9 @@ async def run_review(
     # 预测记录落库已退役（PR-A/T4）：run_review 不再内联写预测，
     # 由 ReviewFullConsumer 发布 review_done → PredictionConsumer 完成（T2 已实现）。
     # run_review 自身不发布 review_done（ReviewFullConsumer status=ok 时发布）。
+
+    # C7/C9：run 结束把本次证据账本落到长期事实账本（附加动作，flag 关闭零回归）
+    _persist_fact_ledger(ledger, report_date=report_date, as_of=snapshot.captured_at)
 
     logger.info(
         "run_review_done",

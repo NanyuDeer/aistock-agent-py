@@ -1,5 +1,31 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [refactor/six-layer-migration] 2026-11-29 — C7+C9 长期事实账本 + 证据 provenance quality
+
+**开发者**: Aria
+
+### 新增
+
+- `src/aistock_agent/memory/facts.py`：长期事实账本（FACT）模型层——`FactEntry`（来源/双时间/quality/内容/query，粒度=一条检索证据）、`derive_quality`（source_level + captured_at 距 as_of 新鲜度确定性推导，禁 LLM）、`facts_from_evidence_ledger`（复刻 A2 稳定 ID `SEARCH_xx_yy`，逐条 `sources[]` 转 FACT，缺时间不猜）、`list_facts(date)` / `list_facts_by_source(source_id)` 只读查询。
+- `src/aistock_agent/common/archiver.py`：长期事实账本落库通道——`archive_fact_entries`（append 到 `docs/agent-outputs/facts/<YYYY-MM-DD>.jsonl`，严格日期校验、按 `fact_id` 幂等、失败只 warning 返回 0）与 `read_fact_records`（缺文件 []、坏行跳过并告警）。
+- 测试：`tests/unit/test_fact_entry.py`（19 例）、`test_fact_ledger_archive.py`（17 例）、`test_fact_ledger_query.py`（11 例）、`test_source_quality.py`（10 例）。
+
+### 改进
+
+- `src/aistock_agent/agents/workers/review.py`：`run()` / `run_review()` 结束时把 A2 `evidence_ledger` 落长期账本（附加动作；flag 关闭 / 无账本 / 异常均返回 0，不阻断主链路）；`search_sources` 局部类型收敛为 `dict[str, SourceRecord]`（纯类型修正）。
+- `src/aistock_agent/config.py`：新增 `review_fact_ledger_enabled`（默认 False，零回归）、`fact_quality_fresh_hours`（24）、`fact_quality_stale_hours`（72）。
+- `src/aistock_agent/schemas/market_trace.py`：`SourceRecord` 加性新增 `quality`（high/medium/low/None，旧缓存缺省 None 兼容）。
+- `src/aistock_agent/domain/attribution/market_trace_snapshot.py`：新增 `annotate_source_quality`，full/quick 快照构建出口按 as_of + 阈值统一标注，幂等。
+- `src/aistock_agent/research/on_demand_search.py`：A2 `to_source_records()` 的 `SEARCH_*` 证据同步带 quality，与 FACT 账本同源推导。
+- `README.md` / `src/aistock_agent/memory/__init__.py`：目录、归档路径、环境变量与记忆层说明；`AGENTS.md` 目录已在既有提交中更新。
+
+### 测试
+
+- C7/C9 定向 57 passed；相关回归 154 + 72 passed；ruff 全绿；`mypy --no-incremental` 三文件 0 error（`on_demand_search.py` 的 mypy 报错与 HEAD 基线逐条一致，新增 0 条）。
+- 全量最终回归：unit `5159 passed / 1 skipped / 1 failed`（唯一失败为并发 D14 的 `test_score_detail_carries_error_axes`，非本次改动）；integration+e2e `453 passed / 4 skipped`。
+
+---
+
 ## [refactor/six-layer-migration] 2026-11-29 — C13 投影层独立（source/view 分离 + 投影器接口）
 
 **开发者**: Aria
