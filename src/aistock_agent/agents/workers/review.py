@@ -14,6 +14,7 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Literal
 
 import structlog
@@ -44,6 +45,11 @@ from aistock_agent.research.collaboration.router import (
 from aistock_agent.research.debate_gate import debate_gate
 from aistock_agent.research.judgment_writer import judgment_writer
 from aistock_agent.research.local_revision import apply_local_revision
+from aistock_agent.research.methods.card_interpreter import (
+    failed_declarations,
+    interpret_declarations,
+    summarize_failures,
+)
 from aistock_agent.research.on_demand_search import EvidenceLedger, run_research_loop
 from aistock_agent.research.risk_override import risk_override
 from aistock_agent.research.stop_check import stop_check
@@ -278,16 +284,22 @@ async def _generate_validated_trace(
     snapshot: MarketTraceSnapshot,
     *,
     extra_sources: Mapping[str, SourceRecord] | None = None,
+    card: Mapping[str, object] | None = None,
 ) -> MarketTraceResult:
     """LLM 生成 + 确定性校验；校验失败带错误反馈重试一次。
 
     2026-11-08 事故：模型连续违反已明示的确定性约束（外围证据写进境内类目、
     臆造 source_id）→ 校验拒绝 → 整份报告降级、当日无归因链。此类错误模型可
     按反馈自我纠正，失败即无报告，成本远高于一次重试；重试仍失败则照常降级。
+
+    B6：flag 开启时 ``card`` 非空，校验同时包含方法卡声明式证据要求——
+    模型违规同样获得一次带反馈的重试机会（不放水）。
     """
     trace = await _generate_trace_with_retry(llm, messages)
     try:
-        validate_trace_against_snapshot(trace, snapshot, extra_sources=extra_sources)
+        validate_trace_against_snapshot(
+            trace, snapshot, extra_sources=extra_sources, card=card
+        )
         return trace
     except ValueError as e:
         logger.warning("review_trace_validation_retry", error=str(e))
@@ -296,7 +308,9 @@ async def _generate_validated_trace(
             HumanMessage(content=_VALIDATION_RETRY_INSTRUCTION.format(error=str(e))),
         ]
         trace = await _generate_trace_with_retry(llm, retry_messages)
-        validate_trace_against_snapshot(trace, snapshot, extra_sources=extra_sources)
+        validate_trace_against_snapshot(
+            trace, snapshot, extra_sources=extra_sources, card=card
+        )
         return trace
 
 
@@ -438,9 +452,27 @@ async def _generate_trace_entry_inner(
         SystemMessage(content=_with_method_section(REVIEW_PROMPT)),
         HumanMessage(content=snapshot_json),
     ]
+    card = _drive_method_card()
+
+    async def _generate(
+        messages_: Sequence[object],
+        *,
+        extra_sources: Mapping[str, SourceRecord] | None = None,
+    ) -> MarketTraceResult:
+        """调用生成+校验；flag 关闭时保持旧调用形态（不传 card，替身零改动）。"""
+        if card is not None:
+            return await _generate_validated_trace(
+                llm, messages_, snapshot, extra_sources=extra_sources, card=card
+            )
+        if extra_sources is not None:
+            return await _generate_validated_trace(
+                llm, messages_, snapshot, extra_sources=extra_sources
+            )
+        return await _generate_validated_trace(llm, messages_, snapshot)
+
     if not settings.review_on_demand_search:
         with phase_scope("synthesis"):
-            return await _generate_validated_trace(llm, messages, snapshot), None
+            return await _generate(messages), None
 
     try:
         with phase_scope("research"):
@@ -452,12 +484,12 @@ async def _generate_trace_entry_inner(
             exc_info=True,
         )
         with phase_scope("synthesis"):
-            return await _generate_validated_trace(llm, messages, snapshot), None
+            return await _generate(messages), None
 
     if not ledger.entries:
         logger.info("review_on_demand_search_no_search")
         with phase_scope("synthesis"):
-            return await _generate_validated_trace(llm, messages, snapshot), None
+            return await _generate(messages), None
 
     # 证据登记表：检索证据拿到稳定 ID（SEARCH_xx_yy），汇总裁决可**引用**它们，
     # 校验按登记表核对（模型只能选，不能造）；快照本身不被改写。
@@ -474,9 +506,7 @@ async def _generate_trace_entry_inner(
         ),
     ]
     with phase_scope("synthesis"):
-        trace = await _generate_validated_trace(
-            llm, synthesis_messages, snapshot, extra_sources=search_sources
-        )
+        trace = await _generate(synthesis_messages, extra_sources=search_sources)
     logger.info(
         "review_on_demand_search_applied",
         searches=len(ledger.entries),
@@ -577,7 +607,11 @@ async def _enhance_trace_v4_inner(
     try:
         card = _drive_method_card()
         # 没有检索登记表时保持旧调用形态（既有 monkeypatch/替身零改动）
-        if extra_sources:
+        if card is not None:
+            trace = await debate_gate(
+                trace, snapshot, llm, extra_sources=extra_sources, card=card
+            )
+        elif extra_sources:
             trace = await debate_gate(trace, snapshot, llm, extra_sources=extra_sources)
         else:
             trace = await debate_gate(trace, snapshot, llm)
@@ -589,7 +623,12 @@ async def _enhance_trace_v4_inner(
                     run_id=snapshot.snapshot_id,
                     extra_sources=extra_sources,
                     max_run_revisions=settings.review_local_revision_max_per_run,
-                    validate=validate_trace_against_snapshot,
+                    # 回改后的校验同样按方法卡声明执行（回改不能绕过硬约束）
+                    validate=(
+                        partial(validate_trace_against_snapshot, card=card)
+                        if card is not None
+                        else validate_trace_against_snapshot
+                    ),
                     llm=llm,  # 下游 claim 定点重写
                 )
                 trace = outcome.trace
@@ -611,7 +650,9 @@ async def _enhance_trace_v4_inner(
         if card is not None:
             stop_check(trace, snapshot, card=card, extra_sources=extra_sources)
         trace = risk_override(trace)
-        validate_trace_against_snapshot(trace, snapshot, extra_sources=extra_sources)
+        validate_trace_against_snapshot(
+            trace, snapshot, extra_sources=extra_sources, card=card
+        )
     except Exception as e:  # noqa: BLE001
         logger.warning("review_v4_enhancement_failed", error=str(e))
     return trace
@@ -945,6 +986,7 @@ def validate_trace_against_snapshot(
     snapshot: MarketTraceSnapshot,
     *,
     extra_sources: Mapping[str, SourceRecord] | None = None,
+    card: Mapping[str, object] | None = None,
 ) -> None:
     """校验 discovery、来源引用、归因状态、选链与六阶段链。
 
@@ -953,6 +995,8 @@ def validate_trace_against_snapshot(
             引用合法性 = ``snapshot.sources ∪ extra_sources``；两侧都没有的 id
             一律拒绝（模型只能选登记过的证据，不能造）。冻结快照本身不被改写，
             故「事实源唯一 + 可回放」不受影响。
+        card: B6 方法卡；提供时在写死规则之后追加 ``evidence_requirements`` 的
+            声明式检查（失败即拒绝）。写死规则永远先跑——卡缺失/写错时不放水。
     """
     validate_snapshot_discovery(snapshot)
     discovery = snapshot.phenomenon_discovery
@@ -1092,6 +1136,21 @@ def validate_trace_against_snapshot(
             )
 
     _validate_origin_consumption(trace, snapshot, extra_sources=extra_sources)
+
+    # ── B6：方法卡声明式证据要求（增量检查；写死规则已先跑，兜底不放水）──
+    if card:
+        reports = interpret_declarations(
+            card,
+            "evidence_requirements",
+            trace,
+            snapshot,
+            extra_sources=extra_sources,
+        )
+        failures = failed_declarations(reports)
+        if failures:
+            raise ValueError(
+                "declared evidence requirements failed: " + summarize_failures(failures)
+            )
 
 
 # 外围事件可支撑的类目：全球风险/流动性、市场定位/流动性，以及产业技术供给。

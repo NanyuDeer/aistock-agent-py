@@ -7,6 +7,8 @@
 - 不强行解释：``attribution_status`` 为 insufficient / not_applicable 时直接跳过，不硬造反证。
 - 反证只能来自冻结快照的 ``sources``（不臆造 source_id）。
 - 只增强不替换：不动候选结构与选链，只补充 counter_evidence_ids + 调整 confidence。
+- B6：方法卡 ``falsification_conditions`` 的声明检查先跑（确定性），失败 → 确定性降置信；
+  「找语义反证」仍交给 LLM（临场判断不框死）。
 - LLM 失败降级返回原 trace（反证是增强，失败不阻断主链路）。
 """
 
@@ -19,6 +21,12 @@ import structlog
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from aistock_agent.research import parse_llm_json
+from aistock_agent.research.methods.card_interpreter import (
+    downgrade_confidence,
+    failed_declarations,
+    interpret_declarations,
+    summarize_failures,
+)
 from aistock_agent.research.token_meter import meter_kwargs
 from aistock_agent.schemas.market_trace import (
     MarketTraceResult,
@@ -66,6 +74,7 @@ async def debate_gate(
     llm: object,
     *,
     extra_sources: Mapping[str, SourceRecord] | None = None,
+    card: Mapping[str, object] | None = None,
 ) -> MarketTraceResult:
     """对主假设主动找反证，返回增强后的 trace。
 
@@ -76,6 +85,8 @@ async def debate_gate(
             ``snapshot.sources ∪ extra_sources``——检索到的证据与快照证据
             同属一个证据命名空间（主流做法：单一证据仓，按 provenance 过滤，
             而不是按来源类型各开一套），否则「分析中搜到的反证」永远进不了账。
+        card: B6 方法卡；提供时先跑 ``falsification_conditions`` 的确定性声明检查，
+            失败即降置信（LLM 仍只补语义反证）。
     """
     if trace.attribution_status not in {"confirmed", "hypothesis"}:
         return trace
@@ -85,6 +96,27 @@ async def debate_gate(
     main_candidate = next((c for c in trace.candidates if c.id == main_id), None)
     if main_candidate is None:
         return trace
+
+    # B6：声明式反证检查先跑（确定性、可审计）。失败只降置信，不动候选结构。
+    if card:
+        reports = interpret_declarations(
+            card,
+            "falsification_conditions",
+            trace,
+            snapshot,
+            extra_sources=extra_sources,
+        )
+        failures = failed_declarations(reports)
+        if failures:
+            previous = trace.confidence
+            trace.confidence = downgrade_confidence(trace.confidence)
+            logger.warning(
+                "debate_gate_declared_check_failed",
+                main_hypothesis=main_id,
+                failures=summarize_failures(failures),
+                confidence_from=previous,
+                confidence_to=trace.confidence,
+            )
 
     all_sources: Mapping[str, SourceRecord] = {
         **snapshot.sources,
