@@ -1,5 +1,21 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [refactor/six-layer-migration] 2026-11-29 — C8 阶段3 评估（现状已够用，无代码变更）
+
+**开发者**: Aria
+
+### 文档
+
+- C8 spec 补 §8：探查坐实 `fact_layer` / `hypothesis_layer` 全仓零生产读写、worker 无原地写 state、scratch 为节点局部变量；判定阶段 3「现状已够用，本轮不落地」，记录主流做法、将来触发条件与最小方案。
+- gap-inventory（2026-11-28）第 6 节 C8 更新为「已评估：现状已够用」，替换原「需另开 spec」。
+
+### 测试
+
+- 无代码变更；C8 定向 + 分层守卫 + task_runner 状态边界回归 28 passed。
+- 未重跑全量：本轮仅文档决定，代码零改动；上次全量基线为 5670 passed / 1 failed（并发 D14）/ 5 skipped。
+
+---
+
 ## [refactor/six-layer-migration] 2026-11-29 — C13 阶段3：midday/event 附加 judgment（含事件反证）
 
 **开发者**: Aria
