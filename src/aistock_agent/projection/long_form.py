@@ -13,7 +13,7 @@ from collections.abc import Mapping
 import structlog
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from aistock_agent.projection.base import ProjectionForm
+from aistock_agent.projection.base import JudgmentView, ProjectionForm
 from aistock_agent.projection.contract import ProjectionSource
 from aistock_agent.research import parse_llm_json
 from aistock_agent.research.token_meter import meter_kwargs
@@ -189,8 +189,14 @@ class LongFormProjector:
             source.trace, source.snapshot, self._llm
         )
 
-    async def render(self, source: ProjectionSource) -> str:
-        """渲染长文 view；summary 已存在时不再调用 LLM（避免二次调用）。"""
+    async def render(self, source: JudgmentView) -> str:
+        """渲染长文 view；summary 已存在时不再调用 LLM（避免二次调用）。
+
+        长文叙事依赖 trace/snapshot（scenarios/失效条件/来源全集），
+        midday/event 的通用 judgment 不满足该契约，显式拒绝而非静默降级。
+        """
+        if not isinstance(source, ProjectionSource):
+            raise TypeError("long_form projector requires ProjectionSource")
         if source.summary:
             fields: dict[str, object] = {}
         else:

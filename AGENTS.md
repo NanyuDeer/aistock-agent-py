@@ -761,7 +761,8 @@ content = {
   - `card.py` / `notification.py`：代码模板确定性渲染（卡片多行；通知 ≤5 行），不调 LLM、不改 source。
   - `registry.py`：`get_projector(form, **deps)`；未知形态抛 `KeyError`。
 - **flag**：`PROJECTION_LAYER_ENABLED`（默认 `False`）。关闭时 review 仍走 `judgment_writer`（零回归）；开启后 review 经注册中心取 `long_form` 投影器，两条路径输出逐字节一致。
-- **边界**：投影层只做表达转换，不改判断；`MarketTraceResult` schema 不动；阶段 1-2 只接 review，morning / midday / event 待铺开（阶段 3）。
+- **边界**：投影层只做表达转换，不改判断；`MarketTraceResult` schema 不动。
+- **阶段 3 收口（2026-11-29）**：review 走 `get_projector`；morning 复用 `projection.dual_layer`、alert 复用 `projection.reasoning_stream`（投影 helper，不是三形态接口）；**midday / event 已落「附加 judgment」**——`content.midday_judgment`（同一次 LLM 输出追加 market_view/primary_cause/key_drivers/confidence/next_steps，opportunities/risks 由代码注入）与 `analysis_reports.event_judgment`（从 investment + counter + transmission 确定性归一化，反证透出），既有报告与 `final_response` 不变；`judgment-first`（报告由 judgment 投影）列为后续阶段，见 `docs/superpowers/specs/2026-11-29-c13-projection-layer-spec.md` §8 与 gap-inventory C13。
 - **测试**：`tests/unit/test_projection_layer.py`（契约 / 注册 / 逐字节等价 / flag 接线）、`tests/unit/test_projection_forms.py`（同一 trace 三形态 / 确定性 / 空字段降级）。
 
 ### iterate（迭代 Agent 自动闭环）

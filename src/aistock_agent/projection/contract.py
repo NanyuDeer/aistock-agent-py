@@ -98,6 +98,16 @@ class ProjectionSource:
         return self.snapshot.trade_date
 
     @property
+    def card_title(self) -> str:
+        """卡片标题（review 语义固定；midday/event 由各自 judgment 提供）。"""
+        return "A股收盘溯源"
+
+    @property
+    def notification_prefix(self) -> str:
+        """通知首行前缀（review 语义固定）。"""
+        return "A股收盘"
+
+    @property
     def status(self) -> str:
         return self.trace.attribution_status
 

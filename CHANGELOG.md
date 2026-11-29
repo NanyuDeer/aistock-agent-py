@@ -1,5 +1,37 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [refactor/six-layer-migration] 2026-11-29 — C13 阶段3：midday/event 附加 judgment（含事件反证）
+
+**开发者**: Aria
+
+### 新增
+
+- `src/aistock_agent/projection/judgment.py`：通用 `Judgment`（kind/trade_date/primary_cause/counter_evidence/confidence/next_steps/sources + `extra`，`to_dict()` 保留键优先）。
+- `src/aistock_agent/projection/midday.py`：`build_midday_judgment`——归一化 `market_view/primary_cause/key_drivers/confidence/next_steps`，`risks→counter_evidence`，代码侧 opportunities/risks 注入；缺失/非法字段逐项降级。
+- `src/aistock_agent/projection/event.py`：`build_event_judgment`——从 `event_investment + event_transmission_counter + event_transmission` 归一化，反证 `counter_points` 透出，confidence 取 `transmission_confidence`。
+
+### 改进
+
+- `src/aistock_agent/projection/base.py`：新增 `JudgmentView` 契约；`Projector.render` 泛化到通用 judgment。
+- `src/aistock_agent/projection/card.py` / `notification.py`：读 `JudgmentView`；review 的 `ProjectionSource` 增加 `card_title="A股收盘溯源"` / `notification_prefix="A股收盘"`，输出逐字节不变。
+- `src/aistock_agent/prompts/workers/midday.py`：同一次 LLM 输出追加 `midday_judgment`（不新增调用）；修正 podcast_brief 消费端说明。
+- `src/aistock_agent/utils/output_parser.py`：新增 `parse_midday_output`（display_report + podcast_brief + midday_judgment）。
+- `src/aistock_agent/agents/workers/midday.py`：`_build_midday_report` / `run` 始终附加 `midday_judgment`（旧/降级路径兜底）。
+- `src/aistock_agent/agents/workers/event.py`：`analysis_reports.event_judgment`（含 counter_points/counter_note/transmission_confidence），既有字段与 final_response 不变。
+- `src/aistock_agent/agents/workers/midday_broadcast.py`：播报优先消费 judgment（主因/驱动/机会/风险），回退 podcast_brief → details[:500]。
+
+### 测试
+
+- 新增 `tests/unit/test_projection_judgment.py`（review 逐字节不变 + 通用 judgment 渲染）、`test_midday_judgment.py`（prompt/parser/build/注入/降级）、`test_event_judgment.py`（映射/反证/序列化/run 接线）、`test_midday_broadcast_judgment.py`（优先/回退）。
+- 定向：projection + midday/event 邻近共 140 passed。
+
+### 验证
+
+- 全量：`pytest tests/ -q` → `5706 passed, 5 skipped, 1 failed`；唯一失败为既有任务外 `test_method_learning::test_score_detail_carries_error_axes`（D14 evaluator 并发改动，单跑同样失败，与 C13 无关）。
+- `ruff check src/` 全绿；改动文件 mypy 0 error（全量 mypy 既有 39 个任务外错误）。
+
+---
+
 ## [refactor/six-layer-migration] 2026-11-29 — C8 状态层单写规则（judgment_layer 单写 reducer + 受控解锁）
 
 **开发者**: Aria

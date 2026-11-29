@@ -10,6 +10,8 @@
 不与 morning/broadcast_morning 混入（H1）。失败不静默：WARNING + 可观测，不落损坏 audio_path。
 """
 
+from collections.abc import Mapping
+
 import structlog
 from langchain_core.messages import SystemMessage
 
@@ -28,17 +30,52 @@ logger = structlog.get_logger()
 _MIDDAY_BRIEF_CAP = 500
 
 
+def _join_text_list(value: object) -> str:
+    """列表 → 「、」连接的非空文本；非列表/空列表返回空串。"""
+    if not isinstance(value, list):
+        return ""
+    items: list[str] = []
+    for item in value:
+        text = str(item).strip()
+        if text:
+            items.append(text)
+    return "、".join(items)
+
+
+def _judgment_brief(content: Mapping[str, object]) -> str:
+    """优先用结构化 midday_judgment 拼播报素材（减少文本漂移）。"""
+    judgment = content.get("midday_judgment")
+    if not isinstance(judgment, Mapping):
+        return ""
+    parts: list[str] = []
+    primary = judgment.get("primary_cause")
+    if isinstance(primary, str) and primary.strip():
+        parts.append(f"主因：{primary.strip()}")
+    for label, key in (
+        ("驱动", "key_drivers"),
+        ("机会", "opportunities"),
+        ("风险", "risks"),
+    ):
+        joined = _join_text_list(judgment.get(key))
+        if joined:
+            parts.append(f"{label}：{joined}")
+    return "；".join(parts)
+
+
 def _extract_midday_brief(report: object) -> str:
     """从 midday 报告 content 提取播报素材。
 
-    podcast_brief 优先（150-200 字）；缺失时降级 display_report.details（截前 500 字）。
-    返回空串表示无可播报素材（调用方据此降级）。
+    midday_judgment 优先（结构化、少漂移）；其次 podcast_brief（150-200 字）；
+    再降级 display_report.details（截前 500 字）。返回空串表示无可播报素材。
     """
     if not isinstance(report, dict):
         return ""
     content = report.get("content")
     if not isinstance(content, dict):
         return ""
+    judgment = _judgment_brief(content)
+    if judgment:
+        return judgment[:_MIDDAY_BRIEF_CAP]
     brief = extract_podcast_brief(content).strip()
     if brief:
         return brief

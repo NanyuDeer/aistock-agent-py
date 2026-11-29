@@ -25,6 +25,7 @@ from aistock_agent.domain.event.event_persister import persist_event_report
 from aistock_agent.memory.cache.cache import get_cached_event, set_cached_event
 from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.model.llm import get_deep_think, get_quick_think
+from aistock_agent.projection.event import build_event_judgment
 from aistock_agent.prompts.general.system import SYSTEM_PROMPT
 from aistock_agent.prompts.workers.event import (
     EVENT_HISTORY_PROMPT,
@@ -34,6 +35,7 @@ from aistock_agent.prompts.workers.event import (
     EVENT_UNDERSTANDING_PROMPT,
 )
 from aistock_agent.tools.registry import get_tools
+from aistock_agent.utils.date import shanghai_today
 from aistock_agent.utils.message import extract_last_human_message
 from aistock_agent.utils.output_parser import _parse_json, transform_to_frontend
 
@@ -1078,6 +1080,14 @@ async def run(state: AgentState) -> dict[str, object]:
             event_transmission["industry_graph_boundary_version"] = (
                 _INDUSTRY_GRAPH_BOUNDARY_VERSION
             )
+
+        # C13 阶段 3：附加 event_judgment（含传导反证），既有字段一律保留。
+        event_judgment = build_event_judgment(
+            analysis_reports,
+            event_meta=event_meta,
+            report_date=str(state.get("report_date") or shanghai_today().isoformat()),
+        )
+        analysis_reports["event_judgment"] = event_judgment.to_dict()
 
         # P0-1：拆分"分析完成"与"展示完整"
         # event_generated / event_complete：事件分析流程是否完成

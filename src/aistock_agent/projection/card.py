@@ -6,8 +6,7 @@
 
 from __future__ import annotations
 
-from aistock_agent.projection.base import ProjectionForm
-from aistock_agent.projection.contract import ProjectionSource
+from aistock_agent.projection.base import JudgmentView, ProjectionForm
 
 # 证据不足时的统一占位文案（与长文/通知保持一致）
 _EMPTY_CAUSE = "证据不足，未确认主因"
@@ -20,9 +19,9 @@ class CardProjector:
 
     form: ProjectionForm = "card"
 
-    async def render(self, source: ProjectionSource) -> str:
+    async def render(self, source: JudgmentView) -> str:
         lines: list[str] = [
-            f"【A股收盘溯源】{source.trade_date}",
+            f"【{source.card_title}】{source.trade_date}",
             f"主因：{source.primary_cause or _EMPTY_CAUSE}",
             f"置信度：{source.confidence}",
         ]

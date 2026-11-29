@@ -6,8 +6,7 @@
 
 from __future__ import annotations
 
-from aistock_agent.projection.base import ProjectionForm
-from aistock_agent.projection.contract import ProjectionSource
+from aistock_agent.projection.base import JudgmentView, ProjectionForm
 
 _EMPTY_CAUSE = "证据不足，未确认主因"
 # 通知硬上限：永远不超过 5 行
@@ -19,9 +18,10 @@ class NotificationProjector:
 
     form: ProjectionForm = "notification"
 
-    async def render(self, source: ProjectionSource) -> str:
+    async def render(self, source: JudgmentView) -> str:
         lines: list[str] = [
-            f"A股收盘 {source.trade_date}：{source.primary_cause or _EMPTY_CAUSE}",
+            f"{source.notification_prefix} {source.trade_date}："
+            f"{source.primary_cause or _EMPTY_CAUSE}",
             f"置信度：{source.confidence}",
         ]
 
