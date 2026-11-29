@@ -282,14 +282,22 @@ async def generate_adjudication_fields(
 def apply_adjudication_fields(
     trace: MarketTraceResult,
     fields: dict[str, object],
+    *,
+    adjudicate: bool = True,
 ) -> MarketTraceResult:
     """把裁决 + 叙事字段写回 trace；无效裁决整份回滚（返回原 trace）。
 
     旧版纯叙事输出（不含任何裁决键）保持兼容：只在副本上写叙事字段。
+
+    ``adjudicate=False`` 用于 projection-only 阶段：投影层只负责叙事，
+    即使 LLM payload 带上裁决键也不得改写 status/primary/confidence/候选状态，
+    否则关闭 enhancement 时投影层会越权成为裁决者。
     """
-    if trace.attribution_status not in {"confirmed", "hypothesis"}:
-        return trace
     if not fields:
+        return trace
+    if not adjudicate:
+        return _apply_narrative_fields(trace.model_copy(deep=True), fields)
+    if trace.attribution_status not in {"confirmed", "hypothesis"}:
         return trace
 
     if not any(key in fields for key in _ADJUDICATION_KEYS):
@@ -315,19 +323,28 @@ async def render_long_form_narrative(
     trace: MarketTraceResult,
     snapshot: MarketTraceSnapshot,
     llm: object,
+    *,
+    adjudicate: bool = True,
 ) -> MarketTraceResult:
-    """生成并回写裁决 + 长文叙事（单写者的完整行为）。"""
+    """生成并回写裁决 + 长文叙事（单写者的完整行为）。
+
+    ``adjudicate=False`` 时只生成/回写叙事字段，由 projection-only 使用。
+    """
     fields = await generate_adjudication_fields(trace, snapshot, llm)
-    return apply_adjudication_fields(trace, fields)
+    return apply_adjudication_fields(trace, fields, adjudicate=adjudicate)
 
 
 async def judgment_writer(
     trace: MarketTraceResult,
     snapshot: MarketTraceSnapshot,
     llm: object,
+    *,
+    adjudicate: bool = True,
 ) -> MarketTraceResult:
     """兼容入口：单写者裁决（历史调用方只依赖此函数名）。"""
-    return await render_long_form_narrative(trace, snapshot, llm)
+    return await render_long_form_narrative(
+        trace, snapshot, llm, adjudicate=adjudicate
+    )
 
 
 __all__ = [

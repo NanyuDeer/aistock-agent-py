@@ -123,6 +123,45 @@ async def test_long_form_projection_byte_equivalent_to_judgment_writer():
     assert llm.calls[0] == llm.calls[1]
 
 
+@pytest.mark.asyncio
+async def test_long_form_projection_narrative_only_when_adjudicate_false():
+    """projection-only（adjudicate=False）只写叙事，不得改写裁决字段。
+
+    增强关闭时投影层不能冒充裁决者：即使 LLM payload 试图降级状态/换主因，
+    status/primary/confidence/候选状态都必须保持入参 trace 原值。
+    """
+    snapshot = _make_valid_snapshot()
+    trace = _make_valid_trace()
+    before = trace.model_dump(mode="json")
+    payload = {
+        "attribution_status": "insufficient",
+        "primary_chain_id": "global_risk_liquidity",
+        "alternative_chain_id": None,
+        "confidence": "low",
+        "candidate_statuses": {
+            "global_risk_liquidity": "supported",
+            "domestic_macro_policy": "insufficient",
+        },
+        "attribution_summary": "全球流动性改善是主因",
+        "scenarios": ["基准：震荡上行"],
+    }
+    llm = _RecordingLLM(payload)
+
+    projector = LongFormProjector(llm, adjudicate=False)
+    out = await projector.apply(build_projection_source(trace, snapshot))
+
+    assert out.attribution_status == before["attribution_status"]
+    assert out.primary_chain_id == before["primary_chain_id"]
+    assert out.alternative_chain_id == before["alternative_chain_id"]
+    assert out.confidence == before["confidence"]
+    assert {c.id: c.status for c in out.candidates} == {
+        c["id"]: c["status"] for c in before["candidates"]
+    }
+    # 叙事字段仍应更新
+    assert out.attribution_summary == "全球流动性改善是主因"
+    assert out.scenarios == ["基准：震荡上行"]
+
+
 # ============================================================================
 # 4. judgment_writer 既有语义
 # ============================================================================

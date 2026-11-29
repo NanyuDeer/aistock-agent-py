@@ -13,7 +13,10 @@ import pytest
 
 from aistock_agent.agents.workers import review as review_module
 from aistock_agent.config import settings
-from aistock_agent.research.judgment_writer import judgment_writer
+from aistock_agent.research.judgment_writer import (
+    apply_adjudication_fields,
+    judgment_writer,
+)
 from tests.unit.test_review_validation import _make_valid_snapshot, _make_valid_trace
 
 
@@ -130,6 +133,38 @@ async def test_judgment_writer_can_adjudicate_primary_and_status():
     assert out.confidence == "medium"
     assert {c.id: c.status for c in out.candidates}["global_risk_liquidity"] == "supported"
     assert {c.id: c.status for c in out.candidates}["domestic_macro_policy"] == "weak"
+
+
+def test_apply_adjudication_fields_ignores_adjudication_when_disabled():
+    """adjudicate=False：即使 payload 含裁决键，也只写叙事字段。"""
+    trace = _make_valid_trace()
+    before = trace.model_dump(mode="json")
+    fields: dict[str, object] = {
+        "attribution_status": "insufficient",
+        "primary_chain_id": "global_risk_liquidity",
+        "alternative_chain_id": None,
+        "confidence": "low",
+        "candidate_statuses": {
+            "global_risk_liquidity": "supported",
+            "domestic_macro_policy": "insufficient",
+        },
+        "attribution_summary": "仅写叙事结论",
+        "scenarios": ["基准：震荡"],
+    }
+
+    out = apply_adjudication_fields(trace, fields, adjudicate=False)
+
+    assert out.attribution_status == before["attribution_status"]
+    assert out.primary_chain_id == before["primary_chain_id"]
+    assert out.alternative_chain_id == before["alternative_chain_id"]
+    assert out.confidence == before["confidence"]
+    assert {c.id: c.status for c in out.candidates} == {
+        c["id"]: c["status"] for c in before["candidates"]
+    }
+    assert out.attribution_summary == "仅写叙事结论"
+    assert out.scenarios == ["基准：震荡"]
+    # 源 trace 不被原地修改
+    assert trace.model_dump(mode="json") == before
 
 
 @pytest.mark.asyncio

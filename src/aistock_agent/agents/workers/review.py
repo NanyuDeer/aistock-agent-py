@@ -963,7 +963,14 @@ async def _enhance_trace_v4_inner(
             trace = await _maybe_collaborate(trace, snapshot, llm)
         if plan.judgment:
             if plan.projection:
-                projector = cast(TraceProjector, get_projector("long_form", llm=llm))
+                # 只有 master（plan.debate）才允许投影层裁决；projection-only
+                # 必须保持叙事模式，否则关闭 enhancement 时投影层会改写判断。
+                projector = cast(
+                    TraceProjector,
+                    get_projector(
+                        "long_form", llm=llm, adjudicate=plan.debate
+                    ),
+                )
                 trace = await projector.apply(build_projection_source(trace, snapshot))
             else:
                 trace = await judgment_writer(trace, snapshot, llm)

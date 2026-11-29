@@ -33,12 +33,16 @@ class LongFormProjector:
 
     form: ProjectionForm = "long_form"
 
-    def __init__(self, llm: object) -> None:
+    def __init__(self, llm: object, *, adjudicate: bool = True) -> None:
         self._llm = llm
+        self._adjudicate = adjudicate
 
     async def apply(self, source: ProjectionSource) -> MarketTraceResult:
         return await render_long_form_narrative(
-            source.trace, source.snapshot, self._llm
+            source.trace,
+            source.snapshot,
+            self._llm,
+            adjudicate=self._adjudicate,
         )
 
     async def render(self, source: JudgmentView) -> str:
