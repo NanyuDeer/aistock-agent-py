@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+
 import pytest
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.runnables.config import var_child_runnable_config
@@ -32,6 +34,8 @@ def enabled(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(settings, "langfuse_secret_key", "sk-test")
     handler = _SentinelHandler()
     monkeypatch.setattr(lt, "_build_handler", lambda: handler)
+    # 不触达真实 SDK：属性传播替换为空上下文
+    monkeypatch.setattr(lt, "_propagate_attributes", lambda **kwargs: nullcontext())
     lt.reset_state_for_tests()
     yield handler
     lt.reset_state_for_tests()
@@ -69,7 +73,17 @@ def test_enabled_without_keys_degrades(monkeypatch: pytest.MonkeyPatch) -> None:
     lt.reset_state_for_tests()
 
 
-def test_scope_injects_callbacks_and_metadata(enabled: _SentinelHandler) -> None:
+def test_scope_injects_callbacks_and_metadata(
+    enabled: _SentinelHandler, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[dict[str, object]] = []
+
+    def fake_propagate(**kwargs: object):
+        calls.append(kwargs)
+        return nullcontext()
+
+    monkeypatch.setattr(lt, "_propagate_attributes", fake_propagate)
+
     with lt.run_scope(
         feature_id="review",
         run_id="run-1",
@@ -84,10 +98,12 @@ def test_scope_injects_callbacks_and_metadata(enabled: _SentinelHandler) -> None
         assert metadata["run_id"] == "run-1"
         assert metadata["profile"] == "review"
         assert metadata["as_of"] == "2026-12-01"
-        # Langfuse 约定键：session 归组 + trace 命名
-        assert metadata["langfuse_session_id"] == "run-1"
-        assert metadata["langfuse_trace_name"] == "review"
 
+    # trace 级属性走 SDK 官方口径（trace_name / session_id），不是手写元数据键
+    assert len(calls) == 1
+    assert calls[0]["trace_name"] == "review"
+    assert calls[0]["session_id"] == "run-1"
+    assert calls[0]["tags"] == ["review"]
     assert var_child_runnable_config.get() is None
 
 

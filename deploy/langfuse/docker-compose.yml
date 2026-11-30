@@ -67,7 +67,10 @@ services:
     environment:
       <<: *langfuse-env
       NEXTAUTH_URL: http://localhost:3020
-    mem_limit: 768m
+      # Next.js 服务端初始化（migrations/缓存预热）峰值约 380MB heap；
+      # 容器 768m 时 V8 按 cgroup 自动封顶 ~384MB 会直接 OOM，显式放宽。
+      NODE_OPTIONS: --max-old-space-size=1152
+    mem_limit: 1536m
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/api/public/health || exit 1"]
       interval: 15s
@@ -89,7 +92,8 @@ services:
         condition: service_healthy
     environment:
       <<: *langfuse-env
-    mem_limit: 768m
+      NODE_OPTIONS: --max-old-space-size=768
+    mem_limit: 1024m
 
   clickhouse:
     image: clickhouse/clickhouse-server:24.12
@@ -146,13 +150,16 @@ services:
   minio:
     image: bitnami/minio:latest
     restart: unless-stopped
+    # bitnami 镜像默认 uid 1001，宿主数据目录属主是 aistock(1000) 无法 chown，
+    # 直接以 root 运行（内网单机、数据目录在受控路径下）。
+    user: "0:0"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
       MINIO_DEFAULT_BUCKETS: langfuse
     volumes:
       - ./data/minio:/bitnami/minio/data
-    mem_limit: 320m
+    mem_limit: 512m
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9000/minio/health/live || exit 1"]
       interval: 15s

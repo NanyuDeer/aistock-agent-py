@@ -131,6 +131,13 @@ def with_langfuse_callbacks(
     return [*callbacks, handler]
 
 
+def _propagate_attributes(**kwargs: Any) -> Any:
+    """Langfuse 顶层上下文管理器（单独抽出，便于测试替换）。"""
+    from langfuse import propagate_attributes
+
+    return propagate_attributes(**kwargs)
+
+
 @contextmanager
 def run_scope(
     *,
@@ -144,9 +151,9 @@ def run_scope(
     通过 ContextVar 下发，异步任务创建时自动继承；``asyncio.create_task`` 与
     LangGraph 节点内部调用都能读到，无需逐层传参。
 
-    元数据键说明：``langfuse_session_id`` / ``langfuse_trace_name`` 是 SDK 约定键
-    （见 langfuse.langchain.CallbackHandler），用于把多次 LLM 调用归到同一会话与命名；
-    feature_id / run_id / profile / as_of 是业务键，原样进 trace metadata 供筛选。
+    trace 级属性用 SDK 的 ``propagate_attributes``（官方口径）：它把 session_id /
+    trace_name / tags 写到 OTel 上下文，root span 创建时读取，避免手写
+    ``langfuse_session_id`` 元数据时被 JSON 序列化成带引号的值。
     """
     handler = get_handler()
     if handler is None:
@@ -156,9 +163,6 @@ def run_scope(
     metadata: dict[str, Any] = {
         "feature_id": feature_id,
         "run_id": run_id,
-        "langfuse_trace_name": feature_id,
-        "langfuse_session_id": run_id,
-        "langfuse_tags": [feature_id],
     }
     if profile:
         metadata["profile"] = profile
@@ -178,11 +182,17 @@ def run_scope(
         logger.debug("langfuse_scope_callbacks_manager_skipped", feature_id=feature_id)
     config["metadata"] = {**(config.get("metadata") or {}), **metadata}
 
-    token = var_child_runnable_config.set(cast("RunnableConfig", config))
-    try:
-        yield
-    finally:
-        var_child_runnable_config.reset(token)
+    with _propagate_attributes(
+        trace_name=feature_id,
+        session_id=run_id,
+        tags=[feature_id],
+        metadata=metadata,
+    ):
+        token = var_child_runnable_config.set(cast("RunnableConfig", config))
+        try:
+            yield
+        finally:
+            var_child_runnable_config.reset(token)
 
 
 def flush() -> None:
