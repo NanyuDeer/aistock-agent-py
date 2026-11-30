@@ -170,6 +170,55 @@ def test_html_escapes_markdown_and_evidence(tmp_path: Path) -> None:
     assert "&lt;script&gt;" in html
 
 
+def test_markdown_is_rendered_as_html_not_raw_text(tmp_path: Path) -> None:
+    """报告 markdown 必须渲染成结构化 HTML（标题/列表/加粗），不能整段丢进 <pre>。"""
+    runs_dir = tmp_path / "runs"
+    out_dir = tmp_path / "shadow"
+    baseline_md = (
+        "# A股收盘溯源｜2026-11-30\n"
+        "快照编号：trace-1\n\n"
+        "## 确认的市场现象\n"
+        "- 类型：broad_rally\n"
+        "- **摘要**：指数普涨\n"
+        "  - 证据：SYS_001, SYS_002\n"
+    )
+    _write_archive(runs_dir, _payload(baseline_md=baseline_md, candidate_md=baseline_md))
+
+    html = render_review_shadow(
+        report_date=REPORT_DATE, runs_dir=runs_dir, out_dir=out_dir
+    ).read_text(encoding="utf-8")
+
+    # 结构渲染：报告 h1/h2 在列内降两级（页面已有 h1/h2）
+    assert "<h3>A股收盘溯源｜2026-11-30</h3>" in html
+    assert "<h4>确认的市场现象</h4>" in html
+    assert "<p>快照编号：trace-1</p>" in html
+    assert "<strong>摘要</strong>" in html
+    # 两级列表：子项必须嵌在上一个 li 里
+    assert (
+        "<ul><li>类型：broad_rally</li>"
+        "<li><strong>摘要</strong>：指数普涨"
+        "<ul><li>证据：SYS_001, SYS_002</li></ul></li></ul>"
+    ) in html
+    # 不再用等宽 <pre> 整段输出
+    assert "<pre" not in html
+
+
+def test_markdown_drops_internal_html_comments(tmp_path: Path) -> None:
+    """归档 markdown 里的 <!--SECTOR_LIST_*--> 是内部标记，不得出现在页面里。"""
+    runs_dir = tmp_path / "runs"
+    out_dir = tmp_path / "shadow"
+    markdown = "## 板块\n<!--SECTOR_LIST_START-->\n- 银行\n<!--SECTOR_LIST_END-->\n"
+    _write_archive(runs_dir, _payload(baseline_md=markdown, candidate_md=markdown))
+
+    html = render_review_shadow(
+        report_date=REPORT_DATE, runs_dir=runs_dir, out_dir=out_dir
+    ).read_text(encoding="utf-8")
+
+    assert "SECTOR_LIST_START" not in html
+    assert "SECTOR_LIST_END" not in html
+    assert "<li>银行</li>" in html
+
+
 def test_latest_archive_by_mtime_is_used(tmp_path: Path) -> None:
     runs_dir = tmp_path / "runs"
     out_dir = tmp_path / "shadow"

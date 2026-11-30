@@ -4,6 +4,11 @@ P1-6b：读取 ``<runs_dir>/<report_date>/review/*.json``（P1-6a 落盘的 base
 candidate 归档），取最新一份生成单文件 HTML，供离线/内网查看。页面固定标注
 「内部评测页，不是用户报告」，不接 App、不写 DB、不含任何 secret。
 
+报告 markdown 由本文件内的最小渲染器转成结构化 HTML（标题/列表/加粗/行内码/
+分隔线），刻意不引入 markdown 依赖：报告 markdown 由
+``review.render_market_trace_markdown`` 生成，构造成分固定且窄；脚本要在服务器
+venv 里随时能跑，不为一个只读页面新增第三方包与锁文件变更。
+
 用法：
     python scripts/render_review_shadow.py --date 2026-11-30
 """
@@ -13,7 +18,9 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import re
 import sys
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -114,16 +121,39 @@ h1 {
   color: var(--muted);
   font-size: 12px;
 }
-pre.md {
-  margin: 0;
-  padding: 16px;
+.md {
+  padding: 14px 18px 18px;
+  font-size: 13px;
+}
+.md h3, .md h4, .md h5, .md h6 {
+  margin: 16px 0 8px;
+  line-height: 1.45;
+}
+.md h3 {
+  font-size: 16px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.md h4 { font-size: 14.5px; }
+.md h5 { font-size: 13.5px; color: #1f2937; }
+.md h6 { font-size: 13px; color: #374151; }
+.md p { margin: 8px 0; }
+.md ul { margin: 6px 0 10px; padding-left: 22px; }
+.md ul ul { margin: 4px 0 4px; }
+.md li { margin: 3px 0; }
+.md li::marker { color: #9ca3af; }
+.md strong { color: #0f172a; }
+.md code {
+  padding: 1px 5px;
+  background: #f3f4f6;
+  border-radius: 4px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12.5px;
-  line-height: 1.6;
-  white-space: pre-wrap;
-  word-break: break-word;
-  overflow: auto;
-  max-height: 70vh;
+  font-size: 12px;
+}
+.md hr {
+  margin: 14px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
 }
 .empty {
   margin: 0;
@@ -216,11 +246,121 @@ def _status_badge(status: object) -> str:
     )
 
 
-def _markdown_block(markdown: object) -> str:
+_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
+_BULLET_RE = re.compile(r"^(\s*)[-*]\s+(.*)$")
+_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
+_CODE_RE = re.compile(r"`([^`]+)`")
+_HR = frozenset({"-", "*", "_", "---", "***", "___"})
+
+
+@dataclass
+class _ListNode:
+    """一条列表项；``children`` 是下一层列表（缩进 2 空格 = 一层）。"""
+
+    text: str
+    children: list[_ListNode] = field(default_factory=list)
+
+
+def _inline(text: str) -> str:
+    """行内格式：先整体转义，再套加粗/行内码（只用转义后的安全文本）。"""
+    escaped = html.escape(text, quote=True)
+    escaped = _BOLD_RE.sub(r"<strong>\1</strong>", escaped)
+    return _CODE_RE.sub(r"<code>\1</code>", escaped)
+
+
+def _parse_list(lines: list[str]) -> list[_ListNode]:
+    """把连续的 ``-`` 行按缩进组装成列表树（最多嵌套到实际出现过的层数）。"""
+    roots: list[_ListNode] = []
+    stack: list[tuple[int, _ListNode]] = []
+    for line in lines:
+        match = _BULLET_RE.match(line)
+        if match is None:
+            continue
+        level = len(match.group(1)) // 2
+        node = _ListNode(text=match.group(2).strip())
+        while stack and stack[-1][0] >= level:
+            stack.pop()
+        if stack:
+            stack[-1][1].children.append(node)
+        else:
+            roots.append(node)
+        stack.append((level, node))
+    return roots
+
+
+def _render_list(nodes: list[_ListNode]) -> str:
+    items: list[str] = []
+    for node in nodes:
+        body = _inline(node.text)
+        if node.children:
+            body += _render_list(node.children)
+        items.append(f"<li>{body}</li>")
+    return "<ul>" + "".join(items) + "</ul>"
+
+
+def _render_markdown(markdown: object) -> str:
+    """报告 markdown → 结构化 HTML（标题/列表/加粗/行内码/分隔线/段落）。
+
+    覆盖范围刻意等于 ``review.render_market_trace_markdown`` 的实际输出：
+    ``#/##/###`` 标题、``-`` 列表（含 2 空格缩进子项）、``**加粗**``、HTML 注释
+    （``<!--SECTOR_LIST_*-->`` 属内部标记，必须丢弃）。表格/引用/代码块不在该
+    输出里，遇到时按普通段落处理（转义后显示），不会静默丢内容。
+    """
     text = markdown if isinstance(markdown, str) else ""
     if not text.strip():
         return '<p class="empty">（无 markdown）</p>'
-    return f'<pre class="md">{html.escape(text)}</pre>'
+
+    blocks: list[str] = []
+    paragraph: list[str] = []
+    list_lines: list[str] = []
+
+    def flush_paragraph() -> None:
+        if paragraph:
+            blocks.append(f"<p>{_inline(' '.join(paragraph))}</p>")
+            paragraph.clear()
+
+    def flush_list() -> None:
+        if list_lines:
+            blocks.append(_render_list(_parse_list(list_lines)))
+            list_lines.clear()
+
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        stripped = line.strip()
+        if not stripped:
+            flush_paragraph()
+            flush_list()
+            continue
+        # 内部标记（板块列表边界）不是报告内容
+        if stripped.startswith("<!--"):
+            continue
+        if stripped in _HR:
+            flush_paragraph()
+            flush_list()
+            blocks.append("<hr>")
+            continue
+        heading = _HEADING_RE.match(stripped)
+        if heading:
+            flush_paragraph()
+            flush_list()
+            # 页面已有 h1/h2（页头 + 栏标题），报告标题降两级避免大纲打架
+            level = min(len(heading.group(1)) + 2, 6)
+            blocks.append(f"<h{level}>{_inline(heading.group(2).strip())}</h{level}>")
+            continue
+        if _BULLET_RE.match(line):
+            flush_paragraph()
+            list_lines.append(line)
+            continue
+        flush_list()
+        paragraph.append(stripped)
+
+    flush_paragraph()
+    flush_list()
+    return "\n".join(blocks)
+
+
+def _markdown_block(markdown: object) -> str:
+    return f'<div class="md">{_render_markdown(markdown)}</div>'
 
 
 def _candidate_block(candidate: dict[str, object]) -> str:
