@@ -149,6 +149,31 @@ def test_meter_config_callback_records_and_enforces_budget():
         deactivate()
 
 
+@pytest.mark.asyncio
+async def test_meter_callback_works_with_langchain_callback_manager():
+    """回归：回调必须是 BaseCallbackHandler 子类。
+
+    2026-11-30 生产事故：`_MeterCallback` 是裸类，langchain_core 的
+    `ahandle_event` 读取 `handler.run_inline` 时抛
+    `AttributeError: '_MeterCallback' object has no attribute 'run_inline'`，
+    导致 review 研究/合成阶段 100% 降级（review 报告整日缺失）。
+    """
+    from langchain_core.callbacks import AsyncCallbackManager, BaseCallbackHandler
+
+    meter = TokenMeter(budget=100)
+    activate(meter)
+    try:
+        callback = meter_config()["callbacks"][0]
+        assert isinstance(callback, BaseCallbackHandler)
+        assert callback.run_inline is False
+
+        manager = AsyncCallbackManager(handlers=[callback])
+        # 这一步在事故版本会直接抛 AttributeError
+        await manager.on_chain_start({"name": "regression"}, {"q": "1"})
+    finally:
+        deactivate()
+
+
 # ============================================================================
 # T3 研究视图：只压正文，不减条目
 # ============================================================================
