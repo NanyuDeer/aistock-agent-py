@@ -8,10 +8,13 @@ P1 全部为影子模式：本模块不改变用户可见晨报。各 Stage 只�
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal, cast
 from zoneinfo import ZoneInfo
+
+import structlog
 
 from aistock_agent.research.contracts.briefing import BriefingEnvelope
 from aistock_agent.research.contracts.evidence import (
@@ -20,6 +23,8 @@ from aistock_agent.research.contracts.evidence import (
     QualityLevel,
 )
 from aistock_agent.research.kernel import StageContext
+
+logger = structlog.get_logger()
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 
@@ -30,6 +35,12 @@ SEARCH_REF_PREFIX = "search:"
 _EVENT_ID_KEYS = ("event_id", "id", "source_id")
 # 定向补搜 query 长度上限
 _MAX_QUERY_CHARS = 80
+# 每个歧义事件最多入账的补搜结果数
+_MAX_RESULTS_PER_EVENT = 3
+
+# 注入依赖：一次 query → 结果 dict 列表；writer：payload → 模型输出 dict
+Searcher = Callable[[str], Awaitable[list[dict[str, object]]]]
+Writer = Callable[[dict[str, object]], Awaitable[dict[str, object]]]
 
 
 @dataclass(frozen=True)
@@ -335,4 +346,135 @@ class MorningAmbiguityStage:
             impact_threshold=self._impact_threshold,
             max_events=self._max_events,
         )
+        return context
+
+
+def _now_from(context: StageContext) -> datetime:
+    """搜索发生时间：优先 ``metadata["now"]``，缺省上海当前时间。"""
+    now = context.metadata.get("now")
+    if callable(now):
+        return cast(Callable[[], datetime], now)()
+    return datetime.now(SHANGHAI)
+
+
+def _search_item(
+    *,
+    ambiguity: Ambiguity,
+    idx: int,
+    title: str,
+    url: str,
+    summary: str,
+    published_at: datetime,
+    searched_at: datetime,
+    state: MorningT1State,
+) -> EvidenceItem:
+    """把一条补搜结果映射为证据条目（严格 PIT 已在调用点校验）。"""
+    tool_params: dict[str, str | int | float | bool] = {"title": title}
+    if url:
+        tool_params["url"] = url
+    return EvidenceItem(
+        evidence_id=f"{SEARCH_REF_PREFIX}{ambiguity.event_id}:{idx}",
+        source="search:tavily",
+        source_type="search",
+        event_time=published_at,
+        published_at=published_at,
+        fetched_at=searched_at,
+        as_of=state.as_of,
+        evidence_kind="direct",
+        supports_hypothesis_refs=[ambiguity.event_id],
+        data_quality="medium",
+        time_confidence="high",
+        conflicts_with=[],
+        tool="tavily_finance_search",
+        tool_params=tool_params,
+        response_digest=_digest(title, url or summary),
+        snapshot_id=f"morning:{state.report_date}",
+    )
+
+
+class MorningTargetedSearchStage:
+    """1 轮定向补搜：只搜歧义事件，每事件 1 次、最多 ``max_searches`` 次。
+
+    补搜是加分项而非产出前提：搜索异常只告警不抛；结果严格 PIT——无发布
+    时间或晚于 ``as_of`` 一律丢弃，同事件最多入账 3 条且 URL/title 去重。
+    """
+
+    name = "morning_targeted_search"
+
+    def __init__(self, *, max_searches: int = 5) -> None:
+        self._max_searches = max_searches
+
+    def enabled(self, context: StageContext) -> bool:
+        return bool(_t1_state(context).ambiguities)
+
+    async def run(self, context: StageContext) -> StageContext:
+        state = _t1_state(context)
+        ledger = state.evidence
+        if ledger is None:
+            return context
+
+        searcher = context.metadata.get("searcher")
+        if not callable(searcher):
+            logger.warning("morning_t1_searcher_missing", profile=context.profile)
+            return context
+        search = cast(Searcher, searcher)
+        searched_at = _now_from(context)
+
+        seen_urls: set[str] = set()
+        seen_titles: set[str] = set()
+
+        for ambiguity in state.ambiguities[: self._max_searches]:
+            try:
+                results = await search(ambiguity.query)
+            except Exception as exc:  # 定向补搜失败不阻断主链
+                logger.warning(
+                    "morning_t1_search_failed",
+                    event_id=ambiguity.event_id,
+                    error=str(exc),
+                )
+                continue
+            if not isinstance(results, list):
+                continue
+
+            kept = 0
+            for idx, result in enumerate(results, start=1):
+                if kept >= _MAX_RESULTS_PER_EVENT:
+                    break
+                if not isinstance(result, dict):
+                    continue
+
+                title = _text(result.get("title"))
+                url = _text(result.get("url"))
+                if not title:
+                    continue
+                if (url and url in seen_urls) or title in seen_titles:
+                    continue
+
+                published_at = _parse_dt(
+                    result.get("published_at") or result.get("event_time")
+                )
+                if published_at is None:
+                    # 严格 PIT：无发布时间不入账（与 review A2 一致）
+                    continue
+                if published_at > state.as_of:
+                    # 晚于 as_of 的结果视为未来信息，丢弃
+                    continue
+
+                ledger.items.append(
+                    _search_item(
+                        ambiguity=ambiguity,
+                        idx=idx,
+                        title=title,
+                        url=url,
+                        summary=_text(result.get("summary")),
+                        published_at=published_at,
+                        searched_at=searched_at,
+                        state=state,
+                    )
+                )
+                if url:
+                    seen_urls.add(url)
+                seen_titles.add(title)
+                kept += 1
+
         return context
