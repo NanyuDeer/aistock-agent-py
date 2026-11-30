@@ -51,12 +51,15 @@ def _attach_midday_judgment(
     display = report.get("display_report")
     summary = str(display.get("summary", "")) if isinstance(display, dict) else ""
     opportunities, risks = extract_midday_risk_opportunities(report)
+    effective_date = report_date or shanghai_today().isoformat()
     judgment = build_midday_judgment(
         raw,
-        report_date=report_date or shanghai_today().isoformat(),
+        report_date=effective_date,
         summary=summary,
         opportunities=opportunities,
         risks=risks,
+        parent_judgment_ids=[f"briefing_morning:{effective_date}"],
+        relation="carry_forward",
     )
     report["midday_judgment"] = judgment.to_dict()
     return report

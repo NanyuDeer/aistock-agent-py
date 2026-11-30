@@ -13,6 +13,7 @@ from aistock_agent.research.contracts.briefing import (
     MorningBody,
     Scenario,
 )
+from aistock_agent.schemas.lineage import JudgmentRelation
 
 _HEADLINE_MAX_CHARS = 80
 _HEADLINE_FALLBACK = "盘前数据不足"
@@ -144,10 +145,14 @@ def build_morning_envelope(
     report: dict[str, object],
     report_date: str,
     major_events: list[dict[str, object]] | None = None,
+    parent_judgment_ids: list[str] | None = None,
+    relation: JudgmentRelation | None = None,
 ) -> BriefingEnvelope:
     """把既有晨报 dict 确定性映射为 BriefingEnvelope。
 
     不调用 LLM、不补造事实：缺失字段使用显式 fallback，保证返回合法信封。
+    ``parent_judgment_ids`` / ``relation`` 表达晨报承接了哪些前序判断，
+    由调用方确定性传入；未提供时为空血缘，行为与旧版一致。
     """
     display = _display_report(report)
     summary = _text(display.get("summary"))
@@ -168,6 +173,8 @@ def build_morning_envelope(
         as_of=as_of,
         data_cutoff=as_of,
         run_id=f"morning:{report_date}",
+        parent_judgment_ids=parent_judgment_ids or [],
+        relation=relation,
         headline=_headline(summary),
         summary=summary,
         evidence_ids=event_ids,

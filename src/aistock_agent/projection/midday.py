@@ -10,6 +10,12 @@ from collections.abc import Mapping
 
 from aistock_agent.projection.contract import EvidenceRef
 from aistock_agent.projection.judgment import Judgment
+from aistock_agent.schemas.lineage import (
+    ConfidenceLevel,
+    JudgmentLineage,
+    JudgmentRelation,
+    make_judgment_id,
+)
 
 _VALID_MARKET_VIEWS = frozenset({"bullish", "bearish", "neutral"})
 _VALID_CONFIDENCE = frozenset({"high", "medium", "low"})
@@ -71,8 +77,15 @@ def build_midday_judgment(
     summary: str,
     opportunities: list[str],
     risks: list[str],
+    parent_judgment_ids: list[str] | None = None,
+    relation: JudgmentRelation | None = None,
+    confidence: ConfidenceLevel | None = None,
 ) -> Judgment:
-    """构建 midday judgment；缺失/非法字段逐项降级，不抛异常。"""
+    """构建 midday judgment；缺失/非法字段逐项降级，不抛异常。
+
+    ``parent_judgment_ids`` / ``relation`` / ``confidence`` 仅写入 lineage 血缘块，
+    不改变 judgment 主体字段与既有消费端输出。
+    """
     data = _as_mapping(raw) if raw is not None else {}
 
     market_view = _clean_text(data.get("market_view")).lower()
@@ -83,9 +96,11 @@ def build_midday_judgment(
 
     key_drivers = _text_list(data.get("key_drivers"))
 
-    confidence = _clean_text(data.get("confidence")).lower()
-    if confidence not in _VALID_CONFIDENCE:
-        confidence = _DEFAULT_CONFIDENCE
+    # judgment 主体的 confidence 由 LLM 原始输出派生；lineage.confidence 是
+    # 血缘置信度（调用方传入），二者语义不同，故使用两个不同变量避免混淆。
+    judgment_confidence = _clean_text(data.get("confidence")).lower()
+    if judgment_confidence not in _VALID_CONFIDENCE:
+        judgment_confidence = _DEFAULT_CONFIDENCE
 
     next_steps = _text_list(data.get("next_steps"))
 
@@ -111,7 +126,7 @@ def build_midday_judgment(
         status="ok",
         primary_cause=primary_cause,
         counter_evidence=counter_evidence,
-        confidence=confidence,
+        confidence=judgment_confidence,
         next_steps=tuple(next_steps),
         sources=(),
         extra={
@@ -121,4 +136,12 @@ def build_midday_judgment(
             "risks": risks_clean,
             "summary": _clean_text(summary),
         },
+        lineage=JudgmentLineage(
+            judgment_id=make_judgment_id("midday", report_date),
+            profile="briefing_midday",
+            trade_date=report_date,
+            parent_judgment_ids=parent_judgment_ids or [],
+            relation=relation or "carry_forward",
+            confidence=confidence,
+        ),
     )

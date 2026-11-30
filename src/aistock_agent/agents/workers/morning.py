@@ -53,7 +53,11 @@ from aistock_agent.prompts.workers.morning import (
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.tools.registry import get_tools
-from aistock_agent.utils.date import is_trading_day, resolve_report_date
+from aistock_agent.utils.date import (
+    is_trading_day,
+    prev_trading_day,
+    resolve_report_date,
+)
 from aistock_agent.utils.message import extract_final_ai_response
 from aistock_agent.utils.output_parser import extract_major_events, parse_event_output
 
@@ -484,10 +488,18 @@ def _maybe_archive_morning_shadow(
     if is_degraded_report(report):
         return
     try:
+        # 晨报承接前一交易日的复盘与预测：lineage 只记录父判断 id 与关系，
+        # 不改变 display_report / podcast_brief 等用户可见输出。
+        prev_date = prev_trading_day(date.fromisoformat(report_date)).isoformat()
         envelope = build_morning_envelope(
             report=report,
             report_date=report_date,
             major_events=major_events,
+            parent_judgment_ids=[
+                f"review:{prev_date}",
+                f"prediction:{prev_date}:market",
+            ],
+            relation="carry_forward",
         )
         # 内容摘要进 run_id：同日重跑/不同报告不互相覆盖档案。
         digest = hashlib.sha1(
