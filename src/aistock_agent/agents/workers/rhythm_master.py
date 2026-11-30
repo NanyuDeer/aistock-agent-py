@@ -221,6 +221,43 @@ async def _resolve_basis_card(
     return basis, BASIS_FALLBACK_NOTE
 
 
+def _is_basis_lagged(slot: str, run_date: str, rows: list[dict[str, object]]) -> bool:
+    """after_close 的当日 K 线是否未到位（2026-11-30 spec §3.1）。
+
+    单一真相源：`_compose_card` 的 basis_gate 与 `run()` 的 basis_status 都调本函数，
+    防两处各写一份判断而漂移。
+    """
+    if slot != "after_close":
+        return False
+    if not rows:
+        return True
+    last = _normalize_ymd(rows[-1].get("trade_date"))
+    return last != date_cls.fromisoformat(run_date).strftime("%Y%m%d")
+
+
+def _ledger_from_report(report: object) -> PositionLedger | None:
+    """从上游卡 content 取 position_ledger；形态非法 / 校验失败返回 None。
+
+    与 `_inherit_basis_stage` 内的取法同源，抽出来供 after_close 的滞后分支复用
+    （2026-11-30 spec §3.1），避免两处各写一份解析。
+    """
+    if not isinstance(report, dict):
+        return None
+    content = report.get("content")
+    if not isinstance(content, dict):
+        return None
+    card = content.get("rhythm_card")
+    if not isinstance(card, dict):
+        return None
+    raw = card.get("position_ledger")
+    if not isinstance(raw, dict):
+        return None
+    try:
+        return PositionLedger.model_validate(raw)
+    except ValidationError:
+        return None
+
+
 def _inherit_basis_stage(
     slot: str, basis_response: object
 ) -> tuple[Stage, str, str | None, int | None, PositionLedger | None] | None:
@@ -637,9 +674,7 @@ async def _compose_card(
     )
     # P0-2/G4 分槽门禁：after_close 的 basis 必须是"当日 K 线到位"的交易日；
     # morning/midday 的 basis 是运行日（盘中当日 bar 天然未出），不设该门禁。
-    basis_gate = slot == "after_close" and (
-        last_trade_date is None or last_trade_date != run_ymd
-    )
+    basis_gate = _is_basis_lagged(slot, run_date, rows)
     kline_short = len(rows) < MIN_KLINE_ROWS
     if kline_short:
         logger.warning("rhythm_master.kline_insufficient n=%s basis=%s", len(rows), run_date)
@@ -902,6 +937,25 @@ async def _compose_card(
         elif basis_resp is None:
             basis_inherit_note = "上一交易日的收盘仓位没取到，这次没有沿用"
 
+    # A1 基准日校验（2026-11-30 spec §3.1）：after_close 当日 K 线未到位时，
+    # **禁止用 T-1 数据重算档位**。11-27 就是被 11-26 的 3476.88 判成「破位 127 点」
+    # 压到 0 档，而当天实际收 3606.49、已站上 ma20（3605.01）。
+    # `basis_gate` 此前只把 stage 置 None，仓位照样重算 —— 故在档位层面单独兜一次。
+    basis_lagged = basis_gate and slot == "after_close"
+    if basis_lagged:
+        prev_day = prev_trading_day(date_cls.fromisoformat(run_date)).isoformat()
+        prev_report = await node_api.get_rhythm_report(prev_day, "after_close")
+        prev_index = _report_position_index(prev_report)
+        if prev_index is not None:
+            inherited_position_index = prev_index
+            inherited_position_ledger = _ledger_from_report(prev_report)
+            position_source_hint = "inherited_prev_day"
+            basis_inherit_note = (
+                "当日 K 线未到位，档位沿用上一交易日；硬闸门不参与判定"
+            )
+        else:
+            basis_inherit_note = "当日 K 线未到位，且上一交易日没有可用档位"
+
     # spec §4.2：morning 只允许「事件 ±1」修正仓位。趋势 / 量能 / 宽度维度一律继承
     # 上游卡（09:00 无当日盘面数据），**不得**调 derive_position_index 重算。
     morning_adjust_note: str | None = None
@@ -1001,6 +1055,11 @@ async def _compose_card(
     if inherited_basis:
         # 继承路径不重算：观察点已在上游卡账本里（morning 事件修正后按新档位重算），
         # 连同账本一起沿用（否则同日三时点会算出互相矛盾的观察点）。
+        position_index = inherited_position_index
+        position_ledger = inherited_position_ledger
+    elif basis_lagged and inherited_position_index is not None:
+        # A1 滞后模式（spec §3.1）：沿用上一交易日档位。**不得**用 T-1 数据重算，
+        # 否则闸门会按昨天的破位把档位压到 0——11-27 即此情形。
         position_index = inherited_position_index
         position_ledger = inherited_position_ledger
     else:
@@ -1245,6 +1304,7 @@ def _build_rhythm_card(
     intraday_factors: IntradayFactors | None = None,
     delta_payload: dict[str, Any] | None = None,
     delta_narrative: str | None = None,
+    basis_status: str = "exact",
 ) -> dict[str, object]:
     """按前端 RhythmCard 契约构造 rhythm_card（2026-09-05 裁决 + 本批主线/仓位接线）。
 
@@ -1443,6 +1503,9 @@ def _build_rhythm_card(
         # 仓位档位序号（0-4）与推导账本：日历上色 / 溯源区的唯一依据（因果输出 spec §4.3）
         "position_index": position_index,
         "position_ledger": position_ledger,
+        # 基准日是否等于目标日（2026-11-30 spec §3.1）。
+        # lagged = 当日 K 线未到位，档位沿用上一交易日、闸门未参与判定。
+        "basis_status": basis_status,
         # 仓位来源（与 stage_source 独立）：描述本卡档位从哪来，null = 无法归类
         "position_source": position_source,
         # 溯源主区文案（Python 侧确定性生成）：{lead, lines}；无账本 → null
@@ -1522,6 +1585,8 @@ async def run(state: AgentState) -> dict[str, object]:
         card, rows, win, position_source, intraday_factors = await _compose_card(
             basis, slot, target_override
         )
+        # A1 基准日状态（spec §3.1）：lagged = 当日 K 线未到位，档位沿用上一交易日
+        basis_status = "lagged" if _is_basis_lagged(slot, basis, rows) else "exact"
         if not card.synthesis_available:
             logger.warning(
                 "rhythm_master.degraded reason=%s slot=%s target_date=%s",
@@ -1547,6 +1612,7 @@ async def run(state: AgentState) -> dict[str, object]:
                 intraday_factors=intraday_factors,
                 delta_payload=delta_payload,
                 delta_narrative=narrative_text,
+                basis_status=basis_status,
             ),
         }
         await node_api.save_analysis_report(
