@@ -27,6 +27,7 @@ class Scenario(V4Contract):
     trigger_conditions: list[str]
     expected_path: str
     invalidator: str
+    evidence_ids: list[str] = Field(default_factory=list)
 
 
 class MorningBody(V4Contract):
@@ -38,6 +39,7 @@ class MorningBody(V4Contract):
     style_sector_hypotheses: list[str] = Field(default_factory=list)
     scenarios: list[Scenario] = Field(min_length=1)
     invalidators: list[str] = Field(min_length=1)
+    insufficient_evidence: list[str] = Field(default_factory=list)
 
 
 class MiddayBody(V4Contract):
