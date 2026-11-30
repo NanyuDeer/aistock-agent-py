@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import structlog
+from langchain_core.callbacks import BaseCallbackHandler
 
 logger = structlog.get_logger()
 
@@ -192,7 +193,16 @@ def meter_config() -> dict[str, object]:
     if meter is None:
         return {}
 
-    class _MeterCallback:  # 局部类：只需 on_llm_end，避免引入额外依赖
+    class _MeterCallback(BaseCallbackHandler):
+        """只实现 on_llm_end 的轻量回调。
+
+        必须继承 ``BaseCallbackHandler``：langchain_core 的
+        ``ahandle_event`` 会读取 ``handler.run_inline``，裸类没有该属性 →
+        任何 ``agent.astream`` 都会抛 ``AttributeError: '_MeterCallback'
+        object has no attribute 'run_inline'``，review 研究/合成阶段因此
+        100% 降级（2026-11-30 生产事故）。
+        """
+
         def on_llm_end(self, response: Any, **_: Any) -> None:
             meter.record(response)
             meter.check_budget()
