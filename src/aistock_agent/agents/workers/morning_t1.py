@@ -28,6 +28,8 @@ SEARCH_REF_PREFIX = "search:"
 
 # 事件记录里可能承载 id 的键（按优先级取第一个非空值）
 _EVENT_ID_KEYS = ("event_id", "id", "source_id")
+# 定向补搜 query 长度上限
+_MAX_QUERY_CHARS = 80
 
 
 @dataclass(frozen=True)
@@ -250,4 +252,87 @@ class MorningEvidenceStage:
             items=items,
         )
         state.evidence = ledger
+        return context
+
+
+def _items_for_event(items: list[EvidenceItem], event_id: str) -> list[EvidenceItem]:
+    """取出支撑同一个 ``event:<id>`` 的账本条目。"""
+    ref = f"{EVENT_REF_PREFIX}{event_id}"
+    return [item for item in items if ref in item.supports_hypothesis_refs]
+
+
+def select_ambiguities(
+    items: list[EvidenceItem],
+    records: list[dict[str, object]],
+    *,
+    impact_threshold: int = 4,
+    max_events: int = 5,
+) -> list[Ambiguity]:
+    """确定性地挑出需要定向补搜的高影响歧义事件。
+
+    - 只看 ``impact_score >= impact_threshold`` 的事件记录；
+    - 任一账本条目存在 ``conflicts_with`` → ``conflicting_sources``；
+    - 否则独立来源少于 2 → ``insufficient_sources``；
+    - 多来源且无冲突 → 不算歧义。
+    """
+    candidates: dict[str, tuple[str, int]] = {}
+    for record in records:
+        identity = _event_identity(record)
+        if identity is None:
+            continue
+        event_id, title, _summary = identity
+        if event_id in candidates:
+            continue
+        impact = _impact_score(record)
+        if impact < impact_threshold:
+            continue
+        candidates[event_id] = (title, impact)
+
+    ambiguities: list[Ambiguity] = []
+    for event_id, (title, impact) in candidates.items():
+        related = _items_for_event(items, event_id)
+        source_count = len({item.source for item in related})
+        if any(item.conflicts_with for item in related):
+            reason: Literal[
+                "insufficient_sources", "conflicting_sources"
+            ] = "conflicting_sources"
+        elif source_count < 2:
+            reason = "insufficient_sources"
+        else:
+            continue
+        ambiguities.append(
+            Ambiguity(
+                event_id=f"{EVENT_REF_PREFIX}{event_id}",
+                title=title,
+                reason=reason,
+                impact_score=impact,
+                query=f"{title} 最新进展"[:_MAX_QUERY_CHARS],
+            )
+        )
+
+    ambiguities.sort(key=lambda item: (-item.impact_score, item.event_id))
+    return ambiguities[:max_events]
+
+
+class MorningAmbiguityStage:
+    """歧义识别阶段：从账本 + 事件记录中确定性选出补搜目标。"""
+
+    name = "morning_ambiguity"
+
+    def __init__(self, *, impact_threshold: int = 4, max_events: int = 5) -> None:
+        self._impact_threshold = impact_threshold
+        self._max_events = max_events
+
+    def enabled(self, context: StageContext) -> bool:
+        return True
+
+    async def run(self, context: StageContext) -> StageContext:
+        state = _t1_state(context)
+        items = state.evidence.items if state.evidence is not None else []
+        state.ambiguities = select_ambiguities(
+            items,
+            state.event_records,
+            impact_threshold=self._impact_threshold,
+            max_events=self._max_events,
+        )
         return context
