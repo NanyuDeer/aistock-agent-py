@@ -91,6 +91,37 @@ def test_trigger_evening_chain_returns_200(client):
     mock_chain.assert_awaited_once()
 
 
+def test_trigger_review_full_traces_with_report_date(client):
+    """手动触发要用「报告日 + review trace_id」打点：as_of 不能取请求日。"""
+    from contextlib import nullcontext
+    from unittest.mock import AsyncMock, patch
+
+    recorded: dict[str, object] = {}
+
+    def fake_scope(**kwargs: object):
+        recorded.update(kwargs)
+        return nullcontext()
+
+    with patch("aistock_agent.agents.workers.review.run_review", new_callable=AsyncMock) as mock_run, patch(
+        "aistock_agent.api.routes.run_scope", fake_scope
+    ):
+        mock_run.return_value = type("R", (), {
+            "status": "ok", "report_date": "2026-11-28",
+            "snapshot_kind": "full", "trace_id": "manual-full-2026-11-28-1", "markdown": "# Full"
+        })()
+        response = client.post(
+            "/api/agent/admin/trigger/review_full",
+            headers=AUTH_HEADERS,
+            json={"report_date": "2026-11-28"},
+        )
+
+    assert response.status_code == 200
+    assert recorded["feature_id"] == "review"
+    assert str(recorded["run_id"]).startswith("manual-full-2026-11-28-")
+    assert recorded["profile"] == "review"
+    assert recorded["as_of"] == "2026-11-28"
+
+
 def test_trigger_review_quick_requires_auth(client):
     """无 token 返回 403。"""
     response = client.post("/api/agent/admin/trigger/review_quick", json={})
