@@ -21,9 +21,9 @@ from datetime import datetime
 from pathlib import Path
 
 from aistock_agent.agents.workers import morning as morning_agent
+from aistock_agent.common.http_client import HttpClientPool
 from aistock_agent.config import settings
 from aistock_agent.memory.cache.cache import get_cached_briefing
-from aistock_agent.common.http_client import HttpClientPool
 from aistock_agent.memory.cache.redis_pool import RedisPool
 from aistock_agent.memory.state.schema import AgentState
 

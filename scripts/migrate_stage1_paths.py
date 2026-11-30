@@ -52,7 +52,6 @@ def main() -> int:
             print(f"[SKIP 不存在] {rel}")
             continue
         text = p.read_text(encoding="utf-8")
-        orig = text
 
         text, n1 = RE_PARENT_DATA.subn("package_data_dir()", text)
         text, n2 = RE_LONG.subn("package_data_dir()", text)

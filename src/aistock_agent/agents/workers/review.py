@@ -10,10 +10,12 @@ LLM 输出解析失败时重试一次（_generate_trace_with_retry，2026-08-18�
 build_market_trace_snapshot 冻结的 MarketTraceSnapshot，LLM 只做归因推理。
 """
 
+import hashlib
 import json
 import re
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from datetime import datetime
 from functools import partial
 from typing import Literal, cast
@@ -26,6 +28,7 @@ from aistock_agent.common.archiver import (
     archive_market_trace_snapshot,
     archive_review,
 )
+from aistock_agent.common.run_archive import write_run_archive
 from aistock_agent.config import settings
 from aistock_agent.domain.attribution.market_trace_snapshot import build_market_trace_snapshot
 from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
@@ -507,6 +510,44 @@ async def _run_review_research(
 
 
 @dataclass
+class _ReviewGenerationResult:
+    """研究链生成结果：baseline trace/ledger + 可选影子 candidate。
+
+    保留 ``__iter__``（yield trace、ledger）：既有调用点/测试用
+    ``trace, ledger = await _generate_trace_entry(...)`` 解包，改造后仍成立，
+    零回归。影子候选只存在于本结果里，由 ``_archive_review_shadow`` 落盘，
+    **不写回** ``state.trace``、不写 DB/事件。
+    """
+
+    trace: MarketTraceResult
+    ledger: EvidenceLedger | None
+    shadow_trace: MarketTraceResult | None = None
+    shadow_status: str = "skipped"
+    shadow_error: str | None = None
+    shadow_tokens: dict[str, int] = dataclass_field(default_factory=dict)
+    # 真实 baseline token 汇总（由 _generate_trace_entry 的父 meter 填）；None 表示
+    # 未采集到，archive 里写 null，绝不用 0 冒充。
+    baseline_tokens: dict[str, int] | None = None
+
+    def __iter__(self) -> Iterator[MarketTraceResult | EvidenceLedger | None]:
+        yield self.trace
+        yield self.ledger
+
+
+def _coerce_generation(raw: object) -> _ReviewGenerationResult:
+    """兼容以 ``(trace, ledger)`` 裸 tuple 返回的入口替身。
+
+    生产链路 ``_generate_trace_entry`` 返回 ``_ReviewGenerationResult``；既有单测
+    把该入口替换成返回 tuple 的替身。这里统一归一化，既不改变生产契约，也不破坏
+    既有调用点。
+    """
+    if isinstance(raw, _ReviewGenerationResult):
+        return raw
+    trace, ledger = cast(tuple[MarketTraceResult, EvidenceLedger | None], raw)
+    return _ReviewGenerationResult(trace=trace, ledger=ledger)
+
+
+@dataclass
 class _ReviewResearchState:
     """研究链跨阶段共享的状态（放在 ``StageContext.metadata["state"]``）。
 
@@ -523,6 +564,11 @@ class _ReviewResearchState:
     trace: MarketTraceResult | None = None
     search_sources: Mapping[str, SourceRecord] | None = None
     research_failed: bool = False
+    # P1-6a 影子完整 candidate：影子 trace/状态/错误 + 独立 token。
+    shadow_trace: MarketTraceResult | None = None
+    shadow_status: str = "skipped"
+    shadow_error: str | None = None
+    shadow_tokens: dict[str, int] = dataclass_field(default_factory=dict)
 
 
 def _stage_research_state(context: StageContext) -> _ReviewResearchState:
@@ -660,6 +706,94 @@ class _ReviewSynthesisStage:
         return context
 
 
+def _flat_token_summary(summary: Mapping[str, object]) -> dict[str, int]:
+    """把 ``TokenMeter.summary()`` 压平成 ``{prompt, completion, total}``（archive 用）。"""
+    prompt = completion = 0
+    phases = summary.get("phases")
+    if isinstance(phases, Mapping):
+        for usage in phases.values():
+            if isinstance(usage, Mapping):
+                input_tokens = usage.get("input")
+                output_tokens = usage.get("output")
+                if isinstance(input_tokens, int):
+                    prompt += input_tokens
+                if isinstance(output_tokens, int):
+                    completion += output_tokens
+    total = summary.get("total_tokens")
+    total_int = total if isinstance(total, int) else prompt + completion
+    return {"prompt": prompt, "completion": completion, "total": total_int}
+
+
+class _ReviewShadowCandidateStage:
+    """P1-6a 影子完整 candidate：用影子 memo+账本再合成一份完整 trace。
+
+    只写 ``state.shadow_trace``，绝不写 ``state.trace``；合成/校验异常全部吞咽为
+    ``status="invalid"``，不阻断 baseline（影子是观察项，不是产出前提）。
+    """
+
+    name = "review_shadow_candidate"
+
+    def enabled(self, context: StageContext) -> bool:
+        # A2 完整开启时输出已走研究汇总裁决，影子 candidate 失去对照意义（且会重复
+        # 一次 LLM），故与 A2 互斥：只在 research 影子且 A2 关闭时启用。
+        return (
+            settings.review_shadow_full_report
+            and settings.review_research_shadow
+            and not settings.review_on_demand_search
+        )
+
+    async def run(self, context: StageContext) -> StageContext:
+        state = _stage_research_state(context)
+        # 无研究证据（研究失败 / 无账本 / 无小结）→ 标 insufficient，不白跑 LLM。
+        if state.research_failed or state.ledger is None or state.memo is None:
+            state.shadow_status = "insufficient"
+            state.shadow_error = "no_research_evidence"
+            return context
+
+        # 整个 candidate 构建过程都不得把异常抛给 runner（否则会中断 baseline 后续
+        # 阶段）：任何失败都收敛为 status=invalid + error_type，baseline 不受影响。
+        try:
+            ledger = state.ledger
+            search_sources = ledger.to_source_records()
+            # 复用与 baseline A2 同一套汇总裁决消息与 fallback（避免 prompt 分叉）。
+            synthesis_messages = _build_synthesis_messages(
+                state.messages,
+                state.memo,
+                ledger,
+                fallback_memo="（研究阶段未产出小结）",
+            )
+            parent_meter = current_meter()
+            meter = TokenMeter(name="review_shadow_full_report", budget=0)
+            activate(meter)
+            try:
+                candidate = await state.generate(
+                    synthesis_messages, extra_sources=search_sources
+                )
+            finally:
+                state.shadow_tokens = _flat_token_summary(meter.summary())
+                logger.info(
+                    "review_shadow_full_report",
+                    searches=len(ledger.entries),
+                    citable_sources=len(search_sources),
+                    **meter.summary(),
+                )
+                deactivate()
+                if parent_meter is not None:
+                    activate(parent_meter)
+            state.shadow_trace = candidate
+            state.shadow_status = "valid"
+            return context
+        except Exception as e:  # noqa: BLE001
+            state.shadow_status = "invalid"
+            state.shadow_error = type(e).__name__
+            logger.warning(
+                "review_shadow_full_report_failed",
+                error=str(e),
+                exc_info=True,
+            )
+            return context
+
+
 class _ReviewSufficiencyStage:
     """P0-RK-04 充分性门：有高重要性缺口且预算未尽时，定向补证后重裁决。"""
 
@@ -773,15 +907,32 @@ class _ReviewSufficiencyStage:
         return context
 
 
+#: ``review_shadow_full_report`` 缺 ``review_research_shadow`` 的告警只打一次。
+_shadow_full_report_warned = False
+
+
+def _warn_shadow_full_report_requires_research_shadow() -> None:
+    """只开 full 未开 research 时告警一次（candidate stage 会因缺研究而禁用）。"""
+    global _shadow_full_report_warned
+    if _shadow_full_report_warned:
+        return
+    _shadow_full_report_warned = True
+    logger.warning("review_shadow_full_report_requires_research_shadow")
+
+
 async def _generate_trace_entry(
     llm: object,
     snapshot: MarketTraceSnapshot,
-) -> tuple[MarketTraceResult, EvidenceLedger | None]:
+) -> _ReviewGenerationResult:
     """计量外壳：一次 run 的研究 + 裁决合并记账（北极星 §3.8 按阶段记账）。"""
     meter = TokenMeter(name="review_generate", budget=settings.review_token_budget)
     activate(meter)
     try:
-        return await _generate_trace_entry_inner(llm, snapshot)
+        result = await _generate_trace_entry_inner(llm, snapshot)
+        # 父 meter 真实采集的 baseline 用量（压平成 prompt/completion/total）；
+        # 采不到时由 _flat_token_summary 给出 0，是「真实观测值」而非硬编码假数据。
+        result.baseline_tokens = _flat_token_summary(meter.summary())
+        return result
     finally:
         deactivate()
         logger.info("review_tokens", **meter.summary())
@@ -790,7 +941,7 @@ async def _generate_trace_entry(
 async def _generate_trace_entry_inner(
     llm: object,
     snapshot: MarketTraceSnapshot,
-) -> tuple[MarketTraceResult, EvidenceLedger | None]:
+) -> _ReviewGenerationResult:
     """review 两入口共用的「生成归因结论」入口（含 A2 按需搜索分支）。
 
     - flag ``review_on_demand_search`` 关闭 → 与改造前完全一致：一次
@@ -848,15 +999,26 @@ async def _generate_trace_entry_inner(
         snapshot_id=snapshot.snapshot_id,
         metadata={"state": state},
     )
+    # 只开 full 未开 research 时 candidate 永远无法生成：显式告警一次，不静默。
+    if settings.review_shadow_full_report and not settings.review_research_shadow:
+        _warn_shadow_full_report_requires_research_shadow()
     stages: list[Stage] = [
         _ReviewResearchStage(),
         _ReviewSynthesisStage(),
+        _ReviewShadowCandidateStage(),
         _ReviewSufficiencyStage(),
     ]
     context = await run_profile(stages, context)
     final_state = _stage_research_state(context)
     assert final_state.trace is not None
-    return final_state.trace, final_state.ledger
+    return _ReviewGenerationResult(
+        trace=final_state.trace,
+        ledger=final_state.ledger,
+        shadow_trace=final_state.shadow_trace,
+        shadow_status=final_state.shadow_status,
+        shadow_error=final_state.shadow_error,
+        shadow_tokens=final_state.shadow_tokens,
+    )
 
 
 def _persist_fact_ledger(
@@ -896,6 +1058,155 @@ def _persist_fact_ledger(
         written=written,
     )
     return written
+
+
+#: 置信度数值rank（archive comparison.confidence_delta 用；确定性、零 LLM）。
+_CONFIDENCE_RANK: dict[str, float] = {"high": 1.0, "medium": 0.5, "low": 0.0}
+
+
+def _shadow_evidence_rows(
+    sources: Mapping[str, SourceRecord] | None,
+) -> list[dict[str, object]]:
+    """把检索证据登记表转成 archive 的证据表行（source_id/title/url/...）。"""
+    if not sources:
+        return []
+    rows: list[dict[str, object]] = []
+    for source_id, record in sources.items():
+        rows.append(
+            {
+                "source_id": source_id,
+                "title": record.title,
+                "url": record.url,
+                "captured_at": record.captured_at.isoformat(),
+                "quality": record.quality,
+                "used_in": "candidate",
+            }
+        )
+    return rows
+
+
+def _shadow_comparison(
+    baseline: MarketTraceResult,
+    candidate: MarketTraceResult | None,
+) -> dict[str, object]:
+    """baseline vs candidate 的确定性差异摘要（主因/状态/置信度/证据数）。
+
+    candidate 缺失（invalid/insufficient）时**不可比**：三处差异写 null 而不是
+    False/0.0，避免把「没有候选」误读成「候选与基线不同」。
+    """
+    if candidate is None:
+        return {
+            "comparable": False,
+            "primary_cause_same": None,
+            "status_same": None,
+            "confidence_delta": None,
+            "candidate_evidence_count": 0,
+        }
+    evidence_ids: set[str] = set()
+    for item in candidate.candidates:
+        evidence_ids.update(item.supporting_evidence_ids)
+        evidence_ids.update(item.counter_evidence_ids)
+    return {
+        "comparable": True,
+        "primary_cause_same": baseline.primary_chain_id == candidate.primary_chain_id,
+        "status_same": baseline.attribution_status == candidate.attribution_status,
+        "confidence_delta": _CONFIDENCE_RANK.get(candidate.confidence, 0.0)
+        - _CONFIDENCE_RANK.get(baseline.confidence, 0.0),
+        "candidate_evidence_count": len(evidence_ids),
+    }
+
+
+def _archive_review_shadow(
+    generation: _ReviewGenerationResult,
+    *,
+    trace: MarketTraceResult,
+    snapshot: MarketTraceSnapshot,
+    baseline_markdown: str,
+    report_date: str,
+    search_sources: Mapping[str, SourceRecord] | None,
+) -> None:
+    """把 baseline + 影子 candidate 成对写入 RunArchive（附加动作，永不阻断）。
+
+    只在 ``review_shadow_full_report`` 开启且 candidate 非 skipped 时落盘；任何
+    异常都记 ``review_shadow_full_report_archive_failed`` 并返回，不影响用户报告。
+    """
+    if not settings.review_shadow_full_report:
+        return
+    if generation.shadow_status == "skipped":
+        return
+    try:
+        # 影子模式下 _enhancement_search_sources 返回 None（A2 未开），从影子账本回退。
+        resolved_sources = search_sources
+        if not resolved_sources and generation.ledger is not None:
+            resolved_sources = generation.ledger.to_source_records()
+
+        candidate_markdown = ""
+        candidate_trace_dump: dict[str, object] = {}
+        if generation.shadow_trace is not None:
+            candidate_markdown = render_market_trace_markdown(
+                generation.shadow_trace, snapshot, extra_sources=resolved_sources
+            )
+            candidate_trace_dump = generation.shadow_trace.model_dump(mode="json")
+
+        digest = hashlib.sha1(
+            (baseline_markdown + candidate_markdown).encode("utf-8")
+        ).hexdigest()[:8]
+        run_id = f"review:{report_date}:{digest}"
+        # 真实指标：baseline 来自父 meter，shadow 来自影子 meter；采不到就是 null，
+        # 绝不写 0 冒充（否则离线对比会把「未知」当成「零成本」）。
+        baseline_token_payload = generation.baseline_tokens
+        shadow_token_payload = generation.shadow_tokens or None
+        as_of = snapshot.captured_at.isoformat()
+        payload: dict[str, object] = {
+            "run_id": run_id,
+            "profile": "review",
+            "report_date": report_date,
+            "snapshot_id": snapshot.snapshot_id,
+            "as_of": as_of,
+            "data_cutoff": as_of,
+            "role": "shadow",
+            "flags": {
+                "review_research_shadow": settings.review_research_shadow,
+                "review_shadow_full_report": settings.review_shadow_full_report,
+                "review_on_demand_search": settings.review_on_demand_search,
+                "review_v4_enhancement": settings.review_v4_enhancement,
+            },
+            "token": {
+                "baseline": baseline_token_payload,
+                "shadow": shadow_token_payload,
+            },
+            "timings": {},
+            "baseline": {
+                "variant": "legacy_review",
+                "trace": trace.model_dump(mode="json"),
+                "markdown": baseline_markdown,
+                "metrics": {"tokens": baseline_token_payload},
+            },
+            "candidate": {
+                "variant": "review_shadow_full",
+                "status": generation.shadow_status,
+                "error_type": generation.shadow_error,
+                "trace": candidate_trace_dump,
+                "markdown": candidate_markdown,
+                "metrics": {"tokens": shadow_token_payload},
+            },
+            "evidence_ledger": _shadow_evidence_rows(resolved_sources),
+            "comparison": _shadow_comparison(trace, generation.shadow_trace),
+        }
+        path = write_run_archive(
+            profile="review",
+            run_id=run_id,
+            report_date=report_date,
+            payload=payload,
+        )
+        logger.info("review_shadow_full_report_archived", path=str(path))
+    except Exception as e:  # noqa: BLE001
+        logger.warning(
+            "review_shadow_full_report_archive_failed",
+            report_date=report_date,
+            error=str(e),
+            exc_info=True,
+        )
 
 
 async def _maybe_collaborate(
@@ -2407,13 +2718,16 @@ async def run(state: AgentState) -> dict[str, object]:
     # A1 局部回改留痕（RevisionEvent + 改口前后）；A2 登记表供回改/校验解析 SEARCH_*
     revision_sink: list[dict[str, object]] = []
     search_sources: dict[str, SourceRecord] | None = None
+    generation: _ReviewGenerationResult | None = None
     try:
         if trace is None:
             # _build_trace_llm 统一 run/run_review 的 LLM 配置（2026-08-13
             # 事故：deepseek thinking 占满 max_tokens → 输出为空/截断 → EOF，
             # 显式禁用 thinking + 加大 max_tokens，见 _build_trace_llm 注释）。
             llm = _build_trace_llm()
-            trace, ledger = await _generate_trace_entry(llm, snapshot)
+            generation = _coerce_generation(await _generate_trace_entry(llm, snapshot))
+            trace = generation.trace
+            ledger = generation.ledger
             # 证据源（增强 + 渲染/工件共用）：仅 A2 完整开启才放行；影子模式的账本
             # 只进 evidence_ledger 供 C7 FACT/审计，不得进 artifact/markdown，否则
             # 影子输出会偏离 A2 关闭基线。
@@ -2443,6 +2757,15 @@ async def run(state: AgentState) -> dict[str, object]:
     #    Spec Cbis：校验通过后附着渠道B场景确认（探针失败降级，不阻断渲染）。
     await _attach_scene_confirmations(trace, report_date)
     markdown = render_market_trace_markdown(trace, snapshot, extra_sources=search_sources)
+    if generation is not None:
+        _archive_review_shadow(
+            generation,
+            trace=trace,
+            snapshot=snapshot,
+            baseline_markdown=markdown,
+            report_date=report_date,
+            search_sources=search_sources,
+        )
     artifact = ReviewArtifact(
         schema_version="1.1",
         snapshot=snapshot,
@@ -2656,12 +2979,15 @@ async def run_review(
     ledger: EvidenceLedger | None = None
     revision_sink: list[dict[str, object]] = []
     search_sources: dict[str, SourceRecord] | None = None
+    generation: _ReviewGenerationResult | None = None
     try:
         if trace is None:
             # 统一配置见 _build_trace_llm（8-13 事故：deepseek thinking 占满
             # max_tokens → 空输出 → EOF → 整份降级，run_review 曾遗漏此配置）。
             llm = _build_trace_llm()
-            trace, ledger = await _generate_trace_entry(llm, snapshot)
+            generation = _coerce_generation(await _generate_trace_entry(llm, snapshot))
+            trace = generation.trace
+            ledger = generation.ledger
             # 证据源（增强 + 渲染/工件共用）：仅 A2 完整开启才放行；影子模式的账本
             # 只进 evidence_ledger 供 C7 FACT/审计，不得进 artifact/markdown，否则
             # 影子输出会偏离 A2 关闭基线。
@@ -2696,6 +3022,15 @@ async def run_review(
     # Spec Cbis：校验通过后附着渠道B场景确认（探针失败降级，不阻断渲染）。
     await _attach_scene_confirmations(trace, report_date)
     markdown = render_market_trace_markdown(trace, snapshot, extra_sources=search_sources)
+    if generation is not None:
+        _archive_review_shadow(
+            generation,
+            trace=trace,
+            snapshot=snapshot,
+            baseline_markdown=markdown,
+            report_date=report_date,
+            search_sources=search_sources,
+        )
     artifact = ReviewArtifact(
         schema_version="1.1",
         snapshot=snapshot,
