@@ -151,7 +151,17 @@ _INDEX_TARGET: Target = make_target("上证指数") or Target(
 
 
 def attach_review_lineage(trace: MarketTraceResult, report_date: str) -> None:
-    """写入复盘判断血缘：复用当日盘前简报与盘中判断，关系为 verify。"""
+    """写入复盘判断血缘：复用当日盘前简报与盘中判断，关系为 verify。
+
+    测试/兼容 stub 可能没有 ``confidence`` 字段，缺失时 lineage.confidence 留空，
+    不影响 lineage 的 id/parent/relation。
+    """
+    raw_confidence = getattr(trace, "confidence", None)
+    confidence = (
+        raw_confidence
+        if raw_confidence in {"high", "medium", "low"}
+        else None
+    )
     trace.lineage = JudgmentLineage(
         judgment_id=make_judgment_id("review", report_date),
         profile="review",
@@ -161,7 +171,7 @@ def attach_review_lineage(trace: MarketTraceResult, report_date: str) -> None:
             f"midday:{report_date}",
         ],
         relation="verify",
-        confidence=trace.confidence,
+        confidence=confidence,
     )
 
 
