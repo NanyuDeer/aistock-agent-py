@@ -20,6 +20,7 @@ from typing import cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+from aistock_agent.common.http_client import HttpClientPool  # noqa: E402
 from aistock_agent.config import settings  # noqa: E402
 from aistock_agent.iterate.adapters import (  # noqa: E402
     CaseSourceSpec,
@@ -28,7 +29,6 @@ from aistock_agent.iterate.adapters import (  # noqa: E402
 )
 from aistock_agent.iterate.case_builder import get_data_dir  # noqa: E402
 from aistock_agent.iterate.case_pipeline import build_cases_for_adapter  # noqa: E402
-from aistock_agent.common.http_client import HttpClientPool  # noqa: E402
 from aistock_agent.memory.cache.redis_pool import RedisPool  # noqa: E402
 
 

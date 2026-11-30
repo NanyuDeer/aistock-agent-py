@@ -37,6 +37,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+from aistock_agent.common.http_client import HttpClientPool  # noqa: E402
 from aistock_agent.config import settings  # noqa: E402
 from aistock_agent.domain.attribution.attribution_feedback import (  # noqa: E402
     SUGGESTION_DOWNGRADE,
@@ -48,7 +49,6 @@ from aistock_agent.domain.attribution.attribution_feedback import (  # noqa: E40
     divergence_entries,
     run_attribution_feedback,
 )
-from aistock_agent.common.http_client import HttpClientPool  # noqa: E402
 
 
 def render_divergence_report(signals: Sequence[FeedbackSignal], *, unit: str = "") -> str:
