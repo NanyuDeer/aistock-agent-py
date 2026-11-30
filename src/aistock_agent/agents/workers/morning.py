@@ -22,7 +22,9 @@ import structlog
 from langchain_core.messages import SystemMessage
 from langgraph.prebuilt import create_react_agent
 
+from aistock_agent.agents.workers.morning_briefing import build_morning_envelope
 from aistock_agent.common.archiver import archive_morning
+from aistock_agent.common.run_archive import write_run_archive
 from aistock_agent.config import settings
 from aistock_agent.domain.briefing.morning_persister import persist_morning_report
 from aistock_agent.domain.market.sentiment_temp import (
@@ -465,6 +467,59 @@ def _event_records_to_major_events(
     return result
 
 
+def _maybe_archive_morning_shadow(
+    report: dict[str, object],
+    state: AgentState,
+    report_date: str,
+    major_events: list[dict[str, object]],
+) -> None:
+    """P1-3a 影子归档：flag 关闭直接返回；任何异常只告警，不阻断晨报。
+
+    只写审计 JSON（baseline=旧报告 / candidate=契约信封），不改变返回给用户的
+    report，也不触发任何 LLM/检索调用。
+    """
+    if not settings.morning_judgment_shadow:
+        return
+    # 降级报告没有可信结论，写入会让 baseline/candidate 对比样本失真。
+    if is_degraded_report(report):
+        return
+    try:
+        envelope = build_morning_envelope(
+            report=report,
+            report_date=report_date,
+            major_events=major_events,
+        )
+        # 内容摘要进 run_id：同日重跑/不同报告不互相覆盖档案。
+        digest = hashlib.sha1(
+            json.dumps(report, ensure_ascii=False, sort_keys=True).encode()
+        ).hexdigest()[:8]
+        run_id = f"morning:{report_date}:{digest}"
+        payload: dict[str, object] = {
+            "run_id": run_id,
+            "profile": "morning",
+            "role": "shadow",
+            "report_date": report_date,
+            "baseline": {"variant": "legacy_morning", "output": report},
+            "candidate": {
+                "variant": "morning_contract_v1",
+                "output": envelope.model_dump(mode="json"),
+            },
+        }
+        path = write_run_archive(
+            profile="morning",
+            run_id=run_id,
+            report_date=report_date,
+            payload=payload,
+        )
+        logger.info("morning_judgment_shadow", path=str(path), report_date=report_date)
+    except Exception:  # noqa: BLE001
+        logger.warning(
+            "morning_judgment_shadow_failed",
+            report_date=report_date,
+            exc_info=True,
+        )
+
+
 async def run(state: AgentState) -> dict[str, object]:
     """晨报分析：cache → create_react_agent → parse_event_output → cache+archive+persist
 
@@ -520,6 +575,8 @@ async def run(state: AgentState) -> dict[str, object]:
 
             # 幂等补写：缓存命中不假设已持久化，执行真实落库并用结果返回状态
             morning_persisted = await persist_morning_report(report, report_date)
+
+            _maybe_archive_morning_shadow(report, state, report_date, major_events)
 
             return {
                 "final_response": json.dumps(report, ensure_ascii=False),
@@ -617,6 +674,8 @@ async def run(state: AgentState) -> dict[str, object]:
 
         # 市场事件推送（不阻塞主链路，超时/失败均不抛异常）
         await _safe_process_market_push(details)
+
+        _maybe_archive_morning_shadow(report, state, report_date, major_events)
 
         return {
             "final_response": report_json,

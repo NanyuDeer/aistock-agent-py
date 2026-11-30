@@ -197,6 +197,10 @@ class Settings(BaseSettings):
     #    "1-5" 实为周二~周六（周一=0 被跳过）。必须用 "0-4"（周一~周五）！
     scheduler_enabled: bool = True
     scheduler_morning_cron: str = "50 8 * * 0-4"       # 晨报：工作日 08:50
+    # ===== P1-3a：晨报研判契约影子模式（默认关，零回归）=====
+    # 开启后在既有晨报产出后，用确定性适配器构建 BriefingEnvelope 并落 RunArchive
+    # （baseline=旧报告 / candidate=契约信封），仅审计观测，不改变用户可见输出。
+    morning_judgment_shadow: bool = False
     scheduler_midday_cron: str = "5 12 * * 0-4"        # 盘中报：工作日 12:05（错开 12:00 抓取,H3）
     # 午报播报（音频/双人）：工作日 12:15，错峰于 12:05 midday 落库之后
     scheduler_midday_broadcast_cron: str = "15 12 * * 0-4"
