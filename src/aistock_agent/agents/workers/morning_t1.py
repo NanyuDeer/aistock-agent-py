@@ -7,6 +7,7 @@ P1 全部为影子模式：本模块不改变用户可见晨报。各 Stage 只�
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
@@ -26,7 +27,13 @@ from aistock_agent.research.contracts.evidence import (
     EvidenceLedger,
     QualityLevel,
 )
-from aistock_agent.research.kernel import StageContext
+from aistock_agent.research.kernel import Stage, StageContext, run_profile
+from aistock_agent.research.token_meter import (
+    TokenMeter,
+    activate,
+    current_meter,
+    deactivate,
+)
 from aistock_agent.utils.date import prev_trading_day
 
 logger = structlog.get_logger()
@@ -89,6 +96,17 @@ class MorningT1State:
     sufficiency: list[SufficiencyResult] = field(default_factory=list)
     envelope: BriefingEnvelope | None = None
     writer_payload: dict[str, object] | None = None
+
+
+@dataclass(frozen=True)
+class MorningT1Result:
+    """一次 T1 影子运行的结果；失败/超时都不向上抛。"""
+
+    status: Literal["ok", "timeout", "failed"]
+    envelope: BriefingEnvelope | None
+    state: MorningT1State
+    error: str | None
+    tokens: dict[str, object]
 
 
 def _t1_state(context: StageContext) -> MorningT1State:
@@ -775,3 +793,114 @@ class MorningWriterStage:
             state=state,
         )
         return context
+
+
+def _shanghai_now() -> datetime:
+    return datetime.now(SHANGHAI)
+
+
+async def run_morning_t1(
+    *,
+    report_date: str,
+    as_of: datetime,
+    event_records: list[dict[str, object]],
+    searcher: Searcher,
+    writer: Writer,
+    overnight_text: str = "",
+    previous_review_summary: str = "",
+    deadline: datetime | None = None,
+    token_budget: int = 0,
+    max_searches: int = 5,
+    impact_threshold: int = 4,
+    now: Callable[[], datetime] | None = None,
+) -> MorningT1Result:
+    """跑完整 T1 影子链：5 stages 固定顺序 + 硬截止 + 独立 TokenMeter。
+
+    任何失败/超时都折成 ``MorningT1Result``，不向上抛：影子链永远不能影响
+    用户可见晨报。
+    """
+    clock = now or _shanghai_now
+    meter = TokenMeter(name="morning_t1", budget=token_budget)
+    state = MorningT1State(
+        report_date=report_date,
+        as_of=as_of,
+        snapshot_id=f"morning:{report_date}",
+        event_records=list(event_records),
+        overnight_text=overnight_text,
+        previous_review_summary=previous_review_summary,
+    )
+
+    # 截止已过：不跑任何 stage，直接超时返回（tokens 为空账本）
+    if deadline is not None and clock() >= deadline:
+        return MorningT1Result(
+            status="timeout",
+            envelope=None,
+            state=state,
+            error=None,
+            tokens=meter.summary(),
+        )
+
+    stages: list[Stage] = [
+        MorningEvidenceStage(),
+        MorningAmbiguityStage(impact_threshold=impact_threshold),
+        MorningTargetedSearchStage(max_searches=max_searches),
+        MorningSufficiencyLiteStage(),
+        MorningWriterStage(),
+    ]
+    context = StageContext(
+        run_id=f"morning:{report_date}",
+        profile="briefing_morning",
+        as_of=as_of,
+        data_cutoff=as_of,
+        snapshot_id=f"morning:{report_date}",
+        metadata={
+            "state": state,
+            "searcher": searcher,
+            "writer": writer,
+            "now": clock,
+        },
+    )
+
+    previous = current_meter()
+    activate(meter)
+    try:
+        timeout = None if deadline is None else (deadline - clock()).total_seconds()
+        await asyncio.wait_for(run_profile(stages, context), timeout=timeout)
+    except TimeoutError:
+        return MorningT1Result(
+            status="timeout",
+            envelope=None,
+            state=state,
+            error=None,
+            tokens=meter.summary(),
+        )
+    except Exception as exc:  # 影子失败不向上抛
+        return MorningT1Result(
+            status="failed",
+            envelope=None,
+            state=state,
+            error=f"{type(exc).__name__}: {exc}",
+            tokens=meter.summary(),
+        )
+    finally:
+        # 恢复外层 meter（没有则清空），保证不污染主链
+        if previous is not None:
+            activate(previous)
+        else:
+            deactivate()
+
+    if state.envelope is None:
+        return MorningT1Result(
+            status="failed",
+            envelope=None,
+            state=state,
+            error="morning_t1 produced no envelope",
+            tokens=meter.summary(),
+        )
+    return MorningT1Result(
+        status="ok",
+        envelope=state.envelope,
+        state=state,
+        error=None,
+        tokens=meter.summary(),
+    )
