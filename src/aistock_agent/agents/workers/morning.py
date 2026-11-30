@@ -547,6 +547,8 @@ def _maybe_archive_morning_shadow(
 # ─── T1 研究影子生产依赖（模块级，便于测试 patch）─────────────────
 
 _MORNING_T1_DEFAULT_DEADLINE = "08:58"
+# L3 事实账本单次最多注入的条目数：T1 证据阶段只做参考，不追求全量回放。
+_MORNING_T1_FACTS_LIMIT = 30
 # 隔夜快照预取上限：预取发生在 T1 wait_for 之外，必须有独立超时，
 # 否则网络挂起会无限拖延晨报返回（影子链不得影响用户可见输出）。
 _MORNING_T1_OVERNIGHT_TIMEOUT_SECONDS = 15.0
@@ -583,6 +585,28 @@ async def _load_morning_t1_overnight_text() -> str:
         logger.warning("morning_t1_overnight_degraded", text=text[:80])
         return ""
     return text
+
+
+async def _load_morning_t1_facts(report_date: str) -> list[dict[str, object]]:
+    """读取前一交易日 L3 FACT 账本并转成 dict；flag 关闭/异常返回空列表。
+
+    与隔夜快照一样属于影子链依赖：任何失败只告警，绝不阻断用户可见晨报。
+    """
+    if not settings.morning_t1_facts_enabled:
+        return []
+    try:
+        # 函数内 import：避免模块加载期把 memory 账本依赖拉进 agents 层。
+        from aistock_agent.memory.facts import list_facts  # noqa: PLC0415
+
+        prev = prev_trading_day(date.fromisoformat(report_date)).isoformat()
+        facts = list_facts(prev)
+        return [
+            fact.model_dump(mode="json")
+            for fact in facts[:_MORNING_T1_FACTS_LIMIT]
+        ]
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("morning_t1_facts_failed", report_date=report_date, error=str(exc))
+        return []
 
 
 def _morning_t1_searcher(as_of: datetime) -> Searcher:
@@ -663,10 +687,12 @@ async def _maybe_archive_morning_t1_shadow(
     try:
         as_of = datetime.fromisoformat(f"{report_date}T08:30:00+08:00")
         overnight_text = await _load_morning_t1_overnight_text()
+        fact_records = await _load_morning_t1_facts(report_date)
         result = await run_morning_t1(
             report_date=report_date,
             as_of=as_of,
             event_records=event_records,
+            fact_records=fact_records,
             searcher=_morning_t1_searcher(as_of),
             writer=_morning_t1_writer(),
             overnight_text=overnight_text,
@@ -710,6 +736,7 @@ async def _maybe_archive_morning_t1_shadow(
             "flags": {
                 "morning_t1_shadow": True,
                 "morning_t1_token_budget": settings.morning_t1_token_budget,
+                "morning_t1_facts_enabled": settings.morning_t1_facts_enabled,
             },
             "baseline": {"variant": "legacy_morning", "output": report},
             "candidate": candidate,

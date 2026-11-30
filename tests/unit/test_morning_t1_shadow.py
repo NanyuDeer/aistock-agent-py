@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 from contextlib import ExitStack
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -23,6 +23,8 @@ from aistock_agent.agents.workers.morning_t1 import (
     MorningT1State,
 )
 from aistock_agent.config import settings
+from aistock_agent.memory.facts import FactEntry
+from aistock_agent.utils.date import prev_trading_day
 
 REPORT_DATE = "2026-11-28"
 AS_OF = datetime.fromisoformat(f"{REPORT_DATE}T08:30:00+08:00")
@@ -315,10 +317,70 @@ async def test_t1_archive_exception_does_not_change_report(
             morning, "_load_morning_t1_overnight_text", new=AsyncMock(return_value="")
         ),
         patch.object(
-            morning, "write_run_archive", side_effect=RuntimeError("archive boom")
+            morning,
+            "write_run_archive",
+            side_effect=RuntimeError("archive boom"),
         ),
     ):
         result = await morning.run({"analysis_reports": {}})
 
     assert json.loads(str(result["final_response"])) == _normal_report()
     assert result["analysis_reports"]["morning_generated"] is True
+
+
+# ── L3 FACT 账本接入（flag 默认关，逐字不变）───────────────────
+
+
+@pytest.mark.asyncio
+async def test_facts_flag_off_skips_list_facts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """facts flag 关闭 → 不读取 FACT 账本，返回空列表。"""
+    monkeypatch.setattr(settings, "morning_t1_facts_enabled", False)
+
+    with patch("aistock_agent.memory.facts.list_facts") as list_facts:
+        facts = await morning._load_morning_t1_facts(REPORT_DATE)
+
+    assert facts == []
+    list_facts.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_facts_flag_on_loads_prev_trading_day(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """facts flag 开启 → 按前一交易日读取账本，并透传给 run_morning_t1。"""
+    monkeypatch.setattr(settings, "morning_t1_shadow", True)
+    monkeypatch.setattr(settings, "morning_t1_facts_enabled", True)
+    fact = FactEntry(
+        fact_id="FACT_1",
+        source_id="SEARCH_01_01",
+        provider="search:tavily_finance_search",
+        source_level="reporting",
+        occurred_at=datetime.fromisoformat("2026-11-27T10:00:00+08:00"),
+        captured_at=datetime.fromisoformat("2026-11-27T10:05:00+08:00"),
+        quality="medium",
+        content="央行宣布降准0.5个百分点",
+    )
+    writer = MagicMock(return_value=Path("archive.json"))
+    run_t1 = AsyncMock(return_value=_t1_result("ok", envelope=_t1_envelope()))
+    expected_date = prev_trading_day(date.fromisoformat(REPORT_DATE)).isoformat()
+
+    with (
+        patch(
+            "aistock_agent.memory.facts.list_facts", return_value=[fact]
+        ) as list_facts,
+        patch.object(morning, "run_morning_t1", run_t1),
+        patch.object(
+            morning, "_load_morning_t1_overnight_text", new=AsyncMock(return_value="")
+        ),
+        patch.object(morning, "write_run_archive", writer),
+    ):
+        await morning._maybe_archive_morning_t1_shadow(
+            _normal_report(), REPORT_DATE, [], []
+        )
+
+    list_facts.assert_called_once_with(expected_date)
+    assert run_t1.await_args.kwargs["fact_records"] == [fact.model_dump(mode="json")]
+    payload = writer.call_args.kwargs["payload"]
+    assert payload["flags"]["morning_t1_facts_enabled"] is True
