@@ -800,9 +800,10 @@ async def test_run_review_research_wires_structured_channels(monkeypatch):
         )
         return {"results": []}
 
-    async def fake_loop(llm, *, tools, system_prompt, human_content, as_of, **_kwargs):  # noqa: ARG001
+    async def fake_loop(llm, *, tools, system_prompt, human_content, as_of, budget=None, **_kwargs):  # noqa: ARG001
         captured["structured"] = _kwargs.get("structured_searches") or {}
         captured["as_of"] = as_of
+        captured["budget"] = budget
         return "", EvidenceLedger(as_of)
 
     # 先打桩再调用：_run_review_research 内部是函数内 import，闭包会绑定当时对象
@@ -812,6 +813,10 @@ async def test_run_review_research_wires_structured_channels(monkeypatch):
     monkeypatch.setattr(review_module, "run_research_loop", fake_loop)
 
     await review_module._run_review_research(object(), snapshot)
+
+    budget = captured["budget"]
+    assert isinstance(budget, SearchBudget)
+    assert budget.max_rounds == 6  # 3 搜索 + 2 轮批量读 + 1 小结
 
     structured = captured["structured"]
     assert set(structured) == {"tavily_finance_search", "search_cls_news", "get_cls_news"}  # type: ignore[arg-type]

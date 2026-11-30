@@ -677,8 +677,9 @@ def wrap_evidence_tool(
 def build_read_source_tool(
     snapshot: MarketTraceSnapshot,
     *,
-    max_calls: int = 2,
+    max_calls: int = 6,
     max_chars: int = 1200,
+    max_batch: int = 3,
 ) -> BaseTool:
     """研究阶段专用：按 source_id 读冻结快照里某条来源的正文（不联网）。
 
@@ -686,47 +687,65 @@ def build_read_source_tool(
     以省 token；若模型看到 `NEWS_003` 觉得关键却读不到全文，那就是**砍深度**。
     这个工具把被压缩的正文变成"一次调用可取回"，是压缩成立的前提（北极星 §3.8）。
 
-    它不消耗检索预算（不联网、不产生新证据），但有自己的读取次数/长度上限，
-    避免变成"用读全文代替搜索"的新浪费。默认次数必须 **小于** 轮次预算
-    （``max_rounds=4``）：读全文虽然不花检索配额，但每次都是一轮模型调用，
-    默认 6 次会让「读到饱」永久优先于「搜索补证」（2026-11-30 生产事故：
-    3 轮全在读全文、0 次检索，撞 recursion limit 后小结只剩 30 字）。
+    它不消耗检索预算（不联网、不产生新证据），但有自己的读取条数/长度上限。
+    读全文虽然不花检索配额，但每次调用都是一轮模型调用；单条串行读会把轮次
+    全部吃掉（2026-11-30 生产事故：3 轮全在读全文、0 次检索，撞 recursion
+    limit 后小结只剩 30 字）。故提供 ``source_ids`` 批量读（一次最多 3 条）：
+    同一轮读多条只多内容 token，不多一次 4 万 token 的模型调用。
     """
     state = {"calls": 0}
 
-    async def _read(source_id: str) -> str:
+    async def _read(source_id: str = "", source_ids: list[str] | None = None) -> str:
         # C11 阶段 3：read_source 是动态工具（不在 registry），无法靠 safe_tool_call
         # 的门禁，必须显式检查；拒绝时直接返回拒绝文本，不读快照。
         denial = enforce_tool_policy("read_source")
         if denial is not None:
             return denial
-        source = snapshot.sources.get(source_id)
-        if source is None:
-            return f"（source_id {source_id} 不存在于冻结快照，请改用索引里的 id）"
-        if state["calls"] >= max_calls:
+        ids: list[str] = []
+        for raw in [source_id, *(source_ids or [])]:
+            sid = str(raw).strip() if raw else ""
+            if sid and sid not in ids:
+                ids.append(sid)
+        if not ids:
+            return '（请提供 source_id 或 source_ids，如 ["NEWS_001", "SEARCH_001"]）'
+        if len(ids) > max_batch:
             return (
-                f"（读全文次数已用完 {state['calls']}/{max_calls}）"
+                f"（一次最多读 {max_batch} 条，本次传了 {len(ids)} 条）"
+                "请分批读，或只挑最关键的几条。"
+            )
+        remaining = max_calls - state["calls"]
+        if remaining <= 0:
+            return (
+                f"（读全文次数已用完 {state['calls']}/{max_calls} 条）"
                 "如需补证请改用搜索工具；否则请基于已有证据与索引直接输出研究小结。"
             )
-        state["calls"] += 1
-        stamp = (
-            source.occurred_at.astimezone(_SHANGHAI).strftime("%Y-%m-%d %H:%M")
-            if source.occurred_at
-            else "时间未知"
-        )
-        return (
-            f"[{stamp}] {source.title}\n"
-            f"来源: {source.provider} | {source.url or '无 URL'} | origin={source.origin or 'unknown'}\n"
-            f"{source.content[:max_chars]}"
-        )
+        blocks: list[str] = []
+        for sid in ids[:remaining]:
+            source = snapshot.sources.get(sid)
+            if source is None:
+                blocks.append(f"（source_id {sid} 不存在于冻结快照，请改用索引里的 id）")
+                continue
+            state["calls"] += 1
+            stamp = (
+                source.occurred_at.astimezone(_SHANGHAI).strftime("%Y-%m-%d %H:%M")
+                if source.occurred_at
+                else "时间未知"
+            )
+            blocks.append(
+                f"[{stamp}] {source.title}\n"
+                f"来源: {source.provider} | {source.url or '无 URL'} | origin={source.origin or 'unknown'}\n"
+                f"{source.content[:max_chars]}"
+            )
+        return "\n\n".join(blocks)
 
     return StructuredTool.from_function(
         coroutine=_read,
         name="read_source",
         description=(
-            "读取冻结快照里某条来源的正文（研究阶段用）。"
-            "参数 source_id 形如 NEWS_003；快照索引只给了正文前 120 字，"
-            "要判断细节时用它取全文。不消耗检索预算。"
+            "读取冻结快照里来源的正文（研究阶段用）。"
+            '用 source_ids 一次传入 1-3 个 id（如 ["NEWS_003", "SEARCH_002"]）批量读；'
+            "也兼容单个 source_id。快照索引只给了正文前 120 字，要判断细节时用它取全文。"
+            "总读取额度 6 条，不消耗检索预算。"
         ),
     )
 
