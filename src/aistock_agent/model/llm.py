@@ -114,6 +114,9 @@ def get_quick_think(
         callbacks=_get_observability_callbacks() if observe else None,
         # 显式请求超时，防止长尾请求无限挂起（2026-08-13 迭代闭环事故防御）
         request_timeout=_LLM_REQUEST_TIMEOUT_SECONDS,
+        # 上游 relay 瞬时 503（No available channel）需靠 SDK 指数退避跨过抖动，
+        # 默认 2 次窗口太短（2026-11-30 事件传导成批失败事故）。
+        max_retries=settings.llm_max_retries,
         # 复用受限 httpx 连接池（消除向 DeepSeek 连接 CLOSE-WAIT 堆积，2026-08-17）
         http_async_client=LlmHttpClient.client(),
     )
@@ -148,6 +151,9 @@ def get_deep_think(
         extra_body=extra_body,
         # 显式请求超时，防止长尾请求无限挂起（2026-08-13 迭代闭环事故防御）
         request_timeout=_LLM_REQUEST_TIMEOUT_SECONDS,
+        # 上游 relay 瞬时 503（No available channel）需靠 SDK 指数退避跨过抖动，
+        # 默认 2 次窗口太短（2026-11-30 事件传导成批失败事故）。
+        max_retries=settings.llm_max_retries,
         # 复用受限 httpx 连接池（消除向 DeepSeek 连接 CLOSE-WAIT 堆积，2026-08-17）
         http_async_client=LlmHttpClient.client(),
     )

@@ -86,6 +86,10 @@ class NodeApiClient:
     #: 行情快照接口的专用超时：服务器实测 10.3~11.5s，默认 10s 会稳定超时
     #: 并让 V4 把「数据已就绪」误判成缺失（2026-11-27 实测）。
     _MARKET_SNAPSHOT_TIMEOUT_S = 30.0
+    #: quick snapshot 专用超时：该接口要逐股拉腾讯全市场行情算宽度，2026-11-30
+    #: 实测 34.9s（两次）。沿用 10s 默认会让 15:30 review_quick 稳定失败
+    #: （日志 run_review_snapshot_failed，间隔恰好 10s），故单独放宽到 120s。
+    _QUICK_SNAPSHOT_TIMEOUT_S = 120.0
     #: 财联社当日电报要按日期分页回放（limit=200 实测数十秒），10s 默认超时会
     #: 让 V4 把「当日有新闻」误判成缺失；与快照同档 30s。
     _NEWS_TELEGRAPH_TIMEOUT_S = 30.0
@@ -1008,8 +1012,14 @@ class NodeApiClient:
         Returns:
             dict（snapshot_kind='quick'），或 None（未就绪/服务不可用）。
             与 get("/internal/market/close-snapshot") 不同，此接口 15:30 后立即可用。
+
+        必须显式放宽超时：接口内部逐股聚合全市场宽度，实测 34.9s（2026-11-30），
+        用 10s 默认超时会让 review_quick 稳定拿到 None。
         """
-        return await self.get("/internal/market/quick-snapshot")
+        return await self._get_dict(
+            "/internal/market/quick-snapshot",
+            timeout=self._QUICK_SNAPSHOT_TIMEOUT_S,
+        )
 
     async def get_intraday_sectors(
         self, *, include_breadth: bool = True
