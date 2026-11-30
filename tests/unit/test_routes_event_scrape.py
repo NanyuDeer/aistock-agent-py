@@ -90,6 +90,35 @@ class TestTriggerEventScrape:
             event={"symbol": "600519"},
         )
 
+    def test_normalizes_iso_datetime_score_date_to_shanghai_date(self, client):
+        """Node 侧 DATE 经 JSON 序列化成 UTC ISO → 必须归一为上海自然日。
+
+        生产事实：app-api 的 stock-trace 修订路径把 `trading_date`（pg DATE →
+        JS Date → toISOString）原样当 score_date 传过来，得到
+        "2026-11-29T16:00:00.000Z"；未归一导致 /internal/monitor/alerts 的
+        dateFrom 拼成非法日期（502）且东财证据按日期过滤全丢。
+        """
+        with patch(
+            "aistock_agent.domain.event.event_scraper.run_event_scrape",
+            new_callable=AsyncMock,
+            return_value=_scrape_result("event_triggered"),
+        ) as mock_run:
+            resp = client.post(
+                "/api/agent/briefing/event-scrape/trigger",
+                headers=AUTH_HEADERS,
+                json={
+                    "scrape_mode": "event_triggered",
+                    "score_date": "2026-11-29T16:00:00.000Z",
+                    "event": {"symbol": "600519"},
+                },
+            )
+        assert resp.status_code == 200
+        mock_run.assert_awaited_once_with(
+            "event_triggered",
+            score_date="2026-11-30",
+            event={"symbol": "600519"},
+        )
+
     def test_unknown_scrape_mode_returns_structured_error(self, client):
         """非法 scrape_mode → {"success": False, ...}（不抛 500，run_event_scrape 不被调用）。"""
         with patch(

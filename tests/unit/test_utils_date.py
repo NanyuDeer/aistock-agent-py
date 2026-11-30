@@ -3,7 +3,11 @@
 from datetime import date
 from unittest.mock import patch
 
-from aistock_agent.utils.date import is_trading_day, prev_trading_day
+from aistock_agent.utils.date import (
+    is_trading_day,
+    normalize_score_date,
+    prev_trading_day,
+)
 
 
 def test_weekday_is_trading_day():
@@ -64,3 +68,28 @@ def test_prev_trading_day_skips_holiday():
 def test_prev_trading_day_from_weekday():
     """周一 → 前一个交易日为上周五。"""
     assert prev_trading_day(date(2026, 8, 3)) == date(2026, 7, 31)
+
+
+def test_normalize_score_date_accepts_plain_date():
+    assert normalize_score_date("2026-11-27") == "2026-11-27"
+
+
+def test_normalize_score_date_converts_utc_iso_to_shanghai_date():
+    """Node 侧 DATE 经 JSON 序列化会变成 UTC ISO（11-30 00:00 +08:00 = 11-29T16:00Z）。
+
+    必须换算成上海自然日，否则 score_date 会带着 "T00:00:00.000Z" 后缀流入
+    /internal/monitor/alerts 的 dateFrom，拼出非法日期（生产 502 的根因）。
+    """
+    assert normalize_score_date("2026-11-29T16:00:00.000Z") == "2026-11-30"
+
+
+def test_normalize_score_date_keeps_shanghai_local_datetime_date():
+    assert normalize_score_date("2026-11-27 10:30:00") == "2026-11-27"
+    assert normalize_score_date("2026-11-27T10:30:00+08:00") == "2026-11-27"
+
+
+def test_normalize_score_date_returns_none_for_invalid():
+    assert normalize_score_date(None) is None
+    assert normalize_score_date("") is None
+    assert normalize_score_date("not-a-date") is None
+    assert normalize_score_date("2026-13-45") is None
