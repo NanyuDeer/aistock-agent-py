@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
@@ -645,6 +646,31 @@ def build_writer_payload(state: MorningT1State) -> dict[str, object]:
         "sufficiency": [asdict(result) for result in state.sufficiency],
         "previous_review_summary": state.previous_review_summary,
     }
+
+
+def parse_writer_json(text: str) -> dict[str, object]:
+    """解析写者返回的 JSON 文本：容忍 markdown ```json 围栏与首尾空白。
+
+    只接受 JSON 对象（dict）；非法 JSON 或非对象一律 ``ValueError``，避免把
+    半截文本当结论写进信封。
+    """
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        # 去掉开围栏（含 ``json`` 语言标记）与可能的闭围栏
+        cleaned = cleaned[3:]
+        _head, sep, rest = cleaned.partition("\n")
+        if sep:
+            cleaned = rest
+        if cleaned.rstrip().endswith("```"):
+            cleaned = cleaned.rstrip()[:-3]
+    cleaned = cleaned.strip()
+    try:
+        data = json.loads(cleaned)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"writer output is not valid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError("writer output must be a JSON object")
+    return cast(dict[str, object], data)
 
 
 def _build_scenarios(raw_scenarios: object, ledger_ids: set[str]) -> list[Scenario]:

@@ -16,6 +16,7 @@ from aistock_agent.agents.workers.morning_t1 import (
     SufficiencyResult,
     build_morning_t1_envelope,
     build_writer_payload,
+    parse_writer_json,
 )
 from aistock_agent.research.contracts.briefing import MorningBody
 from aistock_agent.research.contracts.evidence import EvidenceItem, EvidenceLedger
@@ -268,3 +269,16 @@ async def test_writer_stage_calls_injected_writer_and_sets_envelope() -> None:
     assert state.writer_payload is not None
     assert state.envelope is not None
     assert state.envelope.profile == "briefing_morning"
+
+
+def test_parse_writer_json_tolerates_code_fence_and_whitespace() -> None:
+    text = '  ```json\n{"headline": "今日关注美联储", "scenarios": []}\n```  '
+
+    payload = parse_writer_json(text)
+
+    assert payload == {"headline": "今日关注美联储", "scenarios": []}
+
+
+def test_parse_writer_json_rejects_non_object() -> None:
+    with pytest.raises(ValueError, match="JSON object"):
+        parse_writer_json("```json\n[1, 2, 3]\n```")
