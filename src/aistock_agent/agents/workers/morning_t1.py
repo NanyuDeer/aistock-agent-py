@@ -1,0 +1,253 @@
+"""晨报 T1 轻量研究链：证据账本 → 歧义识别 → 定向补搜 → 充分性 → 单写者。
+
+P1 全部为影子模式：本模块不改变用户可见晨报。各 Stage 只读写
+``StageContext.metadata["state"]`` 中的 ``MorningT1State``，时间口径由调用方
+显式传入；禁止网络 / LLM / DB 调用（外部依赖以 stage 注入）。
+"""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Literal, cast
+from zoneinfo import ZoneInfo
+
+from aistock_agent.research.contracts.briefing import BriefingEnvelope
+from aistock_agent.research.contracts.evidence import (
+    EvidenceItem,
+    EvidenceLedger,
+    QualityLevel,
+)
+from aistock_agent.research.kernel import StageContext
+
+SHANGHAI = ZoneInfo("Asia/Shanghai")
+
+EVENT_REF_PREFIX = "event:"
+SEARCH_REF_PREFIX = "search:"
+
+# 事件记录里可能承载 id 的键（按优先级取第一个非空值）
+_EVENT_ID_KEYS = ("event_id", "id", "source_id")
+
+
+@dataclass(frozen=True)
+class Ambiguity:
+    """一个需要定向补搜的高影响歧义事件。"""
+
+    event_id: str  # event:<原始 id>
+    title: str
+    reason: Literal["insufficient_sources", "conflicting_sources"]
+    impact_score: int
+    query: str
+
+
+@dataclass(frozen=True)
+class SufficiencyResult:
+    """单个歧义事件的轻量充分性判断。"""
+
+    event_id: str
+    status: Literal["sufficient", "insufficient"]
+    source_count: int
+    reasons: tuple[str, ...]
+
+
+@dataclass
+class MorningT1State:
+    """T1 研究链跨阶段共享的状态（放在 ``StageContext.metadata["state"]``）。"""
+
+    report_date: str
+    as_of: datetime
+    snapshot_id: str
+    event_records: list[dict[str, object]]
+    overnight_text: str = ""
+    previous_review_summary: str = ""
+    evidence: EvidenceLedger | None = None
+    ambiguities: list[Ambiguity] = field(default_factory=list)
+    sufficiency: list[SufficiencyResult] = field(default_factory=list)
+    envelope: BriefingEnvelope | None = None
+    writer_payload: dict[str, object] | None = None
+
+
+def _t1_state(context: StageContext) -> MorningT1State:
+    """收窄 metadata 里的 T1 状态（kernel 骨架刻意不依赖业务类型）。"""
+    return cast(MorningT1State, context.metadata["state"])
+
+
+def _digest(*parts: str) -> str:
+    """稳定指纹：sha1(拼接内容) 前 12 位，用于事件 id 与响应摘要。"""
+    return hashlib.sha1("".join(parts).encode("utf-8")).hexdigest()[:12]
+
+
+def _text(value: object) -> str:
+    """仅接受字符串；其他类型按缺失处理（不把 None 变成 "None"）。"""
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _impact_score(record: dict[str, object]) -> int:
+    """读取影响分；缺失/非法类型按 0 处理（bool 不是有效分值）。"""
+    raw = record.get("impact_score")
+    if isinstance(raw, bool):
+        return 0
+    if isinstance(raw, int | float):
+        return int(raw)
+    return 0
+
+
+def _quality_for_impact(score: int) -> QualityLevel:
+    if score >= 4:
+        return "high"
+    if score >= 2:
+        return "medium"
+    return "low"
+
+
+def _event_identity(record: dict[str, object]) -> tuple[str, str, str] | None:
+    """解析 (event_id, title, summary)；title 为空返回 None（记录被跳过）。
+
+    event_id 取值优先 ``event_id`` → ``id`` → ``source_id``；仍为空则用
+    ``sha1(title+summary)[:12]``。
+    """
+    title = _text(record.get("title"))
+    if not title:
+        return None
+    summary = _text(record.get("summary"))
+    event_id = ""
+    for key in _EVENT_ID_KEYS:
+        raw = record.get(key)
+        if isinstance(raw, str) and raw.strip():
+            event_id = raw.strip()
+            break
+    if not event_id:
+        event_id = _digest(title, summary)
+    return event_id, title, summary
+
+
+def _parse_dt(value: object) -> datetime | None:
+    """解析 ISO 时间；无时区按 Asia/Shanghai 补齐；非法/缺失返回 None。"""
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str) and value.strip():
+        text = value.strip()
+        if text.endswith("Z"):
+            text = f"{text[:-1]}+00:00"
+        try:
+            parsed = datetime.fromisoformat(text)
+        except ValueError:
+            return None
+    else:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=SHANGHAI)
+    return parsed
+
+
+def _conflicts(record: dict[str, object]) -> list[str]:
+    """透传记录里的非空 ``conflict_ids`` 字符串列表。"""
+    raw = record.get("conflict_ids")
+    if not isinstance(raw, list):
+        return []
+    return [item for item in raw if isinstance(item, str) and item.strip()]
+
+
+def build_evidence_items(
+    records: list[dict[str, object]],
+    *,
+    report_date: str,
+    as_of: datetime,
+    overnight_text: str = "",
+) -> list[EvidenceItem]:
+    """把事件记录确定性映射为证据条目（不新增事实、不做网络调用）。
+
+    - 无 title 的记录跳过；重复 event_id 只保留第一条；
+    - 发布时间可解析 → 高时间置信度；缺失/非法 → 以 ``as_of`` 兜底并标低；
+    - ``overnight_text`` 非空时追加一条市场快照证据。
+    """
+    snapshot_id = f"morning:{report_date}"
+    items: list[EvidenceItem] = []
+    seen: set[str] = set()
+
+    for record in records:
+        identity = _event_identity(record)
+        if identity is None:
+            continue
+        event_id, title, summary = identity
+        if event_id in seen:
+            continue
+        seen.add(event_id)
+
+        parsed = _parse_dt(record.get("published_at") or record.get("event_time"))
+        if parsed is not None:
+            event_time = published_at = parsed
+            time_confidence: QualityLevel = "high"
+        else:
+            event_time = published_at = as_of
+            time_confidence = "low"
+
+        items.append(
+            EvidenceItem(
+                evidence_id=f"evt:{event_id}",
+                source=str(record.get("provider") or record.get("source") or "event_store"),
+                source_type="event",
+                event_time=event_time,
+                published_at=published_at,
+                fetched_at=as_of,
+                as_of=as_of,
+                evidence_kind="direct",
+                supports_hypothesis_refs=[f"{EVENT_REF_PREFIX}{event_id}"],
+                data_quality=_quality_for_impact(_impact_score(record)),
+                time_confidence=time_confidence,
+                conflicts_with=_conflicts(record),
+                tool="event_store",
+                response_digest=_digest(title, summary),
+                snapshot_id=snapshot_id,
+            )
+        )
+
+    if overnight_text.strip():
+        items.append(
+            EvidenceItem(
+                evidence_id=f"overnight:{report_date}",
+                source="get_global_markets",
+                source_type="market_snapshot",
+                event_time=as_of,
+                published_at=as_of,
+                fetched_at=as_of,
+                as_of=as_of,
+                evidence_kind="indirect",
+                supports_hypothesis_refs=[],
+                data_quality="medium",
+                time_confidence="medium",
+                conflicts_with=[],
+                tool="get_global_markets",
+                response_digest=_digest(overnight_text),
+                snapshot_id=snapshot_id,
+            )
+        )
+
+    return items
+
+
+class MorningEvidenceStage:
+    """证据账本阶段：把事件记录 + 隔夜快照落成只追加的 EvidenceLedger。"""
+
+    name = "morning_evidence"
+
+    def enabled(self, context: StageContext) -> bool:
+        return True
+
+    async def run(self, context: StageContext) -> StageContext:
+        state = _t1_state(context)
+        items = build_evidence_items(
+            state.event_records,
+            report_date=state.report_date,
+            as_of=state.as_of,
+            overnight_text=state.overnight_text,
+        )
+        ledger = EvidenceLedger(
+            run_id=f"morning:{state.report_date}",
+            snapshot_id=f"morning:{state.report_date}",
+            as_of=state.as_of,
+            items=items,
+        )
+        state.evidence = ledger
+        return context
