@@ -602,7 +602,9 @@ class _ReviewResearchStage:
                 # base review_generate 预算，会把正式合成长文挤出 REVIEW_TOKEN_BUDGET，
                 # 让影子模式产生真实的行为变化（违背「零行为观察」前提）。
                 parent_meter = current_meter()
-                shadow_meter = TokenMeter(name="review_shadow", budget=0)
+                shadow_meter = TokenMeter(
+                    name="review_shadow", budget=settings.review_shadow_token_budget
+                )
                 activate(shadow_meter)
                 try:
                     with phase_scope("research"):
@@ -763,7 +765,10 @@ class _ReviewShadowCandidateStage:
                 fallback_memo="（研究阶段未产出小结）",
             )
             parent_meter = current_meter()
-            meter = TokenMeter(name="review_shadow_full_report", budget=0)
+            meter = TokenMeter(
+                name="review_shadow_full_report",
+                budget=settings.review_shadow_token_budget,
+            )
             activate(meter)
             try:
                 candidate = await state.generate(

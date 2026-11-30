@@ -559,6 +559,13 @@ class Settings(BaseSettings):
     # 0 = 只记账不设限（先观测真实分布）；>0 时按 1.2 倍硬上限，超限结构化降级。
     # 取不到用量时记 unknown（不虚报 0）——这是 P12 踩过的坑。
     review_token_budget: int = 0
+    # 影子链独立预算（研究 meter ``review_shadow`` + 完整候选 meter
+    # ``review_shadow_full_report`` 共用）。为什么必须独立：``REVIEW_TOKEN_BUDGET``
+    # 只约束 baseline 的 ``review_generate``/``review_enhance``；影子链若硬编码
+    # budget=0，双链同跑时总成本 = baseline + 2×影子且完全不可控（2026-11-30
+    # 实测影子研究单 run ≈12 万 token）。0 = 只记账（观察期默认）；>0 时每个影子
+    # meter 各自按 1.2 倍硬上限降级（研究阶段保留已得证据收尾，候选合成标 invalid）。
+    review_shadow_token_budget: int = 0
 
     # ===== 研究内核 P2：prediction 改造为「预见 agent」（长远眼光分析）=====
     # 默认 False 走旧链路（单次 LLM 推理、禁止工具、影响持续性推演）；灰度切 True 后，

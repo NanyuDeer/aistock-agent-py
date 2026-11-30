@@ -176,6 +176,41 @@ async def test_candidate_generated_once_baseline_unchanged(
 
 
 @pytest.mark.asyncio
+async def test_shadow_full_report_meter_uses_shadow_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """影子 candidate 合成必须用 REVIEW_SHADOW_TOKEN_BUDGET，不是硬编码 0。"""
+    from aistock_agent.research.token_meter import current_meter
+
+    _set_flags(monkeypatch, full=True, research=True)
+    monkeypatch.setattr(settings, "review_shadow_token_budget", 23456)
+    snapshot = _make_valid_snapshot()
+    trace = _make_valid_trace()
+    ledger = _ledger_with_one_evidence()
+    captured: dict[str, object] = {}
+    calls: list[list[object]] = []
+
+    async def fake_research(llm, snapshot_, **kwargs):  # noqa: ANN001, ARG001
+        return "研究小结", ledger
+
+    async def fake_generate(llm, messages, snapshot_, **kwargs):  # noqa: ANN001, ARG001
+        calls.append(list(messages))
+        if len(calls) == 2:
+            meter = current_meter()
+            captured["name"] = meter.name if meter is not None else None
+            captured["budget"] = meter.budget if meter is not None else None
+        return trace
+
+    monkeypatch.setattr(review_module, "_run_review_research", fake_research)
+    monkeypatch.setattr(review_module, "_generate_validated_trace", fake_generate)
+
+    result = await review_module._generate_trace_entry_inner(None, snapshot)
+
+    assert result.shadow_status == "valid"
+    assert captured == {"name": "review_shadow_full_report", "budget": 23456}
+
+
+@pytest.mark.asyncio
 async def test_candidate_failure_isolated_from_baseline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

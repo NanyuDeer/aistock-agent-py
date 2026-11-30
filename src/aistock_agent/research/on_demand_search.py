@@ -614,7 +614,9 @@ def wrap_evidence_tool(
     - 预算耗尽 → 不调用底层工具，返回「预算用完，请基于现有证据收尾」提示
       （不抛异常：ReAct 里抛异常会中断整轮研究）；
     - 正常 → 调底层能力、按严格 PIT 入账、**只把入账摘要交给模型**
-      （模型看到的就是已剔除越界/无时间、已截断的版本，避免它引用未入账内容）。
+      （模型看到的就是已剔除越界/无时间、已截断的版本，避免它引用未入账内容）；
+    - 底层调用抛异常 → 不冒泡，返回可读失败文本（已消耗的预算不退回，
+      防 provider 全挂时无限重试）；模型据此换关键词/换工具/收尾。
 
     Args:
         structured_search: 结构化检索器。给了就走结构化通道（能拿到精确
@@ -638,12 +640,29 @@ def wrap_evidence_tool(
                 "请基于已有证据与快照完成分析，并给出研究小结。"
             )
         budget.consume()
-        if structured_search is not None:
-            items = _items_from_structured(await structured_search(**kwargs))
-            entry = ledger.record(query=query, tool=tool.name, items=items)
-        else:
-            raw = str(await tool.ainvoke(kwargs))
-            entry = ledger.record(query=query, tool=tool.name, raw_text=raw)
+        # 工具层失败不得冒泡：一层搜索通道挂了（provider 全挂 / 400）不该让整轮
+        # 研究作废——异常一旦穿出 agent.astream，研究阶段被判 failed 并降级回
+        # baseline，已花的 token 全部白费（2026-11-30 生产事故）。把失败说清楚，
+        # 让模型自己决定换关键词、换工具还是收尾。
+        try:
+            if structured_search is not None:
+                items = _items_from_structured(await structured_search(**kwargs))
+                entry = ledger.record(query=query, tool=tool.name, items=items)
+            else:
+                raw = str(await tool.ainvoke(kwargs))
+                entry = ledger.record(query=query, tool=tool.name, raw_text=raw)
+        except Exception as e:  # noqa: BLE001
+            logger.warning(
+                "on_demand_search_tool_failed",
+                tool=tool.name,
+                query=query,
+                error=f"{type(e).__name__}: {e}"[:300],
+            )
+            return (
+                f"（检索失败 {tool.name}：{type(e).__name__}: {str(e)[:200]}。"
+                f"已消耗 1 次检索预算 {budget.searches}/{budget.max_searches}；"
+                "请换关键词或换工具，或基于已有证据收尾。）"
+            )
         return entry.summary
 
     return StructuredTool.from_function(

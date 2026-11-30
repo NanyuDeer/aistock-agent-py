@@ -256,6 +256,33 @@ async def test_wrapped_tool_stops_after_budget():
 
 
 @pytest.mark.asyncio
+async def test_wrapped_tool_returns_error_text_instead_of_raising():
+    """检索通道整体失败时返回可读错误文本，不抛异常炸掉整轮研究。
+
+    2026-11-30 生产事故：Tavily PIT 请求 400 → 工具抛 RuntimeError →
+    ``agent.astream`` 整体失败 → 研究阶段被标记 failed 并降级 baseline，
+    已花掉的 ~12 万 token 全部白费。工具层失败必须能被模型看见并继续。
+    """
+    ledger = EvidenceLedger(_AS_OF)
+    budget = SearchBudget()
+
+    @tool
+    async def broken_search(query: str) -> str:
+        """必然失败的检索（测试桩）"""
+        raise RuntimeError("all search providers failed: [('tavily', 'HTTPError')]")
+
+    wrapped = wrap_evidence_tool(broken_search, ledger, budget)
+
+    out = await wrapped.ainvoke({"query": "央行降准"})
+
+    assert "检索失败" in out
+    assert "HTTPError" in out
+    assert not ledger.entries
+    # 失败也算消耗一次预算：否则 provider 全挂时模型可无限重试
+    assert budget.searches == 1
+
+
+@pytest.mark.asyncio
 async def test_wrapped_tool_dedupes_same_query():
     """同 query 不重复搜：第二次直接复用前次结果，不再消耗预算。"""
     calls: list[str] = []
