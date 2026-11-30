@@ -1,8 +1,10 @@
 <clickhouse>
     <!-- 服务器总内存 7G，ClickHouse 只允许 1G 上限（langfuse v3 必需依赖，
          不限制会在大查询时把整机内存吃满）。 -->
+    <!-- 注意：ClickHouse 会按 cgroup 内存上限 × ratio 再夹一层；ratio 过低
+         （0.25）会把 1GiB 绝对上限压到 320MB，异步写入直接 OOM 丢数据。 -->
     <max_server_memory_usage>1073741824</max_server_memory_usage>
-    <max_server_memory_usage_to_ram_ratio>0.25</max_server_memory_usage_to_ram_ratio>
+    <max_server_memory_usage_to_ram_ratio>0.8</max_server_memory_usage_to_ram_ratio>
     <mark_cache_size>134217728</mark_cache_size>
     <uncompressed_cache_size>0</uncompressed_cache_size>
     <max_concurrent_queries>16</max_concurrent_queries>
