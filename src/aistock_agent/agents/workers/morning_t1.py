@@ -9,20 +9,25 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
-from datetime import datetime
+from dataclasses import asdict, dataclass, field
+from datetime import date, datetime
 from typing import Literal, cast
 from zoneinfo import ZoneInfo
 
 import structlog
 
-from aistock_agent.research.contracts.briefing import BriefingEnvelope
+from aistock_agent.research.contracts.briefing import (
+    BriefingEnvelope,
+    MorningBody,
+    Scenario,
+)
 from aistock_agent.research.contracts.evidence import (
     EvidenceItem,
     EvidenceLedger,
     QualityLevel,
 )
 from aistock_agent.research.kernel import StageContext
+from aistock_agent.utils.date import prev_trading_day
 
 logger = structlog.get_logger()
 
@@ -37,6 +42,11 @@ _EVENT_ID_KEYS = ("event_id", "id", "source_id")
 _MAX_QUERY_CHARS = 80
 # 每个歧义事件最多入账的补搜结果数
 _MAX_RESULTS_PER_EVENT = 3
+# 晨报标题截断长度与兜底文案（与确定性适配器一致）
+_HEADLINE_MAX_CHARS = 80
+_HEADLINE_FALLBACK = "盘前数据不足"
+# 「无有效情景」的唯一豁免 id（允许空 evidence_ids）
+_NO_SIGNAL_SCENARIO_ID = "morning_no_signal"
 
 # 注入依赖：一次 query → 结果 dict 列表；writer：payload → 模型输出 dict
 Searcher = Callable[[str], Awaitable[list[dict[str, object]]]]
@@ -540,4 +550,228 @@ class MorningSufficiencyLiteStage:
         state = _t1_state(context)
         items = state.evidence.items if state.evidence is not None else []
         state.sufficiency = evaluate_sufficiency(items, state.ambiguities)
+        return context
+
+
+def _string_list(value: object) -> list[str]:
+    """提取列表中的非空字符串并去首尾空白（保序、不去重）。"""
+    if not isinstance(value, list):
+        return []
+    return [item.strip() for item in value if isinstance(item, str) and item.strip()]
+
+
+def _dedupe_strings(values: list[str]) -> list[str]:
+    """保序去重（用于 evidence_ids / insufficient_evidence）。"""
+    seen: set[str] = set()
+    result: list[str] = []
+    for value in values:
+        if value and value not in seen:
+            seen.add(value)
+            result.append(value)
+    return result
+
+
+def _ledger_ids(state: MorningT1State) -> set[str]:
+    """当前账本里所有合法 evidence_id。"""
+    if state.evidence is None:
+        return set()
+    return {item.evidence_id for item in state.evidence.items}
+
+
+def _event_title_index(state: MorningT1State) -> dict[str, str]:
+    """``event:<id>`` → title，用于给补搜证据补显示标题。"""
+    titles: dict[str, str] = {}
+    for record in state.event_records:
+        identity = _event_identity(record)
+        if identity is None:
+            continue
+        event_id, title, _summary = identity
+        titles.setdefault(f"{EVENT_REF_PREFIX}{event_id}", title)
+    return titles
+
+
+def _evidence_title(item: EvidenceItem, titles: dict[str, str]) -> str:
+    """证据标题：补搜结果优先用 tool_params，其次事件标题，最后 evidence_id。"""
+    raw = item.tool_params.get("title")
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip()
+    for ref in item.supports_hypothesis_refs:
+        title = titles.get(ref)
+        if title:
+            return title
+    return item.evidence_id
+
+
+def build_writer_payload(state: MorningT1State) -> dict[str, object]:
+    """构造给单写者的 prompt payload（只读，不调模型）。
+
+    ``evidence`` 是账本 registry：写者只能从这里挑 ``evidence_id``。
+    """
+    items = state.evidence.items if state.evidence is not None else []
+    titles = _event_title_index(state)
+    evidence = [
+        {
+            "evidence_id": item.evidence_id,
+            "source": item.source,
+            "title": _evidence_title(item, titles),
+            "published_at": item.published_at.isoformat(),
+            "quality": item.data_quality,
+        }
+        for item in items
+    ]
+    return {
+        "report_date": state.report_date,
+        "as_of": state.as_of.isoformat(),
+        "evidence": evidence,
+        "ambiguities": [asdict(ambiguity) for ambiguity in state.ambiguities],
+        "sufficiency": [asdict(result) for result in state.sufficiency],
+        "previous_review_summary": state.previous_review_summary,
+    }
+
+
+def _build_scenarios(raw_scenarios: object, ledger_ids: set[str]) -> list[Scenario]:
+    """校验并映射写者返回的情景；任何越权引用都显式报错。"""
+    if not isinstance(raw_scenarios, list) or not raw_scenarios:
+        raise ValueError("T1 writer returned no scenarios")
+
+    scenarios: list[Scenario] = []
+    for index, raw in enumerate(raw_scenarios, start=1):
+        if not isinstance(raw, dict):
+            raise ValueError("T1 writer returned a malformed scenario")
+        scenario_id = _text(raw.get("scenario_id")) or f"scenario_{index}"
+        label = _text(raw.get("label"))
+        if not label:
+            raise ValueError("T1 scenario label must be non-empty")
+        invalidator = _text(raw.get("invalidator"))
+        if not invalidator:
+            raise ValueError("T1 scenario invalidator must be non-empty")
+
+        evidence_ids = _dedupe_strings(_string_list(raw.get("evidence_ids")))
+        unknown = [eid for eid in evidence_ids if eid not in ledger_ids]
+        if unknown:
+            raise ValueError(f"T1 writer referenced unknown evidence id: {unknown[0]}")
+        if not evidence_ids and scenario_id != _NO_SIGNAL_SCENARIO_ID:
+            raise ValueError("T1 scenario must cite at least one evidence id")
+
+        scenarios.append(
+            Scenario(
+                scenario_id=scenario_id,
+                label=label,
+                trigger_conditions=_string_list(raw.get("trigger_conditions")),
+                expected_path=_text(raw.get("expected_path")),
+                invalidator=invalidator,
+                evidence_ids=evidence_ids,
+            )
+        )
+    return scenarios
+
+
+def _computed_insufficient_evidence(
+    sufficiency: list[SufficiencyResult],
+) -> list[str]:
+    """把确定性充分性判断翻译成显式「证据不足」文案。"""
+    return [
+        f"{result.event_id} 证据不足：{'；'.join(result.reasons)}"
+        for result in sufficiency
+        if result.status == "insufficient"
+    ]
+
+
+def build_morning_t1_envelope(
+    payload: dict[str, object],
+    *,
+    state: MorningT1State,
+) -> BriefingEnvelope:
+    """把写者 payload 校验并装配为晨报信封（失败一律 ``ValueError``）。
+
+    硬约束：情景只能引用账本里已有的 ``evidence_id``；证据不足必须由确定性
+    计算结果补齐，不能只靠模型自报。
+    """
+    if not isinstance(payload, dict):
+        raise ValueError("T1 writer payload must be an object")
+
+    ledger_ids = _ledger_ids(state)
+    scenarios = _build_scenarios(payload.get("scenarios"), ledger_ids)
+
+    summary = _text(payload.get("summary"))
+    headline = _text(payload.get("headline"))
+    if not headline:
+        first_line = summary.splitlines()[0].strip() if summary else ""
+        headline = first_line or _HEADLINE_FALLBACK
+    headline = headline[:_HEADLINE_MAX_CHARS]
+
+    invalidators = _string_list(payload.get("invalidators"))
+    if not invalidators:
+        invalidators = _dedupe_strings([scenario.invalidator for scenario in scenarios])
+    if not invalidators:
+        raise ValueError("T1 writer produced no invalidators")
+
+    insufficient_evidence = _dedupe_strings(
+        _string_list(payload.get("insufficient_evidence"))
+        + _computed_insufficient_evidence(state.sufficiency)
+    )
+
+    key_event_ids = [
+        eid for eid in _string_list(payload.get("key_event_ids")) if eid in ledger_ids
+    ]
+    scenario_ids = [eid for scenario in scenarios for eid in scenario.evidence_ids]
+    evidence_ids = _dedupe_strings(scenario_ids + key_event_ids)
+
+    prev = prev_trading_day(date.fromisoformat(state.report_date)).isoformat()
+    as_of = datetime.fromisoformat(f"{state.report_date}T08:30:00+08:00")
+
+    return BriefingEnvelope(
+        briefing_id=f"briefing_morning:{state.report_date}",
+        trading_date=date.fromisoformat(state.report_date),
+        profile="briefing_morning",
+        as_of=as_of,
+        data_cutoff=as_of,
+        run_id=f"morning:{state.report_date}",
+        parent_judgment_ids=[f"review:{prev}", f"prediction:{prev}:market"],
+        relation="carry_forward",
+        headline=headline,
+        summary=summary,
+        evidence_ids=evidence_ids,
+        risk_flags=_string_list(payload.get("risk_flags")),
+        body=MorningBody(
+            overnight_changes=_string_list(payload.get("overnight_changes")),
+            today_baseline=_text(payload.get("today_baseline")),
+            key_event_ids=key_event_ids,
+            style_sector_hypotheses=_string_list(
+                payload.get("style_sector_hypotheses")
+            ),
+            scenarios=scenarios,
+            invalidators=invalidators,
+            insufficient_evidence=insufficient_evidence,
+        ),
+        render_targets=["app", "web", "podcast"],
+        schema_version="briefing.v1",
+    )
+
+
+class MorningWriterStage:
+    """单写者阶段：构造 payload → 调注入 writer → 校验并装配信封。"""
+
+    name = "morning_writer"
+
+    def enabled(self, context: StageContext) -> bool:
+        return True
+
+    async def run(self, context: StageContext) -> StageContext:
+        state = _t1_state(context)
+        writer = context.metadata.get("writer")
+        if not callable(writer):
+            raise ValueError("morning_writer requires a callable writer")
+        write = cast(Writer, writer)
+
+        payload = build_writer_payload(state)
+        state.writer_payload = payload
+
+        raw_result: object = await write(payload)
+        if not isinstance(raw_result, dict):
+            raise ValueError("T1 writer payload must be an object")
+        state.envelope = build_morning_t1_envelope(
+            cast(dict[str, object], raw_result),
+            state=state,
+        )
         return context
