@@ -49,22 +49,28 @@ from aistock_agent.domain.rhythm.rhythm_intraday import (
     IntradayFactors,
     apply_intraday_rules,
     derive_intraday_factors,
+    derive_intraday_signal,
     is_intraday_usable,
 )
+from aistock_agent.domain.rhythm.rhythm_policy import detect_policy_catalyst
 from aistock_agent.domain.rhythm.rhythm_position_ledger import (
     build_watch_points,
     render_causality,
 )
 from aistock_agent.domain.rhythm.rhythm_rebuilt_synthesis import run_synthesis
 from aistock_agent.domain.rhythm.rhythm_rebuilt_validate import validate_synthesis
+from aistock_agent.domain.rhythm.rhythm_reversal import detect_reversal_confirmation
 from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.schemas.rhythm_master import (
     CandidateOutlook,
     DeltaReview,
     LedgerItem,
     MasterRhythmCard,
+    PolicyCatalyst,
     PositionBand,
     PositionLedger,
+    ProbeState,
+    ReversalFacts,
     RhythmEvidence,
     Stage,
     StageSource,
@@ -219,6 +225,110 @@ async def _resolve_basis_card(
     if basis is None:
         return None, None
     return basis, BASIS_FALLBACK_NOTE
+
+
+def _elapsed_ratio(slot: str) -> float:
+    """已交易时长占全日比例（spec §5.4.2 M3 折算用）。
+
+    12:25 上午收盘 → 2.0h / 4.0h = 0.5（取 0.52 含集合竞价）；
+    14:25 → 3.42h / 4.0h ≈ 0.86。
+    """
+    if slot == "midday":
+        return 0.52
+    if slot == "tail":
+        return 0.86
+    return 1.0
+
+
+def _snapshot_amount(snapshot: object) -> float | None:
+    """从盘中快照取「当日累计成交额」（app-api `breadth.amount`，spec §5.4.3）。
+
+    缺失返回 None —— 盘中信号据此判定「不可用」，**不得**用 0 冒充「没放量」。
+    """
+    if not isinstance(snapshot, dict):
+        return None
+    raw = snapshot.get("raw") if isinstance(snapshot.get("raw"), dict) else snapshot
+    breadth = raw.get("breadth")
+    if not isinstance(breadth, dict):
+        return None
+    amount = breadth.get("amount")
+    if isinstance(amount, (int, float)) and not isinstance(amount, bool):
+        return float(amount)
+    return None
+
+
+def _breadth_ratio(breadth: dict[str, Any] | None) -> float | None:
+    """从涨跌家数数据取上涨占比（0-1）。
+
+    优先 `advance_ratio`，缺失时按 `advance_count / total_count` 兜底；
+    两者都不可用返回 None（**不得**当成 0 或 1——反转判定对此是「不满足」）。
+    """
+    if not isinstance(breadth, dict):
+        return None
+    ratio = breadth.get("advance_ratio")
+    if isinstance(ratio, (int, float)) and not isinstance(ratio, bool):
+        value = float(ratio)
+        if 0.0 <= value <= 1.0:
+            return value
+    total = breadth.get("total_count")
+    advance = breadth.get("advance_count")
+    if (
+        isinstance(total, (int, float))
+        and isinstance(advance, (int, float))
+        and not isinstance(total, bool)
+        and not isinstance(advance, bool)
+        and total > 0
+    ):
+        return float(advance) / float(total)
+    return None
+
+
+def _probe_from_report(report: object) -> ProbeState:
+    """读上游卡的试探仓状态（2026-11-30 spec §5.3）；无卡 / 旧卡无字段 → 初始态。"""
+    if not isinstance(report, dict):
+        return ProbeState()
+    content = report.get("content")
+    if not isinstance(content, dict):
+        return ProbeState()
+    card = content.get("rhythm_card")
+    if not isinstance(card, dict):
+        return ProbeState()
+    ledger = card.get("position_ledger")
+    if not isinstance(ledger, dict):
+        return ProbeState()
+    raw = ledger.get("probe")
+    if not isinstance(raw, dict):
+        return ProbeState()
+    try:
+        return ProbeState.model_validate(raw)
+    except ValidationError:
+        return ProbeState()
+
+
+async def _load_policy_catalyst(target_date: str) -> PolicyCatalyst:
+    """取政策催化（spec §4.4）：T 日 → T-1 日两轮，T-2 及更早失效。
+
+    复现 11-27（周五）命中国常会、11-30（周一）按 T-1 仍然有效的场景。
+    事件库为空是常态，`load_event_scrape` 已把 404 降级为 warning。
+    """
+    from aistock_agent.domain.event.event_store import load_event_scrape
+
+    probe_dates = [target_date]
+    try:
+        probe_dates.append(
+            add_trading_days(date_cls.fromisoformat(target_date), -1).isoformat()
+        )
+    except (ValueError, TypeError):
+        pass
+    for probe_date in probe_dates:
+        try:
+            records = await load_event_scrape(probe_date)
+        except Exception:  # noqa: BLE001
+            continue
+        candidate = detect_policy_catalyst(records, hit_date=probe_date)
+        if candidate.active:
+            return candidate
+    return PolicyCatalyst(active=False)
 
 
 def _is_basis_lagged(slot: str, run_date: str, rows: list[dict[str, object]]) -> bool:
@@ -942,13 +1052,20 @@ async def _compose_card(
     # 压到 0 档，而当天实际收 3606.49、已站上 ma20（3605.01）。
     # `basis_gate` 此前只把 stage 置 None，仓位照样重算 —— 故在档位层面单独兜一次。
     basis_lagged = basis_gate and slot == "after_close"
+    # 前一日收盘卡：既用于 lagged 时沿用档位，也用于取试探仓跨日状态（spec §5.3）。
+    # after_close 每天只跑一次，多这一次请求可接受；失败不阻断出卡。
+    prev_close_report: object = None
+    if slot == "after_close":
+        try:
+            prev_day = prev_trading_day(date_cls.fromisoformat(run_date)).isoformat()
+            prev_close_report = await node_api.get_rhythm_report(prev_day, "after_close")
+        except Exception:  # noqa: BLE001
+            prev_close_report = None
     if basis_lagged:
-        prev_day = prev_trading_day(date_cls.fromisoformat(run_date)).isoformat()
-        prev_report = await node_api.get_rhythm_report(prev_day, "after_close")
-        prev_index = _report_position_index(prev_report)
+        prev_index = _report_position_index(prev_close_report)
         if prev_index is not None:
             inherited_position_index = prev_index
-            inherited_position_ledger = _ledger_from_report(prev_report)
+            inherited_position_ledger = _ledger_from_report(prev_close_report)
             position_source_hint = "inherited_prev_day"
             basis_inherit_note = (
                 "当日 K 线未到位，档位沿用上一交易日；硬闸门不参与判定"
@@ -983,6 +1100,7 @@ async def _compose_card(
     # 对应时点的归档（midday=12:25、tail=14:25），缺失才实时取数（正常路径只有一次请求）。
     # 无论可用与否，盘中因子都要落库——这是阈值未来可回测的唯一自变量来源。
     intraday_factors: IntradayFactors | None = None
+    intraday_signal: dict[str, Any] | None = None
     midday_adjust_note: str | None = None
     if slot in {"midday", "tail"}:
         snapshot_payload = await _load_intraday_snapshot(
@@ -996,6 +1114,13 @@ async def _compose_card(
             closes,
             mainline_name=cast("str | None", mainline.get("name")),
             version=settings.rhythm_intraday_thresholds_version,
+        )
+        # 盘中反转窗口信号（spec §5.4）：只出提示、不改档位。
+        intraday_signal = derive_intraday_signal(
+            intraday_factors,
+            amounts=amounts,
+            intr_amount=_snapshot_amount(snapshot_payload),
+            elapsed_ratio=_elapsed_ratio(slot),
         )
         if not is_intraday_usable(snapshot_payload, intraday_factors):
             # `availability.state != "available"` / 点位缺失 / `intr_close <= 0` 一律
@@ -1052,6 +1177,9 @@ async def _compose_card(
     position_index: int | None = None
     position_ledger: PositionLedger | None = None
     event_cap_note: str | None = None
+    # 反转观测与政策催化（spec §4）：继承路径不重算，保持 None 由上游卡承载。
+    reversal: ReversalFacts | None = None
+    policy_catalyst: PolicyCatalyst | None = None
     if inherited_basis:
         # 继承路径不重算：观察点已在上游卡账本里（morning 事件修正后按新档位重算），
         # 连同账本一起沿用（否则同日三时点会算出互相矛盾的观察点）。
@@ -1063,11 +1191,28 @@ async def _compose_card(
         position_index = inherited_position_index
         position_ledger = inherited_position_ledger
     else:
+        # 反转试探（2026-11-30 spec §4 / §5）：只在重算路径生效。
+        # 继承路径沿用上游 probe，不重算——否则同日三个时点会各算一套状态机。
+        probe_before = _probe_from_report(prev_close_report)
+        reversal = detect_reversal_confirmation(
+            closes,
+            amounts,
+            _breadth_ratio(breadth),
+        )
+        policy_catalyst = await _load_policy_catalyst(target_date)
         position_index, position_ledger = engine.derive_position_index(
             index_closes=closes, mainline=mainline,
             event_d=event_d, event_result=event_result, breadth=breadth,
             limit_indicators=limit_indicators,
+            reversal=reversal,
+            policy_catalyst=policy_catalyst,
+            probe_before=probe_before,
+            target_date=target_date,
         )
+        if position_ledger.probe.state == "active":
+            # 档位来源标注（spec §5.5）：试探仓持有期一律标 reversal_probe，
+            # 供前端/审计区分「主线驱动的档位」与「反转通道解封的档位」。
+            position_source_hint = "reversal_probe"
         # 变奏观察点：纯函数不回填，由本处写回账本（因果输出 spec §6）。event_d=None
         # 时不产出事件项，不得用 0 伪装「事件当日」。
         watch_points = build_watch_points(
@@ -1141,6 +1286,17 @@ async def _compose_card(
         win,
         position_source_hint,
         intraday_factors,
+        {
+            "reversal": reversal,
+            "policy_catalyst": policy_catalyst,
+            "intraday_signal": intraday_signal,
+            "position_kind": (
+                "reversal_probe"
+                if position_ledger is not None
+                and position_ledger.probe.state == "active"
+                else "trend"
+            ),
+        },
     )
 
 
@@ -1305,6 +1461,10 @@ def _build_rhythm_card(
     delta_payload: dict[str, Any] | None = None,
     delta_narrative: str | None = None,
     basis_status: str = "exact",
+    position_kind: str | None = None,
+    reversal_facts: ReversalFacts | None = None,
+    policy_catalyst: PolicyCatalyst | None = None,
+    intraday_signal: dict[str, Any] | None = None,
 ) -> dict[str, object]:
     """按前端 RhythmCard 契约构造 rhythm_card（2026-09-05 裁决 + 本批主线/仓位接线）。
 
@@ -1506,6 +1666,19 @@ def _build_rhythm_card(
         # 基准日是否等于目标日（2026-11-30 spec §3.1）。
         # lagged = 当日 K 线未到位，档位沿用上一交易日、闸门未参与判定。
         "basis_status": basis_status,
+        # 档位性质（spec §5.5）：reversal_probe = 由反转通道解封得到，非主线驱动
+        "position_kind": position_kind,
+        # 反转确认观测 + 政策催化（spec §4.3 / §4.4）：纯观测，不含档位结论。
+        # 注意：本函数内部的 `reversal` 是**趋势反转检测**（另一概念），故参数用
+        # `reversal_facts` 区分，不得合并。
+        "reversal_confirm": (
+            reversal_facts.model_dump() if reversal_facts is not None else None
+        ),
+        "policy_catalyst": (
+            policy_catalyst.model_dump() if policy_catalyst is not None else None
+        ),
+        # 盘中窗口信号（spec §5.4.4）：仅 midday / tail 有值，不改档位
+        "intraday_signal": intraday_signal,
         # 仓位来源（与 stage_source 独立）：描述本卡档位从哪来，null = 无法归类
         "position_source": position_source,
         # 溯源主区文案（Python 侧确定性生成）：{lead, lines}；无账本 → null
@@ -1582,7 +1755,7 @@ async def run(state: AgentState) -> dict[str, object]:
         target_override = state.get("target_date")
         if not (isinstance(target_override, str) and target_override):
             target_override = None
-        card, rows, win, position_source, intraday_factors = await _compose_card(
+        card, rows, win, position_source, intraday_factors, extra = await _compose_card(
             basis, slot, target_override
         )
         # A1 基准日状态（spec §3.1）：lagged = 当日 K 线未到位，档位沿用上一交易日
@@ -1613,6 +1786,10 @@ async def run(state: AgentState) -> dict[str, object]:
                 delta_payload=delta_payload,
                 delta_narrative=narrative_text,
                 basis_status=basis_status,
+                position_kind=extra.get("position_kind"),
+                reversal_facts=extra.get("reversal"),
+                policy_catalyst=extra.get("policy_catalyst"),
+                intraday_signal=extra.get("intraday_signal"),
             ),
         }
         await node_api.save_analysis_report(

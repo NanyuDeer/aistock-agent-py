@@ -452,7 +452,7 @@ async def _compose_midday(
     with ExitStack() as stack:
         for p in patches:
             stack.enter_context(p)
-        card, rows, win, source, factors = await wm._compose_card(TARGET, "midday")
+        card, rows, win, source, factors, _extra = await wm._compose_card(TARGET, "midday")
     rhythm_card = wm._build_rhythm_card(
         card, win, rows, card.mainline_facts,
         position_source_hint=source, intraday_factors=factors,
@@ -550,7 +550,7 @@ async def test_after_close_card_has_no_intraday_factors() -> None:
         stack.enter_context(patch.object(wm, "load_event_timeline", AsyncMock(return_value=win_stub)))
         stack.enter_context(patch.object(wm, "run_synthesis", AsyncMock(return_value=None)))
         stack.enter_context(patch.object(wm, "validate_synthesis", return_value=False))
-        card, rows, win, source, factors = await wm._compose_card(BASIS_DATE, "after_close")
+        card, rows, win, source, factors, _extra = await wm._compose_card(BASIS_DATE, "after_close")
 
     assert factors is None
     rhythm_card = wm._build_rhythm_card(
