@@ -521,6 +521,10 @@ class Settings(BaseSettings):
     # 研究影子模式（P0-RK-06）：只跑研究循环 + 落账本/日志，输出仍走基础单次链。
     # 用于生产观察检索质量与 token，不改变用户可见结论。A2 完整开关优先于本开关。
     review_research_shadow: bool = False
+    # 影子完整 candidate 报告（P1-6a）：在 review_research_shadow 基础上，用影子
+    # 研究 memo + 账本再合成一份完整 MarketTraceResult（candidate），写入 RunArchive
+    # 供双栏评测；baseline 用户报告逐字节不变。必须同时 review_research_shadow=true。
+    review_shadow_full_report: bool = False
     # 充分性门 + 定向补证（P0-RK-04）：默认 False，A2 先影子/灰度观察后再开。
     review_sufficiency_gate_enabled: bool = False
 
