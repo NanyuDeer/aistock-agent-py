@@ -237,6 +237,19 @@ async def test_read_source_has_its_own_budget():
 
 
 @pytest.mark.asyncio
+async def test_read_source_default_budget_is_two():
+    """默认只允许读 2 次全文：轮次预算只有 4，读全文也是模型调用，不能读到饱。"""
+    snapshot = _make_valid_snapshot()
+    tool = build_read_source_tool(snapshot)
+
+    await tool.ainvoke({"source_id": "NEWS_001"})
+    await tool.ainvoke({"source_id": "NEWS_001"})
+    text = await tool.ainvoke({"source_id": "NEWS_001"})
+
+    assert "次数已用完" in text
+
+
+@pytest.mark.asyncio
 async def test_read_source_truncates_long_content():
     snapshot = _make_valid_snapshot()
     tool = build_read_source_tool(snapshot, max_chars=50)

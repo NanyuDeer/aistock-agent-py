@@ -11,6 +11,7 @@ search_query，按 tavily→doubao→anysearch 顺序失败切换；返回 dict 
 import logging
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from typing import Literal
 
 from tavily import TavilyClient  # type: ignore[import-untyped]
 
@@ -26,6 +27,15 @@ from aistock_agent.tools.data.search_service import (
 )
 
 logger = logging.getLogger(__name__)
+
+Scope = Literal["domestic", "global"]
+
+# 按内容类型重排 provider（2026-12-01）：Tavily 国际资讯强、anysearch 中文财经强。
+# 只调整「已配置成员」的相对顺序，不改变启停集合；scope=None 保持配置顺序（零回归）。
+_SCOPE_ORDER: dict[str, tuple[str, ...]] = {
+    "domestic": ("anysearch", "doubao", "tavily"),
+    "global": ("tavily", "doubao", "anysearch"),
+}
 
 
 def _parse_published_date(value: object) -> datetime | None:
@@ -107,7 +117,7 @@ class TavilyClientProvider:
             raise
         items = raw.get("results") if isinstance(raw, dict) else []
         hits: list[_Hit] = []
-        for item in (items or []):
+        for item in items or []:
             if isinstance(item, dict):
                 hits.append(
                     _Hit(
@@ -135,6 +145,7 @@ class TavilyService:
         max_results: int = 5,
         end_date: str | None = None,
         filter_by_published_date: bool = False,
+        scope: str | None = None,
     ) -> dict[str, object]:
         """统一搜索入口，含多供应商 failover（辩论 2026-08-18）。
 
@@ -148,6 +159,8 @@ class TavilyService:
             max_results: 最大结果数
             end_date: as-of 上界（YYYY-MM-DD，按发布日期截断；A2 时间边界）
             filter_by_published_date: 是否连「无发布时间」的结果一起丢弃（严格 PIT）
+            scope: 检索范围。``"domestic"`` 国内政策/产业（anysearch 优先）、
+                ``"global"`` 海外市场/宏观（Tavily 优先）；None 保持配置链序。
 
         Returns:
             dict，含 ``results`` 及加性 ``provider``/``outcome`` 键
@@ -157,7 +170,7 @@ class TavilyService:
         """
         from aistock_agent.tools.data.search_service import search_query
 
-        providers = _build_providers()
+        providers = _build_providers(scope)
         keys = _build_key_pools()
         result = search_query(
             query,
@@ -170,9 +183,7 @@ class TavilyService:
             filter_by_published_date=filter_by_published_date,
         )
         if result.outcome == "error":
-            raise RuntimeError(
-                f"all search providers failed: {result.provider_errors}"
-            )
+            raise RuntimeError(f"all search providers failed: {result.provider_errors}")
         # 评审 N 修订：任一 key 池全冷却 fail-open → 记 HIGH 告警（观测性承诺落地）
         for pool in keys.values():
             if pool.circuit_open:
@@ -199,7 +210,7 @@ class TavilyService:
         return out
 
 
-def _build_providers() -> list[SearchProvider]:
+def _build_providers(scope: str | None = None) -> list[SearchProvider]:
     # SEARCH_ENABLED_PROVIDERS 同时控制启停与顺序（2026-08-24）；
     # 空值默认按 tavily→doubao→anysearch 保底（与历史链序一致）。
     # dict.fromkeys 保持顺序并去重重复配置项（2026-08-24 复审加固）。
@@ -218,6 +229,10 @@ def _build_providers() -> list[SearchProvider]:
             chain.append(AnySearchProvider())
     if not chain:
         chain.append(TavilyClientProvider())  # 配置缺失时保底主源
+    order = _SCOPE_ORDER.get(scope or "")
+    if order and len(chain) > 1:
+        # 稳定排序：不在该 scope 顺序表里的 provider 排到最后（正常不会出现）
+        chain.sort(key=lambda p: order.index(p.name) if p.name in order else len(order))
     return chain
 
 

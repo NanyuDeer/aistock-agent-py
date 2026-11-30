@@ -145,6 +145,40 @@ async def test_search_finance_news_passes_pit_params(tavily_key):
 
 
 @pytest.mark.asyncio
+async def test_search_finance_news_passes_scope(tavily_key):
+    """scope 透传到服务层（研究链按国内/海外选择 provider 顺序）。"""
+    from aistock_agent.tools import search_tools
+
+    captured: dict[str, object] = {}
+
+    def fake_search(**kwargs: object) -> dict[str, object]:
+        captured.update(kwargs)
+        return {"results": []}
+
+    with patch.object(search_tools.TavilyService, "search", staticmethod(fake_search)):
+        await search_tools.search_finance_news("美联储利率", scope="global")
+
+    assert captured["scope"] == "global"
+
+
+@pytest.mark.asyncio
+async def test_tool_scope_auto_maps_to_none(tavily_key):
+    """工具参数 scope="auto" → 不指定范围（保持配置链序）。"""
+    from aistock_agent.tools.search_tools import tavily_finance_search
+
+    captured: dict[str, object] = {}
+
+    async def fake_search(query: str, *, scope: str | None = None, **kwargs: object):
+        captured["scope"] = scope
+        return {"results": []}
+
+    with patch("aistock_agent.tools.search_tools.search_finance_news", side_effect=fake_search):
+        await tavily_finance_search.ainvoke({"query": "央行降准", "scope": "auto"})
+
+    assert captured["scope"] is None
+
+
+@pytest.mark.asyncio
 async def test_tool_text_includes_published_date(tavily_key):
     """工具文本带上发布时间，模型与审计都能看到「这条是什么时候的」。"""
     from aistock_agent.tools.search_tools import tavily_finance_search

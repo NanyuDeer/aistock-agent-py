@@ -1252,7 +1252,11 @@ async def build_market_trace_snapshot(report_date: str) -> MarketTraceSnapshot:
     tavily_error_2: Exception | None = None
     try:
         tavily_result_1 = await asyncio.to_thread(
-            TavilyService.search, query=tavily_query_1, topic="news", max_results=5
+            TavilyService.search,
+            query=tavily_query_1,
+            topic="news",
+            max_results=5,
+            scope="domestic",
         )
     except Exception as e:
         logger.warning("tavily_search_1_failed", error_class=type(e).__name__)
@@ -1260,7 +1264,11 @@ async def build_market_trace_snapshot(report_date: str) -> MarketTraceSnapshot:
         tavily_error_1 = e
     try:
         tavily_result_2 = await asyncio.to_thread(
-            TavilyService.search, query=tavily_query_2, topic="news", max_results=5
+            TavilyService.search,
+            query=tavily_query_2,
+            topic="news",
+            max_results=5,
+            scope="global",
         )
     except Exception as e:
         logger.warning("tavily_search_2_failed", error_class=type(e).__name__)
@@ -1274,7 +1282,11 @@ async def build_market_trace_snapshot(report_date: str) -> MarketTraceSnapshot:
     for targeted_query in _build_sector_queries(normalized_a_share, report_date):
         try:
             targeted_result = await asyncio.to_thread(
-                TavilyService.search, query=targeted_query, topic="news", max_results=5
+                TavilyService.search,
+                query=targeted_query,
+                topic="news",
+                max_results=5,
+                scope="domestic",
             )
             if isinstance(targeted_result, dict) and targeted_result.get("results"):
                 targeted_search_results.append((targeted_query, targeted_result))
@@ -1554,7 +1566,11 @@ async def build_quick_snapshot(report_date: str) -> MarketTraceSnapshot:
     tavily_error_2: Exception | None = None
     try:
         tavily_result_1 = await asyncio.to_thread(
-            TavilyService.search, query=tavily_query_1, topic="news", max_results=5
+            TavilyService.search,
+            query=tavily_query_1,
+            topic="news",
+            max_results=5,
+            scope="domestic",
         )
     except Exception as e:
         logger.warning("tavily_search_1_failed", error_class=type(e).__name__)
@@ -1562,7 +1578,11 @@ async def build_quick_snapshot(report_date: str) -> MarketTraceSnapshot:
         tavily_error_1 = e
     try:
         tavily_result_2 = await asyncio.to_thread(
-            TavilyService.search, query=tavily_query_2, topic="news", max_results=5
+            TavilyService.search,
+            query=tavily_query_2,
+            topic="news",
+            max_results=5,
+            scope="global",
         )
     except Exception as e:
         logger.warning("tavily_search_2_failed", error_class=type(e).__name__)

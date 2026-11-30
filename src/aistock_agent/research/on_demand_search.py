@@ -121,7 +121,9 @@ def extract_published_at(text: str) -> datetime | None:
                 parts.append(0)
             try:
                 found.append(
-                    datetime(parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], tzinfo=_SHANGHAI)
+                    datetime(
+                        parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], tzinfo=_SHANGHAI
+                    )
                 )
             except ValueError:
                 continue
@@ -315,9 +317,7 @@ def _render_item(item: SearchItem) -> str:
     return f"[{stamp}] {item.title}\n{item.content[:ITEM_SUMMARY_CHARS]}"
 
 
-def _book_items(
-    items: list[SearchItem], as_of: datetime
-) -> tuple[list[SearchItem], int, int, int]:
+def _book_items(items: list[SearchItem], as_of: datetime) -> tuple[list[SearchItem], int, int, int]:
     """按严格 PIT 过滤 + 截断，返回 ``(入账项, 越界数, 无时间数, 截断数)``。"""
     booked: list[SearchItem] = []
     excluded_future = 0
@@ -476,9 +476,7 @@ class EvidenceLedger:
         for entry in self._entries:
             for idx, item in enumerate(entry.booked_items, start=1):
                 source_id = f"SEARCH_{entry.seq:02d}_{idx:02d}"
-                derived, _rule, _conf = derive_event_origin(
-                    entry.tool, item.title, item.content
-                )
+                derived, _rule, _conf = derive_event_origin(entry.tool, item.title, item.content)
                 records[source_id] = SourceRecord(
                     source_id=source_id,
                     kind="event_evidence",
@@ -513,9 +511,7 @@ class EvidenceLedger:
                 if record.occurred_at
                 else "unknown"
             )
-            lines.append(
-                f"- {source_id}｜{record.title}｜{stamp}｜{record.url or '无 URL'}"
-            )
+            lines.append(f"- {source_id}｜{record.title}｜{stamp}｜{record.url or '无 URL'}")
         return "\n".join(lines)
 
     def to_prompt_text(self) -> str:
@@ -591,7 +587,12 @@ def describe_query(tool_name: str, kwargs: dict[str, Any]) -> str:
 
     搜索类工具的第一个字符串参数就是 query/keyword/symbol；无字符串参数
     （如 ``get_cls_news(limit=10)``）退化为「工具名 + 参数 JSON」。
+    优先按语义键取：工具新增 ``scope`` 等字符串参数后，不能把 "global" 当成 query。
     """
+    for key in ("query", "keyword", "symbol"):
+        value = kwargs.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
     for value in kwargs.values():
         if isinstance(value, str) and value.strip():
             return value.strip()
@@ -676,7 +677,7 @@ def wrap_evidence_tool(
 def build_read_source_tool(
     snapshot: MarketTraceSnapshot,
     *,
-    max_calls: int = 6,
+    max_calls: int = 2,
     max_chars: int = 1200,
 ) -> BaseTool:
     """研究阶段专用：按 source_id 读冻结快照里某条来源的正文（不联网）。
@@ -686,7 +687,10 @@ def build_read_source_tool(
     这个工具把被压缩的正文变成"一次调用可取回"，是压缩成立的前提（北极星 §3.8）。
 
     它不消耗检索预算（不联网、不产生新证据），但有自己的读取次数/长度上限，
-    避免变成"用读全文代替搜索"的新浪费。
+    避免变成"用读全文代替搜索"的新浪费。默认次数必须 **小于** 轮次预算
+    （``max_rounds=4``）：读全文虽然不花检索配额，但每次都是一轮模型调用，
+    默认 6 次会让「读到饱」永久优先于「搜索补证」（2026-11-30 生产事故：
+    3 轮全在读全文、0 次检索，撞 recursion limit 后小结只剩 30 字）。
     """
     state = {"calls": 0}
 
@@ -702,7 +706,7 @@ def build_read_source_tool(
         if state["calls"] >= max_calls:
             return (
                 f"（读全文次数已用完 {state['calls']}/{max_calls}）"
-                "请基于已有证据与索引完成分析，直接输出研究小结。"
+                "如需补证请改用搜索工具；否则请基于已有证据与索引直接输出研究小结。"
             )
         state["calls"] += 1
         stamp = (
@@ -751,8 +755,7 @@ class WrapUpNudgeMiddleware(AgentMiddleware):
 
         messages = state.get("messages", []) if isinstance(state, dict) else []
         if any(
-            isinstance(m, HumanMessage) and self.WRAP_UP_MARK in str(m.content)
-            for m in messages
+            isinstance(m, HumanMessage) and self.WRAP_UP_MARK in str(m.content) for m in messages
         ):
             return None  # 已提示过，不重复注入
         rounds = sum(1 for m in messages if isinstance(m, AIMessage))
@@ -859,9 +862,7 @@ async def run_research_loop(
         ledger = EvidenceLedger(as_of)
     overrides = structured_searches or {}
     wrapped = [
-        wrap_evidence_tool(
-            tool, ledger, budget, structured_search=overrides.get(tool.name)
-        )
+        wrap_evidence_tool(tool, ledger, budget, structured_search=overrides.get(tool.name))
         for tool in tools
     ]
     wrapped.extend(side_tools or [])
