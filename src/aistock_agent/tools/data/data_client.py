@@ -1052,7 +1052,8 @@ class NodeApiClient:
         suffix = "" if include_breadth else "?include_breadth=false"
         for attempt in range(2):
             try:
-                return await self.get(
+                # 用 _get_dict 而非 get：只有它透传 timeout（get 走连接池默认 10s）
+                return await self._get_dict(
                     f"/internal/market/sectors{suffix}",
                     timeout=self._INTRADAY_SECTORS_TIMEOUT_S,
                 )

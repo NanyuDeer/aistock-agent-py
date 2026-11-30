@@ -192,7 +192,7 @@ async def test_get_intraday_sectors_passes_60s_timeout(client: NodeApiClient) ->
         captured["timeout"] = timeout
         return {"indexes": [], "availability": {"state": "available"}}
 
-    client.get = _fake_get  # type: ignore[method-assign]
+    client._get_dict = _fake_get  # type: ignore[method-assign]
     await client.get_intraday_sectors()
     assert captured["timeout"] == 60.0
 
@@ -210,7 +210,7 @@ async def test_get_intraday_sectors_retries_once_then_succeeds(
             raise TimeoutError("read timeout")
         return {"indexes": [], "availability": {"state": "available"}}
 
-    client.get = _flaky_get  # type: ignore[method-assign]
+    client._get_dict = _flaky_get  # type: ignore[method-assign]
     result = await client.get_intraday_sectors()
     assert result is not None
     assert calls["n"] == 2
@@ -223,5 +223,5 @@ async def test_get_intraday_sectors_returns_none_after_two_failures(
     async def _always_fail(path, *, timeout=None):
         raise TimeoutError("read timeout")
 
-    client.get = _always_fail  # type: ignore[method-assign]
+    client._get_dict = _always_fail  # type: ignore[method-assign]
     assert await client.get_intraday_sectors() is None
