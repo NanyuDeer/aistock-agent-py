@@ -1,5 +1,27 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/p0-review-research-loop] 2026-11-30 — P1 runner 回迁 + morning 契约影子
+
+**开发者**: Aria
+
+### 新增
+
+- `research/kernel/`：通用 `StageContext` / `Stage` 协议 / `run_profile` 顺序执行器；不依赖 settings/LLM/DB。
+- review 研究链与增强链迁移到 kernel runner：`review_research → review_synthesis → review_sufficiency`、`debate → revision → collaboration → writer → stop_check → risk → validate`；行为与迁移前逐分支一致。
+- morning M0/M1：`morning_judgment_shadow` 默认关闭；开启后用确定性 adapter 生成 `BriefingEnvelope` 并写 RunArchive（baseline=旧报告，candidate=信封），用户可见输出不变。
+- `common/run_archive.py`：RunArchive JSON 落盘；规则 `docs/agent-outputs/runs/<date>/<profile>/<run_id>.json`。
+
+### 修复
+
+- morning 影子归档跳过降级报告；`invalidators` 只取情景失效条件，`risk_flags` 仍取 risks；`style_sector_hypotheses` 只接受具名股票；run_id 内容哈希避免同日覆盖。
+- review 增强链校验失败仍回滚原 trace 并清空 revision_sink。
+
+### 测试
+
+- P1 相关 19 个文件：277 passed；ruff All checks passed；mypy 改动源文件 Success。
+
+---
+
 ## [feat/p0-review-research-loop] 2026-11-30 — P0 研究闭环：review 深度链 + 灰度硬化
 
 **开发者**: Aria
