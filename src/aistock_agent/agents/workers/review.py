@@ -34,7 +34,11 @@ from aistock_agent.domain.attribution.market_trace_snapshot import build_market_
 from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
 from aistock_agent.domain.target_profile import make_target
 from aistock_agent.memory.cache.cache import get_cached_review, set_cached_review
-from aistock_agent.memory.facts import facts_from_evidence_ledger
+from aistock_agent.memory.facts import (
+    FactEntry,
+    facts_from_evidence_ledger,
+    list_facts,
+)
 from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.model.llm import get_deep_think
 from aistock_agent.projection.base import TraceProjector
@@ -63,6 +67,7 @@ from aistock_agent.research.methods.card_interpreter import (
 from aistock_agent.research.on_demand_search import (
     EvidenceLedger,
     SearchBudget,
+    as_of_date,
     run_research_loop,
 )
 from aistock_agent.research.risk_override import risk_override
@@ -95,7 +100,7 @@ from aistock_agent.trace.chain import (
 from aistock_agent.trace.chain import (
     validate_chain_stages as _validate_chain_stages,
 )
-from aistock_agent.utils.date import shanghai_today
+from aistock_agent.utils.date import prev_trading_day, shanghai_today
 
 logger = structlog.get_logger()
 
@@ -443,6 +448,51 @@ def _build_synthesis_messages(
     ]
 
 
+def format_facts_context(facts: Sequence[FactEntry], *, max_facts: int = 20) -> str:
+    """把 FACT 账本渲染成研究上下文块；只保留 high/medium，超长截断。
+
+    规则（确定性、无 LLM）：按 ``occurred_at`` 降序；丢弃 low/None 质量；
+    最多 ``max_facts`` 条；每条正文截断 200 字符。空列表返回空串。
+    """
+    ordered = sorted(facts, key=lambda fact: fact.occurred_at, reverse=True)
+    kept = [
+        fact for fact in ordered if fact.quality in {"high", "medium"}
+    ][:max_facts]
+    return "\n".join(
+        f"- [{fact.quality}] {fact.occurred_at.isoformat()} {fact.provider}"
+        f"｜{fact.content[:200]}"
+        for fact in kept
+    )
+
+
+def _build_research_content(
+    snapshot: MarketTraceSnapshot,
+    human_content: str | None,
+) -> str:
+    """默认研究内容 + 可选 FACT 上下文（flag 关闭时逐字返回原内容）。"""
+    base = (
+        human_content
+        if human_content is not None
+        else json.dumps(snapshot.research_view(), ensure_ascii=False, indent=2)
+    )
+    if not settings.review_facts_context_enabled:
+        # 默认关：prompt 字节必须与改造前完全一致（零回归）。
+        return base
+
+    prev = prev_trading_day(as_of_date(snapshot.captured_at)).isoformat()
+    try:
+        facts = list_facts(prev)
+    except Exception as exc:  # noqa: BLE001
+        # 事实账本只是加分项：读取失败回退原研究内容，不阻断研究链。
+        logger.warning("review_facts_context_failed", fact_date=prev, error=str(exc))
+        return base
+
+    block = format_facts_context(facts)
+    if not block:
+        return base
+    return f"{base}\n\n[长期事实账本 {prev}]\n{block}"
+
+
 async def _run_review_research(
     llm: object,
     snapshot: MarketTraceSnapshot,
@@ -467,7 +517,7 @@ async def _run_review_research(
         budget: 本轮检索预算；默认 ``SearchBudget()``。
     """
     # 函数内 import：避免 review（agents 层）与 tools 注册表在模块加载期互相牵制
-    from aistock_agent.research.on_demand_search import as_of_date, build_read_source_tool
+    from aistock_agent.research.on_demand_search import build_read_source_tool
     from aistock_agent.tools.news_tools import latest_news, search_stock_news
     from aistock_agent.tools.registry import get_tools
     from aistock_agent.tools.search_tools import search_finance_news
@@ -477,11 +527,7 @@ async def _run_review_research(
     # 一次调用可取回（不占检索预算，也不进账本——它读的是冻结快照）
     read_source = build_read_source_tool(snapshot)
     window_end = as_of_date(snapshot.captured_at).isoformat()
-    content = (
-        human_content
-        if human_content is not None
-        else json.dumps(snapshot.research_view(), ensure_ascii=False, indent=2)
-    )
+    content = _build_research_content(snapshot, human_content)
 
     async def _tavily_pit(**kwargs: object) -> dict[str, object]:
         """搜索通道：as-of 上界下推到 provider（严格 PIT）。

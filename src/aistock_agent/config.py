@@ -215,6 +215,8 @@ class Settings(BaseSettings):
     morning_t1_deadline: str = "08:58"
     # 定向补搜最多覆盖的歧义事件数
     morning_t1_max_searches: int = 5
+    # T1 证据阶段是否读取前一交易日 FACT 账本（L3）；默认关。
+    morning_t1_facts_enabled: bool = False
     scheduler_midday_cron: str = "5 12 * * 0-4"  # 盘中报：工作日 12:05（错开 12:00 抓取,H3）
     # 午报播报（音频/双人）：工作日 12:15，错峰于 12:05 midday 落库之后
     scheduler_midday_broadcast_cron: str = "15 12 * * 0-4"
@@ -561,6 +563,8 @@ class Settings(BaseSettings):
     review_shadow_full_report: bool = False
     # 充分性门 + 定向补证（P0-RK-04）：默认 False，A2 先影子/灰度观察后再开。
     review_sufficiency_gate_enabled: bool = False
+    # review 研究阶段是否注入前一交易日 FACT 账本（L3）；默认关。
+    review_facts_context_enabled: bool = False
 
     # ===== C7/C9：长期事实账本（FACT）=====
     # 默认 False：review run 结束不落长期账本，主链路与改造前逐字节一致（零回归）。

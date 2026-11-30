@@ -446,6 +446,7 @@ T1 影子的开关与硬截止（均默认零行为变化）：
 | `morning_t1_token_budget` | `0` | T1 独立 TokenMeter 预算；0 = 只观测不设硬限 |
 | `morning_t1_deadline` | `"08:58"` | 硬截止（Asia/Shanghai，HH:MM）；非法值回退 08:58，超时回退确定性适配器 |
 | `morning_t1_max_searches` | `5` | 定向补搜最多覆盖的歧义事件数 |
+| `morning_t1_facts_enabled` | `false` | 证据阶段读取前一交易日 FACT 账本（L3）；只进账本，不直接进播报 |
 
 **不做：**
 - 不接 T2 全链（debate / local revision / collaboration / 全量 gap loop）；
@@ -553,10 +554,10 @@ completion_evidence:
 
 ## 15. 当前状态
 
-- review：D1 完成，P0/P0.1 已合并前就绪；D2 需要在生产开 `review_research_shadow` 观察至少 3 个交易日。
-- morning：**接 T1，不接 T2**；按 §12 做证据账本 + 定向补搜 + 轻量充分性 + 单写者（M0–M4）。
-- prediction：**两条独立链**——大盘 prediction 只读 review；板块 prediction 只读 sector_trace（confidence 门 high/medium）。foresight 模式是 runner 第二消费者候选，先补历史预判检索、父子关系、证据账本。
-- event：自研 C+，不共享研究内核；等 review/morning 验证后再评估。
+- review：D1 完成，P0/P0.1 已合并前就绪；D2 需要在生产开 `review_research_shadow` 观察至少 3 个交易日。P2 已加 `review_facts_context_enabled`（默认 false），研究阶段可注入前一交易日 FACT 账本。
+- morning：**接 T1，不接 T2**；T1 5 阶段已合并（PR #194），`morning_t1_shadow` 默认 false；P2 已加 `morning_t1_facts_enabled`（默认 false）读取 L3 facts。影子观察 3 个交易日后定预算。
+- prediction：**两条独立链**——大盘 prediction 只读 review；板块 prediction 只读 sector_trace（confidence 门 high/medium）。L4 父子关系已由 P0 的 `PredictionResult.lineage` 落地（见 §17.1），不再新增重复字段。
+- event：自研 C+，不共享研究内核；**P2 评估结论：暂不接入**，等 morning/review 影子稳定后由徐思云重新评估（见 §17.2）。
 - 其他 worker：保持 legacy，只补 manifest。
 
 ---
@@ -575,19 +576,80 @@ completion_evidence:
 
 ### P1 双链对比
 
-6. **morning T1 packet**：5 stages、08:58 硬截止、独立 TokenMeter、flag 默认 false。
-7. **morning 影子 3 个交易日**，与旧链对比；预算对比后再定。
-8. **review shadow 生产验证**：最新 main + `REVIEW_RESEARCH_SHADOW=true`、`REVIEW_SHADOW_FULL_REPORT=true`、`REVIEW_ON_DEMAND_SEARCH=false`；查 18:30 归档与双栏页。
-9. **投影边界纳入 CI**：`brief_evening` 不携带 lineage。
+6. **morning T1 packet**：5 stages、08:58 硬截止、独立 TokenMeter、flag 默认 false。**已完成（PR #194，2026-12-01 合并）。**
+7. **morning 影子 3 个交易日**：待生产观察；开启方式与检查项见 §17.4。预算对比后再定。
+8. **review shadow 生产验证**：待生产验证；需要 `REVIEW_RESEARCH_SHADOW=true`、`REVIEW_SHADOW_FULL_REPORT=true`、`REVIEW_ON_DEMAND_SEARCH=false`；查 18:30 归档与双栏页（见 §17.4）。
+9. **投影边界纳入 CI**：`brief_evening` 不携带 lineage。**已完成**（`tests/unit/test_brief_evening_projection.py` 在 CI 全量 pytest 中执行）。
 
 ### P2 后续联动
 
-10. **L3 facts 读取**：`list_facts(day)` / `list_facts_by_source` 接入 morning/review。
-11. **L4 prediction 父子**：`PredictionResult` 补 `parent_judgment_ids` + `relation`。
-12. **event 评估**：review/morning 稳定后再评估共享传导链。
-13. **陈菲安排**：个股详情页前端实现或其他 worker。
+10. **L3 facts 读取**：`list_facts(day)` 已接入 morning T1 证据账本（`morning_t1_facts_enabled`）与 review 研究上下文（`review_facts_context_enabled`），均默认 false；`list_facts_by_source` 保持按需查询，不默认注入。
+11. **L4 prediction 父子**：**已完成**（P0 `PredictionResult.lineage`，见 §17.1）；不再新增重复字段。
+12. **event 评估**：**已完成评估，结论为暂不接入**，见 §17.2。
+13. **陈菲安排**：**已确认承接个股详情页前端实现**（与产品 owner 高婧雯配合），见 §17.3。
 
 ### 门禁
 
 - 进入 P1 前：P0 的 LINEAGE-01 测试全绿、docs 已合回、Base 负责人唯一。
 - 进入 P2 前：morning 影子 ≥3 交易日、review shadow 可回读、投影边界测试在 CI。
+
+---
+
+## 17. P2 收口与 P1 运维清单（2026-12-01）
+
+### 17.1 L4 prediction 父子（确认已落地）
+
+P0 已在 `PredictionResult` 增加 `lineage: JudgmentLineage | None`，由
+`domain/prediction/prediction_service.py::attach_prediction_lineage` 统一写入：
+
+| 链 | judgment_id | parent_judgment_ids | relation |
+|---|---|---|---|
+| 大盘 prediction | `prediction:<date>:market` | `review:<date>` | `carry_forward` |
+| 板块 prediction | `prediction:<date>:sector:<板块>` | `sector_trace:<date>:<板块>` | `explain` |
+
+证据：`attach_prediction_lineage`（大盘调用点 `prediction_service.py:1302`，板块调用点 `:2066`）+ `tests/unit/test_review_prediction_lineage.py`。
+P2 不再新增 `parent_prediction_ids` 等重复字段，避免两套父子口径。
+
+### 17.2 event 评估结论（2026-12-01）
+
+**结论：event 保持自研 C+ 流水线，暂不接入共享研究内核（T1/T2）。**
+
+理由：
+1. event 的输入是已经结构化的事件链（触发 → 传导 → 暴露 → 重定价），不是开放式新闻检索；研究内核的 A2 检索/充分性主要解决“证据缺口”，对 event 的边际收益低。
+2. event 已有自己的证据与传导校验；接入研究内核会引入第二套 evidence_id / 账本口径，增加跨链核对成本。
+3. 当前 morning/review 影子尚未完成生产观察，先不扩大接入面。
+
+重新评估触发条件（全部满足后由徐思云出评估报告）：
+- morning 影子 ≥3 交易日且 `shadow_status=ok` 占比可接受；
+- review shadow 归档可回读、双栏对比无异常；
+- event 的 manifest/契约稳定，且有明确的“检索缺口”场景（例如事件原因未知、来源冲突）。
+
+### 17.3 陈菲安排（已确认）
+
+- 陈菲承接**个股详情页前端实现**（`aistock-app-frontend` 的 `favorites/pages/detail.vue` 及详情页相关组件），与产品 owner 高婧雯配合。
+- 不新增 agent-py worker 归属；`stock` worker 仍归高婧雯，个股情报/个股详情页产品边界不变。
+- 飞书 Base 的人事字段需人工同步一次（仓库文档已更新，工具无飞书写权限）。
+
+### 17.4 P1 影子观察与生产验证（运维操作，不在仓库内自动执行）
+
+**morning T1 影子（≥3 个交易日）：**
+
+1. 生产环境变量：
+   - `MORNING_T1_SHADOW=true`
+   - `MORNING_T1_FACTS_ENABLED=true`（可选，观察 L3 facts 的增益）
+2. 每个交易日 08:50 后检查：
+   - `docs/agent-outputs/runs/<date>/morning/*.json`
+   - `shadow_status`（ok/timeout/failed）、`tokens.total_tokens`、`candidate.variant`（`morning_t1` / `morning_contract_v1`）
+   - `evidence.items` 数量与 `ambiguities`/`sufficiency` 是否合理
+3. 对比维度：旧链用户输出是否逐字未变；T1 候选的耗时/token；证据不足是否显式；情景是否绑定 evidence_id。
+4. 3 个交易日后再定 `MORNING_T1_TOKEN_BUDGET`，并决定是否进入 M4 灰度。
+
+**review shadow 生产验证：**
+
+1. 环境变量：`REVIEW_RESEARCH_SHADOW=true`、`REVIEW_SHADOW_FULL_REPORT=true`、`REVIEW_ON_DEMAND_SEARCH=false`。
+2. 18:30 后检查 `docs/agent-outputs/runs/<date>/review/*.json` 的 `shadow_status`、baseline/candidate 双栏与 token 记账。
+3. 注意：`review_facts_context_enabled` 默认 false；如需观察 L3 facts，额外开启并确认研究上下文包含 `[长期事实账本 <prev>]`。
+
+**投影边界：**
+
+- `tests/unit/test_brief_evening_projection.py::test_brief_evening_has_no_lineage` 已在 CI 全量 pytest 中执行；任何把 lineage 带进 broadcast content 的改动会被该测试拦下。

@@ -90,6 +90,7 @@ class MorningT1State:
     as_of: datetime
     snapshot_id: str
     event_records: list[dict[str, object]]
+    fact_records: list[dict[str, object]] = field(default_factory=list)
     overnight_text: str = ""
     previous_review_summary: str = ""
     evidence: EvidenceLedger | None = None
@@ -272,8 +273,73 @@ def build_evidence_items(
     return items
 
 
+# 允许透传的质量等级；其余（含缺失/非法）一律降为 low，不猜来源权威性。
+_FACT_QUALITY_LEVELS = ("high", "medium", "low")
+
+
+def build_fact_items(
+    records: list[dict[str, object]],
+    *,
+    report_date: str,
+    as_of: datetime,
+) -> list[EvidenceItem]:
+    """把 L3 长期事实账本（``FactEntry.model_dump(mode="json")``）映射为证据条目。
+
+    确定性转换，不触发网络/LLM/DB：
+    - 必须有非空 ``fact_id``，否则跳过；重复 ``fact_id`` 只保留第一条；
+    - ``occurred_at`` 缺失/非法/晚于 ``as_of`` → 跳过（严格 PIT）；
+    - ``captured_at`` 缺失/非法 → 以 ``as_of`` 兜底（不冒充未来信息）。
+    """
+    snapshot_id = f"morning:{report_date}"
+    items: list[EvidenceItem] = []
+    seen: set[str] = set()
+
+    for record in records:
+        fact_id = _text(record.get("fact_id"))
+        if not fact_id or fact_id in seen:
+            continue
+        seen.add(fact_id)
+
+        occurred_at = _parse_dt(record.get("occurred_at"))
+        if occurred_at is None or occurred_at > as_of:
+            # 严格 PIT：无事件时间或晚于 as_of 的事实不入账。
+            continue
+        captured_at = _parse_dt(record.get("captured_at")) or as_of
+
+        raw_quality = record.get("quality")
+        quality: QualityLevel = (
+            cast(QualityLevel, raw_quality)
+            if isinstance(raw_quality, str) and raw_quality in _FACT_QUALITY_LEVELS
+            else "low"
+        )
+        content = _text(record.get("content"))
+
+        items.append(
+            EvidenceItem(
+                evidence_id=f"fact:{fact_id}",
+                source=_text(record.get("provider")) or "fact_ledger",
+                source_type="fact",
+                event_time=occurred_at,
+                published_at=occurred_at,
+                fetched_at=captured_at,
+                as_of=as_of,
+                evidence_kind="direct",
+                supports_hypothesis_refs=[],
+                data_quality=quality,
+                time_confidence="high",
+                conflicts_with=[],
+                tool="fact_ledger",
+                tool_params={"fact_id": fact_id, "title": content[:80]},
+                response_digest=_digest(content),
+                snapshot_id=snapshot_id,
+            )
+        )
+
+    return items
+
+
 class MorningEvidenceStage:
-    """证据账本阶段：把事件记录 + 隔夜快照落成只追加的 EvidenceLedger。"""
+    """证据账本阶段：把事件记录 + L3 事实 + 隔夜快照落成只追加的 EvidenceLedger。"""
 
     name = "morning_evidence"
 
@@ -282,11 +348,26 @@ class MorningEvidenceStage:
 
     async def run(self, context: StageContext) -> StageContext:
         state = _t1_state(context)
+        # 顺序固定：事件条目 → L3 事实 → 隔夜快照（既有条目相对顺序不变）。
         items = build_evidence_items(
             state.event_records,
             report_date=state.report_date,
             as_of=state.as_of,
-            overnight_text=state.overnight_text,
+        )
+        items.extend(
+            build_fact_items(
+                state.fact_records,
+                report_date=state.report_date,
+                as_of=state.as_of,
+            )
+        )
+        items.extend(
+            build_evidence_items(
+                [],
+                report_date=state.report_date,
+                as_of=state.as_of,
+                overnight_text=state.overnight_text,
+            )
         )
         ledger = EvidenceLedger(
             run_id=f"morning:{state.report_date}",
@@ -837,6 +918,7 @@ async def run_morning_t1(
     report_date: str,
     as_of: datetime,
     event_records: list[dict[str, object]],
+    fact_records: list[dict[str, object]] | None = None,
     searcher: Searcher,
     writer: Writer,
     overnight_text: str = "",
@@ -859,6 +941,7 @@ async def run_morning_t1(
         as_of=as_of,
         snapshot_id=f"morning:{report_date}",
         event_records=list(event_records),
+        fact_records=list(fact_records or []),
         overnight_text=overnight_text,
         previous_review_summary=previous_review_summary,
     )
