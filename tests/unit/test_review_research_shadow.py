@@ -169,6 +169,7 @@ async def test_shadow_research_uses_isolated_token_meter(monkeypatch):
 
     monkeypatch.setattr(settings, "review_on_demand_search", False)
     monkeypatch.setattr(settings, "review_research_shadow", True)
+    monkeypatch.setattr(settings, "review_shadow_token_budget", 12345)
     monkeypatch.setattr(settings, "method_card_drive_enabled", False)
     monkeypatch.setattr(settings, "method_card_injection_enabled", False)
     monkeypatch.setattr(review_module, "_run_review_research", fake_research)
@@ -185,6 +186,8 @@ async def test_shadow_research_uses_isolated_token_meter(monkeypatch):
     finally:
         deactivate()
 
-    assert captured == {"name": "review_shadow", "budget": 0}
+    # 影子研究不是「只记账」：预算必须来自 REVIEW_SHADOW_TOKEN_BUDGET，
+    # 否则双链同跑时成本不可控（A2 影子观察期事故）。
+    assert captured == {"name": "review_shadow", "budget": 12345}
     assert out_trace is trace
     assert out_ledger is ledger

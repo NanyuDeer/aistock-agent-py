@@ -88,6 +88,12 @@ class TavilyClientProvider:
             time_window["include_published_date"] = True
             if end_date is not None:
                 time_window["end_date"] = end_date
+                # Tavily API 硬约束：``days`` 与 ``start_date``/``end_date`` 互斥
+                # （同时给 → 400 "When days is set, start_date or end_date cannot be
+                # set"）。SDK 的 ``search()`` 签名默认 ``days=3`` 且无条件写进请求体，
+                # 调用方无法省略，只能显式置 None 覆盖（2026-11-30 生产事故：
+                # review 研究链的 PIT 检索因此 100% 400，研究阶段整段降级）。
+                time_window["days"] = None
             if filter_by_published_date:
                 time_window["filter_by_published_date"] = True
         try:

@@ -79,6 +79,10 @@ async def test_tavily_forwards_time_window_and_parses_published_date(tavily_key)
         include_published_date=True,
         end_date="2026-07-17",
         filter_by_published_date=True,
+        # Tavily API 硬约束：days 与 end_date 互斥（同时给 → 400
+        # "When days is set, start_date or end_date cannot be set"）。
+        # SDK 默认 days=3 且总会写进请求体，故 PIT 通道必须显式清空。
+        days=None,
     )
     items = result["results"]  # type: ignore[index]
     # 服务层对外是 JSON 安全的 ISO 字符串（研究层解析回 datetime 做精确判定）
