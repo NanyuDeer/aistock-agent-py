@@ -14,14 +14,14 @@ from typing import Any, Protocol, cast, runtime_checkable
 import structlog
 
 from aistock_agent.agents.registry import get_agent
+from aistock_agent.memory.state.chat_schema import QuestionState
+from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.observability.metrics import get_metrics_collector
-from aistock_agent.services.sector_resolver import (
+from aistock_agent.tools.data.sector_resolver import (
     _load_alias_index,
     _load_tag_codes,
     resolve_tag_code,
 )
-from aistock_agent.state.chat_schema import QuestionState
-from aistock_agent.state.schema import AgentState
 
 logger = structlog.get_logger()
 

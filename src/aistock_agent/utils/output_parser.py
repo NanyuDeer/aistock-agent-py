@@ -44,6 +44,30 @@ def parse_event_output(
     return (None, None)
 
 
+def parse_midday_output(
+    messages: Sequence[BaseMessage | dict[str, str]],
+) -> tuple[dict[str, object] | None, str | None, dict[str, object] | None]:
+    """解析盘中报输出：display_report + podcast_brief + midday_judgment。
+
+    复用 ``parse_event_output`` 的整段解析/引号修复策略；``midday_judgment``
+    缺失或非 dict 时返回 None（调用方降级），不影响旧双字段解析。
+    """
+    text = extract_final_ai_response(messages)
+    if not text:
+        logger.warning("midday_output_parse_empty_text")
+        return (None, None, None)
+
+    parsed = _parse_event_json(text)
+    if parsed is None:
+        logger.warning("midday_output_parse_failed", text_preview=text[:200])
+        return (None, None, None)
+
+    display_report, podcast_brief = _extract_fields(parsed)
+    raw_judgment = parsed.get("midday_judgment")
+    midday_judgment = raw_judgment if isinstance(raw_judgment, dict) else None
+    return (display_report, podcast_brief, midday_judgment)
+
+
 def _parse_event_json(text: str) -> dict[str, object] | None:
     """解析事件 Agent 双层 JSON 输出，含字符串值内未转义引号的容错。
 

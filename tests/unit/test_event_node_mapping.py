@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from aistock_agent.services.causal_graph import load_market_graph
-from aistock_agent.services.event_node_mapping import (
+from aistock_agent.domain.attribution.causal_graph import load_market_graph
+from aistock_agent.domain.event.event_node_mapping import (
     NodeMapping,
     get_event_node_mappings,
     resolve_node_id,

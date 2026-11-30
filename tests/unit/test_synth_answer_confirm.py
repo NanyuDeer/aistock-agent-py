@@ -9,8 +9,8 @@ import pytest
 from langchain_core.messages import HumanMessage
 
 from aistock_agent.graph.nodes.synth_answer import synth_answer_node
+from aistock_agent.memory.state.chat_schema import QuestionState
 from aistock_agent.schemas.chat_contract import InsightGoal
-from aistock_agent.state.chat_schema import QuestionState
 
 CONFIRM = {
     "question": "我想了解一下贵州茅台和五粮液",

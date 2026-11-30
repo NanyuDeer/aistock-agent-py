@@ -8,8 +8,8 @@ from typing import cast
 
 from langchain_core.tools import tool
 
-from aistock_agent.services.data_client import node_api
 from aistock_agent.tools.base import safe_tool_call
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.tools.registry import register
 
 
@@ -144,6 +144,6 @@ async def get_latest_performance_reports(report_type: str = "formal", limit: int
 
 
 # ── 注册到工具注册中心（registry）─────────────────────────────────
-register("stock", get_performance_report)
+register("stock", get_performance_report, capabilities=["fundamental"])
 register("general", get_performance_report)
-register("general", get_latest_performance_reports)
+register("general", get_latest_performance_reports, capabilities=["fundamental"])

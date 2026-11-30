@@ -28,7 +28,7 @@ def load_latest_morning() -> str:
 
 async def run_event_for(event: dict) -> None:
     from aistock_agent.agents.workers import event as event_agent
-    from aistock_agent.state.schema import AgentState
+    from aistock_agent.memory.state.schema import AgentState
 
     title = event.get("title", "")
     summary = event.get("summary", "")

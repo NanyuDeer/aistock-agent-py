@@ -1,7 +1,7 @@
 """短线情绪温度计算纯函数测试。"""
 import pytest
 
-from aistock_agent.services.sentiment_temp import (
+from aistock_agent.domain.market.sentiment_temp import (
     _indicator_scores,
     compute_sentiment_score,
     judge_ice,

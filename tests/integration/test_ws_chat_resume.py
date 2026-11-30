@@ -10,8 +10,8 @@ import asyncio
 
 import pytest
 
+from aistock_agent.api.chat_task_manager import ChatTaskManager
 from aistock_agent.api.ws import _forward
-from aistock_agent.services.chat_task_manager import ChatTaskManager
 
 
 class FakeRunState:
@@ -156,8 +156,8 @@ async def test_owns_run_ownership_rules():
 @pytest.mark.asyncio
 async def test_forward_until_done_or_cmd_stop_cancels_run():
     """生成中收到 stop → cancel 活跃 run + stop_status cancelled + cancelled 终态。"""
+    from aistock_agent.api.chat_task_manager import chat_task_manager
     from aistock_agent.api.ws import _forward_until_done_or_cmd
-    from aistock_agent.services.chat_task_manager import chat_task_manager
 
     await chat_task_manager._cleanup_for_test()
     started = asyncio.Event()
@@ -190,8 +190,8 @@ async def test_forward_until_done_or_cmd_stop_cancels_run():
 @pytest.mark.asyncio
 async def test_forward_until_done_or_cmd_ignores_unauthorized_stop():
     """越权 stop（user_id 不一致）→ 不 cancel、显式 error，不静默。"""
+    from aistock_agent.api.chat_task_manager import chat_task_manager
     from aistock_agent.api.ws import _forward_until_done_or_cmd
-    from aistock_agent.services.chat_task_manager import chat_task_manager
 
     await chat_task_manager._cleanup_for_test()
     started = asyncio.Event()

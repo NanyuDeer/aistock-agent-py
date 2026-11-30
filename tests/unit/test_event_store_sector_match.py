@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services.event_store import (
+from aistock_agent.domain.event.event_store import (
     load_event_scrape,
     load_event_scrape_by_symbol,
     normalize_event,
@@ -57,7 +57,7 @@ def _report(events: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 async def _load_with(events: list[dict[str, Any]]) -> Any:
-    with patch("aistock_agent.services.event_store.node_api") as mock_api:
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api:
         mock_api.get_analysis_report_quiet = AsyncMock(return_value=_report(events))
         return await load_event_scrape("2026-08-12")
 
@@ -86,7 +86,7 @@ async def test_load_event_scrape_keeps_stored_sector_tags() -> None:
 @pytest.mark.asyncio
 async def test_load_by_symbol_without_sectors_is_unchanged() -> None:
     """不传 sectors：只按 payload.symbol / involved_keywords 匹配（行为不变）。"""
-    with patch("aistock_agent.services.event_store.node_api") as mock_api:
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api:
         mock_api.get_analysis_report_quiet = AsyncMock(
             return_value=_report(
                 [
@@ -103,7 +103,7 @@ async def test_load_by_symbol_without_sectors_is_unchanged() -> None:
 @pytest.mark.asyncio
 async def test_load_by_symbol_with_sectors_returns_three_match_types() -> None:
     """funds: symbol 命中 / 仅板块命中 / 两者都命中 / 都不命中。"""
-    with patch("aistock_agent.services.event_store.node_api") as mock_api:
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api:
         mock_api.get_analysis_report_quiet = AsyncMock(
             return_value=_report(
                 [
@@ -137,7 +137,7 @@ async def test_load_by_symbol_with_sectors_returns_three_match_types() -> None:
 @pytest.mark.asyncio
 async def test_load_by_symbol_sector_match_supports_literal_board_name() -> None:
     """板块名未被别名词典收录时，退回「板块名字面出现在标题/摘要」的匹配。"""
-    with patch("aistock_agent.services.event_store.node_api") as mock_api:
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api:
         mock_api.get_analysis_report_quiet = AsyncMock(
             return_value=_report(
                 [_stored_event(event_id="e1", title="量子计算再获政策支持", payload={})]
@@ -152,7 +152,7 @@ async def test_load_by_symbol_sector_match_supports_literal_board_name() -> None
 @pytest.mark.asyncio
 async def test_broad_index_sector_never_recalls_events() -> None:
     """宽基指数/两融/互联互通板块不参与召回（即使事件标题里出现板块名）。"""
-    with patch("aistock_agent.services.event_store.node_api") as mock_api:
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api:
         mock_api.get_analysis_report_quiet = AsyncMock(
             return_value=_report(
                 [_stored_event(event_id="e1", title="上证180成份股名单调整", payload={})]
@@ -167,7 +167,7 @@ async def test_broad_index_sector_never_recalls_events() -> None:
 @pytest.mark.asyncio
 async def test_cross_concept_alias_does_not_recall_umbrella_news() -> None:
     """DeepSeek概念 不扩张到 AI 伞形标准名 → AI 板块新闻不再被误召回。"""
-    with patch("aistock_agent.services.event_store.node_api") as mock_api:
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api:
         mock_api.get_analysis_report_quiet = AsyncMock(
             return_value=_report(
                 [_stored_event(event_id="e1", title="AI芯片出货量大增", payload={})]
@@ -182,7 +182,7 @@ async def test_cross_concept_alias_does_not_recall_umbrella_news() -> None:
 @pytest.mark.asyncio
 async def test_cross_concept_alias_still_matches_literal_event() -> None:
     """收紧扩张后，标题字面提到「DeepSeek概念」的事件仍应被召回。"""
-    with patch("aistock_agent.services.event_store.node_api") as mock_api:
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api:
         mock_api.get_analysis_report_quiet = AsyncMock(
             return_value=_report(
                 [_stored_event(event_id="e1", title="DeepSeek概念板块活跃", payload={})]

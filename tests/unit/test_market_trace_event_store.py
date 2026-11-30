@@ -12,13 +12,13 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services.data_client import node_api
-from aistock_agent.services.event_store import load_event_scrape
-from aistock_agent.services.market_trace_snapshot import (
+from aistock_agent.domain.attribution.market_trace_snapshot import (
     _normalize_event_store_facts,
     build_market_trace_snapshot,
     build_quick_snapshot,
 )
+from aistock_agent.domain.event.event_store import load_event_scrape
+from aistock_agent.tools.data.data_client import node_api
 
 # 复用既有快照测试的 Node 响应 fixture（tests 是包，可跨模块导入）
 from tests.unit.test_market_trace_snapshot import (
@@ -71,7 +71,7 @@ EVENT_STORE_EVENTS: list[dict[str, object]] = [
 
 @pytest.mark.asyncio
 async def test_review_can_consume_event_store():
-    with patch("aistock_agent.services.event_store.node_api") as mock_api:
+    with patch("aistock_agent.domain.event.event_store.node_api") as mock_api:
         # 现状适配（记录偏差）：Task 1 的 load_event_scrape 走 get_analysis_report
         # （内部再调 node_api.get）。直接 patch .get 不可达——MagicMock 对
         # get_analysis_report 自动创建子 mock，await 抛 TypeError 被吞后返回 []。
@@ -103,15 +103,15 @@ async def test_build_market_trace_prefers_event_store_over_telegraph(mocker):
 
     mocker.patch.object(node_api, "get", side_effect=_node_get_side_effect)
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[GLOBAL_FACT]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value=TAVILY_RESULT,
     )
     mocker.patch(
-        "aistock_agent.services.event_store.load_event_scrape",
+        "aistock_agent.domain.event.event_store.load_event_scrape",
         new=AsyncMock(return_value=EVENT_STORE_EVENTS),
     )
 
@@ -156,15 +156,15 @@ async def test_build_quick_snapshot_prefers_event_store(mocker):
     )
     mocker.patch.object(node_api, "get", side_effect=_node_get_side_effect)
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
     mocker.patch(
-        "aistock_agent.services.event_store.load_event_scrape",
+        "aistock_agent.domain.event.event_store.load_event_scrape",
         new=AsyncMock(return_value=EVENT_STORE_EVENTS),
     )
 
@@ -201,16 +201,16 @@ async def test_build_market_trace_falls_back_to_telegraph_when_event_store_empty
 
     mocker.patch.object(node_api, "get", side_effect=_node_get_side_effect)
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
     # 缺库：事件库返回空列表
     mocker.patch(
-        "aistock_agent.services.event_store.load_event_scrape",
+        "aistock_agent.domain.event.event_store.load_event_scrape",
         new=AsyncMock(return_value=[]),
     )
 
@@ -237,15 +237,15 @@ async def test_build_market_trace_falls_back_when_event_store_read_fails(mocker)
 
     mocker.patch.object(node_api, "get", side_effect=_node_get_side_effect)
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.collect_global_market_facts",
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.TavilyService.search",
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         return_value={"results": []},
     )
     mocker.patch(
-        "aistock_agent.services.event_store.load_event_scrape",
+        "aistock_agent.domain.event.event_store.load_event_scrape",
         new=AsyncMock(side_effect=RuntimeError("node down")),
     )
 

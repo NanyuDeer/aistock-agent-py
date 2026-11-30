@@ -5,7 +5,7 @@
 同 source_id 已验证拒覆盖 409 / 落库异常兜底 502。
 
 mock 路径说明：路由模块级 from-import 了 ``node_api`` 单例（routes.py），
-patch ``aistock_agent.services.data_client.node_api.<method>`` 即拦截同一对象。
+patch ``aistock_agent.tools.data.data_client.node_api.<method>`` 即拦截同一对象。
 """
 
 from unittest.mock import AsyncMock, patch
@@ -20,8 +20,8 @@ from aistock_agent.config import settings
 AUTH_HEADERS = {"X-Internal-Token": settings.internal_api_token}
 URL = "/api/agent/internal/predictions/from-stock-info"
 
-_NODE_API_LIST = "aistock_agent.services.data_client.node_api.list_predictions_strict"
-_NODE_API_SAVE = "aistock_agent.services.data_client.node_api.save_prediction"
+_NODE_API_LIST = "aistock_agent.tools.data.data_client.node_api.list_predictions_strict"
+_NODE_API_SAVE = "aistock_agent.tools.data.data_client.node_api.save_prediction"
 
 # 达标入环样例：300750（60/30 前缀表内，SZ）+ 重大利好 + 中期（→ mid 档）
 _VALID_BODY = {

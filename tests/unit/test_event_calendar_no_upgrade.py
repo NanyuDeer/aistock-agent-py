@@ -1,8 +1,8 @@
 """升格路径删除回归（R3/§5.8.1）：L3 medium 不再被读侧升 high。"""
 import pytest
 
-import aistock_agent.services.event_calendar as m
-from aistock_agent.services.event_calendar import load_event_window
+import aistock_agent.domain.event.event_calendar as m
+from aistock_agent.domain.event.event_calendar import load_event_window
 
 
 @pytest.mark.asyncio

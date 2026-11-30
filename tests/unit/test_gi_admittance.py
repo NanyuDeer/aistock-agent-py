@@ -16,7 +16,7 @@ from unittest.mock import patch
 import pytest
 
 from aistock_agent.config import settings
-from aistock_agent.services.gi_admittance import (
+from aistock_agent.domain.attribution.gi_admittance import (
     GiCatalystOutput,
     filter_gi_eligible_events,
     has_market_signal,
@@ -54,7 +54,7 @@ def _patch_catalyst(verdict_map: dict[str, tuple[str, str]]):
         return GiCatalystOutput(catalyst=verdict[0], relevance=verdict[1])
 
     return patch(
-        "aistock_agent.services.gi_admittance.classify_catalyst",
+        "aistock_agent.domain.attribution.gi_admittance.classify_catalyst",
         new=fake,
     )
 
@@ -233,7 +233,7 @@ async def test_llm_failure_fail_open_keep():
     async def boom(event: dict[str, object]) -> GiCatalystOutput:
         raise RuntimeError("llm down")
 
-    with patch("aistock_agent.services.gi_admittance.classify_catalyst", new=boom):
+    with patch("aistock_agent.domain.attribution.gi_admittance.classify_catalyst", new=boom):
         kept, stats = await filter_gi_eligible_events(events)
     assert [e["event_id"] for e in kept] == ["f1"]
     assert stats["dropped"] == 0
@@ -247,7 +247,7 @@ async def test_llm_output_none_fail_open_keep():
     async def empty(event: dict[str, object]) -> GiCatalystOutput | None:
         return None
 
-    with patch("aistock_agent.services.gi_admittance.classify_catalyst", new=empty):
+    with patch("aistock_agent.domain.attribution.gi_admittance.classify_catalyst", new=empty):
         kept, stats = await filter_gi_eligible_events(events)
     assert [e["event_id"] for e in kept] == ["f2"]
     assert stats["dropped"] == 0

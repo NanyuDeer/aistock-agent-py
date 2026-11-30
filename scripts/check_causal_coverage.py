@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from aistock_agent.services.causal_graph import load_market_graph  # noqa: E402
+from aistock_agent.domain.attribution.causal_graph import load_market_graph  # noqa: E402
 
 # (起点, 终点, 这条路径对应的现实传导)
 CASES: dict[str, dict[str, object]] = {

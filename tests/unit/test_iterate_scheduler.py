@@ -175,7 +175,7 @@ async def test_build_failure_sends_alert_mail(iterate_data_dir: object) -> None:
         "aistock_agent.iterate.scheduler.produce_cases_daily",
         AsyncMock(side_effect=RuntimeError("node unreachable")),
     ), patch(
-        "aistock_agent.services.mail_sender.send_mail", return_value=True
+        "aistock_agent.common.mail_sender.send_mail", return_value=True
     ) as mock_mail:
         await _run_iterate_build_task()
     mock_mail.assert_called_once()
@@ -218,8 +218,8 @@ async def test_produce_cases_loops_all_agents_and_isolates_failure(monkeypatch) 
 @pytest.mark.asyncio
 async def test_eligible_threshold_miss_invokes_sourcer() -> None:
     """画像命中率低于分层阈值且样本充足 → 触发产片（return True）。"""
+    from aistock_agent.domain.target_profile import make_target
     from aistock_agent.iterate.case_sourcers import _prediction_case_source_eligible
-    from aistock_agent.services.target_profile import make_target
 
     target = make_target("上证指数")
     assert target is not None
@@ -233,8 +233,8 @@ async def test_eligible_threshold_miss_invokes_sourcer() -> None:
 @pytest.mark.asyncio
 async def test_eligible_insufficient_sample_barred() -> None:
     """样本不足（sufficient_sample=False）不触发，防小样本抖动误触发。"""
+    from aistock_agent.domain.target_profile import make_target
     from aistock_agent.iterate.case_sourcers import _prediction_case_source_eligible
-    from aistock_agent.services.target_profile import make_target
 
     target = make_target("上证指数")
     assert target is not None
@@ -248,8 +248,8 @@ async def test_eligible_insufficient_sample_barred() -> None:
 @pytest.mark.asyncio
 async def test_eligible_uses_layered_threshold() -> None:
     """sector 用 get_iterate_threshold（horizon×scenario 分层），不读裸 score_threshold float。"""
+    from aistock_agent.domain.target_profile import make_target
     from aistock_agent.iterate.case_sourcers import _prediction_case_source_eligible
-    from aistock_agent.services.target_profile import make_target
 
     target = make_target("半导体板块")
     assert target is not None and target.kind == "sector"

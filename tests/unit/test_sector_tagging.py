@@ -11,8 +11,8 @@
 
 import json
 
-from aistock_agent.services import sector_tagging
-from aistock_agent.services.sector_tagging import (
+from aistock_agent.domain.sector import sector_tagging
+from aistock_agent.domain.sector.sector_tagging import (
     expand_sector_names,
     is_broad_sector_name,
     tag_sectors,

@@ -13,7 +13,7 @@ from aistock_agent.graph.nodes.qa_router import (
     _extract_stock_name_candidate,
     qa_router_node,
 )
-from aistock_agent.state.chat_schema import QuestionState
+from aistock_agent.memory.state.chat_schema import QuestionState
 
 
 @pytest.fixture(autouse=True)

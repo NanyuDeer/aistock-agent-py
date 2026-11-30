@@ -1,4 +1,4 @@
-"""播报 Agent — 双人对话播报生成
+"""播报 Agent — 双人对话播报生成 · 层2编排
 
 从数据库（scheduler 链路）或 state.analysis_reports（实时请求）集合各 Agent 分析结果，
 生成 host + analyst 对话，并通过 Node.js 内部接口生成双人语音。
@@ -11,14 +11,14 @@ from typing import Literal
 
 from langchain_core.messages import SystemMessage
 
+from aistock_agent.memory.state.schema import AgentState
+from aistock_agent.model.llm import get_deep_think
 from aistock_agent.observability.logging import get_logger
 from aistock_agent.prompts.workers.broadcast import (
     BROADCAST_ANALYST_PROMPT,
     EVENING_BROADCAST_ANALYST_PROMPT,
 )
-from aistock_agent.services.data_client import node_api
-from aistock_agent.services.llm import get_deep_think
-from aistock_agent.state.schema import AgentState
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.utils.message import extract_final_ai_response
 from aistock_agent.utils.report_parser import extract_display_report, extract_podcast_brief
 

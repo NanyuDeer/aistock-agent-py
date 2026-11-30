@@ -5,7 +5,7 @@ import pytest
 from langchain_core.messages import HumanMessage
 
 from aistock_agent.graph.chat_builder import compile_chat_graph
-from aistock_agent.state.chat_schema import QuestionState
+from aistock_agent.memory.state.chat_schema import QuestionState
 
 
 @pytest.mark.asyncio

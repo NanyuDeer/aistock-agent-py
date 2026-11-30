@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services.event_persister import persist_event_report
+from aistock_agent.domain.event.event_persister import persist_event_report
 
 
 def _posted_body(api) -> dict[str, object]:
@@ -22,7 +22,7 @@ def _posted_body(api) -> dict[str, object]:
 
 @pytest.mark.asyncio
 async def test_persist_content_includes_app_event_id():
-    with patch("aistock_agent.services.event_persister.node_api") as api:
+    with patch("aistock_agent.domain.event.event_persister.node_api") as api:
         api.post = AsyncMock(return_value={"id": 1})
         await persist_event_report(
             event_id="EVT-0001",
@@ -37,7 +37,7 @@ async def test_persist_content_includes_app_event_id():
 @pytest.mark.asyncio
 async def test_persist_content_keeps_event_id_unchanged():
     """eventId 保留现状（隔离键语义不变），appEventId 仅加性回写。"""
-    with patch("aistock_agent.services.event_persister.node_api") as api:
+    with patch("aistock_agent.domain.event.event_persister.node_api") as api:
         api.post = AsyncMock(return_value={"id": 1})
         await persist_event_report(
             event_id="EVT-0001",
@@ -53,7 +53,7 @@ async def test_persist_content_keeps_event_id_unchanged():
 @pytest.mark.asyncio
 async def test_persist_content_includes_app_event_status():
     """event_meta.event_status → content.appEventStatus 加性回写（spec §6.2 关联）。"""
-    with patch("aistock_agent.services.event_persister.node_api") as api:
+    with patch("aistock_agent.domain.event.event_persister.node_api") as api:
         api.post = AsyncMock(return_value={"id": 1})
         await persist_event_report(
             event_id="EVT-0001",

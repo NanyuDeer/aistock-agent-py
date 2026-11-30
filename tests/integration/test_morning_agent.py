@@ -15,7 +15,8 @@ import pytest
 from langchain_core.messages import AIMessage, SystemMessage
 
 from aistock_agent.agents.workers import morning as morning_agent
-from aistock_agent.agents.workers.morning import _ensure_dual_layer, is_trading_day
+from aistock_agent.agents.workers.morning import is_trading_day
+from aistock_agent.projection.dual_layer import ensure_dual_layer as _ensure_dual_layer
 from aistock_agent.utils.date import shanghai_today
 
 # ── is_trading_day 测试（不变）──────────────────────────────────
@@ -424,10 +425,12 @@ async def test_morning_run_falls_back_to_shanghai_date_when_state_date_missing_o
 
     mock_agent.ainvoke = fake_ainvoke
     state = {} if report_date is None else {"report_date": report_date}
+    # 日期回退逻辑已迁到 utils.date.resolve_report_date；patch 真正被调用的
+    # shanghai_today（morning 里早就不存在这个符号，旧 patch 目标 + create=True
+    # 等于什么都没做，测试长期"假绿"）
     with patch(
-        "aistock_agent.agents.workers.morning.shanghai_today",
+        "aistock_agent.utils.date.shanghai_today",
         return_value=date(2026, 7, 23),
-        create=True,
     ):
         with patch(_MORNING_GET_CACHED, AsyncMock(return_value=None)):
             with patch(_MORNING_GET_DEEP, return_value=MagicMock()):
@@ -571,14 +574,14 @@ async def test_morning_run_error_degradation():
 @pytest.mark.asyncio
 async def test_persist_morning_report_calls_node_api():
     """persist_morning_report 调用 node_api.post，payload 包含 morning + 当天 + null user_id。"""
-    from aistock_agent.services.morning_persister import persist_morning_report
+    from aistock_agent.domain.briefing.morning_persister import persist_morning_report
 
     report = {
         "display_report": {"summary": "测试", "details": "内容", "stocks": ["600519"], "risks": []},
         "podcast_brief": "摘要",
         "schema_version": "2.0",
     }
-    with patch("aistock_agent.services.morning_persister.node_api") as mock_node_api:
+    with patch("aistock_agent.domain.briefing.morning_persister.node_api") as mock_node_api:
         mock_node_api.post = AsyncMock(return_value={"id": 1})
         persisted = await persist_morning_report(report, "2026-07-14")
 
@@ -600,10 +603,10 @@ async def test_persist_morning_report_calls_node_api():
 @pytest.mark.asyncio
 async def test_persist_morning_report_silent_failure():
     """持久化失败时静默跳过，不抛异常。"""
-    from aistock_agent.services.morning_persister import persist_morning_report
+    from aistock_agent.domain.briefing.morning_persister import persist_morning_report
 
     report = {"display_report": {}, "podcast_brief": "", "schema_version": "2.0"}
-    with patch("aistock_agent.services.morning_persister.node_api") as mock_node_api:
+    with patch("aistock_agent.domain.briefing.morning_persister.node_api") as mock_node_api:
         mock_node_api.post = AsyncMock(side_effect=Exception("Network error"))
         # 不应抛异常
         await persist_morning_report(report, "2026-07-14")

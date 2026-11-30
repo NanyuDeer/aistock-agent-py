@@ -46,7 +46,7 @@ async def stock_trace_lookup(args: dict[str, Any], goal: InsightGoal) -> Evidenc
             skill_name="stock_trace_lookup",
         )
 
-    from aistock_agent.services.data_client import node_api
+    from aistock_agent.tools.data.data_client import node_api
 
     symbol = args.get("symbol")
     try:

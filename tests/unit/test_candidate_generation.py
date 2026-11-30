@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from aistock_agent.services.candidate_generation import (
+from aistock_agent.domain.attribution.candidate_generation import (
     Candidate,
     Trigger,
     generate_candidates,
 )
-from aistock_agent.services.causal_graph import load_market_graph
+from aistock_agent.domain.attribution.causal_graph import load_market_graph
 
 
 @pytest.fixture(scope="module")

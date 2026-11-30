@@ -1,5 +1,5 @@
 # tests/unit/test_rhythm_rebuilt_evidence_stage.py
-from aistock_agent.services.rhythm_rebuilt_evidence import detect_stage
+from aistock_agent.domain.rhythm.rhythm_rebuilt_evidence import detect_stage
 
 
 def test_rally_when_breadth_up_volume_up_and_ma_bullish():

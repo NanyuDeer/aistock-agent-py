@@ -1,6 +1,6 @@
 import pytest
 
-from aistock_agent.services.user_facing_copy import check_copy, find_engineering_terms
+from aistock_agent.common.user_facing_copy import check_copy, find_engineering_terms
 
 
 def test_finds_engineering_term():

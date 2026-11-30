@@ -1,0 +1,359 @@
+"""B5 flag 灰度门控 —— 同一冻结案例集上「flag 关 vs 开」两臂回放 + 不退化判定。
+
+为什么单独一层（B5 spec §2.2/§2.3）：
+- 灰度开 flag 前必须先证明「开了不退化」，否则线上回归无法归因是 flag 还是外部波动；
+- 复用既有回放基础设施（``replay_runner`` + ``evaluate_attribution`` /
+  ``evaluate_verification``）与既有晋级判据（``compare_method_ab``：逐案例容差内
+  不劣 + 均值不劣），不另立一套阈值；
+- **fail-closed**：无案例 / 案例或标准答案读不到 / 回放超时失败 / flag 名非法时，
+  绝不给「可开」结论（``safe_to_enable`` 恒 False）。
+
+用法（在 aistock-agent-py/ 下执行）::
+
+    python -m aistock_agent.iterate.flag_gate gate \\
+        --agent review --flag review_v4_enhancement --case-ids case_a,case_b
+
+退出码：0 = 可开（不退化）；1 = 退化（回滚/不放行）；2 = 未跑成（fail-closed）。
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import sys
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import structlog
+
+from aistock_agent.config import Settings
+from aistock_agent.iterate.adapters import get_adapter, iterable_agent_ids
+from aistock_agent.iterate.case_builder import get_data_dir, load_case
+from aistock_agent.iterate.evaluator import evaluate_attribution
+from aistock_agent.iterate.ground_truth import load_ground_truth
+from aistock_agent.research.methods.evaluator import ABComparison, compare_method_ab
+from aistock_agent.research.verification.verification_score import (
+    evaluate_verification,
+    verification_gt_from_case,
+)
+
+logger = structlog.get_logger()
+
+#: 回放函数签名（与 ``variant_engine._run_replay_subprocess`` 对齐）：
+#: (agent_id, case_id, variant_hash, extra_env) -> 回放输出。
+ReplayFn = Callable[[str, str, str, Mapping[str, str]], Awaitable[dict[str, object]]]
+#: 打分函数签名：[冻结案例, 回放输出] -> 0-1 分。
+ScoreFn = Callable[["GateCase", Mapping[str, object]], Awaitable[float]]
+
+
+@dataclass(frozen=True)
+class GateCase:
+    """一个冻结案例：切片 + 标准答案（归因型用 GT，验证型用 case.meta）。"""
+
+    case_id: str
+    case: dict[str, object]
+    ground_truth: dict[str, object]
+
+
+@dataclass(frozen=True)
+class FlagGateRun:
+    """一次门控运行的结果与证据。
+
+    ``skipped_reason`` 非空 = 未真正跑成；此时 ``safe_to_enable`` 必须为 False，
+    不许把"没跑"读成"没退化"。
+    """
+
+    flag: str
+    agent_id: str
+    case_ids: tuple[str, ...]
+    off_scores: dict[str, float] = field(default_factory=dict)
+    on_scores: dict[str, float] = field(default_factory=dict)
+    comparison: ABComparison | None = None
+    skipped_reason: str = ""
+    evidence_path: str = ""
+    eps: float = 0.0
+
+    @property
+    def safe_to_enable(self) -> bool:
+        """是否可开该 flag（未跑成 / 任一案例退化 → False，fail-closed）。"""
+        return bool(self.comparison is not None and self.comparison.promote)
+
+    def to_payload(self) -> dict[str, object]:
+        return {
+            "flag": self.flag,
+            "agent_id": self.agent_id,
+            "case_ids": list(self.case_ids),
+            "off_scores": self.off_scores,
+            "on_scores": self.on_scores,
+            "comparison": (
+                self.comparison.model_dump(mode="json") if self.comparison else None
+            ),
+            "safe_to_enable": self.safe_to_enable,
+            "skipped_reason": self.skipped_reason,
+            "eps": self.eps,
+            "created_at": datetime.now().isoformat(timespec="seconds"),
+        }
+
+
+def flag_env_name(flag: str) -> str:
+    """Settings 字段名 → 环境变量名；非 bool 或未知字段一律拒绝（防手误开错东西）。
+
+    pydantic-settings 读环境变量大小写不敏感，这里统一用大写（与 ``.env`` 习惯一致）。
+    """
+    field_info = Settings.model_fields.get(flag)
+    if field_info is None:
+        raise ValueError(f"未知 flag: {flag}（必须是 Settings 的字段名）")
+    if field_info.annotation is not bool:
+        raise ValueError(
+            f"{flag} 不是 bool 开关（annotation={field_info.annotation!r}），拒绝当灰度 flag"
+        )
+    return flag.upper()
+
+
+def _parse_prediction_payload(raw: str) -> dict[str, object] | None:
+    """回放输出 → 预判对象 dict；非 JSON/非对象返回 None（调用方按失败轮算 0 分）。"""
+    try:
+        parsed = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+async def _default_score(
+    gate_case: GateCase, output: Mapping[str, object], *, agent_id: str
+) -> float:
+    """默认打分：归因型走 evaluate_attribution（LLM judge），验证型走 evaluate_verification。"""
+    final_response = str(output.get("final_response", ""))
+    if get_adapter(agent_id).ground_truth_kind == "verification":
+        prediction = _parse_prediction_payload(final_response)
+        if prediction is None:
+            return 0.0
+        _, entries = verification_gt_from_case(gate_case.case)
+        return float(evaluate_verification(prediction, entries).total)
+    structured = output.get("structured")
+    detail = await evaluate_attribution(
+        final_response,
+        gate_case.ground_truth,
+        agent_structured=structured if isinstance(structured, dict) else None,
+    )
+    return float(detail.total)
+
+
+def _default_replay() -> ReplayFn:
+    """默认回放：复用 ``variant_engine._run_replay_subprocess``（含超时/失败语义）。"""
+
+    async def _replay(
+        agent_id: str, case_id: str, variant_hash: str, extra_env: Mapping[str, str]
+    ) -> dict[str, object]:
+        from aistock_agent.iterate.variant_engine import _run_replay_subprocess
+
+        return await _run_replay_subprocess(
+            agent_id, case_id, variant_hash, extra_env=dict(extra_env)
+        )
+
+    return _replay
+
+
+def _load_gate_case(case_id: str, base: Path, *, require_ground_truth: bool) -> GateCase:
+    """读切片 +（归因型才需要的）标准答案。
+
+    验证驱动 agent（prediction）的标准答案在 ``case.meta`` 里，产片时可能不落
+    ground_truths 文件——此时强读 GT 会让门控误报 case_unavailable。
+    """
+    case = load_case(case_id, data_dir=base)
+    ground_truth: dict[str, object] = {}
+    if require_ground_truth:
+        ground_truth = load_ground_truth(
+            str(case.get("ground_truth_ref", "")), data_dir=base
+        )
+    return GateCase(case_id=case_id, case=case, ground_truth=ground_truth)
+
+
+def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    """原子写 JSON（tmp + os.replace，防半写；与 method_learning 同口径）。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2, default=str), encoding="utf-8"
+    )
+    os.replace(tmp, path)
+
+
+async def run_flag_gate(
+    *,
+    agent_id: str,
+    flag: str,
+    case_ids: Sequence[str],
+    data_dir: Path | None = None,
+    replay: ReplayFn | None = None,
+    score: ScoreFn | None = None,
+    eps: float = 0.0,
+) -> FlagGateRun:
+    """同一冻结案例集上跑 flag 关/开两臂，判定「开」是否不劣于「关」。
+
+    两臂唯一差异 = flag 环境变量（``<FLAG>=false`` / ``<FLAG>=true``）；其余环境
+    继承父进程。判据复用 ``compare_method_ab``：逐案例容差内不劣 + 均值不劣。
+
+    fail-closed 场景（返回 ``skipped_reason``，绝不产 ``safe_to_enable=True``）：
+    - 案例集为空；
+    - flag 名非法（不是 Settings 的 bool 字段）；
+    - 案例或标准答案读不到；
+    - 任一臂回放超时/子进程失败/重试后仍无有效输出。
+    """
+    try:
+        env_name = flag_env_name(flag)
+        get_adapter(agent_id)  # 未注册 agent 直接 KeyError
+    except (ValueError, KeyError) as e:
+        return FlagGateRun(
+            flag=flag,
+            agent_id=agent_id,
+            case_ids=tuple(case_ids),
+            skipped_reason=f"invalid_target:{e}",
+            eps=eps,
+        )
+
+    case_list = [c for c in case_ids if c]
+    if not case_list:
+        return FlagGateRun(
+            flag=flag, agent_id=agent_id, case_ids=(), skipped_reason="no_cases", eps=eps
+        )
+
+    base = data_dir or get_data_dir()
+    from aistock_agent.iterate.variant_engine import _needs_replay_retry
+
+    require_gt = get_adapter(agent_id).ground_truth_kind != "verification"
+
+    replay_fn = replay or _default_replay()
+
+    async def _score_fn(gate_case: GateCase, output: Mapping[str, object]) -> float:
+        return await _default_score(gate_case, output, agent_id=agent_id)
+
+    score_fn = score or _score_fn
+
+    off_scores: dict[str, float] = {}
+    on_scores: dict[str, float] = {}
+    for case_id in case_list:
+        try:
+            gate_case = _load_gate_case(case_id, base, require_ground_truth=require_gt)
+        except Exception as e:  # noqa: BLE001 - 读不到就必须 fail-closed
+            logger.warning("flag_gate_case_unavailable", case_id=case_id, error=str(e))
+            return FlagGateRun(
+                flag=flag,
+                agent_id=agent_id,
+                case_ids=tuple(case_list),
+                skipped_reason=f"case_unavailable:{case_id}",
+                eps=eps,
+            )
+
+        for arm, value, bucket in (
+            ("off", "false", off_scores),
+            ("on", "true", on_scores),
+        ):
+            variant_hash = f"flag_{arm}:{flag}"
+            output = await replay_fn(agent_id, case_id, variant_hash, {env_name: value})
+            if _needs_replay_retry(output):
+                # LLM 波动容忍：重试一次（与 iterate 基线/变体轮同口径）
+                logger.warning(
+                    "flag_gate_replay_retry", case_id=case_id, arm=arm, flag=flag
+                )
+                output = await replay_fn(
+                    agent_id, case_id, variant_hash, {env_name: value}
+                )
+            if (
+                output.get("timed_out")
+                or output.get("subprocess_failed")
+                or _needs_replay_retry(output)
+            ):
+                logger.warning(
+                    "flag_gate_replay_failed", case_id=case_id, arm=arm, flag=flag
+                )
+                return FlagGateRun(
+                    flag=flag,
+                    agent_id=agent_id,
+                    case_ids=tuple(case_list),
+                    off_scores=off_scores,
+                    on_scores=on_scores,
+                    skipped_reason=f"replay_failed:{case_id}:{arm}",
+                    eps=eps,
+                )
+            bucket[case_id] = await score_fn(gate_case, output)
+
+    comparison = compare_method_ab(
+        case_ids=case_list, old_scores=off_scores, new_scores=on_scores, eps=eps
+    )
+    run = FlagGateRun(
+        flag=flag,
+        agent_id=agent_id,
+        case_ids=tuple(case_list),
+        off_scores=off_scores,
+        on_scores=on_scores,
+        comparison=comparison,
+        eps=eps,
+    )
+    evidence_path = (
+        base
+        / "flag_gates"
+        / f"{flag}_{datetime.now():%Y%m%d_%H%M%S_%f}.json"
+    )
+    _write_json(evidence_path, run.to_payload())
+    logger.info(
+        "flag_gate_done",
+        flag=flag,
+        agent_id=agent_id,
+        safe_to_enable=run.safe_to_enable,
+        old_mean=comparison.old_mean,
+        new_mean=comparison.new_mean,
+        degraded=comparison.degraded_case_ids,
+    )
+    return replace(run, evidence_path=str(evidence_path))
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python -m aistock_agent.iterate.flag_gate",
+        description="B5 flag 灰度门控：同一冻结案例集上 flag 关/开两臂回放，不退化才放行",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+    gate = sub.add_parser("gate", help="跑两臂回放并判定是否可开")
+    gate.add_argument("--agent", required=True, choices=iterable_agent_ids())
+    gate.add_argument("--flag", required=True, help="Settings 字段名，如 review_v4_enhancement")
+    gate.add_argument("--case-ids", required=True, help="逗号分隔的冻结案例 ID")
+    gate.add_argument("--data-dir", default="", help="iterate 数据根目录（默认 settings.iterate_data_dir）")
+    gate.add_argument(
+        "--eps",
+        type=float,
+        default=0.0,
+        help="单案例容差（默认 0：低于基线即不放行；LLM 抖动大时可放宽，需在 runbook 留痕）",
+    )
+    args = parser.parse_args(argv)
+
+    if args.command != "gate":  # pragma: no cover - argparse 已拦截
+        return 2
+    case_ids = [c.strip() for c in str(args.case_ids).split(",") if c.strip()]
+    run = asyncio.run(
+        run_flag_gate(
+            agent_id=args.agent,
+            flag=args.flag,
+            case_ids=case_ids,
+            data_dir=Path(args.data_dir) if args.data_dir else None,
+            eps=args.eps,
+        )
+    )
+    print(json.dumps(run.to_payload(), ensure_ascii=False, indent=2))
+    if run.skipped_reason:
+        print(f"未跑成（fail-closed）：{run.skipped_reason}", file=sys.stderr)
+        return 2
+    if not run.safe_to_enable:
+        print("不通过：存在退化案例，禁止开启该 flag", file=sys.stderr)
+        return 1
+    print("通过：flag 开启后不劣于基线，可进入观察期", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

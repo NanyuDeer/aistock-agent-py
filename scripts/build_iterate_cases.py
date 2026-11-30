@@ -28,8 +28,8 @@ from aistock_agent.iterate.adapters import (  # noqa: E402
 )
 from aistock_agent.iterate.case_builder import get_data_dir  # noqa: E402
 from aistock_agent.iterate.case_pipeline import build_cases_for_adapter  # noqa: E402
-from aistock_agent.services.http_client import HttpClientPool  # noqa: E402
-from aistock_agent.services.redis_pool import RedisPool  # noqa: E402
+from aistock_agent.common.http_client import HttpClientPool  # noqa: E402
+from aistock_agent.memory.cache.redis_pool import RedisPool  # noqa: E402
 
 
 def _build_parser() -> argparse.ArgumentParser:

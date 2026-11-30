@@ -10,8 +10,8 @@ import json
 
 from langchain_core.tools import tool
 
-from aistock_agent.services.data_client import IndustryChainReadResult, node_api
 from aistock_agent.tools.base import safe_tool_call
+from aistock_agent.tools.data.data_client import IndustryChainReadResult, node_api
 
 _INDUSTRY_GRAPH_MISSING_BOUNDARY = "本次未取得 IndustryKG 图谱事实，上下游关系未展开，不能补造。"
 _INDUSTRY_GRAPH_DEGRADED_STATUSES = {
@@ -220,8 +220,8 @@ def _append_industries(lines: list[str], industries: list[object]) -> None:
 # ── 自注册到 Tool Registry ──────────────────────────────────────────
 from aistock_agent.tools.registry import register  # noqa: E402
 
-register("general", get_concepts)
-register("general", get_graph_by_concept)
+register("general", get_concepts, capabilities=["relation"])
+register("general", get_graph_by_concept, capabilities=["relation"])
 register("alert_graph", get_concepts)
 register("alert_graph", get_graph_by_concept)
-register("event", get_industry_chain, expose=False)
+register("event", get_industry_chain, capabilities=["relation"], expose=False)

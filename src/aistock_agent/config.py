@@ -66,7 +66,7 @@ class Settings(BaseSettings):
     stock_trace_pending_claim_idle_ms: int = 3000
     stock_trace_max_attempts: int = 3
     # Consumer 集成模式开关：true=在 agent-py 主进程 lifespan 内启动（一次重启即可），
-    # false=需独立进程运行（python -m aistock_agent.workers.stock_trace_consumer）。
+    # false=需独立进程运行（python -m aistock_agent.consumers.stock_trace_consumer）。
     # 默认启用；STOCK_TRACE_CONSUMER_ENABLED=false 可关闭回滚。
     stock_trace_consumer_enabled: bool = True
     # Tool calling provides a schema-bound response across OpenAI-compatible models.
@@ -158,6 +158,12 @@ class Settings(BaseSettings):
     # 默认 False 走老路径；上线时切 True，出问题立即切回。
     chat_graph_enabled: bool = False
 
+    # C11 阶段 3：工具权限硬门禁（policy gate，env TOOL_POLICY_GATE_ENABLED）。
+    # 默认 False = 不检查、行为与改造前逐字一致（零回归）。
+    # 开启后 safe_tool_call / 动态工具执行前按 tools/policy.py 的「agent × 精确工具名」
+    # 白名单授权；未声明即拒绝（fail-closed），拒绝返回固定文本、原工具不执行。
+    tool_policy_gate_enabled: bool = False
+
     # LangSmith 追踪（默认关闭，生产按需开启）
     langsmith_enabled: bool = False
     langsmith_api_key: str | None = None
@@ -191,6 +197,10 @@ class Settings(BaseSettings):
     #    "1-5" 实为周二~周六（周一=0 被跳过）。必须用 "0-4"（周一~周五）！
     scheduler_enabled: bool = True
     scheduler_morning_cron: str = "50 8 * * 0-4"       # 晨报：工作日 08:50
+    # ===== P1-3a：晨报研判契约影子模式（默认关，零回归）=====
+    # 开启后在既有晨报产出后，用确定性适配器构建 BriefingEnvelope 并落 RunArchive
+    # （baseline=旧报告 / candidate=契约信封），仅审计观测，不改变用户可见输出。
+    morning_judgment_shadow: bool = False
     scheduler_midday_cron: str = "5 12 * * 0-4"        # 盘中报：工作日 12:05（错开 12:00 抓取,H3）
     # 午报播报（音频/双人）：工作日 12:15，错峰于 12:05 midday 落库之后
     scheduler_midday_broadcast_cron: str = "15 12 * * 0-4"
@@ -496,22 +506,125 @@ class Settings(BaseSettings):
     # env: PREDICTION_CONF_CAP_MID；仅当值 != "high" 时才启用 mid 桶
     prediction_conf_cap_mid: str = "high"
 
-    # ===== 智慧大脑 V4 影子调度（P5，默认全关）=====
-    # 关掉 brain_v4_enabled 即停用全部 V4 shadow job，无需改代码（回滚开关）。
-    # 影子模式只写 brain_v4_runs 归档表，不写生产简报表；当前无生产归档路径，
-    # 该开关仅用于审计/日志标注，不改变归档目标。
-    brain_v4_enabled: bool = False
-    brain_v4_shadow_only: bool = True
-    # 时点取自 P5 执行包（08:51 / 12:06 / 15:36 / 15:37），交易日由 job 内
-    # is_trading_day 守卫兜底，cron 数字按执行包给定值原样使用。
-    brain_v4_morning_cron: str = "51 8 * * 1-5"
-    brain_v4_midday_cron: str = "6 12 * * 1-5"
-    brain_v4_evening_cron: str = "36 15 * * 1-5"
-    brain_v4_market_trace_cron: str = "37 15 * * 1-5"
-    # 单次 live run 超时（秒）：P3 取数 + 研判可能耗时数分钟，900s 留足重试余量。
-    brain_v4_timeout_s: int = 900
-    # 失败重试次数：1 = 首次失败后再试一次；仍失败只记告警，不无限重试。
-    brain_v4_retry: int = 1
+    # ===== 研究内核 P0：review.py 增强（竞争假设 + 反证 + 单写者）=====
+    # 默认 False 走旧链路；灰度切 True 后，review 在 LLM 归因后追加
+    # debate_gate（主动找反证）+ judgment_writer（单写者裁决）。
+    review_v4_enhancement: bool = False
+
+    # ===== A2：review 按需搜索（单次生成 → 研究循环 + 证据账本）=====
+    # 默认 False 走旧链路（单次 ainvoke 生成完整 MarketTraceResult，零回归）；
+    # 灰度切 True 后，review 先跑多轮 ReAct 研究循环（advisor 搜索工具，预算内
+    # 按需检索，结果 append-only 进 evidence_ledger），再由「汇总裁决」用研究小结
+    # + 账本产出完整 MarketTraceResult（schema 不变，复用同一套确定性校验）。
+    # 北极星 §1.1/§3.1：分析过程中发现缺口 → 搜索 → 继续分析或矫正思路。
+    review_on_demand_search: bool = False
+    # 研究影子模式（P0-RK-06）：只跑研究循环 + 落账本/日志，输出仍走基础单次链。
+    # 用于生产观察检索质量与 token，不改变用户可见结论。A2 完整开关优先于本开关。
+    review_research_shadow: bool = False
+    # 充分性门 + 定向补证（P0-RK-04）：默认 False，A2 先影子/灰度观察后再开。
+    review_sufficiency_gate_enabled: bool = False
+
+    # ===== C7/C9：长期事实账本（FACT）=====
+    # 默认 False：review run 结束不落长期账本，主链路与改造前逐字节一致（零回归）。
+    # 开启后把 A2 evidence_ledger 的每条证据追加到 docs/agent-outputs/facts/YYYY-MM-DD.jsonl。
+    review_fact_ledger_enabled: bool = False
+    # quality 确定性派生阈值（小时）：captured_at 距 as_of <= fresh → 新鲜；
+    # fresh < age <= stale → 轻微过期；> stale → 过期。仅影响质量标签，不参与研判。
+    fact_quality_fresh_hours: int = 24
+    fact_quality_stale_hours: int = 72
+
+    # ===== A1：review 局部回改（反证 → 回改 → 裁决）=====
+    # 默认 False：流程与 A2 后完全一致（debate_gate → [协作] → judgment_writer）。
+    # 开启后，debate_gate 发现反证时先做「局部回改」：定位受影响的候选 → 只改它
+    # （陈述/状态/选链/置信）→ 重跑确定性校验 → 再交给单写者裁决；改口前后与触发
+    # 证据落 RevisionEvent 留痕（北极星 §1.2 想着想着回头改 / §3.2 局部回改）。
+    review_local_revision: bool = False
+    # run 级回改预算（单假设 ≤2 次由 research.controller.revision 管）
+    review_local_revision_max_per_run: int = 4
+
+    # ===== 北极星 §3.8：token 记账与预算 =====
+    # 0 = 只记账不设限（先观测真实分布）；>0 时按 1.2 倍硬上限，超限结构化降级。
+    # 取不到用量时记 unknown（不虚报 0）——这是 P12 踩过的坑。
+    review_token_budget: int = 0
+
+    # ===== 研究内核 P2：prediction 改造为「预见 agent」（长远眼光分析）=====
+    # 默认 False 走旧链路（单次 LLM 推理、禁止工具、影响持续性推演）；灰度切 True 后，
+    # run_predict 改为多轮 ReAct + 自由选工具（按需搜索历史溯源/政策/新闻/产业数据），
+    # 定位从"影响持续性推演"拓宽为"长远眼光分析"（趋势 vs 暂时 / 回归 / 观望 / 三情景）。
+    # 复用 PredictionResult 结构（horizons/phase/evolution_narrative/risks/metric_projection/
+    # conditions），不新增固定字段；旧单次推理路径保留（flag false 零回归）。
+    prediction_foresight_enabled: bool = False
+    # A3 跨期溯源：预见 agent 的 read_historical_market_traces 默认读多少个交易日的
+    # 大盘溯源摘要（北极星 §2.5「过去 N 天溯源序列」）。N 只参数化窗口，
+    # 「趋势 vs 暂时 / 回归 / 观望」由 LLM 判断（不新增固定字段）。
+    # env: REGIME_PERSPECTIVE_WINDOW
+    regime_perspective_window: int = 5
+    # D15：预见 agent 搜索触发量级门槛（spec 2026-11-29-d15-foresight-search-gate-spec.md）。
+    # 默认 False：保持现状——foresight 开启后无条件 ReAct 搜索（零回归）。
+    # 置 True 后：仅当 snapshot.phenomenon_discovery.primary.severity ≥ 阈值才走 ReAct，
+    # 普通行情降级为单次推理（不注入工具，省 token；输入与判断语义不变）。
+    foresight_search_gate_enabled: bool = False
+    # 触发搜索的最低现象严重度（low < medium < high）。默认 high（重大事件才搜）；
+    # 调成 medium 即中等及以上现象也搜索。
+    foresight_search_gate_min_severity: Literal["low", "medium", "high"] = "high"
+
+    # ===== 研究内核 P2：event.py 增强（传导链反证 + 单写者裁决，C → C+）=====
+    # 默认 False 走旧链路（5 步模块化，无反证/单写者）；灰度切 True 后，
+    # event 在 Call2 传导链之后追加"传导链反证"（debate_gate 适配传导链，
+    # 非 review 的候选）+ "单写者裁决"（汇总 5 步 + 反证，单写最终 investment）。
+    # 注意：event 是秒级对话入口，加两步显著增加延迟——上线前必须做延迟评估，
+    # 若不可接受需只对"重大事件"（impact_score 高）增强（当前未实现分档）。
+    event_v4_enhancement: bool = False
+
+    # ===== 研究内核 P3：协作分档位（feature flag + 冲突阈值）=====
+    # 默认 False：review 协作层关掉即回档位 1（单人 + 反证），零回归。
+    # 开启后，debate_gate 之后按「冲突程度 + 影响度」确定性升档：
+    #   conflict_score >= 阈值 → 档位 2（spawn 1-2 并行 analyst 独立判断 → 单写收敛）；
+    #   impact=high + confidence=high → 档位 3（红队挑战）。
+    review_collaboration_enabled: bool = False
+    # 竞争假设接近度阈值：conflict_score ∈ [0,1]，1.0 = 主假设与竞争假设并列
+    # （同为 supported）。默认 1.0 保守——只有真正并列才升档 2（北极星：默认低档）。
+    review_collaboration_conflict_threshold: float = 1.0
+
+    # ===== C13 投影层独立（source/view 分离）=====
+    # 默认 False：review 长文仍走 judgment_writer 兼容入口（零回归）。
+    # 开启后 review 通过 projection 注册中心取 long_form 投影器；阶段 1 行为应与关闭时逐字节一致。
+    projection_layer_enabled: bool = False
+
+    # ===== A4：方法学习闭环（error_tags/轴 聚合 → draft 候选 → 离线 A/B）=====
+    # 默认 False：iterate 回放评分流程与改造前完全一致（零回归）。
+    # 开启后，在 iterate 后置环节按「方向轴 + 周窗口」聚合错误，某轴累计达阈值
+    # 才生成 draft 方法候选（避免单条错误打补丁），再离线回放固定案例集做配对 A/B。
+    # 北极星 §3.5/§4：方法改进必须离线 A/B 达标 + 人工复核才发布，代码不写生产方法卡。
+    method_learning_enabled: bool = False
+    # 聚合窗口（天）：只统计最近 N 天的实验记录（含当天）。
+    method_learning_window_days: int = 7
+    # 触发阈值：同一方法的同一方向轴累计命中 >= N 次才生成候选（默认 3）。
+    method_learning_min_axis_hits: int = 3
+    # 离线 A/B 的固定案例集（手工钉死）：配对 A/B 必须同一批冻结样本，
+    # 因此不随日期漂移；为空则 fail-closed（不跑回放、不出 ab_passed）。
+    method_learning_ab_case_ids: list[str] = Field(default_factory=list)
+    # 方法卡注入通道：把方法卡渲染成 prompt 小节交给 agent（默认关，零回归）。
+    # 回放时由 REPLAY_METHOD_CARD_INJECT / REPLAY_METHOD_CARD_PATH 强制开启，
+    # 生产默认关闭——注入是「让方法卡真的影响输出」的前提，A/B 两臂都在注入态下比较。
+    method_card_injection_enabled: bool = False
+    # 方法学习闭环的独立周 job（默认周日晚 18:00：聚合刚结束的一周）。
+    # flag 关闭时不注册该 job，调度表与改造前一致。
+    iterate_method_learning_cron: str = "0 18 * * 0"
+    # AI 诊断（每聚簇最多 3 个案例的 LLM 诊断）：只作人工复核参考，产物强制标注
+    # 「AI 猜测，待人工核实」。默认开（用户 2026-11-29 决策），关掉即纯确定性聚合
+    # （省成本 / 模型异常时的 kill switch）。
+    method_learning_diagnosis_enabled: bool = True
+
+    # ===== B6：方法卡硬约束真正驱动分析（结构化声明 = Config 层）=====
+    # 总开关默认 False：节点行为与改造前完全一致（零回归）。
+    # 开启后 stop_check（阶段 2）与 debate_gate / validate（阶段 3）按方法卡的
+    # evidence_requirements / falsification_conditions / stop_conditions 追加
+    # 确定性声明检查；写死规则保留为兜底。临场搜索/回改不在此开关管辖内（永不框死）。
+    method_card_drive_enabled: bool = False
+    # evidence_sufficiency 的最小证据来源数：confirmed 但去重后的支持来源数
+    # 低于该值 → 声明检查判定「证据不足」，应降级 hypothesis/insufficient。
+    method_card_evidence_sufficiency_min_sources: int = 2
 
     model_config = {
         "env_file": f".env.{os.getenv('APP_ENV', 'development')}",

@@ -11,13 +11,13 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services.event_conduction import (
+from aistock_agent.domain.event.event_conduction import (
     EventConductionOutput,
     run_event_conduction_batch,
     run_single_event_conduction,
 )
 
-_MODULE = "aistock_agent.services.event_conduction"
+_MODULE = "aistock_agent.domain.event.event_conduction"
 _EVENT_RUN = "aistock_agent.agents.workers.event.run"
 
 

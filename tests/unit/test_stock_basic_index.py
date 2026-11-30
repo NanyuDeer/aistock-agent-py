@@ -9,7 +9,7 @@
 
 import pytest
 
-import aistock_agent.services.stock_basic_index as sbi
+import aistock_agent.tools.data.stock_basic_index as sbi
 
 
 @pytest.fixture(autouse=True)

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from aistock_agent.services.mainline_engine import (
+from aistock_agent.domain.market.mainline_engine import (
     detect_sector_breakdown,
     judge_mainline,
     load_mainline_candidates,
@@ -12,7 +12,7 @@ from aistock_agent.services.mainline_engine import (
 
 
 def test_load_ok(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr("aistock_agent.services.mainline_engine.CANDIDATES_PATH",
+    monkeypatch.setattr("aistock_agent.domain.market.mainline_engine.CANDIDATES_PATH",
                         tmp_path / "mainline_candidates.json")
     (tmp_path / "mainline_candidates.json").write_text(json.dumps({
         "candidates": [
@@ -29,13 +29,13 @@ def test_load_ok(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 def test_load_missing_returns_false_and_does_not_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog,
 ):
-    monkeypatch.setattr("aistock_agent.services.mainline_engine.CANDIDATES_PATH",
+    monkeypatch.setattr("aistock_agent.domain.market.mainline_engine.CANDIDATES_PATH",
                         tmp_path / "missing.json")
     ok1, c1 = load_mainline_candidates()
     assert ok1 is False and c1 == []
     # 失败未被 lru_cache 冻结：第二次调用仍抛 warning（证明走了真实加载）
     import logging
-    with caplog.at_level(logging.WARNING, logger="aistock_agent.services.mainline_engine"):
+    with caplog.at_level(logging.WARNING, logger="aistock_agent.domain.market.mainline_engine"):
         ok2, c2 = load_mainline_candidates()
     assert ok2 is False and any("主线候选清单" in r.message for r in caplog.records)
 

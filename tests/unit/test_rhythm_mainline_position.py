@@ -2,17 +2,17 @@
 import asyncio
 from unittest.mock import AsyncMock, patch
 
-from aistock_agent.services.rhythm_engine import (
+from aistock_agent.domain.market.trend_reversal import detect_trend_reversal
+from aistock_agent.domain.rhythm.rhythm_engine import (
     POSITION_LADDER,
     build_event_branch,
     derive_position_text,
 )
-from aistock_agent.services.trend_reversal import detect_trend_reversal
 
 
 def test_load_event_window_does_not_upgrade_l3_medium():
     """R3：读侧不再做词表升格——L3 命中宏观词元仍封顶 medium。"""
-    from aistock_agent.services import event_calendar as ec
+    from aistock_agent.domain.event import event_calendar as ec
 
     with patch.object(ec, "node_api") as api:
         api.get_calendar_events = AsyncMock(return_value=[

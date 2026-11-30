@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from aistock_agent.config import settings
+from aistock_agent.domain import jobs
 
 
 def test_scheduler_midday_cron_config():
@@ -16,31 +17,29 @@ def test_scheduler_midday_cron_config():
 
 @pytest.mark.asyncio
 async def test_run_midday_task_skips_non_trading_day():
-    from aistock_agent.services import scheduler as sched_mod
 
-    with patch.object(sched_mod, "is_trading_day", return_value=False):
-        result = await sched_mod._run_midday_task(report_date="2026-08-23")
+    with patch.object(jobs, "is_trading_day", return_value=False):
+        result = await jobs._run_midday_task(report_date="2026-08-23")
     assert result["status"] == "skipped"
     assert result["reason"] == "non_trading_day"
 
 
 @pytest.mark.asyncio
 async def test_run_midday_task_invokes_worker():
-    from aistock_agent.services import scheduler as sched_mod
 
     worker_run_mock = AsyncMock(return_value={"final_response": "{\"schema_version\":\"2.0\"}"})
     with (
-        patch.object(sched_mod, "is_trading_day", return_value=True),
+        patch.object(jobs, "is_trading_day", return_value=True),
         patch("aistock_agent.agents.workers.midday.run", worker_run_mock),
     ):
-        result = await sched_mod._run_midday_task(report_date="2026-08-24")
+        result = await jobs._run_midday_task(report_date="2026-08-24")
     worker_run_mock.assert_awaited_once()
     assert result["status"] in ("ok", "partial")
 
 
 @pytest.mark.asyncio
 async def test_midday_ai_semaphore_limits_concurrency_to_1():
-    from aistock_agent.services.scheduler import _midday_llm_semaphore
+    from aistock_agent.domain.jobs import _midday_llm_semaphore
     # 默认 Semaphore(1) 证明存在且值为1
     assert _midday_llm_semaphore._value == 1
 
@@ -56,17 +55,15 @@ def test_scheduler_midday_broadcast_cron_config():
 
 @pytest.mark.asyncio
 async def test_run_midday_broadcast_task_skips_non_trading_day():
-    from aistock_agent.services import scheduler as sched_mod
 
-    with patch.object(sched_mod, "is_trading_day", return_value=False):
-        result = await sched_mod._run_midday_broadcast_task(report_date="2026-08-23")
+    with patch.object(jobs, "is_trading_day", return_value=False):
+        result = await jobs._run_midday_broadcast_task(report_date="2026-08-23")
     assert result["status"] == "skipped"
     assert result["reason"] == "non_trading_day"
 
 
 @pytest.mark.asyncio
 async def test_run_midday_broadcast_task_invokes_worker():
-    from aistock_agent.services import scheduler as sched_mod
 
     worker_run_mock = AsyncMock(
         return_value={
@@ -78,17 +75,16 @@ async def test_run_midday_broadcast_task_invokes_worker():
         }
     )
     with (
-        patch.object(sched_mod, "is_trading_day", return_value=True),
+        patch.object(jobs, "is_trading_day", return_value=True),
         patch("aistock_agent.agents.workers.midday_broadcast.run", worker_run_mock),
     ):
-        result = await sched_mod._run_midday_broadcast_task(report_date="2026-08-24")
+        result = await jobs._run_midday_broadcast_task(report_date="2026-08-24")
     worker_run_mock.assert_awaited_once()
     assert result["status"] == "ok"
 
 
 @pytest.mark.asyncio
 async def test_run_midday_broadcast_task_partial_on_no_audio():
-    from aistock_agent.services import scheduler as sched_mod
 
     worker_run_mock = AsyncMock(
         return_value={
@@ -97,8 +93,8 @@ async def test_run_midday_broadcast_task_partial_on_no_audio():
         }
     )
     with (
-        patch.object(sched_mod, "is_trading_day", return_value=True),
+        patch.object(jobs, "is_trading_day", return_value=True),
         patch("aistock_agent.agents.workers.midday_broadcast.run", worker_run_mock),
     ):
-        result = await sched_mod._run_midday_broadcast_task(report_date="2026-08-24")
+        result = await jobs._run_midday_broadcast_task(report_date="2026-08-24")
     assert result["status"] == "partial"

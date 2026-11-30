@@ -5,7 +5,7 @@ SRC = Path(__file__).resolve().parents[2] / "src" / "aistock_agent"
 
 
 def test_deleted_symbols_not_regressed():
-    from aistock_agent.services import rhythm_engine as eng
+    from aistock_agent.domain.rhythm import rhythm_engine as eng
 
     for name in ("ma_breadth", "detect_conflict", "conflict_kind",
                  "conflict_penalty", "position_band", "apply_event_result_met"):
@@ -19,7 +19,7 @@ def test_compose_card_is_referenced_by_run():
 
 
 def test_snapshot_uses_evidence_date_helper():
-    text = (SRC / "services" / "data_client.py").read_text(encoding="utf-8")
+    text = (SRC / "tools" / "data" / "data_client.py").read_text(encoding="utf-8")
     assert "def get_close_snapshot" in text
     assert "/internal/market/close-snapshot?date=" in text
     worker_text = (SRC / "agents" / "workers" / "rhythm_master.py").read_text(encoding="utf-8")
@@ -27,7 +27,7 @@ def test_snapshot_uses_evidence_date_helper():
 
 
 def test_run_synthesis_wires_prune_invalid():
-    text = (SRC / "services" / "rhythm_rebuilt_synthesis.py").read_text(encoding="utf-8")
+    text = (SRC / "domain" / "rhythm" / "rhythm_rebuilt_synthesis.py").read_text(encoding="utf-8")
     assert "prune_invalid(" in text
 
 
@@ -46,7 +46,7 @@ def test_mainline_wiring_present_in_worker():
 
 def test_stage_driven_position_table_deleted():
     """双真相源已删除：stage → 仓位查表（compute_position / _STAGE_POSITION）不得回归。"""
-    from aistock_agent.services import rhythm_rebuilt_evidence as ev
+    from aistock_agent.domain.rhythm import rhythm_rebuilt_evidence as ev
 
     assert not hasattr(ev, "compute_position")
     assert not hasattr(ev, "_STAGE_POSITION")
@@ -54,7 +54,7 @@ def test_stage_driven_position_table_deleted():
 
 def test_deleted_symbols_absent_from_engine_source():
     """V15：死码符号已从源码移除，不得回归。"""
-    engine_text = (SRC / "services" / "rhythm_engine.py").read_text(encoding="utf-8")
+    engine_text = (SRC / "domain" / "rhythm" / "rhythm_engine.py").read_text(encoding="utf-8")
     assert "def ma_breadth" not in engine_text
     assert "LADDER_MAX_LEVEL" not in engine_text
 
@@ -71,6 +71,6 @@ def test_branches_wired_to_current_position_index():
     assert "from_index=branch_from_index" in worker_text
     assert "gate_blocked=branch_gate_blocked" in worker_text
 
-    engine_text = (SRC / "services" / "rhythm_engine.py").read_text(encoding="utf-8")
+    engine_text = (SRC / "domain" / "rhythm" / "rhythm_engine.py").read_text(encoding="utf-8")
     # 7 处 position_band_to_action 调用全部带 from_index / gate_blocked
     assert engine_text.count("from_index=from_index, gate_blocked=gate_blocked") == 7

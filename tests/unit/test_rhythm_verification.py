@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services.rhythm_verification import (
+from aistock_agent.domain.rhythm.rhythm_verification import (
     evaluate_branch,
     hit_rate_summary,
     run_once,
@@ -332,10 +332,10 @@ async def test_run_once_uses_latest_after_close_when_target_misses() -> None:
     }
     with (
         patch(
-            "aistock_agent.services.rhythm_verification.add_trading_days",
+            "aistock_agent.domain.rhythm.rhythm_verification.add_trading_days",
             side_effect=lambda d, n: d,
         ),
-        patch("aistock_agent.services.rhythm_verification.node_api") as api,
+        patch("aistock_agent.domain.rhythm.rhythm_verification.node_api") as api,
     ):
         api.get_index_kline = AsyncMock(
             return_value=[{"trade_date": target, "close": 3000.0, "pct_chg": 0.0}]
@@ -373,10 +373,10 @@ async def test_run_once_converts_row_amount_qian_yuan_to_yi() -> None:
     }
     with (
         patch(
-            "aistock_agent.services.rhythm_verification.add_trading_days",
+            "aistock_agent.domain.rhythm.rhythm_verification.add_trading_days",
             side_effect=lambda d, n: d,
         ),
-        patch("aistock_agent.services.rhythm_verification.node_api") as api,
+        patch("aistock_agent.domain.rhythm.rhythm_verification.node_api") as api,
     ):
         api.get_index_kline = AsyncMock(return_value=[
             {"trade_date": "20260909", "close": 3000.0, "amount": 12_000_000.0},

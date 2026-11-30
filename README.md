@@ -332,7 +332,8 @@ src/aistock_agent/
 ├── memory/              # 持久化记忆模块（Phase 4）
 │   ├── checkpointer.py  # LangGraph checkpointer 工厂（MemorySaver 默认）
 │   ├── session_store.py # 会话历史读写
-│   └── preferences.py   # 用户偏好/自选股记忆
+│   ├── preferences.py   # 用户偏好/自选股记忆
+│   └── facts.py         # 长期事实账本（FACT）：FactEntry + quality 确定性派生 + 只读查询
 ├── utils/               # 通用工具（Phase 4）
 │   ├── sse.py           # LangGraph 事件 → SSE 事件映射（支持 filter_type 双流分流）
 │   ├── parser.py        # LLM 输出解析（parse_intent）
@@ -430,6 +431,8 @@ src/aistock_agent/
 - 晨报 Redis 缓存提取归档到 `docs/agent-outputs/morning/YYYY-MM-DD-briefing.md`
 - 使用 `python scripts/extract_morning_cache.py` 从 Redis 缓存提取已生成的晨报（不触发 LLM 重新生成），支持 `--date YYYY-MM-DD` 指定日期，默认提取所有缓存报告
 - 复盘报告归档到 `docs/agent-outputs/review/YYYY-MM-DD-HHMM-review.md`（scheduler 15:30 触发，自动归档）
+- 长期事实账本（FACT）在 `REVIEW_FACT_LEDGER_ENABLED=true` 时归档到 `docs/agent-outputs/facts/YYYY-MM-DD.jsonl`（append-only，按 fact_id 幂等），由 `memory/facts.py` 的 `list_facts(date)` / `list_facts_by_source(source_id)` 只读复用
+- C9 provenance：`SourceRecord` 增加加性 `quality` 字段（high/medium/low/None，旧缓存缺省 None 兼容），快照构建时按 `source_level + captured_at 距 snapshot.captured_at 新鲜度` 确定性标注；A2 检索证据登记表同步标注，全程不调 LLM
 - 播客音频由 Node.js 写入 `AGENT_AUDIO_DIR`，报告仅保存公开的 `audio_path`
 - 快照 JSON 归档到 `docs/agent-outputs/snapshots/YYYY-MM-DD.json`（scheduler 15:35 触发，含 4 维度偏差评估）
 - 迭代分析报告归档到 `docs/agent-outputs/iterate/YYYY-MM-DD.json`（scheduler 15:40 触发，JSON 格式）
@@ -602,6 +605,9 @@ Python 服务通过以下接口获取 A 股数据（需携带 `X-Internal-Token`
 | `ATTRIBUTION_FEEDBACK_UNIT` | 聚合单元 key（`relation` / `relation_sector` / `sector` / `driver_type` / `driver_type_sector`） | `relation` |
 | `SCHEDULER_ATTRIBUTION_FEEDBACK_CRON` | 溯源弱反馈观测 cron（工作日 16:10，晚于 16:00 到期验证与 16:05 统计） | `10 16 * * 0-4` |
 | `EVENT_SCORING_LLM_ENABLED` | 事件抓取中台 LLM 精评总开关（Phase-2，默认关闭灰度开启；开启后规则评分候选 ≥3 送 quick 粗筛 + deep 精评） | `false` |
+| `REVIEW_FACT_LEDGER_ENABLED` | review run 结束把 A2 evidence_ledger 落到长期事实账本（FACT）；关闭时主链路零改动 | `false` |
+| `FACT_QUALITY_FRESH_HOURS` | quality 派生：captured_at 距 as_of 不超过该小时数视为新鲜 | `24` |
+| `FACT_QUALITY_STALE_HOURS` | quality 派生：超过该小时数视为过期（须 ≥ fresh） | `72` |
 | `JIN10_ENABLED` | 金十快讯源采集开关（外围资讯源，2026-10-16；fail-safe、仅当日、逐条日期过滤） | `true` |
 | `JIN10_FLASH_URL` | 金十快讯接口地址（外部接口，默认值见代码常量） | - |
 | `JIN10_APP_ID` | 金十客户端标识（外部标识，**非凭据**；值不入公开面） | - |

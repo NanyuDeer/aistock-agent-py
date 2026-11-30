@@ -13,7 +13,7 @@
 def test_event_store_facts_write_origin():
     from datetime import UTC, datetime
 
-    from aistock_agent.services.market_trace_snapshot import _normalize_event_store_facts
+    from aistock_agent.domain.attribution.market_trace_snapshot import _normalize_event_store_facts
 
     ev = {
         "event_id": "2026-10-15-abcdefgh",
@@ -34,7 +34,7 @@ def test_event_store_facts_write_origin():
 def test_search_facts_global_label_is_peripheral():
     from datetime import UTC, datetime
 
-    from aistock_agent.services.market_trace_snapshot import _normalize_search_facts
+    from aistock_agent.domain.attribution.market_trace_snapshot import _normalize_search_facts
 
     sources: dict = {}
     missing: list = []
@@ -52,7 +52,7 @@ def test_search_facts_global_label_is_peripheral():
 def test_search_facts_origin_by_label():
     from datetime import UTC, datetime
 
-    from aistock_agent.services.market_trace_snapshot import _normalize_search_facts
+    from aistock_agent.domain.attribution.market_trace_snapshot import _normalize_search_facts
 
     domestic_res = {
         "results": [{"title": "国内政策", "content": "x", "url": "https://a/1"}],

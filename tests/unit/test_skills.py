@@ -251,8 +251,8 @@ def _insight_goal() -> InsightGoal:
 
 
 @pytest.mark.asyncio
-@patch("aistock_agent.services.data_client.node_api.list_insights")
-@patch("aistock_agent.services.data_client.node_api.get_insight")
+@patch("aistock_agent.tools.data.data_client.node_api.list_insights")
+@patch("aistock_agent.tools.data.data_client.node_api.get_insight")
 async def test_insight_lookup_normal(get_insight_mock, list_mock):
     """登录用户自选股洞察 → facts 含主因/摘要，sources kind=insight。
 
@@ -296,7 +296,7 @@ async def test_insight_lookup_normal(get_insight_mock, list_mock):
 async def test_insight_lookup_no_login_degraded():
     """未登录（无 user_id）→ degraded，不触网络。"""
     with patch(
-        "aistock_agent.services.data_client.node_api.list_insights",
+        "aistock_agent.tools.data.data_client.node_api.list_insights",
         new=AsyncMock(),
     ) as m:
         ev = await insight_lookup({}, _insight_goal())
@@ -308,7 +308,7 @@ async def test_insight_lookup_no_login_degraded():
 async def test_insight_lookup_no_data_degraded():
     """用户自选股无洞察 → degraded。"""
     with patch(
-        "aistock_agent.services.data_client.node_api.list_insights",
+        "aistock_agent.tools.data.data_client.node_api.list_insights",
         new=AsyncMock(return_value=[]),
     ):
         ev = await insight_lookup({"user_id": "o_test"}, _insight_goal())
@@ -320,7 +320,7 @@ async def test_insight_lookup_no_data_degraded():
 async def test_insight_lookup_exception_degraded():
     """Node 调用异常 → degraded 不抛。"""
     with patch(
-        "aistock_agent.services.data_client.node_api.list_insights",
+        "aistock_agent.tools.data.data_client.node_api.list_insights",
         new=AsyncMock(side_effect=RuntimeError("node down")),
     ):
         ev = await insight_lookup({"user_id": "o_test"}, _insight_goal())
@@ -337,7 +337,7 @@ def _stock_trace_goal() -> InsightGoal:
 
 
 @pytest.mark.asyncio
-@patch("aistock_agent.services.data_client.node_api.list_stock_traces")
+@patch("aistock_agent.tools.data.data_client.node_api.list_stock_traces")
 async def test_stock_trace_lookup_normal(list_mock):
     """登录用户异动溯源 → facts 含主因/状态，sources kind=stock_trace。
 
@@ -379,7 +379,7 @@ async def test_stock_trace_lookup_normal(list_mock):
 async def test_stock_trace_lookup_no_login_degraded():
     """未登录 → degraded，不触网络。"""
     with patch(
-        "aistock_agent.services.data_client.node_api.list_stock_traces",
+        "aistock_agent.tools.data.data_client.node_api.list_stock_traces",
         new=AsyncMock(),
     ) as m:
         ev = await stock_trace_lookup({}, _stock_trace_goal())
@@ -391,7 +391,7 @@ async def test_stock_trace_lookup_no_login_degraded():
 async def test_stock_trace_lookup_no_data_degraded():
     """用户无异动溯源事件 → degraded。"""
     with patch(
-        "aistock_agent.services.data_client.node_api.list_stock_traces",
+        "aistock_agent.tools.data.data_client.node_api.list_stock_traces",
         new=AsyncMock(return_value=[]),
     ):
         ev = await stock_trace_lookup({"user_id": "o_test"}, _stock_trace_goal())
@@ -403,7 +403,7 @@ async def test_stock_trace_lookup_no_data_degraded():
 async def test_stock_trace_lookup_exception_degraded():
     """Node 调用异常 → degraded 不抛。"""
     with patch(
-        "aistock_agent.services.data_client.node_api.list_stock_traces",
+        "aistock_agent.tools.data.data_client.node_api.list_stock_traces",
         new=AsyncMock(side_effect=RuntimeError("node down")),
     ):
         ev = await stock_trace_lookup({"user_id": "o_test"}, _stock_trace_goal())

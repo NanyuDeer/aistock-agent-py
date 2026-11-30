@@ -19,7 +19,7 @@ from aistock_agent.agents.workers.sector_trace import (
     SectorHit,
     judge_sector_driver_relation,
 )
-from aistock_agent.services.event_consumers import SectorTraceConsumer, _review_index_pct
+from aistock_agent.domain.event.event_consumers import SectorTraceConsumer, _review_index_pct
 
 
 @pytest.mark.parametrize(
@@ -74,19 +74,19 @@ async def test_handle_parallel_traces_two_sectors_with_same_parent_ref() -> None
     event = _make_event("2026-07-16")
     with (
         patch(
-            "aistock_agent.services.event_consumers.node_api.get_analysis_report",
+            "aistock_agent.domain.event.event_consumers.node_api.get_analysis_report",
             AsyncMock(return_value=_review_report(index_pct=-1.2)),
         ),
         patch(
-            "aistock_agent.services.event_consumers.extract_primary_sectors",
+            "aistock_agent.domain.event.event_consumers.extract_primary_sectors",
             return_value=_TWO_SECTORS,
         ),
         patch(
-            "aistock_agent.services.event_consumers.run_sector_trace",
+            "aistock_agent.domain.event.event_consumers.run_sector_trace",
             AsyncMock(return_value=SimpleNamespace(snapshot={})),
         ) as mock_run,
         patch(
-            "aistock_agent.services.event_consumers._cascade_sector_prediction",
+            "aistock_agent.domain.event.event_consumers._cascade_sector_prediction",
             AsyncMock(return_value=None),
         ),
     ):
@@ -104,21 +104,21 @@ async def test_handle_one_sector_failure_does_not_block_others() -> None:
     event = _make_event("2026-07-16")
     with (
         patch(
-            "aistock_agent.services.event_consumers.node_api.get_analysis_report",
+            "aistock_agent.domain.event.event_consumers.node_api.get_analysis_report",
             AsyncMock(return_value=_review_report(index_pct=-1.2)),
         ),
         patch(
-            "aistock_agent.services.event_consumers.extract_primary_sectors",
+            "aistock_agent.domain.event.event_consumers.extract_primary_sectors",
             return_value=_TWO_SECTORS,
         ),
         patch(
-            "aistock_agent.services.event_consumers.run_sector_trace",
+            "aistock_agent.domain.event.event_consumers.run_sector_trace",
             AsyncMock(
                 side_effect=[RuntimeError("trace down"), SimpleNamespace(snapshot={})]
             ),
         ) as mock_run,
         patch(
-            "aistock_agent.services.event_consumers._cascade_sector_prediction",
+            "aistock_agent.domain.event.event_consumers._cascade_sector_prediction",
             AsyncMock(return_value=None),
         ) as mock_cascade,
     ):
@@ -185,19 +185,19 @@ async def test_handle_parent_ref_index_pct_from_real_snapshot_indexes() -> None:
     }
     with (
         patch(
-            "aistock_agent.services.event_consumers.node_api.get_analysis_report",
+            "aistock_agent.domain.event.event_consumers.node_api.get_analysis_report",
             AsyncMock(return_value=report),
         ),
         patch(
-            "aistock_agent.services.event_consumers.extract_primary_sectors",
+            "aistock_agent.domain.event.event_consumers.extract_primary_sectors",
             return_value=_TWO_SECTORS[:1],
         ),
         patch(
-            "aistock_agent.services.event_consumers.run_sector_trace",
+            "aistock_agent.domain.event.event_consumers.run_sector_trace",
             AsyncMock(return_value=SimpleNamespace(snapshot={})),
         ) as mock_run,
         patch(
-            "aistock_agent.services.event_consumers._cascade_sector_prediction",
+            "aistock_agent.domain.event.event_consumers._cascade_sector_prediction",
             AsyncMock(return_value=None),
         ),
     ):
@@ -216,7 +216,7 @@ def _chain_store_patch(save_side_effect: object = None):
     store = SimpleNamespace(save=AsyncMock(side_effect=save_side_effect))
     return (
         patch(
-            "aistock_agent.services.attribution_chain.AttributionChainStore",
+            "aistock_agent.domain.attribution.attribution_chain.AttributionChainStore",
             MagicMock(return_value=store),
         ),
         store,
@@ -228,29 +228,29 @@ def _sector_handle_patches(*, cascade: AsyncMock, store_patch: object) -> Iterat
     """handle 的常规依赖替身（review 报告 / 主因板块 / 溯源）+ 链 Store 替身。"""
     with (
         patch(
-            "aistock_agent.services.event_consumers.node_api.get_analysis_report",
+            "aistock_agent.domain.event.event_consumers.node_api.get_analysis_report",
             AsyncMock(return_value=_review_report(index_pct=-1.2)),
         ),
         patch(
-            "aistock_agent.services.event_consumers.extract_primary_sectors",
+            "aistock_agent.domain.event.event_consumers.extract_primary_sectors",
             return_value=_TWO_SECTORS,
         ),
         patch(
-            "aistock_agent.services.event_consumers.run_sector_trace",
+            "aistock_agent.domain.event.event_consumers.run_sector_trace",
             AsyncMock(return_value=SimpleNamespace(snapshot={})),
         ),
         patch(
-            "aistock_agent.services.event_consumers._cascade_sector_prediction",
+            "aistock_agent.domain.event.event_consumers._cascade_sector_prediction",
             cascade,
         ),
         # Task 2.1：链事件层的中台事件池（避免测试真实打 Node 接口）
         patch(
-            "aistock_agent.services.attribution_chain.load_chain_warehouse_events",
+            "aistock_agent.domain.attribution.attribution_chain.load_chain_warehouse_events",
             AsyncMock(return_value=[]),
         ),
         # Task 8：外围事件通道（root.peripheral_events），同样避免真实读库
         patch(
-            "aistock_agent.services.attribution_chain.load_chain_peripheral_events",
+            "aistock_agent.domain.attribution.attribution_chain.load_chain_peripheral_events",
             AsyncMock(return_value=[]),
         ),
         store_patch,
@@ -343,15 +343,15 @@ async def test_handle_passes_warehouse_events_to_chain_assembly() -> None:
     with (
         _sector_handle_patches(cascade=AsyncMock(return_value=None), store_patch=store_patch),
         patch(
-            "aistock_agent.services.attribution_chain.load_chain_warehouse_events",
+            "aistock_agent.domain.attribution.attribution_chain.load_chain_warehouse_events",
             AsyncMock(return_value=warehouse),
         ) as mock_load,
         patch(
-            "aistock_agent.services.attribution_chain.load_chain_peripheral_events",
+            "aistock_agent.domain.attribution.attribution_chain.load_chain_peripheral_events",
             AsyncMock(return_value=[]),
         ),
         patch(
-            "aistock_agent.services.attribution_chain.assemble_attribution_chain",
+            "aistock_agent.domain.attribution.attribution_chain.assemble_attribution_chain",
             MagicMock(
                 return_value={
                     "date": "2026-07-16",

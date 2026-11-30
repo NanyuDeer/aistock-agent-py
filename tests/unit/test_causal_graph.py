@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from aistock_agent.services.causal_graph import (
+from aistock_agent.domain.attribution.causal_graph import (
     PRIOR_WEIGHT,
     _parse,
     load_market_graph,

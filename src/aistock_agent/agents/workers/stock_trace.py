@@ -1,4 +1,4 @@
-"""Stock Trace 受限 LLM Worker。
+"""Stock Trace 受限 LLM Worker。 · 层2编排
 
 该 Worker 由后续 Redis Stream Consumer 调用；当前不写入 Node Artifact，避免绕过
 Node 侧 Artifact 发布与用户授权边界。
@@ -15,6 +15,12 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
 from aistock_agent.config import settings
+from aistock_agent.domain.stock.stock_trace_client import StockTraceNodeClient
+from aistock_agent.domain.stock.stock_trace_validator import (
+    StockTraceValidationError,
+    validate_stock_trace_result,
+)
+from aistock_agent.model.llm import get_deep_think
 from aistock_agent.observability.metrics import get_metrics_collector
 from aistock_agent.prompts.workers.stock_trace import STOCK_TRACE_PROMPT
 from aistock_agent.schemas.stock_trace import (
@@ -22,12 +28,6 @@ from aistock_agent.schemas.stock_trace import (
     StockTraceResult,
     StockTraceResultPayload,
     StockTraceSnapshot,
-)
-from aistock_agent.services.llm import get_deep_think
-from aistock_agent.services.stock_trace_client import StockTraceNodeClient
-from aistock_agent.services.stock_trace_validator import (
-    StockTraceValidationError,
-    validate_stock_trace_result,
 )
 
 logger = structlog.get_logger()

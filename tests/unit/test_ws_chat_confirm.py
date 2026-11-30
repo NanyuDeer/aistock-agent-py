@@ -22,8 +22,8 @@ import pytest
 from fastapi import WebSocketDisconnect
 
 from aistock_agent.api import ws as ws_module
+from aistock_agent.api.chat_task_manager import ChatRunState
 from aistock_agent.api.ws import ConfirmWaitResult, ws_chat
-from aistock_agent.services.chat_task_manager import ChatRunState
 
 CONFIRM = {
     "question": "我想了解一下贵州茅台和五粮液",
@@ -435,7 +435,7 @@ async def test_wait_confirm_response_tolerates_bad_json() -> None:
 @pytest.mark.asyncio
 async def test_forward_until_done_or_cmd_tolerates_bad_json() -> None:
     """生成中收到坏 JSON → 不崩溃不 500，继续监听；随后 stop 仍正常取消。"""
-    from aistock_agent.services.chat_task_manager import chat_task_manager
+    from aistock_agent.api.chat_task_manager import chat_task_manager
 
     await chat_task_manager._cleanup_for_test()
     started = asyncio.Event()
@@ -509,7 +509,7 @@ async def test_resume_after_confirm_then_confirm_response_is_consumed() -> None:
     {"symbol","label"} dict 注入阶段 2（此前走主循环普通消息处理报"消息不能为空"；
     复审修复前 resume 路径原样透传字符串 → qa_router 只消费 dict 形状 → 落入
     re-confirm/resolve 循环）。"""
-    from aistock_agent.services.chat_task_manager import chat_task_manager
+    from aistock_agent.api.chat_task_manager import chat_task_manager
 
     await chat_task_manager._cleanup_for_test()
 
@@ -567,7 +567,7 @@ async def test_resume_after_confirm_then_confirm_response_is_consumed() -> None:
 @pytest.mark.asyncio
 async def test_confirm_wait_new_message_aborts_confirm() -> None:
     """B7：确认等待期收到普通消息 → 放弃确认（clear pending），新消息作为下一轮处理。"""
-    from aistock_agent.services.chat_task_manager import chat_task_manager
+    from aistock_agent.api.chat_task_manager import chat_task_manager
 
     await chat_task_manager._cleanup_for_test()
     captured: list[dict] = []
@@ -602,7 +602,7 @@ async def test_confirm_wait_new_message_aborts_confirm() -> None:
 @pytest.mark.asyncio
 async def test_confirm_wait_stop_returns_cancelled() -> None:
     """B7：确认等待期收到 stop → cancelled 终态，不重跑。"""
-    from aistock_agent.services.chat_task_manager import chat_task_manager
+    from aistock_agent.api.chat_task_manager import chat_task_manager
 
     await chat_task_manager._cleanup_for_test()
     captured: list[dict] = []

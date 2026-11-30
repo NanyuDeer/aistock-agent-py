@@ -13,8 +13,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from aistock_agent.memory.cache.cache import get_cached_briefing, get_cached_review
 from aistock_agent.schemas.chat_contract import ChatSource, Evidence, InsightGoal
-from aistock_agent.services.cache import get_cached_briefing, get_cached_review
 from aistock_agent.skills.base import skill
 from aistock_agent.utils.date import shanghai_today
 
@@ -126,7 +126,7 @@ async def report_lookup(args: dict[str, Any], goal: InsightGoal) -> Evidence:
             # 存在该名字的绑定，整个函数内它就按**局部名**解析，而本函数在分支之前
             # （默认报告日期处）也要用它 → 会抛 UnboundLocalError。现统一由模块顶层
             # import 提供，故删除该局部导入。
-            from aistock_agent.services.data_client import node_api
+            from aistock_agent.tools.data.data_client import node_api
 
             artifact = await node_api.get_analysis_report(
                 report_type="chat_analysis",

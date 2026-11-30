@@ -52,7 +52,7 @@ async def insight_lookup(args: dict[str, Any], goal: InsightGoal) -> Evidence:
             skill_name="insight_lookup",
         )
 
-    from aistock_agent.services.data_client import node_api
+    from aistock_agent.tools.data.data_client import node_api
 
     symbol = args.get("symbol")
     try:

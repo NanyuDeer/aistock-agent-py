@@ -14,14 +14,14 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.schemas.insight import DriverOutput, InsightAttributionOutput
-from aistock_agent.services.insight_client import InsightNodeClient
-from aistock_agent.services.insight_validator import (
+from aistock_agent.consumers.insight_worker import InsightWorker
+from aistock_agent.domain.insight.insight_client import InsightNodeClient
+from aistock_agent.domain.insight.insight_validator import (
     _apply_cap,
     confidence_cap_for_evidence,
     validate_attribution_from_evidence,
 )
-from aistock_agent.workers.insight_worker import InsightWorker
+from aistock_agent.schemas.insight import DriverOutput, InsightAttributionOutput
 
 
 def _driver(res: dict[str, object], key: str) -> dict[str, object]:
@@ -103,11 +103,11 @@ def _make_worker(ctx: dict[str, object] | None) -> tuple[InsightWorker, AsyncMoc
 
 @pytest.mark.asyncio
 @patch(
-    "aistock_agent.workers.insight_worker.get_quick_think",
+    "aistock_agent.consumers.insight_worker.get_quick_think",
     side_effect=RuntimeError("llm unavailable"),
 )
 @patch(
-    "aistock_agent.workers.insight_worker.get_deep_think",
+    "aistock_agent.consumers.insight_worker.get_deep_think",
     side_effect=RuntimeError("llm unavailable"),
 )
 async def test_evidence_path_falls_back_when_llm_fails(
@@ -131,7 +131,7 @@ async def test_evidence_path_falls_back_when_llm_fails(
 
 @pytest.mark.asyncio
 @patch(
-    "aistock_agent.workers.insight_worker.InsightWorker._llm_select",
+    "aistock_agent.consumers.insight_worker.InsightWorker._llm_select",
     new_callable=AsyncMock,
 )
 async def test_evidence_path_llm_success_validated(
@@ -160,7 +160,7 @@ async def test_evidence_path_llm_success_validated(
 
 
 @pytest.mark.asyncio
-@patch("aistock_agent.workers.insight_worker.extract_candidates_from_evidence")
+@patch("aistock_agent.consumers.insight_worker.extract_candidates_from_evidence")
 async def test_evidence_path_empty_candidates_returns_unconfirmed(
     mock_extract: object,
 ) -> None:
@@ -193,7 +193,7 @@ async def test_evidence_path_empty_candidates_returns_unconfirmed(
 
 @pytest.mark.asyncio
 @patch(
-    "aistock_agent.workers.insight_worker.InsightWorker._llm_select",
+    "aistock_agent.consumers.insight_worker.InsightWorker._llm_select",
     new_callable=AsyncMock,
 )
 async def test_evidence_path_confidence_cap_t1_medium(
@@ -217,7 +217,7 @@ async def test_evidence_path_confidence_cap_t1_medium(
 
 @pytest.mark.asyncio
 @patch(
-    "aistock_agent.workers.insight_worker.InsightWorker._llm_select",
+    "aistock_agent.consumers.insight_worker.InsightWorker._llm_select",
     new_callable=AsyncMock,
 )
 async def test_evidence_path_confidence_cap_earnings_far_low(
@@ -245,7 +245,7 @@ async def test_evidence_path_confidence_cap_earnings_far_low(
 
 def test_confidence_cap_for_evidence_none() -> None:
     """T0 证据 → 无封顶。"""
-    from aistock_agent.services.insight_candidate import CandidateFactor
+    from aistock_agent.domain.insight.insight_candidate import CandidateFactor
 
     cands = [
         CandidateFactor(
@@ -258,7 +258,7 @@ def test_confidence_cap_for_evidence_none() -> None:
 
 def test_confidence_cap_for_evidence_t1_medium() -> None:
     """T1 → 上限 medium。"""
-    from aistock_agent.services.insight_candidate import CandidateFactor
+    from aistock_agent.domain.insight.insight_candidate import CandidateFactor
 
     cands = [
         CandidateFactor(
@@ -271,7 +271,7 @@ def test_confidence_cap_for_evidence_t1_medium() -> None:
 
 def test_confidence_cap_for_evidence_t2_medium() -> None:
     """T2 → 上限 medium。"""
-    from aistock_agent.services.insight_candidate import CandidateFactor
+    from aistock_agent.domain.insight.insight_candidate import CandidateFactor
 
     cands = [
         CandidateFactor(
@@ -284,7 +284,7 @@ def test_confidence_cap_for_evidence_t2_medium() -> None:
 
 def test_confidence_cap_for_evidence_earnings_far_low() -> None:
     """业绩远期 strength<0.3 → 上限 low。"""
-    from aistock_agent.services.insight_candidate import CandidateFactor
+    from aistock_agent.domain.insight.insight_candidate import CandidateFactor
 
     cands = [
         CandidateFactor(
@@ -297,7 +297,7 @@ def test_confidence_cap_for_evidence_earnings_far_low() -> None:
 
 def test_confidence_cap_for_evidence_earnings_near_none() -> None:
     """业绩近期 strength>=0.3 → 无封顶。"""
-    from aistock_agent.services.insight_candidate import CandidateFactor
+    from aistock_agent.domain.insight.insight_candidate import CandidateFactor
 
     cands = [
         CandidateFactor(
@@ -340,7 +340,7 @@ def test_apply_cap_low_to_medium() -> None:
 
 def test_validate_attribution_from_evidence_unconfirmed_valid() -> None:
     """证据包路径：无有效候选时 unconfirmed 合法。"""
-    from aistock_agent.services.insight_candidate import CandidateFactor
+    from aistock_agent.domain.insight.insight_candidate import CandidateFactor
 
     cands = [
         CandidateFactor(
@@ -357,7 +357,7 @@ def test_validate_attribution_from_evidence_unconfirmed_valid() -> None:
 
 def test_validate_attribution_from_evidence_unconfirmed_rejected() -> None:
     """证据包路径：有有效候选时 unconfirmed 非法（保障归因率）。"""
-    from aistock_agent.services.insight_candidate import CandidateFactor
+    from aistock_agent.domain.insight.insight_candidate import CandidateFactor
 
     cands = [
         CandidateFactor(
@@ -373,7 +373,7 @@ def test_validate_attribution_from_evidence_unconfirmed_rejected() -> None:
 
 def test_validate_attribution_from_evidence_primary_none() -> None:
     """confirmed 但 primary_driver 为 None → 校验失败。"""
-    from aistock_agent.services.insight_candidate import CandidateFactor
+    from aistock_agent.domain.insight.insight_candidate import CandidateFactor
 
     cands = [
         CandidateFactor(
@@ -390,7 +390,7 @@ def test_validate_attribution_from_evidence_primary_none() -> None:
 def test_validate_attribution_from_evidence_candidate_not_found() -> None:
     """主因引用了不存在的候选 → 校验失败。"""
     evidence = [{"source_type": "announcement", "title": "中标公告", "excerpt": "签订重大合同"}]
-    from aistock_agent.services.insight_candidate import CandidateFactor
+    from aistock_agent.domain.insight.insight_candidate import CandidateFactor
 
     cands = [
         CandidateFactor(
@@ -413,7 +413,7 @@ def test_validate_attribution_from_evidence_quant_anchored() -> None:
     evidence = [
         {"source_type": "quant", "title": "3D打印板块涨幅", "excerpt": "板块强度 3D打印 +2.39%"},
     ]
-    from aistock_agent.services.insight_candidate import CandidateFactor
+    from aistock_agent.domain.insight.insight_candidate import CandidateFactor
 
     cands = [
         CandidateFactor(
@@ -436,7 +436,7 @@ def test_validate_attribution_from_evidence_quant_not_anchored() -> None:
     evidence = [
         {"source_type": "quant", "title": "半导体板块", "excerpt": "半导体板块涨幅"},
     ]
-    from aistock_agent.services.insight_candidate import CandidateFactor
+    from aistock_agent.domain.insight.insight_candidate import CandidateFactor
 
     cands = [
         CandidateFactor(

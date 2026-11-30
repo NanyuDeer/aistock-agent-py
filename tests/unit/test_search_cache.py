@@ -1,5 +1,5 @@
 """L3 前瞻查询缓存（§4.8/D12）：当日去重 + 空结果负缓存 + 有界 + 过期清扫。"""
-from aistock_agent.services.search_cache import SearchCache
+from aistock_agent.memory.cache.search_cache import SearchCache
 
 
 def test_normalize_key_date_ified_query_not() -> None:

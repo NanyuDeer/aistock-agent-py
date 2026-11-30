@@ -63,7 +63,7 @@ from aistock_agent.agents.workers import sector as sector_agent
 from aistock_agent.agents.workers import stock as stock_agent
 from aistock_agent.agents.workers import trend_score as trend_score_agent
 from aistock_agent.agents.workers import wind_leader as wind_leader_agent
-from aistock_agent.state.schema import AgentState
+from aistock_agent.memory.state.schema import AgentState
 
 AgentRun = Callable[[AgentState], Awaitable[dict[str, object]]]
 

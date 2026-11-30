@@ -5,11 +5,11 @@
 
 from unittest.mock import MagicMock, patch
 
-from aistock_agent.services.search_providers import AnySearchProvider, DoubaoProvider
+from aistock_agent.tools.data.search_providers import AnySearchProvider, DoubaoProvider
 
 
 def test_doubao_provider_parses_global_documents():
-    with patch("aistock_agent.services.search_providers.httpx.Client") as m:
+    with patch("aistock_agent.tools.data.search_providers.httpx.Client") as m:
         resp = MagicMock()
         resp.status_code = 200
         resp.json.return_value = {
@@ -34,7 +34,7 @@ def test_doubao_provider_parses_global_documents():
 
 
 def test_anysearch_provider_parses_results():
-    with patch("aistock_agent.services.search_providers.httpx.Client") as m:
+    with patch("aistock_agent.tools.data.search_providers.httpx.Client") as m:
         resp = MagicMock()
         resp.status_code = 200
         resp.json.return_value = {
@@ -57,7 +57,7 @@ def test_anysearch_provider_parses_real_api_double_wrapped():
     旧实现只取顶层 results，把 data 字典当 list 遍历其键名（"results" 字符串）
     导致 hits 恒空 → 搜索链路静默空结果。回归测试锁定真实结构解析。
     """
-    with patch("aistock_agent.services.search_providers.httpx.Client") as m:
+    with patch("aistock_agent.tools.data.search_providers.httpx.Client") as m:
         resp = MagicMock()
         resp.status_code = 200
         resp.json.return_value = {

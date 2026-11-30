@@ -1,0 +1,42 @@
+method_id: market_trace
+name: 市场追因
+version: "1"
+method_kind: specific
+applicable_problems:
+  - 大盘/板块当日为何上涨或下跌（追根溯源）
+  - 单一市场现象的主因归因
+inapplicable_problems:
+  - 个股基本面估值
+  - 长期趋势预测
+research_steps:
+  - 冻结事实，明确现象（涨跌、广度、成交、板块）
+  - 形成 2-3 条竞争假设（不是先选一个故事）
+  - 逐条取证：时间顺序、传导机制、暴露、再定价
+  - 主动找反证：什么证据能推翻主假设
+  - 区分主因、触发因素、放大器、伴随现象
+evidence_requirements:
+  - check: evidence_traceable
+    field: all_candidates
+    expect: 每条成立中的候选至少 1 条可追溯证据，且来源 id 必须来自冻结快照或检索登记表
+  - check: time_order
+    field: primary_chain
+    expect: 触发证据时间必须不晚于现象（observable_result）证据时间
+falsification_conditions:
+  - check: time_order
+    field: primary_chain
+    expect: 主因链出现时间倒序（触发晚于现象）即推翻主假设
+  - check: evidence_weight
+    field: main_hypothesis
+    expect: 反证条数不得多于支持证据条数
+stop_conditions:
+  - check: evidence_sufficiency
+    field: confirmed
+    expect: 证据不足则降级为 hypothesis/insufficient，不强解释
+output_structure:
+  - "candidates: 候选假设列表"
+  - "primary_chain: 主因链（六节点）"
+  - "counter_evidence: 反证"
+failure_cases:
+  - 把外围情绪当主因（忽略结构性根源）
+  - 只找支持证据，忽略时间顺序矛盾
+eval_cases: []

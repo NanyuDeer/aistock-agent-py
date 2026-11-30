@@ -13,8 +13,8 @@ from langchain_core.tools import tool
 from openai import OpenAI
 
 from aistock_agent.config import settings
-from aistock_agent.services.data_client import node_api
 from aistock_agent.tools.base import safe_tool_call
+from aistock_agent.tools.data.data_client import node_api
 
 logger = structlog.get_logger()
 
@@ -60,7 +60,7 @@ async def semantic_match_industries(
     # B-2（2026-08-14）：回放模式显式短路——不发 embedding、不调 Node pgvector
     # 搜索（裁决书 B 论题"embedding/语义 fallback 短路"；industry_vector_search
     # 直连 embedding API，不在 replay_layer 服务清单内，须在入口拦截）。
-    from aistock_agent.iterate.replay_layer import is_replay_mode
+    from aistock_agent.common.replay_mode import is_replay_mode
 
     if is_replay_mode():
         logger.info("industry_vector_search_skipped_replay")
@@ -125,4 +125,4 @@ async def match_industry_by_keywords(keywords: list[str]) -> str:
 # ── 自注册到 Tool Registry ──
 from aistock_agent.tools.registry import register  # noqa: E402
 
-register("event", match_industry_by_keywords)
+register("event", match_industry_by_keywords, capabilities=["relation"])

@@ -51,10 +51,28 @@ def register_iterate_jobs(scheduler: AsyncIOScheduler) -> None:
         name="iterate closed-loop daily (17:00)",
         replace_existing=True,
     )
+    # A4 方法学习闭环：独立周 job（默认周日晚，聚合过去一周错误）。
+    # flag 关闭时**不注册**——调度表与改造前完全一致（零回归）。
+    if settings.method_learning_enabled:
+        scheduler.add_job(
+            _run_method_learning_task,
+            CronTrigger.from_crontab(
+                settings.iterate_method_learning_cron,
+                timezone=settings.scheduler_timezone,
+            ),
+            id="method_learning",
+            name="method learning loop (weekly aggregation + offline A/B)",
+            replace_existing=True,
+        )
     logger.info(
         "iterate_jobs_registered",
         build_cron=settings.iterate_case_build_cron,
         consume_cron=settings.iterate_cron,
+        method_learning_cron=(
+            settings.iterate_method_learning_cron
+            if settings.method_learning_enabled
+            else "disabled"
+        ),
     )
 
 
@@ -78,7 +96,7 @@ async def _run_iterate_build_task() -> None:
 
 def _notify_build_failure(report_date: date, exc: Exception) -> None:
     """产片失败告警邮件；配置缺失或发送失败仅记日志，不抛（不阻断闭环）。"""
-    from aistock_agent.services.mail_sender import send_mail
+    from aistock_agent.common.mail_sender import send_mail
 
     subject = f"迭代产片失败告警 {report_date.isoformat()}"
     body_html = (
@@ -162,6 +180,31 @@ async def _run_iterate_daily_task(report_date: date | None = None) -> None:
 
     # 每日汇总报告（无重要结果也发；空案例库时报告会注明"无待迭代案例"）
     await run_daily_report(report_date)
+
+
+async def _run_method_learning_task() -> None:
+    """方法学习闭环周任务（A4）：聚合过去一周 error_axes → draft 候选 → 离线 A/B。
+
+    失败语义：聚合/A/B 任一环异常只记日志，不影响 iterate 日常链路（离线环节是
+    增值项，不是产出的前提）。方法卡改动始终是人工步骤——本任务只产 draft /
+    ab_passed 证据，绝不写 ``prompts/methods/*.yaml``。
+    """
+    if not settings.method_learning_enabled:
+        logger.info("method_learning_disabled")
+        return
+    from aistock_agent.iterate.method_learning import run_method_learning
+
+    try:
+        runs = await run_method_learning()
+    except Exception as exc:  # noqa: BLE001 — 离线环节失败不拖垮调度器
+        logger.error("method_learning_failed", error=str(exc), exc_info=True)
+        return
+    logger.info(
+        "method_learning_done",
+        runs=len(runs),
+        statuses=[r.candidate.status for r in runs],
+        skipped=[r.skipped_reason for r in runs if r.skipped_reason],
+    )
 
 
 def _parse_date_arg(argv: list[str]) -> date | None:

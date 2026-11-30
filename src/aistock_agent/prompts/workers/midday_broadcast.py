@@ -1,6 +1,7 @@
 """午报播报分析师提示词（盘中报双人播报）
 
-素材只读当日 midday 报告的 podcast_brief（缺省降级 display_report.details 前 500 字），
+素材优先读当日 midday 报告的 midday_judgment（结构化主因/驱动/机会/风险），
+缺失时降级 podcast_brief，再降级 display_report.details 前 500 字；
 生成 host + analyst 双人对话，供 app-api /internal/midday/generate-audio 合成 MP3。
 输出契约与 broadcast.v1 的 dialogue 数组一致，但本链路不持久化独立广播报告
 （方案 A：audio_path 回填到同一份 midday 报告）。

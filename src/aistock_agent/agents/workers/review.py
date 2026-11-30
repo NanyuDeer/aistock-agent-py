@@ -1,4 +1,4 @@
-"""Review Agent — 收盘溯源归因（受限 JSON 推理）
+"""Review Agent — 收盘溯源归因（受限 JSON 推理） · 层2编排
 
 模式：get_deep_think().ainvoke，输入系统提示词 + JSON 快照；
 LLM 输出解析失败时重试一次（_generate_trace_with_retry，2026-08-18）
@@ -12,15 +12,66 @@ build_market_trace_snapshot 冻结的 MarketTraceSnapshot，LLM 只做归因推�
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from datetime import datetime
+from functools import partial
+from typing import Literal, cast
 
 import structlog
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
+from aistock_agent.common.archiver import (
+    archive_fact_entries,
+    archive_market_trace_snapshot,
+    archive_review,
+)
 from aistock_agent.config import settings
-from aistock_agent.prompts.workers.review import REVIEW_PROMPT
+from aistock_agent.domain.attribution.market_trace_snapshot import build_market_trace_snapshot
+from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
+from aistock_agent.domain.target_profile import make_target
+from aistock_agent.memory.cache.cache import get_cached_review, set_cached_review
+from aistock_agent.memory.facts import facts_from_evidence_ledger
+from aistock_agent.memory.state.schema import AgentState
+from aistock_agent.model.llm import get_deep_think
+from aistock_agent.projection.base import TraceProjector
+from aistock_agent.projection.contract import build_projection_source
+from aistock_agent.projection.registry import get_projector
+from aistock_agent.prompts.workers.review import (
+    REVIEW_PROMPT,
+    REVIEW_RESEARCH_PROMPT,
+    REVIEW_SYNTHESIS_MEMO_TEMPLATE,
+)
+from aistock_agent.research.collaboration.executor import run_collaboration
+from aistock_agent.research.collaboration.router import (
+    compute_conflict_score,
+    compute_impact,
+    route_collaboration,
+)
+from aistock_agent.research.debate_gate import debate_gate
+from aistock_agent.research.judgment_writer import judgment_writer
+from aistock_agent.research.kernel import Stage, StageContext, run_profile
+from aistock_agent.research.local_revision import apply_local_revision
+from aistock_agent.research.methods.card_interpreter import (
+    failed_declarations,
+    interpret_declarations,
+    summarize_failures,
+)
+from aistock_agent.research.on_demand_search import (
+    EvidenceLedger,
+    SearchBudget,
+    run_research_loop,
+)
+from aistock_agent.research.risk_override import risk_override
+from aistock_agent.research.stop_check import stop_check
+from aistock_agent.research.token_meter import (
+    TokenMeter,
+    activate,
+    current_meter,
+    deactivate,
+    meter_kwargs,
+    phase_scope,
+)
 from aistock_agent.schemas.market_trace import (
     CandidateExplanation,
     DetectedPhenomenon,
@@ -31,17 +82,8 @@ from aistock_agent.schemas.market_trace import (
     SourceRecord,
 )
 from aistock_agent.schemas.target import Target
-from aistock_agent.services.archiver import (
-    archive_market_trace_snapshot,
-    archive_review,
-)
-from aistock_agent.services.cache import get_cached_review, set_cached_review
-from aistock_agent.services.data_client import node_api
-from aistock_agent.services.llm import get_deep_think
-from aistock_agent.services.market_trace_snapshot import build_market_trace_snapshot
-from aistock_agent.services.phenomenon_discovery import discover_market_phenomenon
-from aistock_agent.services.target_profile import make_target
-from aistock_agent.state.schema import AgentState
+from aistock_agent.tools.data.data_client import node_api
+from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.trace.chain import (
     TRACE_CHAIN_STAGES,
     PredictionConfirmation,
@@ -75,6 +117,13 @@ REQUIRED_CANDIDATE_CATEGORIES: set[str] = {
     "industry_technology_supply",
     "market_positioning_liquidity",
 }
+
+# 研究内核 P0：允许的第 5 个候选类别——4 类之外的具体原因出口（如"量化踩踏"）。
+# 保守：custom 不加入 _OVERSEAS_MACRO_ALLOWED_CATEGORIES，外围证据不能支撑 custom 候选。
+CUSTOM_CATEGORY = "custom"
+# 候选类别合法集合 = 4 个固定类别 + 可选 custom（custom 最多 1 条，校验在
+# validate_trace_against_snapshot 里约束 len<=5 + categories 为超集）。
+_ALLOWED_CANDIDATE_CATEGORIES: set[str] = REQUIRED_CANDIDATE_CATEGORIES | {CUSTOM_CATEGORY}
 
 # primary/alternative chain 必须按顺序包含的 6 个阶段（共享事实源 trace.chain）
 REQUIRED_CHAIN_STAGES: list[str] = list(TRACE_CHAIN_STAGES)
@@ -204,7 +253,7 @@ async def _generate_trace_with_retry(
     last_error: Exception | None = None
     for attempt in range(2):
         try:
-            ai_message = await llm.ainvoke(messages)  # type: ignore[attr-defined]
+            ai_message = await llm.ainvoke(messages, **meter_kwargs())  # type: ignore[attr-defined]
             raw_text = (
                 ai_message.content
                 if isinstance(ai_message.content, str)
@@ -232,9 +281,11 @@ _VALIDATION_RETRY_INSTRUCTION = """上一条 MarketTraceResult 未通过确定�
 
 请重新输出完整 JSON（schema 不变），并确保：
 - 所有 evidence_ids / supporting_evidence_ids / counter_evidence_ids 必须来自输入
-  snapshot.sources 的 key，禁止臆造或改写 source_id；
-- origin="peripheral" 的 event_evidence 只能出现在 global_risk_liquidity、
-  market_positioning_liquidity 或 industry_technology_supply 候选（含链节点与反证）；
+  snapshot.sources 的 key，或【检索证据登记表】里列出的 SEARCH_* id；
+  两侧都不存在的 id 一律拒绝，禁止臆造或改写 source_id；
+- origin="peripheral" 的 event_evidence 只能**支撑** global_risk_liquidity、
+  market_positioning_liquidity 或 industry_technology_supply 候选（supporting 与链节点）；
+  它仍可放进 counter_evidence_ids 作反证（反证不受地域限制）；
 - 四个固定 category 各一条候选，链阶段、primary_chain_id/alternative_chain_id、
   attribution_status 等均需满足校验约束。
 只输出 JSON，不要 Markdown 或解释。"""
@@ -244,16 +295,24 @@ async def _generate_validated_trace(
     llm: object,
     messages: Sequence[object],
     snapshot: MarketTraceSnapshot,
+    *,
+    extra_sources: Mapping[str, SourceRecord] | None = None,
+    card: Mapping[str, object] | None = None,
 ) -> MarketTraceResult:
     """LLM 生成 + 确定性校验；校验失败带错误反馈重试一次。
 
     2026-11-08 事故：模型连续违反已明示的确定性约束（外围证据写进境内类目、
     臆造 source_id）→ 校验拒绝 → 整份报告降级、当日无归因链。此类错误模型可
     按反馈自我纠正，失败即无报告，成本远高于一次重试；重试仍失败则照常降级。
+
+    B6：flag 开启时 ``card`` 非空，校验同时包含方法卡声明式证据要求——
+    模型违规同样获得一次带反馈的重试机会（不放水）。
     """
     trace = await _generate_trace_with_retry(llm, messages)
     try:
-        validate_trace_against_snapshot(trace, snapshot)
+        validate_trace_against_snapshot(
+            trace, snapshot, extra_sources=extra_sources, card=card
+        )
         return trace
     except ValueError as e:
         logger.warning("review_trace_validation_retry", error=str(e))
@@ -262,8 +321,996 @@ async def _generate_validated_trace(
             HumanMessage(content=_VALIDATION_RETRY_INSTRUCTION.format(error=str(e))),
         ]
         trace = await _generate_trace_with_retry(llm, retry_messages)
-        validate_trace_against_snapshot(trace, snapshot)
+        validate_trace_against_snapshot(
+            trace, snapshot, extra_sources=extra_sources, card=card
+        )
         return trace
+
+
+# 研究阶段使用的工具名 —— 从 advisor 组里挑「检索/资讯」类，不新增工具、不改 registry。
+# 为什么不含 get_quote / get_capital_flow / get_leader_stocks 等行情工具：这些事实
+# 已冻结在 snapshot.sources 里，实时再查一次可能拿到与冻结事实不一致的数字，
+# 破坏「事实源唯一 + 可回放」（北极星 §3.1），也让汇总裁决对不上账。
+_RESEARCH_TOOL_NAMES: tuple[str, ...] = (
+    "tavily_finance_search",
+    "search_cls_news",
+    "get_cls_news",
+)
+
+
+def _with_method_section(base_prompt: str) -> str:
+    """把方法卡小节追加到 prompt 之后（A4 注入通道）。
+
+    默认（无 env、flag 关）返回**原样** prompt——逐字节相同，零回归。开启时返回
+    ``base + "\\n\\n" + 方法卡小节``；无卡可注入（如无静态路由的 worker）同样原样返回。
+    方法卡是分析约束（研究步骤/证据要求/反证条件/停止条件/失败案例），与 prompt 正文
+    分离渲染，便于离线 A/B 只替换卡片、不动 prompt。
+    """
+    from aistock_agent.research.methods.method_prompt import method_section_for
+
+    section = method_section_for("review")
+    if not section:
+        return base_prompt
+    return f"{base_prompt}\n\n{section}"
+
+
+def _drive_method_card() -> dict[str, object] | None:
+    """B6：flag 开启时加载 review 的生产方法卡，供节点按硬约束声明驱动。
+
+    关闭（默认）→ None，节点行为与改造前完全一致（零回归）。卡缺失/写错时
+    ``load_method_card`` 已降级为空 dict → 这里也返回 None（写死规则继续兜底）。
+    """
+    if not settings.method_card_drive_enabled:
+        return None
+    from aistock_agent.research.methods.method_selector import (
+        load_method_card,
+        select_method,
+    )
+
+    return load_method_card(select_method("review")) or None
+
+
+def _sufficiency_gate_enabled() -> bool:
+    """P0-RK-04：充分性门总开关 = A2 按需搜索 AND 门控 flag（默认关）。
+
+    两个 flag 缺一不可：门控依赖 A2 产出的账本与研究小结；A2 先灰度，门控再
+    影子/灰度观察后开启，避免默认部署改变主链路（零回归）。
+    """
+    return settings.review_on_demand_search and settings.review_sufficiency_gate_enabled
+
+
+#: 门控只对「仍可能被补证影响」的候选有意义（与 review_sufficiency 的
+#: ``_LIVE_STATUSES`` 口径一致）：rejected/insufficient 已判定不成立，补证它们
+#: 只会产生目标为空、永远补不齐的缺口。
+_LIVE_CANDIDATE_STATUSES: frozenset[str] = frozenset({"supported", "weak"})
+
+
+def _enhancement_search_sources(
+    ledger: EvidenceLedger | None,
+) -> dict[str, SourceRecord] | None:
+    """只有 A2 完整开启时，检索账本才允许进入增强链。
+
+    影子模式（review_research_shadow）的账本只用于审计/FACT，不得作为
+    debate/revision 的合法证据源，否则影子会改变最终 trace。
+    """
+    if ledger is None or not settings.review_on_demand_search:
+        return None
+    return ledger.to_source_records()
+
+
+def _build_synthesis_messages(
+    base_messages: Sequence[BaseMessage],
+    memo: str,
+    ledger: EvidenceLedger,
+    *,
+    fallback_memo: str,
+) -> list[BaseMessage]:
+    """构造「研究小结 + 账本」汇总裁决消息（A2 首裁与定向补证重裁共用）。
+
+    抽成单一实现：两处若各写一份，任何模板字段调整都会悄悄分叉（一处改了、
+    另一处忘改），且重复代码本身会掩盖「两处输入不一致」这类真问题。
+    """
+    return [
+        *base_messages,
+        HumanMessage(
+            content=REVIEW_SYNTHESIS_MEMO_TEMPLATE.format(
+                search_count=len(ledger.entries),
+                memo=memo or fallback_memo,
+                ledger=ledger.to_prompt_text(),
+                search_sources=ledger.to_prompt_registry(),
+            )
+        ),
+    ]
+
+
+async def _run_review_research(
+    llm: object,
+    snapshot: MarketTraceSnapshot,
+    *,
+    human_content: str | None = None,
+    ledger: EvidenceLedger | None = None,
+    budget: SearchBudget | None = None,
+) -> tuple[str, EvidenceLedger]:
+    """研究阶段：多轮 ReAct + 按需搜索，产出「研究小结 + 证据账本」。
+
+    工具复用 advisor 组（A2 spec 决策 4）；预算（搜索 ≤3、轮次 ≤6、去重、截断）
+    与账本（append-only、严格 PIT 时间边界）在 ``research.on_demand_search`` 里强制。
+
+    时间边界（A2 限制 1 修复）：Tavily 通道把 ``end_date=as_of`` +
+    ``filter_by_published_date`` 下推到请求层（服务端按发布时间截断，连无发布时间的
+    也丢），再按 ``published_at`` 精确到时刻复核——不再靠猜正文日期。
+
+    Args:
+        human_content: 研究提示（默认：冻结快照的 research_view）；定向补证轮传
+            缺口提示块（P0-RK-04）。
+        ledger: 已有账本（定向补证轮复用本 run 账本，append-only）；默认新建。
+        budget: 本轮检索预算；默认 ``SearchBudget()``。
+    """
+    # 函数内 import：避免 review（agents 层）与 tools 注册表在模块加载期互相牵制
+    from aistock_agent.research.on_demand_search import as_of_date, build_read_source_tool
+    from aistock_agent.tools.news_tools import latest_news, search_stock_news
+    from aistock_agent.tools.registry import get_tools
+    from aistock_agent.tools.search_tools import search_finance_news
+
+    tools = [tool for tool in get_tools("advisor") if tool.name in _RESEARCH_TOOL_NAMES]
+    # 研究阶段上下文用「事实全量 + 来源索引」省 token；read_source 让被压缩的正文
+    # 一次调用可取回（不占检索预算，也不进账本——它读的是冻结快照）
+    read_source = build_read_source_tool(snapshot)
+    window_end = as_of_date(snapshot.captured_at).isoformat()
+    content = (
+        human_content
+        if human_content is not None
+        else json.dumps(snapshot.research_view(), ensure_ascii=False, indent=2)
+    )
+
+    async def _tavily_pit(**kwargs: object) -> dict[str, object]:
+        """Tavily 通道：as-of 上界下推到 provider（严格 PIT）。"""
+        return await search_finance_news(
+            str(kwargs.get("query", "")),
+            end_date=window_end,
+            filter_by_published_date=True,
+        )
+
+    async def _cls_stock_news(**kwargs: object) -> dict[str, object]:
+        """财联社个股新闻：结构化取数，时间在源头归一（不再解析文本）。"""
+        return await search_stock_news(str(kwargs.get("symbol", "")))
+
+    async def _cls_latest(**kwargs: object) -> dict[str, object]:
+        """财联社最新快讯：结构化取数，时间在源头归一。"""
+        limit = kwargs.get("limit", 10)
+        return await latest_news(int(limit) if isinstance(limit, int | str) else 10)
+
+    # C11 阶段 3：研究阶段是 review 唯一真正执行外部工具的地方（汇总裁决无工具）。
+    # 在此声明 agent，供工具执行前做「agent × 工具」授权检查；嵌套同 agent 无害。
+    with tool_policy_scope("review_agent"):
+        return await run_research_loop(
+            llm,
+            tools=tools,
+            system_prompt=_with_method_section(REVIEW_RESEARCH_PROMPT),
+            human_content=content,
+            side_tools=[read_source],
+            as_of=snapshot.captured_at,
+            structured_searches={
+                "tavily_finance_search": _tavily_pit,
+                "search_cls_news": _cls_stock_news,
+                "get_cls_news": _cls_latest,
+            },
+            ledger=ledger,
+            budget=budget,
+        )
+
+
+# ============================================================================
+# 研究链 Stage（P1-1c）：把 _generate_trace_entry_inner 的「研究 → 汇总裁决 →
+# 充分性门」三段拆成可编排阶段；prompt / 节点实现 / flag 语义保持逐字节一致。
+# ============================================================================
+
+
+@dataclass
+class _ReviewResearchState:
+    """研究链跨阶段共享的状态（放在 ``StageContext.metadata["state"]``）。
+
+    与增强链不同：研究链产出的是「新生成的 trace + 账本」，不是对既有 trace
+    的原地修正，故用独立 state 对象承载，而不是复用 metadata 的裸字段。
+    """
+
+    llm: object
+    snapshot: MarketTraceSnapshot
+    messages: list[BaseMessage]
+    generate: Callable[..., Awaitable[MarketTraceResult]]
+    memo: str | None = None
+    ledger: EvidenceLedger | None = None
+    trace: MarketTraceResult | None = None
+    search_sources: Mapping[str, SourceRecord] | None = None
+    research_failed: bool = False
+
+
+def _stage_research_state(context: StageContext) -> _ReviewResearchState:
+    """收窄 metadata 里的研究链状态（kernel 骨架刻意不依赖业务类型）。"""
+    return cast(_ReviewResearchState, context.metadata["state"])
+
+
+class _ReviewResearchStage:
+    """A2 研究阶段：多轮 ReAct + 按需搜索，产出研究小结与证据账本。
+
+    异常不向上抛：搜索是加分项，不是产出前提，交回合成阶段降级为 base 链路。
+    """
+
+    name = "review_research"
+
+    def enabled(self, context: StageContext) -> bool:
+        return True
+
+    async def run(self, context: StageContext) -> StageContext:
+        state = _stage_research_state(context)
+        # 两个 flag 都关 → 不做任何研究，合成阶段走与改造前一致的单次链路。
+        if not (settings.review_on_demand_search or settings.review_research_shadow):
+            return context
+
+        try:
+            if (
+                settings.review_research_shadow
+                and not settings.review_on_demand_search
+            ):
+                # 影子观察期：研究照跑，但 token 必须记到独立 meter——影子检索若计入
+                # base review_generate 预算，会把正式合成长文挤出 REVIEW_TOKEN_BUDGET，
+                # 让影子模式产生真实的行为变化（违背「零行为观察」前提）。
+                parent_meter = current_meter()
+                shadow_meter = TokenMeter(name="review_shadow", budget=0)
+                activate(shadow_meter)
+                try:
+                    with phase_scope("research"):
+                        memo, ledger = await _run_review_research(
+                            state.llm, state.snapshot
+                        )
+                finally:
+                    logger.info("review_shadow_tokens", **shadow_meter.summary())
+                    deactivate()
+                    if parent_meter is not None:
+                        activate(parent_meter)
+            else:
+                with phase_scope("research"):
+                    memo, ledger = await _run_review_research(
+                        state.llm, state.snapshot
+                    )
+        except Exception as e:  # noqa: BLE001
+            logger.warning(
+                "review_on_demand_research_failed",
+                error=str(e),
+                exc_info=True,
+            )
+            state.research_failed = True
+            return context
+
+        state.memo = memo
+        state.ledger = ledger
+        return context
+
+
+class _ReviewSynthesisStage:
+    """汇总裁决：按研究结果选择 base 单次链 / 研究小结+账本合成。"""
+
+    name = "review_synthesis"
+
+    def enabled(self, context: StageContext) -> bool:
+        return True
+
+    async def run(self, context: StageContext) -> StageContext:
+        state = _stage_research_state(context)
+        research_enabled = (
+            settings.review_on_demand_search or settings.review_research_shadow
+        )
+        if state.research_failed or not research_enabled:
+            with phase_scope("synthesis"):
+                state.trace = await state.generate(state.messages)
+            state.ledger = None
+            return context
+
+        # 影子模式（P0-RK-06）：研究照跑、账本照落，但输出必须与关闭 A2 时逐字节
+        # 一致（同一 base synthesis，不拼接研究小结），用于零行为变化的观察期。
+        # A2 完整开关优先：review_on_demand_search=True 时不走本分支。
+        if settings.review_research_shadow and not settings.review_on_demand_search:
+            ledger = state.ledger
+            assert ledger is not None
+            logger.info(
+                "review_research_shadow",
+                searches=len(ledger.entries),
+                citable_sources=len(ledger.to_source_records()),
+            )
+            with phase_scope("synthesis"):
+                state.trace = await state.generate(state.messages)
+            return context
+
+        ledger = state.ledger
+        assert ledger is not None
+        if not ledger.entries:
+            logger.info("review_on_demand_search_no_search")
+            if not _sufficiency_gate_enabled():
+                with phase_scope("synthesis"):
+                    state.trace = await state.generate(state.messages)
+                state.ledger = None
+                return context
+            # 门控开启：即使本轮没发生检索，也要用快照证据评估充分性（可能触发定向
+            # 补证）。先产出基础裁决作为门禁输入，再交给充分性阶段统一处理。
+            with phase_scope("synthesis"):
+                state.trace = await state.generate(state.messages)
+            return context
+
+        # 证据登记表：检索证据拿到稳定 ID（SEARCH_xx_yy），汇总裁决可**引用**它们，
+        # 校验按登记表核对（模型只能选，不能造）；快照本身不被改写。
+        search_sources = ledger.to_source_records()
+        synthesis_messages = _build_synthesis_messages(
+            state.messages,
+            state.memo or "",
+            ledger,
+            fallback_memo="（研究阶段未产出小结）",
+        )
+        with phase_scope("synthesis"):
+            trace = await state.generate(
+                synthesis_messages, extra_sources=search_sources
+            )
+        state.trace = trace
+        state.search_sources = search_sources
+        logger.info(
+            "review_on_demand_search_applied",
+            searches=len(ledger.entries),
+            citable_sources=len(search_sources),
+            attribution_status=trace.attribution_status,
+        )
+        return context
+
+
+class _ReviewSufficiencyStage:
+    """P0-RK-04 充分性门：有高重要性缺口且预算未尽时，定向补证后重裁决。"""
+
+    name = "review_sufficiency"
+
+    def enabled(self, context: StageContext) -> bool:
+        return True
+
+    async def run(self, context: StageContext) -> StageContext:
+        state = _stage_research_state(context)
+        ledger = state.ledger
+        trace = state.trace
+        if not _sufficiency_gate_enabled() or ledger is None or trace is None:
+            return context
+
+        live_candidates = [
+            candidate
+            for candidate in trace.candidates
+            if candidate.status in _LIVE_CANDIDATE_STATUSES
+        ]
+        gate_ready = (
+            trace.attribution_status not in {"insufficient", "not_applicable"}
+            and bool(live_candidates)
+        )
+        if not gate_ready:
+            # 非因果 / 无活候选的 trace（典型：insufficient 只产出 target 为空的
+            # alternative 缺口）没有可补证对象，强跑门控只会浪费两轮空检索。
+            logger.info(
+                "review_sufficiency_gate_skipped",
+                status=trace.attribution_status,
+                live_candidates=len(live_candidates),
+            )
+            return context
+
+        # P0-RK-04：首次汇总裁决后跑充分性门；有高重要性缺口且预算未尽时，
+        # 定向补证最多 MAX_GAP_ROUNDS 轮再重裁决。异常时保留**补证前的 trace**；
+        # ledger 仅保证 append-only（补证可能已追加、是最终 trace 的超集），
+        # 不阻断主链路（搜索是加分项，不是产出前提）。
+        from aistock_agent.research.controller.sufficiency import SufficiencyReport
+        from aistock_agent.research.gap_loop import MAX_GAP_ROUNDS, run_gap_search_loop
+        from aistock_agent.research.review_sufficiency import evaluate_review_sufficiency
+
+        # 补证轮不能只给缺口块：模型仍需冻结快照的事实上下文才能判断新证据是否
+        # 真的补上缺口（只给缺口 = 让它在真空里搜）。
+        snapshot_view = json.dumps(
+            state.snapshot.research_view(), ensure_ascii=False, indent=2
+        )
+
+        def _evaluate(
+            candidate: MarketTraceResult, current_ledger: EvidenceLedger
+        ) -> SufficiencyReport:
+            """确定性门禁：以快照来源 ∪ 已登记检索来源为证据集合（不新增事实源）。"""
+            return evaluate_review_sufficiency(
+                candidate,
+                state.snapshot,
+                extra_sources=current_ledger.to_source_records(),
+            )
+
+        async def _research_round(
+            block: str, current_ledger: EvidenceLedger
+        ) -> tuple[str, EvidenceLedger]:
+            """一轮定向补证：缺口 + 冻结快照事实，复用本 run 账本，小预算硬约束。"""
+            human = (
+                "【本轮预算】最多 2 次检索，超出会被硬终止。\n\n"
+                f"{block}\n\n【冻结快照事实（只读）】\n{snapshot_view}"
+            )
+            # 补证消耗的 token 记到 research 阶段（与首次研究同口径）。
+            with phase_scope("research"):
+                return await _run_review_research(
+                    state.llm,
+                    state.snapshot,
+                    human_content=human,
+                    ledger=current_ledger,
+                    budget=SearchBudget(max_searches=2, max_rounds=3),
+                )
+
+        async def _synthesize(
+            gap_memo: str, current_ledger: EvidenceLedger
+        ) -> MarketTraceResult:
+            """带补证小结与最新账本重新裁决（schema 不变，走同一套确定性校验）。"""
+            current_sources = current_ledger.to_source_records()
+            current_messages = _build_synthesis_messages(
+                state.messages,
+                gap_memo,
+                current_ledger,
+                fallback_memo="（定向补证未产出小结）",
+            )
+            with phase_scope("synthesis"):
+                return await state.generate(
+                    current_messages, extra_sources=current_sources
+                )
+
+        try:
+            outcome = await run_gap_search_loop(
+                trace,
+                ledger,
+                evaluate=_evaluate,
+                research_round=_research_round,
+                synthesize=_synthesize,
+                max_rounds=MAX_GAP_ROUNDS,
+            )
+        except Exception as e:  # noqa: BLE001
+            logger.warning("review_gap_search_failed", error=str(e), exc_info=True)
+        else:
+            state.trace, state.ledger = outcome.trace, outcome.ledger
+            logger.info(
+                "review_gap_search_done",
+                rounds=outcome.rounds,
+                passed=outcome.report.passed,
+            )
+        return context
+
+
+async def _generate_trace_entry(
+    llm: object,
+    snapshot: MarketTraceSnapshot,
+) -> tuple[MarketTraceResult, EvidenceLedger | None]:
+    """计量外壳：一次 run 的研究 + 裁决合并记账（北极星 §3.8 按阶段记账）。"""
+    meter = TokenMeter(name="review_generate", budget=settings.review_token_budget)
+    activate(meter)
+    try:
+        return await _generate_trace_entry_inner(llm, snapshot)
+    finally:
+        deactivate()
+        logger.info("review_tokens", **meter.summary())
+
+
+async def _generate_trace_entry_inner(
+    llm: object,
+    snapshot: MarketTraceSnapshot,
+) -> tuple[MarketTraceResult, EvidenceLedger | None]:
+    """review 两入口共用的「生成归因结论」入口（含 A2 按需搜索分支）。
+
+    - flag ``review_on_demand_search`` 关闭 → 与改造前完全一致：一次
+      ``llm.ainvoke`` 生成完整 MarketTraceResult（零回归）；
+    - flag 开启 → 先跑研究循环（边搜边分析），再造「研究小结 + 账本」让同一个
+      模型在汇总裁决节点产出完整 JSON（schema 不变，复用同一套确定性校验）；
+    - 影子模式 ``review_research_shadow``（P0-RK-06）→ 研究循环照跑、账本照落，
+      但输出仍走与关闭 A2 时完全一致的 base synthesis（零行为变化观察期）。
+
+    研究阶段的任何异常都不得拖垮整份报告：异常或「本轮没发生检索」时降级回
+    单次链路（搜索是加分项，不是产出前提）。
+
+    Returns:
+        ``(trace, ledger)``。A2 关闭且影子模式关闭时 ledger 为 None（旧链路语义：
+        无检索即无账本）；影子模式开启时研究照跑，返回本次账本供 C7 FACT 落盘与
+        审计，但输出仍是 base synthesis；A2 开启但本轮零检索时返回**空
+        EvidenceLedger**——门控仍需用它评估快照证据（不是 None）。
+        返回账本对象而非序列化结果，是因为上层既要写 ``AgentState.evidence_ledger``，
+        又要用它构造**证据登记表**（``to_source_records``）落进 artifact。
+    """
+    snapshot_json = snapshot.model_dump_json(indent=2)
+    messages: list[BaseMessage] = [
+        SystemMessage(content=_with_method_section(REVIEW_PROMPT)),
+        HumanMessage(content=snapshot_json),
+    ]
+    card = _drive_method_card()
+
+    async def _generate(
+        messages_: Sequence[object],
+        *,
+        extra_sources: Mapping[str, SourceRecord] | None = None,
+    ) -> MarketTraceResult:
+        """调用生成+校验；flag 关闭时保持旧调用形态（不传 card，替身零改动）。"""
+        if card is not None:
+            return await _generate_validated_trace(
+                llm, messages_, snapshot, extra_sources=extra_sources, card=card
+            )
+        if extra_sources is not None:
+            return await _generate_validated_trace(
+                llm, messages_, snapshot, extra_sources=extra_sources
+            )
+        return await _generate_validated_trace(llm, messages_, snapshot)
+
+    state = _ReviewResearchState(
+        llm=llm,
+        snapshot=snapshot,
+        messages=messages,
+        generate=_generate,
+    )
+    context = StageContext(
+        run_id=snapshot.snapshot_id,
+        profile="review",
+        as_of=snapshot.captured_at,
+        data_cutoff=snapshot.captured_at,
+        snapshot_id=snapshot.snapshot_id,
+        metadata={"state": state},
+    )
+    stages: list[Stage] = [
+        _ReviewResearchStage(),
+        _ReviewSynthesisStage(),
+        _ReviewSufficiencyStage(),
+    ]
+    context = await run_profile(stages, context)
+    final_state = _stage_research_state(context)
+    assert final_state.trace is not None
+    return final_state.trace, final_state.ledger
+
+
+def _persist_fact_ledger(
+    ledger: EvidenceLedger | None,
+    *,
+    report_date: str,
+    as_of: datetime,
+) -> int:
+    """C7/C9：run 结束时把 A2 证据账本落到长期事实账本。
+
+    附加动作：flag 关闭 / 无账本 / 任何异常都返回 0，不阻断主链路。
+    """
+    if not settings.review_fact_ledger_enabled or ledger is None:
+        return 0
+    try:
+        facts = facts_from_evidence_ledger(
+            ledger.to_state(),
+            as_of=as_of,
+            fresh_hours=settings.fact_quality_fresh_hours,
+            stale_hours=settings.fact_quality_stale_hours,
+        )
+        written = archive_fact_entries(
+            [fact.model_dump(mode="json") for fact in facts],
+            report_date=report_date,
+        )
+    except Exception as e:  # noqa: BLE001
+        logger.warning(
+            "review_fact_ledger_persist_failed",
+            report_date=report_date,
+            error=str(e),
+        )
+        return 0
+    logger.info(
+        "review_fact_ledger_persisted",
+        report_date=report_date,
+        facts=len(facts),
+        written=written,
+    )
+    return written
+
+
+async def _maybe_collaborate(
+    trace: MarketTraceResult,
+    snapshot: MarketTraceSnapshot,
+    llm: object,
+) -> MarketTraceResult:
+    """P3 分档位协作：debate_gate 之后按「冲突 + 影响度」确定性升档（默认低档）。
+
+    - 档位 0/1：不协作（轻量 / 单人+反证），直接返回原 trace。
+    - 档位 2：竞争假设接近（conflict_score >= 阈值）→ spawn 1-2 并行 analyst 独立判断
+      → 单写收敛。
+    - 档位 3：高影响（impact=high）+ 高置信（confidence=high）→ 红队挑战。
+
+    仅 feature flag ``review_collaboration_enabled`` 开启时生效；失败降级返回原 trace
+    （协作是加分项，不阻断主链路）。
+    """
+    conflict = compute_conflict_score(trace)
+    impact = compute_impact(snapshot)
+    tier = route_collaboration(
+        "review",
+        conflict_score=conflict,
+        impact=impact,
+        depth=True,
+        confidence=trace.confidence,
+        conflict_threshold=settings.review_collaboration_conflict_threshold,
+    )
+    if tier < 2:
+        return trace
+    logger.info(
+        "review_collaboration_escalated",
+        tier=tier,
+        conflict=conflict,
+        impact=impact,
+    )
+    try:
+        return await run_collaboration(trace, snapshot, llm, tier=tier, model=llm)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("review_collaboration_failed", error=str(e))
+        return trace
+
+
+@dataclass(frozen=True)
+class _EnhancementPlan:
+    """把一组独立子 flag 解析成节点开关（P0-RK-02）。"""
+
+    debate: bool
+    revision: bool
+    collaboration: bool
+    projection: bool
+    stop_check: bool
+    risk_override: bool
+    judgment: bool
+
+
+def _enhancement_plan() -> _EnhancementPlan | None:
+    """把一组独立子 flag 解析成节点开关；全关返回 None。
+
+    为什么不再用 review_v4_enhancement 单闸：子 flag 写在 inner 里，
+    外层只看 master，会导致「打开 A1/P3/C13 但没有任何效果」的静默失效。
+    """
+    master = settings.review_v4_enhancement
+    revision = settings.review_local_revision
+    collaboration = settings.review_collaboration_enabled
+    projection = settings.projection_layer_enabled
+    stop_check = settings.method_card_drive_enabled
+    if not (master or revision or collaboration or projection or stop_check):
+        return None
+    return _EnhancementPlan(
+        debate=master,
+        revision=revision,
+        collaboration=collaboration,
+        projection=projection,
+        stop_check=stop_check,
+        # 纯投影只负责长文叙事，不改判断：risk_override 会降置信，必须留给 master。
+        risk_override=master,
+        judgment=master or projection,
+    )
+
+
+# ============================================================================
+# 增强链 Stage（P1-1b）：把原 _enhance_trace_v4_inner 的巨型函数拆成可编排阶段
+# ============================================================================
+
+# StageContext.metadata 是 ``dict[str, object]``（内核骨架刻意不依赖业务类型），
+# 这里集中做一次收窄，避免每个 Stage 重复手写 cast。
+
+
+def _stage_trace(context: StageContext) -> MarketTraceResult:
+    return cast(MarketTraceResult, context.metadata["trace"])
+
+
+def _stage_snapshot(context: StageContext) -> MarketTraceSnapshot:
+    return cast(MarketTraceSnapshot, context.metadata["snapshot"])
+
+
+def _stage_extra_sources(context: StageContext) -> Mapping[str, SourceRecord] | None:
+    return cast(Mapping[str, SourceRecord] | None, context.metadata["extra_sources"])
+
+
+def _stage_card(context: StageContext) -> dict[str, object] | None:
+    return cast(dict[str, object] | None, context.metadata["card"])
+
+
+def _stage_revision_sink(context: StageContext) -> list[dict[str, object]] | None:
+    return cast(list[dict[str, object]] | None, context.metadata["revision_sink"])
+
+
+class _ReviewDebateStage:
+    """反证门：按方法卡/检索登记表的有无选择调用形态（与拆分前完全一致）。"""
+
+    name = "debate"
+
+    def __init__(self, plan: _EnhancementPlan) -> None:
+        self._plan = plan
+
+    def enabled(self, context: StageContext) -> bool:
+        return self._plan.debate
+
+    async def run(self, context: StageContext) -> StageContext:
+        trace = _stage_trace(context)
+        snapshot = _stage_snapshot(context)
+        llm = context.metadata["llm"]
+        extra_sources = _stage_extra_sources(context)
+        card = _stage_card(context)
+        # 没有检索登记表时保持旧调用形态（既有 monkeypatch/替身零改动）
+        if card is not None:
+            trace = await debate_gate(trace, snapshot, llm, extra_sources=extra_sources, card=card)
+        elif extra_sources:
+            trace = await debate_gate(trace, snapshot, llm, extra_sources=extra_sources)
+        else:
+            trace = await debate_gate(trace, snapshot, llm)
+        context.metadata["trace"] = trace
+        return context
+
+
+class _ReviewRevisionStage:
+    """A1 局部回改：反证发现矛盾 → 只改受影响候选 → 重跑校验。
+
+    回改是加分项，自身异常不阻断裁决（否则整份增强会因一次改口失败而丢失）。
+    """
+
+    name = "revision"
+
+    def __init__(self, plan: _EnhancementPlan) -> None:
+        self._plan = plan
+
+    def enabled(self, context: StageContext) -> bool:
+        return self._plan.revision
+
+    async def run(self, context: StageContext) -> StageContext:
+        trace = _stage_trace(context)
+        snapshot = _stage_snapshot(context)
+        llm = context.metadata["llm"]
+        extra_sources = _stage_extra_sources(context)
+        card = _stage_card(context)
+        revision_sink = _stage_revision_sink(context)
+        try:
+            outcome = await apply_local_revision(
+                trace,
+                snapshot,
+                run_id=snapshot.snapshot_id,
+                extra_sources=extra_sources,
+                max_run_revisions=settings.review_local_revision_max_per_run,
+                # 回改后的校验同样按方法卡声明执行（回改不能绕过硬约束）
+                validate=(
+                    partial(validate_trace_against_snapshot, card=card)
+                    if card is not None
+                    else validate_trace_against_snapshot
+                ),
+                llm=llm,  # 下游 claim 定点重写
+            )
+            trace = outcome.trace
+            if revision_sink is not None:
+                revision_sink.extend(outcome.state)
+            logger.info(
+                "review_local_revision_done",
+                applied=len(outcome.events),
+                rolled_back=outcome.rollback_count,
+                skipped=outcome.skipped_by_budget,
+            )
+        except Exception as e:  # noqa: BLE001
+            logger.warning("review_local_revision_failed", error=str(e), exc_info=True)
+        context.metadata["trace"] = trace
+        return context
+
+
+class _ReviewCollaborationStage:
+    """P3 分档位协作：debate_gate 之后按「冲突 + 影响度」确定性升档。"""
+
+    name = "collaboration"
+
+    def __init__(self, plan: _EnhancementPlan) -> None:
+        self._plan = plan
+
+    def enabled(self, context: StageContext) -> bool:
+        return self._plan.collaboration
+
+    async def run(self, context: StageContext) -> StageContext:
+        trace = _stage_trace(context)
+        snapshot = _stage_snapshot(context)
+        llm = context.metadata["llm"]
+        context.metadata["trace"] = await _maybe_collaborate(trace, snapshot, llm)
+        return context
+
+
+class _ReviewWriterStage:
+    """单写者裁决：投影层（master 裁决）或 judgment_writer，二选一。"""
+
+    name = "writer"
+
+    def __init__(self, plan: _EnhancementPlan) -> None:
+        self._plan = plan
+
+    def enabled(self, context: StageContext) -> bool:
+        return self._plan.judgment
+
+    async def run(self, context: StageContext) -> StageContext:
+        trace = _stage_trace(context)
+        snapshot = _stage_snapshot(context)
+        llm = context.metadata["llm"]
+        if self._plan.projection:
+            # 只有 master（plan.debate）才允许投影层裁决；projection-only
+            # 必须保持叙事模式，否则关闭 enhancement 时投影层会改写判断。
+            projector = cast(
+                TraceProjector,
+                get_projector("long_form", llm=llm, adjudicate=self._plan.debate),
+            )
+            trace = await projector.apply(build_projection_source(trace, snapshot))
+        else:
+            trace = await judgment_writer(trace, snapshot, llm)
+        context.metadata["trace"] = trace
+        return context
+
+
+class _ReviewStopCheckStage:
+    """B6 stop_conditions 确定性检查（禁 LLM）：只产报告/告警，不改写 trace。
+
+    裁决只由单写者 judgment_writer 写，故本阶段不替换 trace。
+    """
+
+    name = "stop_check"
+
+    def __init__(self, plan: _EnhancementPlan) -> None:
+        self._plan = plan
+
+    def enabled(self, context: StageContext) -> bool:
+        return self._plan.stop_check and _stage_card(context) is not None
+
+    async def run(self, context: StageContext) -> StageContext:
+        trace = _stage_trace(context)
+        snapshot = _stage_snapshot(context)
+        stop_check(
+            trace,
+            snapshot,
+            card=_stage_card(context),
+            extra_sources=_stage_extra_sources(context),
+        )
+        return context
+
+
+class _ReviewRiskStage:
+    """裁决后保守风险覆盖（只降置信，不抬高）。"""
+
+    name = "risk"
+
+    def __init__(self, plan: _EnhancementPlan) -> None:
+        self._plan = plan
+
+    def enabled(self, context: StageContext) -> bool:
+        return self._plan.risk_override
+
+    async def run(self, context: StageContext) -> StageContext:
+        context.metadata["trace"] = risk_override(_stage_trace(context))
+        return context
+
+
+class _ReviewValidateStage:
+    """尾部确定性校验：增强链路任何环节产出语义非法的 trace 都不能逃出去。"""
+
+    name = "validate"
+
+    def __init__(self, plan: _EnhancementPlan) -> None:
+        self._plan = plan
+
+    def enabled(self, context: StageContext) -> bool:
+        return True
+
+    async def run(self, context: StageContext) -> StageContext:
+        trace = _stage_trace(context)
+        snapshot = _stage_snapshot(context)
+        validate_trace_against_snapshot(
+            trace,
+            snapshot,
+            extra_sources=_stage_extra_sources(context),
+            card=_stage_card(context),
+        )
+        return context
+
+
+async def _enhance_trace_v4(
+    trace: MarketTraceResult,
+    snapshot: MarketTraceSnapshot,
+    llm: object,
+    *,
+    extra_sources: Mapping[str, SourceRecord] | None = None,
+    revision_sink: list[dict[str, object]] | None = None,
+) -> MarketTraceResult:
+    """计量外壳：反证 / 回改 / 协作 / 裁决各阶段的用量单独记账（北极星 §3.8）。"""
+    meter = TokenMeter(name="review_enhance", budget=settings.review_token_budget)
+    activate(meter)
+    try:
+        with meter.phase("enhance"):
+            return await _enhance_trace_v4_inner(
+                trace,
+                snapshot,
+                llm,
+                extra_sources=extra_sources,
+                revision_sink=revision_sink,
+            )
+    finally:
+        deactivate()
+        logger.info("review_tokens", **meter.summary())
+
+
+async def _enhance_with_context(
+    trace: MarketTraceResult,
+    snapshot: MarketTraceSnapshot,
+    llm: object,
+    *,
+    extra_sources: Mapping[str, SourceRecord] | None,
+    revision_sink: list[dict[str, object]] | None,
+) -> MarketTraceResult:
+    """两个入口共用的增强调用：强制带上检索证据与回改留痕。"""
+    return await _enhance_trace_v4(
+        trace,
+        snapshot,
+        llm,
+        extra_sources=extra_sources,
+        revision_sink=revision_sink,
+    )
+
+
+async def _enhance_trace_v4_inner(
+    trace: MarketTraceResult,
+    snapshot: MarketTraceSnapshot,
+    llm: object,
+    *,
+    extra_sources: Mapping[str, SourceRecord] | None = None,
+    revision_sink: list[dict[str, object]] | None = None,
+) -> MarketTraceResult:
+    """研究内核增强：debate_gate（反证）→[A1 局部回改]→ 协作 → judgment_writer（单写者）。
+
+    - debate_gate 之后按冲突+影响度确定性升档（档位 2/3 才 spawn 并行 analyst）。
+    - A1：``review_local_revision`` 开启时，在反证与裁决之间插入局部回改——
+      反证发现矛盾 → 只改受影响的候选（陈述/状态/选链/置信）→ 重跑校验。
+      回改是加分项，自身异常不阻断裁决（否则整份增强会因一次改口失败而丢失）。
+    - B6：``method_card_drive_enabled`` 开启时，裁决后按方法卡 ``stop_conditions``
+      做确定性检查（禁 LLM），失败只告警/给降级提示，不改写 trace。
+    - 失败降级返回原 trace；增强后重新跑确定性校验，防止破坏 schema 语义。
+
+    Args:
+        extra_sources: 检索证据登记表（A2）——回改与校验都要能解析 SEARCH_* 引用。
+        revision_sink: 留痕出口：回改的 RevisionEvent + RevisionDecision 追加到这里，
+            由调用方写进 AgentState / artifact（默认 None 表示不需要留痕）。
+    """
+    plan = _enhancement_plan()
+    if plan is None:
+        return trace
+    # 安全网：增强链路任何环节产出语义非法的 trace，都不能让它逃出本函数。
+    # 校验失败时回滚到进入增强前的深拷贝；非校验异常保留旧的「返回当前 trace」语义。
+    original_trace = trace.model_copy(deep=True)
+    # card 加载与上下文构建都在 try 内：拆分前 _drive_method_card() 就在 try 里，
+    # 它若抛错必须走同一套 ValueError/Exception 兜底，而不是逃出本函数。
+    context: StageContext | None = None
+    try:
+        card = _drive_method_card()
+        context = StageContext(
+            run_id=snapshot.snapshot_id,
+            profile="review",
+            as_of=snapshot.captured_at,
+            data_cutoff=snapshot.captured_at,
+            snapshot_id=snapshot.snapshot_id,
+            metadata={
+                "trace": trace,
+                "snapshot": snapshot,
+                "llm": llm,
+                "card": card,
+                "extra_sources": extra_sources,
+                "revision_sink": revision_sink,
+            },
+        )
+        stages: list[Stage] = [
+            _ReviewDebateStage(plan),
+            _ReviewRevisionStage(plan),
+            _ReviewCollaborationStage(plan),
+            _ReviewWriterStage(plan),
+            _ReviewStopCheckStage(plan),
+            _ReviewRiskStage(plan),
+            _ReviewValidateStage(plan),
+        ]
+        context = await run_profile(stages, context)
+    except ValueError as e:
+        logger.warning("review_v4_enhancement_validation_failed", error=str(e))
+        # 回滚后原 trace 是唯一可信状态：回滚前追加的反证/回改留痕不能再对外
+        # 报告为「已发生的修改」，否则 artifact 与 trace 会互相矛盾。
+        if revision_sink is not None:
+            revision_sink.clear()
+        return original_trace
+    except Exception as e:  # noqa: BLE001
+        logger.warning("review_v4_enhancement_failed", error=str(e))
+    if context is None:
+        # card 加载失败：上下文尚未建立，当前 trace 仍是输入 trace。
+        return trace
+    return _stage_trace(context)
 
 
 # ============================================================================
@@ -592,8 +1639,20 @@ def _readiness_questions(
 def validate_trace_against_snapshot(
     trace: MarketTraceResult,
     snapshot: MarketTraceSnapshot,
+    *,
+    extra_sources: Mapping[str, SourceRecord] | None = None,
+    card: Mapping[str, object] | None = None,
 ) -> None:
-    """校验 discovery、来源引用、归因状态、选链与六阶段链。"""
+    """校验 discovery、来源引用、归因状态、选链与六阶段链。
+
+    Args:
+        extra_sources: 本次 run 的**检索证据登记表**（A2，Citation Attribution）。
+            引用合法性 = ``snapshot.sources ∪ extra_sources``；两侧都没有的 id
+            一律拒绝（模型只能选登记过的证据，不能造）。冻结快照本身不被改写，
+            故「事实源唯一 + 可回放」不受影响。
+        card: B6 方法卡；提供时在写死规则之后追加 ``evidence_requirements`` 的
+            声明式检查（失败即拒绝）。写死规则永远先跑——卡缺失/写错时不放水。
+    """
     validate_snapshot_discovery(snapshot)
     discovery = snapshot.phenomenon_discovery
     if discovery.status in {"no_phenomenon", "insufficient_data"}:
@@ -614,8 +1673,8 @@ def validate_trace_against_snapshot(
 
     categories = {candidate.category for candidate in trace.candidates}
     if (
-        len(trace.candidates) != 4
-        or categories != REQUIRED_CANDIDATE_CATEGORIES
+        not (4 <= len(trace.candidates) <= 5)
+        or not (REQUIRED_CANDIDATE_CATEGORIES <= categories <= _ALLOWED_CANDIDATE_CATEGORIES)
         or {candidate.id for candidate in trace.candidates} != categories
     ):
         raise ValueError("candidate categories are incomplete")
@@ -645,7 +1704,8 @@ def validate_trace_against_snapshot(
             raise ValueError("insufficient attribution has invalid candidate status")
 
     # 3. 每个候选的证据引用必须存在；每个非空 chain 节点必须有至少 1 个证据
-    ids = set(snapshot.sources)
+    all_sources: Mapping[str, SourceRecord] = {**snapshot.sources, **(extra_sources or {})}
+    ids = set(all_sources)
     for candidate in trace.candidates:
         for source_id in candidate.supporting_evidence_ids + candidate.counter_evidence_ids:
             if source_id not in ids:
@@ -684,7 +1744,7 @@ def validate_trace_against_snapshot(
         trigger = next(node for node in chain.nodes if node.stage == "trigger")
         if label == "primary" and trace.attribution_status == "confirmed":
             valid_trigger = any(
-                (source := snapshot.sources[source_id]).kind == "event_evidence"
+                (source := all_sources[source_id]).kind == "event_evidence"
                 and bool(source.url and source.url.strip())
                 and source.occurred_at is not None
                 and source.occurred_at <= snapshot.captured_at
@@ -730,7 +1790,22 @@ def validate_trace_against_snapshot(
                 "prediction_validation.status=no_forecast 时 sector_hits/event_hits 必须为空"
             )
 
-    _validate_origin_consumption(trace, snapshot)
+    _validate_origin_consumption(trace, snapshot, extra_sources=extra_sources)
+
+    # ── B6：方法卡声明式证据要求（增量检查；写死规则已先跑，兜底不放水）──
+    if card:
+        reports = interpret_declarations(
+            card,
+            "evidence_requirements",
+            trace,
+            snapshot,
+            extra_sources=extra_sources,
+        )
+        failures = failed_declarations(reports)
+        if failures:
+            raise ValueError(
+                "declared evidence requirements failed: " + summarize_failures(failures)
+            )
 
 
 # 外围事件可支撑的类目：全球风险/流动性、市场定位/流动性，以及产业技术供给。
@@ -747,15 +1822,21 @@ _OVERSEAS_MACRO_ALLOWED_CATEGORIES = frozenset(
 
 
 def _validate_origin_consumption(
-    trace: MarketTraceResult, snapshot: MarketTraceSnapshot
+    trace: MarketTraceResult,
+    snapshot: MarketTraceSnapshot,
+    extra_sources: Mapping[str, SourceRecord] | None = None,
 ) -> None:
-    """外围证据不得支撑非外盘类别（违反 → ValueError → 反馈重试/降级）。"""
+    """外围证据不得支撑非外盘类别（违反 → ValueError → 反馈重试/降级）。
+
+    ``extra_sources``：本次检索证据登记表（与 snapshot.sources 一起参与判定）。
+    """
+    merged: Mapping[str, SourceRecord] = {**snapshot.sources, **(extra_sources or {})}
     for candidate in trace.candidates:
         cited: dict[str, list[str]] = {}
-        for field, source_ids in (
-            ("supporting", candidate.supporting_evidence_ids),
-            ("counter", candidate.counter_evidence_ids),
-        ):
+        # 只查「支撑」：反证是削弱结论、不是主张境内事实，故不受地域限制
+        # （北极星 §3.3 要求必须找反证；外媒报道常是境内事件的主要反证来源）。
+        # 2026-11-28 A1：counter 从本校验中移出，护栏只保留 supporting / 链节点。
+        for field, source_ids in (("supporting", candidate.supporting_evidence_ids),):
             for sid in source_ids:
                 cited.setdefault(sid, []).append(field)
         if candidate.chain is not None:
@@ -763,7 +1844,7 @@ def _validate_origin_consumption(
                 for sid in node.evidence_ids:
                     cited.setdefault(sid, []).append(f"chain:{node.stage}")
         for sid, locations in cited.items():
-            src = snapshot.sources.get(sid)
+            src = merged.get(sid)
             if src is None or src.kind != "event_evidence" or src.origin != "peripheral":
                 continue
             if candidate.category not in _OVERSEAS_MACRO_ALLOWED_CATEGORIES:
@@ -855,6 +1936,8 @@ def _collect_referenced_source_ids(trace: MarketTraceResult) -> list[str]:
 def render_market_trace_markdown(
     trace: MarketTraceResult,
     snapshot: MarketTraceSnapshot,
+    *,
+    extra_sources: Mapping[str, SourceRecord] | None = None,
 ) -> str:
     """从已验证的 trace + snapshot 渲染展示层 Markdown。
 
@@ -862,6 +1945,8 @@ def render_market_trace_markdown(
     """
     candidate_by_id = {candidate.id: candidate for candidate in trace.candidates}
     primary_candidate = candidate_by_id.get(trace.primary_chain_id or "")
+    # 证据清单要能解析检索证据（SEARCH_*），否则引用了却显示不出来
+    all_sources: Mapping[str, SourceRecord] = {**snapshot.sources, **(extra_sources or {})}
     lines: list[str] = []
     lines.append(f"# A股收盘溯源｜{snapshot.trade_date}")
     lines.append(f"快照编号：{snapshot.snapshot_id}")
@@ -944,7 +2029,7 @@ def render_market_trace_markdown(
         referenced_ids = list(dict.fromkeys(discovery.primary.fact_ids + referenced_ids))
     if referenced_ids:
         for sid in referenced_ids:
-            source = snapshot.sources.get(sid)
+            source = all_sources.get(sid)
             if source:
                 occurred = _format_source_time(source)
                 url = source.url or "无 URL"
@@ -1144,8 +2229,8 @@ async def _publish_review_done_if_available(report_date: str) -> None:
     import 避免与 event_consumers（顶层 import review）形成循环依赖。
     发布失败仅告警不阻断 review（永不 500）。
     """
-    from aistock_agent.services.event_bus import get_default_bus
-    from aistock_agent.services.event_consumers import publish_review_done
+    from aistock_agent.domain.event.event_bus import get_default_bus
+    from aistock_agent.domain.event.event_consumers import publish_review_done
 
     bus = get_default_bus()
     if bus is None:
@@ -1210,7 +2295,13 @@ async def run(state: AgentState) -> dict[str, object]:
                         f"cached snapshot trade_date {artifact.snapshot.trade_date} "
                         f"!= report_date {report_date}"
                     )
-                validate_trace_against_snapshot(artifact.trace, artifact.snapshot)
+                # 缓存工件可能引用检索证据（SEARCH_*）：必须带上工件自带的登记表，
+                # 否则会被误判为「未知来源」→ 缓存被弃用、整条链路重跑
+                validate_trace_against_snapshot(
+                    artifact.trace,
+                    artifact.snapshot,
+                    extra_sources=artifact.search_sources,
+                )
             except Exception:
                 logger.warning(
                     "cached_review_artifact_semantic_invalid",
@@ -1228,7 +2319,11 @@ async def run(state: AgentState) -> dict[str, object]:
             # 也不重写 Redis 缓存（命中即用，重写无收益且会增加风险）。
             # 预测已退役（PR-A/T4）：prediction 一律置 None，markdown 不再拼接
             # 预测章节（前端已改读 records）。
-            rendered_markdown = render_market_trace_markdown(artifact.trace, artifact.snapshot)
+            rendered_markdown = render_market_trace_markdown(
+                artifact.trace,
+                artifact.snapshot,
+                extra_sources=artifact.search_sources,
+            )
             rebuilt_artifact = ReviewArtifact(
                 schema_version=artifact.schema_version,
                 snapshot=artifact.snapshot,
@@ -1237,6 +2332,8 @@ async def run(state: AgentState) -> dict[str, object]:
                 trace_summary=_extract_trace_summary(rendered_markdown),
                 sectors=_extract_review_sectors(rendered_markdown),
                 prediction=None,
+                search_sources=artifact.search_sources,
+                local_revisions=artifact.local_revisions,
             )
             # 与完整路径（步骤 8）保持一致：只有 scheduler / manual 触发才写公共报告。
             # 普通用户访问命中缓存时不得写库——否则用户的每次浏览都会覆盖当日复盘，
@@ -1303,19 +2400,32 @@ async def run(state: AgentState) -> dict[str, object]:
     else:
         trace = None
 
-    # 4. detected 时单次 LLM 调用 + 解析 + 跨对象校验
+    # 4. detected 时 LLM 生成 + 解析 + 跨对象校验
+    #    A2：flag 开启时先跑按需搜索研究循环，再由汇总裁决产出完整 JSON；
+    #    flag 关闭时与改造前一致（单次 ainvoke，零回归）。
+    ledger: EvidenceLedger | None = None
+    # A1 局部回改留痕（RevisionEvent + 改口前后）；A2 登记表供回改/校验解析 SEARCH_*
+    revision_sink: list[dict[str, object]] = []
+    search_sources: dict[str, SourceRecord] | None = None
     try:
         if trace is None:
             # _build_trace_llm 统一 run/run_review 的 LLM 配置（2026-08-13
             # 事故：deepseek thinking 占满 max_tokens → 输出为空/截断 → EOF，
             # 显式禁用 thinking + 加大 max_tokens，见 _build_trace_llm 注释）。
             llm = _build_trace_llm()
-            snapshot_json = snapshot.model_dump_json(indent=2)
-            messages = [
-                SystemMessage(content=REVIEW_PROMPT),
-                HumanMessage(content=snapshot_json),
-            ]
-            trace = await _generate_validated_trace(llm, messages, snapshot)
+            trace, ledger = await _generate_trace_entry(llm, snapshot)
+            # 证据源（增强 + 渲染/工件共用）：仅 A2 完整开启才放行；影子模式的账本
+            # 只进 evidence_ledger 供 C7 FACT/审计，不得进 artifact/markdown，否则
+            # 影子输出会偏离 A2 关闭基线。
+            search_sources = _enhancement_search_sources(ledger)
+            if _enhancement_plan() is not None:
+                trace = await _enhance_with_context(
+                    trace,
+                    snapshot,
+                    llm,
+                    extra_sources=search_sources,
+                    revision_sink=revision_sink,
+                )
         else:
             validate_trace_against_snapshot(trace, snapshot)
     except Exception as e:
@@ -1332,7 +2442,7 @@ async def run(state: AgentState) -> dict[str, object]:
     #    预测改由 review_done 事件驱动 PredictionConsumer 完成。
     #    Spec Cbis：校验通过后附着渠道B场景确认（探针失败降级，不阻断渲染）。
     await _attach_scene_confirmations(trace, report_date)
-    markdown = render_market_trace_markdown(trace, snapshot)
+    markdown = render_market_trace_markdown(trace, snapshot, extra_sources=search_sources)
     artifact = ReviewArtifact(
         schema_version="1.1",
         snapshot=snapshot,
@@ -1341,6 +2451,8 @@ async def run(state: AgentState) -> dict[str, object]:
         trace_summary=_extract_trace_summary(markdown),
         sectors=_extract_review_sectors(markdown),
         prediction=None,
+        search_sources=search_sources,
+        local_revisions=revision_sink or None,
     )
 
     # 6. 归档复盘报告（仅在 facts.json 存在时创建 Markdown）
@@ -1372,11 +2484,25 @@ async def run(state: AgentState) -> dict[str, object]:
     if persisted and state.get("trigger_source") in {"scheduler", "manual"}:
         await _publish_review_done_if_available(report_date)
 
+    # C7/C9：run 结束把本次证据账本落到长期事实账本（附加动作，flag 关闭零回归）
+    _persist_fact_ledger(ledger, report_date=report_date, as_of=snapshot.captured_at)
+
     # A-5 N2：附带结构化结果（sectors 确定性提取，供迭代评估端优先使用）
-    return {
+    # A2：发生了按需检索则回传证据账本（append-only），无检索不写空账本。
+    # 例外：影子模式（review_research_shadow）即使本轮零检索也会返回空
+    # EvidenceLedger，供 C7 FACT 落盘与审计；输出仍为 base synthesis。
+    result: dict[str, object] = {
         "final_response": markdown,
         "sectors": _extract_review_sectors(markdown),
+        # D14 口径1：agent 自报置信度（供迭代评估端判定 overconfidence，
+        # 不用 GT 置信度——GT 置信度是标准答案可信度，非 agent 自报）。
+        "confidence": trace.confidence,
     }
+    if ledger is not None:
+        result["evidence_ledger"] = ledger.to_state()
+    if revision_sink:
+        result["revision_events"] = revision_sink
+    return result
 
 
 # ============================================================================
@@ -1409,7 +2535,7 @@ async def run_review(
     （iterate/run_case）回放必须显式拒绝本入口，防止未来接入时静默泄漏。
     签名保持不变，仅加守卫（is_replay_mode 读 env REPLAY_CASE_ID）。
     """
-    from aistock_agent.iterate.replay_layer import is_replay_mode
+    from aistock_agent.common.replay_mode import is_replay_mode
 
     if is_replay_mode():
         raise RuntimeError("run_review 禁止在 iterate 回放模式调用：请使用 run() 入口")
@@ -1441,13 +2567,13 @@ async def run_review(
 
     # 选择快照构建函数
     if snapshot_kind == "quick":
-        from aistock_agent.services.market_trace_snapshot import (
+        from aistock_agent.domain.attribution.market_trace_snapshot import (
             build_quick_snapshot,
         )
 
         build_fn = build_quick_snapshot
     else:
-        from aistock_agent.services.market_trace_snapshot import (
+        from aistock_agent.domain.attribution.market_trace_snapshot import (
             build_market_trace_snapshot,
         )
 
@@ -1526,18 +2652,28 @@ async def run_review(
     else:
         trace = None
 
-    # LLM 推理 + 校验
+    # LLM 推理 + 校验（A2：flag 开启时先按需搜索，再汇总裁决；关闭时单次生成）
+    ledger: EvidenceLedger | None = None
+    revision_sink: list[dict[str, object]] = []
+    search_sources: dict[str, SourceRecord] | None = None
     try:
         if trace is None:
             # 统一配置见 _build_trace_llm（8-13 事故：deepseek thinking 占满
             # max_tokens → 空输出 → EOF → 整份降级，run_review 曾遗漏此配置）。
             llm = _build_trace_llm()
-            snapshot_json = snapshot.model_dump_json(indent=2)
-            messages = [
-                SystemMessage(content=REVIEW_PROMPT),
-                HumanMessage(content=snapshot_json),
-            ]
-            trace = await _generate_validated_trace(llm, messages, snapshot)
+            trace, ledger = await _generate_trace_entry(llm, snapshot)
+            # 证据源（增强 + 渲染/工件共用）：仅 A2 完整开启才放行；影子模式的账本
+            # 只进 evidence_ledger 供 C7 FACT/审计，不得进 artifact/markdown，否则
+            # 影子输出会偏离 A2 关闭基线。
+            search_sources = _enhancement_search_sources(ledger)
+            if _enhancement_plan() is not None:
+                trace = await _enhance_with_context(
+                    trace,
+                    snapshot,
+                    llm,
+                    extra_sources=search_sources,
+                    revision_sink=revision_sink,
+                )
         else:
             validate_trace_against_snapshot(trace, snapshot)
     except Exception as e:
@@ -1559,7 +2695,7 @@ async def run_review(
     # 由 ReviewFullConsumer 在 status=ok 时发布 review_done 驱动预测，T2 已实现）
     # Spec Cbis：校验通过后附着渠道B场景确认（探针失败降级，不阻断渲染）。
     await _attach_scene_confirmations(trace, report_date)
-    markdown = render_market_trace_markdown(trace, snapshot)
+    markdown = render_market_trace_markdown(trace, snapshot, extra_sources=search_sources)
     artifact = ReviewArtifact(
         schema_version="1.1",
         snapshot=snapshot,
@@ -1568,6 +2704,8 @@ async def run_review(
         trace_summary=_extract_trace_summary(markdown),
         sectors=_extract_review_sectors(markdown),
         prediction=None,
+        search_sources=search_sources,
+        local_revisions=revision_sink or None,
     )
 
     # 归档 + 缓存
@@ -1625,12 +2763,19 @@ async def run_review(
     # 由 ReviewFullConsumer 发布 review_done → PredictionConsumer 完成（T2 已实现）。
     # run_review 自身不发布 review_done（ReviewFullConsumer status=ok 时发布）。
 
+    # C7/C9：run 结束把本次证据账本落到长期事实账本（附加动作，flag 关闭零回归）
+    _persist_fact_ledger(ledger, report_date=report_date, as_of=snapshot.captured_at)
+
     logger.info(
         "run_review_done",
         status="ok",
         report_date=report_date,
         snapshot_kind=snapshot_kind,
         trace_id=trace_id,
+        # A2：本入口无 AgentState 回传通道，账本以结构化日志留痕（query/时间见 each entry）
+        local_revisions=len(revision_sink),
+        evidence_searches=len(ledger.entries) if ledger is not None else 0,
+        evidence_queries=[e.query for e in (ledger.entries if ledger is not None else ())],
     )
     return ReviewRunResult(
         status="ok",

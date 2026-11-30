@@ -19,9 +19,9 @@ AUTH_HEADERS = {"X-Internal-Token": settings.internal_api_token}
 
 # 端点从 data_client 模块级单例引用 node_api（routes.py L35 import），
 # 测试 patch 单例方法属性即可拦截（与 data_client 单例同一对象）。
-_NODE_API_LIST = "aistock_agent.services.data_client.node_api.list_predictions"
-_PREDICT_FROM_TRACE = "aistock_agent.services.prediction_service.predict_from_trace"
-_SAVE_SKIPPED = "aistock_agent.services.prediction_service.save_skipped_prediction"
+_NODE_API_LIST = "aistock_agent.tools.data.data_client.node_api.list_predictions"
+_PREDICT_FROM_TRACE = "aistock_agent.domain.prediction.prediction_service.predict_from_trace"
+_SAVE_SKIPPED = "aistock_agent.domain.prediction.prediction_service.save_skipped_prediction"
 
 
 @pytest.fixture
@@ -120,7 +120,7 @@ def test_from_trace_ok_returns_200(client):
 
 def test_from_trace_trace_unavailable_returns_skipped(client):
     """TraceUnavailableError → 200 status=skipped 且 save_skipped_prediction 被调（硬约束 7）。"""
-    from aistock_agent.services.prediction_service import TraceUnavailableError
+    from aistock_agent.domain.prediction.prediction_service import TraceUnavailableError
 
     with patch(_NODE_API_LIST, new_callable=AsyncMock, return_value=[]):
         with patch(

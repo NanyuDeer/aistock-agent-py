@@ -19,6 +19,7 @@ from aistock_agent.agents.workers.review import (
     validate_snapshot_discovery,
     validate_trace_against_snapshot,
 )
+from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
 from aistock_agent.schemas.market_trace import (
     MarketTraceResult,
     MarketTraceSnapshot,
@@ -27,7 +28,6 @@ from aistock_agent.schemas.market_trace import (
     SectorHit,
     SourceRecord,
 )
-from aistock_agent.services.phenomenon_discovery import discover_market_phenomenon
 
 # ============================================================================
 # fixture 辅助 — 参照 test_review_agent.py 的 _A_SHARE/_SOURCES/TRACE_SNAPSHOT

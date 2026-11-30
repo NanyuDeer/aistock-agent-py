@@ -13,8 +13,8 @@ import pytest
 from langchain_core.messages import HumanMessage
 
 from aistock_agent.graph.nodes.qa_router import qa_router_node
+from aistock_agent.memory.state.chat_schema import QuestionState
 from aistock_agent.prompts.general.system import CAPABILITY_REPLY, COMPLIANCE_REPLY
-from aistock_agent.state.chat_schema import QuestionState
 
 CLARIFICATION = "请提供 6 位股票代码后重试。"
 

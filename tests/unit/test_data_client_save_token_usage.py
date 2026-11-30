@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from aistock_agent.services.data_client import NodeApiClient
+from aistock_agent.tools.data.data_client import NodeApiClient
 
 
 @pytest.mark.asyncio
@@ -19,7 +19,7 @@ async def test_save_token_usage_posts_usage_records() -> None:
     client.post.return_value = response
 
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         new=AsyncMock(return_value=client),
     ):
         result = await NodeApiClient().save_token_usage(
@@ -56,7 +56,7 @@ async def test_save_token_usage_question_optional() -> None:
     client.post.return_value = response
 
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         new=AsyncMock(return_value=client),
     ):
         await NodeApiClient().save_token_usage(
@@ -78,7 +78,7 @@ async def test_save_token_usage_swallows_post_failure() -> None:
     client.post.side_effect = RuntimeError("network down")
 
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         new=AsyncMock(return_value=client),
     ):
         result = await NodeApiClient().save_token_usage(

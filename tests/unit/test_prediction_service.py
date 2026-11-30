@@ -8,14 +8,7 @@ from langchain_core.messages import HumanMessage
 from pydantic import ValidationError
 
 from aistock_agent.config import settings
-from aistock_agent.schemas.market_trace import (
-    CandidateExplanation,
-    MarketTraceResult,
-    MarketTraceSnapshot,
-    ReviewArtifact,
-)
-from aistock_agent.schemas.prediction import PredictionHorizon, PredictionResult
-from aistock_agent.services.prediction_service import (
+from aistock_agent.domain.prediction.prediction_service import (
     PredictionRunResult,
     TraceUnavailableError,
     _apply_confidence_cap,
@@ -28,6 +21,13 @@ from aistock_agent.services.prediction_service import (
     run_predict,
     save_skipped_prediction,
 )
+from aistock_agent.schemas.market_trace import (
+    CandidateExplanation,
+    MarketTraceResult,
+    MarketTraceSnapshot,
+    ReviewArtifact,
+)
+from aistock_agent.schemas.prediction import PredictionHorizon, PredictionResult
 
 
 def _make_snapshot(trade_date="2026-08-10") -> MarketTraceSnapshot:
@@ -109,7 +109,7 @@ _VALID_LLM_JSON = """{
 async def test_run_predict_returns_run_result_with_due_dates():
     llm = AsyncMock()
     llm.ainvoke.return_value = AsyncMock(content=_VALID_LLM_JSON)
-    with patch("aistock_agent.services.prediction_service.get_deep_think", return_value=llm):
+    with patch("aistock_agent.domain.prediction.prediction_service.get_deep_think", return_value=llm):
         result = await run_predict(_make_trace(), _make_snapshot())
     assert isinstance(result, PredictionRunResult)
     assert result.status == "ok"
@@ -134,7 +134,7 @@ async def test_run_predict_filters_unknown_evidence(capsys):
     bad = _VALID_LLM_JSON.replace('"m1"', '"m1", "made-up-id"')
     llm = AsyncMock()
     llm.ainvoke.return_value = AsyncMock(content=bad)
-    with patch("aistock_agent.services.prediction_service.get_deep_think", return_value=llm):
+    with patch("aistock_agent.domain.prediction.prediction_service.get_deep_think", return_value=llm):
         result = await run_predict(_make_trace(), _make_snapshot())
     assert isinstance(result, PredictionRunResult)
     assert result.status == "ok"
@@ -151,10 +151,10 @@ async def test_run_predict_out_of_range_marks_approximate():
     llm = AsyncMock()
     llm.ainvoke.return_value = AsyncMock(content=_VALID_LLM_JSON)
     with patch(
-        "aistock_agent.services.prediction_service.chinese_calendar.is_workday",
+        "aistock_agent.domain.prediction.prediction_service.chinese_calendar.is_workday",
         side_effect=NotImplementedError("no holiday data for 2027"),
     ):
-        with patch("aistock_agent.services.prediction_service.get_deep_think", return_value=llm):
+        with patch("aistock_agent.domain.prediction.prediction_service.get_deep_think", return_value=llm):
             result = await run_predict(_make_trace(), _make_snapshot())
     assert result.status == "ok"
     assert result.prediction is not None
@@ -168,7 +168,7 @@ async def test_run_predict_out_of_range_marks_approximate():
 @pytest.mark.asyncio
 async def test_run_predict_partial_out_of_range_marks_only_that_horizon(monkeypatch):
     """部分档越年：仅越年档标 approximate，其余档精确（逐档容错，不整条失败）。"""
-    from aistock_agent.services import prediction_service as ps
+    from aistock_agent.domain.prediction import prediction_service as ps
 
     real_add = ps.add_trading_days
 
@@ -177,10 +177,10 @@ async def test_run_predict_partial_out_of_range_marks_only_that_horizon(monkeypa
             return date(2027, 2, 5)
         return real_add(d, n)
 
-    monkeypatch.setattr("aistock_agent.services.prediction_service.add_trading_days", _fake)
+    monkeypatch.setattr("aistock_agent.domain.prediction.prediction_service.add_trading_days", _fake)
     llm = AsyncMock()
     llm.ainvoke.return_value = AsyncMock(content=_VALID_LLM_JSON)
-    with patch("aistock_agent.services.prediction_service.get_deep_think", return_value=llm):
+    with patch("aistock_agent.domain.prediction.prediction_service.get_deep_think", return_value=llm):
         result = await run_predict(_make_trace(), _make_snapshot())
     assert result.status == "ok"
     assert result.prediction is not None
@@ -197,10 +197,10 @@ async def test_run_predict_calendar_coverage_guard_allows_when_holidays_extra(mo
     llm = AsyncMock()
     llm.ainvoke.return_value = AsyncMock(content=_VALID_LLM_JSON)
     with patch(
-        "aistock_agent.services.prediction_service.chinese_calendar.is_workday",
+        "aistock_agent.domain.prediction.prediction_service.chinese_calendar.is_workday",
         side_effect=NotImplementedError("no holiday data for 2027"),
     ):
-        with patch("aistock_agent.services.prediction_service.get_deep_think", return_value=llm):
+        with patch("aistock_agent.domain.prediction.prediction_service.get_deep_think", return_value=llm):
             result = await run_predict(_make_trace(), _make_snapshot())
     assert result.status == "ok"
 
@@ -211,10 +211,10 @@ async def test_run_predict_reraises_unexpected_errors():
     llm = AsyncMock()
     llm.ainvoke.return_value = AsyncMock(content=_VALID_LLM_JSON)
     with patch(
-        "aistock_agent.services.prediction_service._compute_due_dates",
+        "aistock_agent.domain.prediction.prediction_service._compute_due_dates",
         side_effect=RuntimeError("unexpected boom"),
     ):
-        with patch("aistock_agent.services.prediction_service.get_deep_think", return_value=llm):
+        with patch("aistock_agent.domain.prediction.prediction_service.get_deep_think", return_value=llm):
             with pytest.raises(RuntimeError, match="unexpected boom"):
                 await run_predict(_make_trace(), _make_snapshot())
 
@@ -225,7 +225,7 @@ async def test_run_predict_injects_missing_schema_version():
     bad = _VALID_LLM_JSON.replace('  "schema_version": "3.0",\n', "")
     llm = AsyncMock()
     llm.ainvoke.return_value = AsyncMock(content=bad)
-    with patch("aistock_agent.services.prediction_service.get_deep_think", return_value=llm):
+    with patch("aistock_agent.domain.prediction.prediction_service.get_deep_think", return_value=llm):
         result = await run_predict(_make_trace(), _make_snapshot())
     assert isinstance(result, PredictionRunResult)
     assert result.status == "ok"
@@ -242,7 +242,7 @@ async def test_run_predict_drops_extra_keys():
     )
     llm = AsyncMock()
     llm.ainvoke.return_value = AsyncMock(content=extra)
-    with patch("aistock_agent.services.prediction_service.get_deep_think", return_value=llm):
+    with patch("aistock_agent.domain.prediction.prediction_service.get_deep_think", return_value=llm):
         result = await run_predict(_make_trace(), _make_snapshot())
     assert isinstance(result, PredictionRunResult)
     assert result.status == "ok"
@@ -259,7 +259,7 @@ async def test_run_predict_extracts_json_from_fence_and_prefix():
     ):
         llm = AsyncMock()
         llm.ainvoke.return_value = AsyncMock(content=raw)
-        with patch("aistock_agent.services.prediction_service.get_deep_think", return_value=llm):
+        with patch("aistock_agent.domain.prediction.prediction_service.get_deep_think", return_value=llm):
             result = await run_predict(_make_trace(), _make_snapshot())
         assert isinstance(result, PredictionRunResult)
         assert result.status == "ok"
@@ -272,7 +272,7 @@ async def test_run_predict_pure_text_returns_parse_failed():
     """LLM 输出完全非法（纯文本）→ status=parse_failed（失败原因可区分，非 None）。"""
     llm = AsyncMock()
     llm.ainvoke.return_value = AsyncMock(content="抱歉，我无法生成预测。")
-    with patch("aistock_agent.services.prediction_service.get_deep_think", return_value=llm):
+    with patch("aistock_agent.domain.prediction.prediction_service.get_deep_think", return_value=llm):
         result = await run_predict(_make_trace(), _make_snapshot())
     assert result.status == "parse_failed"
     assert result.prediction is None
@@ -282,7 +282,7 @@ async def test_run_predict_pure_text_returns_parse_failed():
 async def test_run_predict_llm_failed_on_llm_error():
     llm = AsyncMock()
     llm.ainvoke.side_effect = RuntimeError("llm down")
-    with patch("aistock_agent.services.prediction_service.get_deep_think", return_value=llm):
+    with patch("aistock_agent.domain.prediction.prediction_service.get_deep_think", return_value=llm):
         result = await run_predict(_make_trace(), _make_snapshot())
     assert result.status == "llm_failed"
     assert result.prediction is None
@@ -363,14 +363,14 @@ async def test_predict_from_trace_cache_hit_persists_ok():
     """缓存直读路径：合法 artifact → run_predict ok → save_prediction 被调且 payload 正确。"""
     llm = _make_ok_llm()
     with patch(
-        "aistock_agent.services.prediction_service.get_cached_review",
+        "aistock_agent.domain.prediction.prediction_service.get_cached_review",
         AsyncMock(return_value=_make_review_artifact_dict()),
     ) as mock_cache:
-        with patch("aistock_agent.services.prediction_service.node_api") as mock_api:
+        with patch("aistock_agent.domain.prediction.prediction_service.node_api") as mock_api:
             mock_api.get_analysis_report = AsyncMock()
             mock_api.save_prediction = AsyncMock(return_value={"id": 1})
             with patch(
-                "aistock_agent.services.prediction_service.get_deep_think", return_value=llm
+                "aistock_agent.domain.prediction.prediction_service.get_deep_think", return_value=llm
             ):
                 result, record = await predict_from_trace("trace-1", "2026-08-10")
     mock_cache.assert_awaited_once_with("2026-08-10")
@@ -390,7 +390,7 @@ async def test_predict_from_trace_cache_hit_persists_ok():
 @pytest.mark.asyncio
 async def test_predict_from_trace_ok_carries_approximate_horizons():
     """ok 且存在近似档 → payload 携带 due_dates_approximate（Node 合并进 prediction jsonb）。"""
-    from aistock_agent.services import prediction_service as ps
+    from aistock_agent.domain.prediction import prediction_service as ps
 
     real_add = ps.add_trading_days
 
@@ -400,17 +400,17 @@ async def test_predict_from_trace_ok_carries_approximate_horizons():
         return real_add(d, n)
 
     with patch(
-        "aistock_agent.services.prediction_service.get_cached_review",
+        "aistock_agent.domain.prediction.prediction_service.get_cached_review",
         AsyncMock(return_value=_make_review_artifact_dict()),
     ):
-        with patch("aistock_agent.services.prediction_service.node_api") as mock_api:
+        with patch("aistock_agent.domain.prediction.prediction_service.node_api") as mock_api:
             mock_api.get_analysis_report = AsyncMock()
             mock_api.save_prediction = AsyncMock(return_value={"id": 5})
             with patch(
-                "aistock_agent.services.prediction_service.add_trading_days", _fake
+                "aistock_agent.domain.prediction.prediction_service.add_trading_days", _fake
             ):
                 with patch(
-                    "aistock_agent.services.prediction_service.get_deep_think",
+                    "aistock_agent.domain.prediction.prediction_service.get_deep_think",
                     return_value=_make_ok_llm(),
                 ):
                     result, record = await predict_from_trace("trace-1", "2026-08-10")
@@ -426,14 +426,14 @@ async def test_predict_from_trace_db_rebuild_path():
     """DB 重建路径：缓存未命中 → get_analysis_report 重建 trace/snapshot → run_predict 落库。"""
     llm = _make_ok_llm()
     with patch(
-        "aistock_agent.services.prediction_service.get_cached_review",
+        "aistock_agent.domain.prediction.prediction_service.get_cached_review",
         AsyncMock(return_value=None),
     ):
-        with patch("aistock_agent.services.prediction_service.node_api") as mock_api:
+        with patch("aistock_agent.domain.prediction.prediction_service.node_api") as mock_api:
             mock_api.get_analysis_report = AsyncMock(return_value=_make_db_report_dict())
             mock_api.save_prediction = AsyncMock(return_value={"id": 2})
             with patch(
-                "aistock_agent.services.prediction_service.get_deep_think", return_value=llm
+                "aistock_agent.domain.prediction.prediction_service.get_deep_think", return_value=llm
             ):
                 result, record = await predict_from_trace("trace-1", "2026-08-10")
     mock_api.get_analysis_report.assert_awaited_once_with("review", "2026-08-10")
@@ -447,7 +447,7 @@ async def test_predict_from_trace_db_rebuild_path():
 async def test_predict_from_trace_trade_date_mismatch_raises():
     """trade_date 校验：snapshot.trade_date != 参数 trade_date → TraceUnavailableError。"""
     with patch(
-        "aistock_agent.services.prediction_service.get_cached_review",
+        "aistock_agent.domain.prediction.prediction_service.get_cached_review",
         AsyncMock(return_value=_make_review_artifact_dict(trade_date="2026-08-09")),
     ):
         with pytest.raises(TraceUnavailableError, match="trade_date"):
@@ -458,10 +458,10 @@ async def test_predict_from_trace_trade_date_mismatch_raises():
 async def test_predict_from_trace_both_sources_unavailable_raises():
     """两条读取链都失败（缓存 None + DB None）→ TraceUnavailableError。"""
     with patch(
-        "aistock_agent.services.prediction_service.get_cached_review",
+        "aistock_agent.domain.prediction.prediction_service.get_cached_review",
         AsyncMock(return_value=None),
     ):
-        with patch("aistock_agent.services.prediction_service.node_api") as mock_api:
+        with patch("aistock_agent.domain.prediction.prediction_service.node_api") as mock_api:
             mock_api.get_analysis_report = AsyncMock(return_value=None)
             with pytest.raises(TraceUnavailableError, match="2026-08-10"):
                 await predict_from_trace("trace-1", "2026-08-10")
@@ -479,10 +479,10 @@ async def test_predict_from_trace_gate_skipped_persists_skipped():
         sectors=[],
     )
     with patch(
-        "aistock_agent.services.prediction_service.get_cached_review",
+        "aistock_agent.domain.prediction.prediction_service.get_cached_review",
         AsyncMock(return_value=artifact.model_dump(mode="json")),
     ):
-        with patch("aistock_agent.services.prediction_service.node_api") as mock_api:
+        with patch("aistock_agent.domain.prediction.prediction_service.node_api") as mock_api:
             mock_api.save_prediction = AsyncMock(return_value={"id": 3})
             result, record = await predict_from_trace("trace-1", "2026-08-10")
     assert result.status == "gate_skipped"
@@ -502,13 +502,13 @@ async def test_predict_from_trace_llm_failed_does_not_persist():
     llm = AsyncMock()
     llm.ainvoke.side_effect = RuntimeError("llm down")
     with patch(
-        "aistock_agent.services.prediction_service.get_cached_review",
+        "aistock_agent.domain.prediction.prediction_service.get_cached_review",
         AsyncMock(return_value=_make_review_artifact_dict()),
     ):
-        with patch("aistock_agent.services.prediction_service.node_api") as mock_api:
+        with patch("aistock_agent.domain.prediction.prediction_service.node_api") as mock_api:
             mock_api.save_prediction = AsyncMock(return_value={"id": 4})
             with patch(
-                "aistock_agent.services.prediction_service.get_deep_think", return_value=llm
+                "aistock_agent.domain.prediction.prediction_service.get_deep_think", return_value=llm
             ):
                 result, record = await predict_from_trace("trace-1", "2026-08-10")
     assert result.status == "llm_failed"
@@ -559,9 +559,9 @@ async def test_predict_from_trace_replay_branch(monkeypatch):
     with patch(
         "aistock_agent.iterate.case_builder.load_case", return_value=case
     ), patch(
-        "aistock_agent.services.prediction_service.run_predict", new=fake_run
+        "aistock_agent.domain.prediction.prediction_service.run_predict", new=fake_run
     ) as mocked_run, patch(
-        "aistock_agent.services.prediction_service.node_api"
+        "aistock_agent.domain.prediction.prediction_service.node_api"
     ) as mock_api:
         mock_api.save_prediction = AsyncMock()
         result, record = await predict_from_trace("trace-1", "2026-08-12")
@@ -594,7 +594,7 @@ async def test_predict_from_trace_replay_trade_date_mismatch(monkeypatch):
     with patch(
         "aistock_agent.iterate.case_builder.load_case", return_value=case
     ), patch(
-        "aistock_agent.services.prediction_service.run_predict", new=AsyncMock()
+        "aistock_agent.domain.prediction.prediction_service.run_predict", new=AsyncMock()
     ) as mocked_run:
         with pytest.raises(TraceUnavailableError, match="replay case meta trade_date"):
             await predict_from_trace("trace-1", "2026-08-13")
@@ -604,7 +604,7 @@ async def test_predict_from_trace_replay_trade_date_mismatch(monkeypatch):
 @pytest.mark.asyncio
 async def test_save_skipped_prediction_payload():
     """save_skipped_prediction：独立导出的 skipped 落库辅助（供 TraceUnavailableError 场景）。"""
-    with patch("aistock_agent.services.prediction_service.node_api") as mock_api:
+    with patch("aistock_agent.domain.prediction.prediction_service.node_api") as mock_api:
         mock_api.save_prediction = AsyncMock(return_value={"id": 9})
         record = await save_skipped_prediction("review:2026-08-10", "no trace available")
     assert record == {"id": 9}
@@ -724,7 +724,7 @@ def _chat_prediction(text: str) -> PredictionResult:
 @pytest.mark.asyncio
 async def test_chat_prediction_hard_validation_redacts_absolute_point():
     """P0-3：chat 输出含绝对点位（如'上证指数维持 3500-3600 区间'）→ 剥离 + 独立日志，不静默。"""
-    from aistock_agent.services.prediction_service import _contains_absolute_point
+    from aistock_agent.domain.prediction.prediction_service import _contains_absolute_point
 
     assert _contains_absolute_point("上证指数维持 3500-3600 区间") is True
     assert _contains_absolute_point("涨至 10.5 元") is True
@@ -750,9 +750,9 @@ async def test_chat_prediction_hard_validation_redacts_absolute_point():
         evidence_ids=["quote:600519"],
     )
     with (
-        patch("aistock_agent.services.prediction_service.get_quick_think"),
+        patch("aistock_agent.domain.prediction.prediction_service.get_quick_think"),
         patch(
-            "aistock_agent.services.prediction_service.with_chat_structured_output"
+            "aistock_agent.domain.prediction.prediction_service.with_chat_structured_output"
         ) as structured,
     ):
         structured.return_value.ainvoke = AsyncMock(return_value=prediction)
@@ -778,7 +778,7 @@ async def test_run_chat_prediction_gate_returns_none_on_missing_key_fields(snaps
     flow 为可选（指数无个股资金流属"不适用"而非"缺失"），不再构成门禁字段。
     """
     llm, structured_ainvoke = _make_chat_llm()
-    with patch("aistock_agent.services.prediction_service.get_quick_think", return_value=llm):
+    with patch("aistock_agent.domain.prediction.prediction_service.get_quick_think", return_value=llm):
         result = await run_chat_prediction(_make_chat_snapshot(**snapshot_kwargs), [], {})
     assert result is None
     structured_ainvoke.assert_not_awaited()
@@ -792,7 +792,7 @@ async def test_run_chat_prediction_without_flow_passes_gate():
     )
     snapshot = _make_chat_snapshot(symbol="000001")
     snapshot.pop("flow", None)
-    with patch("aistock_agent.services.prediction_service.get_quick_think", return_value=llm):
+    with patch("aistock_agent.domain.prediction.prediction_service.get_quick_think", return_value=llm):
         result = await run_chat_prediction(snapshot, [], {})
     assert result is not None
     assert result.prediction_status == "hypothesis"
@@ -808,7 +808,7 @@ async def test_run_chat_prediction_empty_flow_treated_as_absent():
     llm, _ = _make_chat_llm(
         prediction=_chat_prediction(_VALID_LLM_JSON.replace('"m1"', '"quote:600519"'))
     )
-    with patch("aistock_agent.services.prediction_service.get_quick_think", return_value=llm):
+    with patch("aistock_agent.domain.prediction.prediction_service.get_quick_think", return_value=llm):
         result = await run_chat_prediction(_make_chat_snapshot(flow={}), [], {})
     assert result is not None
     assert result.prediction_status == "hypothesis"
@@ -818,7 +818,7 @@ async def test_run_chat_prediction_empty_flow_treated_as_absent():
 async def test_run_chat_prediction_forces_hypothesis_status():
     """后处理强制 hypothesis：LLM 输出 confirmed 也降为 hypothesis（无溯源链不得 confirmed）。"""
     llm, _ = _make_chat_llm(prediction=_chat_prediction(_VALID_LLM_JSON))  # status=confirmed
-    with patch("aistock_agent.services.prediction_service.get_quick_think", return_value=llm):
+    with patch("aistock_agent.domain.prediction.prediction_service.get_quick_think", return_value=llm):
         result = await run_chat_prediction(_make_chat_snapshot(), [], {})
     assert result is not None
     assert result.prediction_status == "hypothesis"
@@ -832,7 +832,7 @@ async def test_run_chat_prediction_filters_evidence_ids_to_input_items():
     )
     llm, _ = _make_chat_llm(prediction=_chat_prediction(chat_json))
     news = [{"evidence_id": "news:1", "title": "贵州茅台提价公告"}]
-    with patch("aistock_agent.services.prediction_service.get_quick_think", return_value=llm):
+    with patch("aistock_agent.domain.prediction.prediction_service.get_quick_think", return_value=llm):
         result = await run_chat_prediction(_make_chat_snapshot(), news, {})
     assert result is not None
     assert result.evidence_ids == ["quote:600519", "flow:600519", "news:1"]
@@ -856,7 +856,7 @@ async def test_run_chat_prediction_missing_schema_version_degrades():
         return PredictionResult.model_validate_json(bad_json)
 
     llm, _ = _make_chat_llm(side_effect=_structured_validate)
-    with patch("aistock_agent.services.prediction_service.get_quick_think", return_value=llm):
+    with patch("aistock_agent.domain.prediction.prediction_service.get_quick_think", return_value=llm):
         result = await run_chat_prediction(_make_chat_snapshot(), [], {})
     assert result is None
 
@@ -865,7 +865,7 @@ async def test_run_chat_prediction_missing_schema_version_degrades():
 async def test_run_chat_prediction_falls_back_on_llm_error():
     """LLM 失败 → None（'永不 500'铁律，与 run_predict 一致）。"""
     llm, _ = _make_chat_llm(side_effect=RuntimeError("llm down"))
-    with patch("aistock_agent.services.prediction_service.get_quick_think", return_value=llm):
+    with patch("aistock_agent.domain.prediction.prediction_service.get_quick_think", return_value=llm):
         result = await run_chat_prediction(_make_chat_snapshot(), [], {})
     assert result is None
 
@@ -879,7 +879,7 @@ async def test_run_chat_prediction_restores_due_dates_and_persists(monkeypatch):
     """
     called: list[object] = []
     monkeypatch.setattr(
-        "aistock_agent.services.prediction_service._compute_due_dates",
+        "aistock_agent.domain.prediction.prediction_service._compute_due_dates",
         lambda *a, **k: (called.append(1), ({"short": "2026-09-08"}, []))[1],
     )
     saved: dict[str, object] = {}
@@ -890,11 +890,11 @@ async def test_run_chat_prediction_restores_due_dates_and_persists(monkeypatch):
 
     # 必须 patch 类方法：实例属性还原会在 node_api 单例上留下遮蔽类属性的实例属性（污染回放隔离）
     monkeypatch.setattr(
-        "aistock_agent.services.data_client.NodeApiClient.save_prediction", _fake_save
+        "aistock_agent.tools.data.data_client.NodeApiClient.save_prediction", _fake_save
     )
     llm, structured_ainvoke = _make_chat_llm(prediction=_chat_prediction(_VALID_LLM_JSON))
     with patch(
-        "aistock_agent.services.prediction_service.get_quick_think", return_value=llm
+        "aistock_agent.domain.prediction.prediction_service.get_quick_think", return_value=llm
     ):
         result = await run_chat_prediction(_make_chat_snapshot(), [], {})
     assert result is not None
@@ -914,7 +914,7 @@ async def test_run_chat_prediction_stock_target_routed_to_pending(monkeypatch):
     个股对话预判成为个股验证/迭代的即时样本源。
     """
     monkeypatch.setattr(
-        "aistock_agent.services.prediction_service._compute_due_dates",
+        "aistock_agent.domain.prediction.prediction_service._compute_due_dates",
         lambda *a, **k: ({"short": "2026-09-08"}, []),
     )
     saved: dict[str, object] = {}
@@ -924,7 +924,7 @@ async def test_run_chat_prediction_stock_target_routed_to_pending(monkeypatch):
         return {"id": 1, **payload}
 
     monkeypatch.setattr(
-        "aistock_agent.services.data_client.NodeApiClient.save_prediction", _fake_save
+        "aistock_agent.tools.data.data_client.NodeApiClient.save_prediction", _fake_save
     )
     llm, structured_ainvoke = _make_chat_llm(
         prediction=PredictionResult(
@@ -940,7 +940,7 @@ async def test_run_chat_prediction_stock_target_routed_to_pending(monkeypatch):
         )
     )
     with patch(
-        "aistock_agent.services.prediction_service.get_quick_think", return_value=llm
+        "aistock_agent.domain.prediction.prediction_service.get_quick_think", return_value=llm
     ):
         result = await run_chat_prediction(_make_chat_snapshot(), [], {})
     assert result is not None
@@ -1083,8 +1083,8 @@ async def test_run_chat_prediction_fills_corroboration_without_touching_confiden
     )
     llm, _ = _make_chat_llm(prediction=result)
     with (
-        patch("aistock_agent.services.prediction_service.get_quick_think", return_value=llm),
-        patch("aistock_agent.services.prediction_service._corroboration_inputs",
+        patch("aistock_agent.domain.prediction.prediction_service.get_quick_think", return_value=llm),
+        patch("aistock_agent.domain.prediction.prediction_service._corroboration_inputs",
               return_value=(1, 1, [])),
     ):
         out = await run_chat_prediction(
@@ -1102,7 +1102,7 @@ async def test_run_chat_prediction_fills_corroboration_without_touching_confiden
 @pytest.mark.asyncio
 async def test_enrich_chat_input_with_profile_adds_profile_block():
     """Spec B §4.3：symbol 可解析 → read_validation_profile 结果经 enrich 并入输入。"""
-    from aistock_agent.services import prediction_service as ps
+    from aistock_agent.domain.prediction import prediction_service as ps
 
     base = {"input_mode": "snapshot_driven", "symbol": "600519"}
     with (
@@ -1123,7 +1123,7 @@ async def test_enrich_chat_input_with_profile_adds_profile_block():
 @pytest.mark.asyncio
 async def test_enrich_chat_input_with_profile_unresolvable_returns_unchanged():
     """Spec B §4.3：symbol 无法解析为 Target → 原样返回（不阻断产出）。"""
-    from aistock_agent.services import prediction_service as ps
+    from aistock_agent.domain.prediction import prediction_service as ps
 
     base = {"input_mode": "snapshot_driven", "symbol": "没有标点词的抽象表述"}
     with patch(
@@ -1138,7 +1138,7 @@ async def test_enrich_chat_input_with_profile_unresolvable_returns_unchanged():
 @pytest.mark.asyncio
 async def test_enrich_chat_input_with_profile_read_failure_degrades():
     """Spec B §4.3：画像读取异常 → 原样返回（红线：反哺失败不阻断预判产出）。"""
-    from aistock_agent.services import prediction_service as ps
+    from aistock_agent.domain.prediction import prediction_service as ps
 
     base = {"input_mode": "snapshot_driven", "symbol": "600519"}
     with patch(
@@ -1152,7 +1152,7 @@ async def test_enrich_chat_input_with_profile_read_failure_degrades():
 @pytest.mark.asyncio
 async def test_enrich_market_predict_input_adds_profile_block():
     """Spec B §4.3 run_predict：市场指数可解析 → 上证指数画像经 enrich 并入输入。"""
-    from aistock_agent.services import prediction_service as ps
+    from aistock_agent.domain.prediction import prediction_service as ps
 
     base = {"input_mode": "trace_driven"}
     with patch(
@@ -1173,7 +1173,7 @@ async def test_enrich_market_predict_input_adds_profile_block():
 @pytest.mark.asyncio
 async def test_enrich_market_predict_input_read_failure_degrades():
     """Spec B §4.3 run_predict：画像读取异常 → 原样返回（不阻断大盘溯源产出）。"""
-    from aistock_agent.services import prediction_service as ps
+    from aistock_agent.domain.prediction import prediction_service as ps
 
     base = {"input_mode": "trace_driven"}
     with patch(
@@ -1187,13 +1187,13 @@ async def test_enrich_market_predict_input_read_failure_degrades():
 @pytest.mark.asyncio
 async def test_run_predict_prompt_includes_validation_profile():
     """Spec B §4.3 run_predict 集成：产出前并入市场指数画像 → LLM 输入含 validation_profile。"""
-    from aistock_agent.services import prediction_service as ps
+    from aistock_agent.domain.prediction import prediction_service as ps
 
     captured: dict = {}
     llm = AsyncMock()
     llm.ainvoke = AsyncMock(side_effect=lambda msgs: _capture_and_return(msgs, captured))
     with (
-        patch("aistock_agent.services.prediction_service.get_deep_think", return_value=llm),
+        patch("aistock_agent.domain.prediction.prediction_service.get_deep_think", return_value=llm),
         patch(
             "aistock_agent.skills.prediction_validation.read_validation_profile",
             new=AsyncMock(return_value={

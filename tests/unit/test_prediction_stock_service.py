@@ -11,8 +11,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from aistock_agent.domain.prediction import prediction_service as ps
 from aistock_agent.schemas.prediction import PredictionResult
-from aistock_agent.services import prediction_service as ps
 
 _REPORT_DATE = "2026-07-16"
 

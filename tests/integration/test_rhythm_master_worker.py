@@ -82,8 +82,8 @@ def mock_api(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     monkeypatch.setattr(worker_mod, "node_api", api)
     # load_event_timeline 内部绑定的是 event_timeline 模块的 node_api 引用，
     # 需一并替换，否则会打到真实 NodeApiClient（数据源"未接"语义分叉）。
-    from aistock_agent.services import event_calendar as event_calendar_mod
-    from aistock_agent.services import event_timeline as event_timeline_mod
+    from aistock_agent.domain.event import event_calendar as event_calendar_mod
+    from aistock_agent.domain.event import event_timeline as event_timeline_mod
 
     monkeypatch.setattr(event_calendar_mod, "node_api", api)
     monkeypatch.setattr(event_timeline_mod, "node_api", api)
@@ -258,8 +258,8 @@ async def test_worker_top_level_degrade(
     api.get_event_entities = AsyncMock(return_value=None)
     api.save_analysis_report = AsyncMock(return_value={"id": 1})
     monkeypatch.setattr(worker_mod, "node_api", api)
-    from aistock_agent.services import event_calendar as event_calendar_mod
-    from aistock_agent.services import event_timeline as event_timeline_mod
+    from aistock_agent.domain.event import event_calendar as event_calendar_mod
+    from aistock_agent.domain.event import event_timeline as event_timeline_mod
 
     monkeypatch.setattr(event_calendar_mod, "node_api", api)
     monkeypatch.setattr(event_timeline_mod, "node_api", api)

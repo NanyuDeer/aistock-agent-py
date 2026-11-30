@@ -80,7 +80,7 @@ class TestTriggerMorningBriefing:
             return_value=morning_result,
         ):
             with patch(
-                "aistock_agent.services.event_conduction.run_event_conduction_batch",
+                "aistock_agent.domain.event.event_conduction.run_event_conduction_batch",
                 new_callable=AsyncMock,
             ) as mock_batch:
                 resp = client.post(
@@ -111,7 +111,7 @@ class TestTriggerMorningBriefing:
             return_value=morning_result,
         ):
             with patch(
-                "aistock_agent.services.event_conduction.run_event_conduction_batch",
+                "aistock_agent.domain.event.event_conduction.run_event_conduction_batch",
                 new_callable=AsyncMock,
             ) as mock_batch:
                 resp = client.post(
@@ -140,7 +140,7 @@ class TestTriggerMorningBriefing:
             return_value=morning_result,
         ):
             with patch(
-                "aistock_agent.services.event_conduction.run_event_conduction_batch",
+                "aistock_agent.domain.event.event_conduction.run_event_conduction_batch",
                 new_callable=AsyncMock,
             ) as mock_batch:
                 resp = client.post(
@@ -186,7 +186,7 @@ class TestTriggerMorningBriefing:
             return_value=morning_result,
         ):
             with patch(
-                "aistock_agent.services.event_conduction.run_event_conduction_batch",
+                "aistock_agent.domain.event.event_conduction.run_event_conduction_batch",
                 new_callable=AsyncMock,
             ) as mock_batch:
                 resp = client.post(
@@ -479,10 +479,10 @@ class TestTriggerEventBriefing:
     def test_endpoint_exists(self, client):
         """端点存在且返回 JSON（mock event_agent.run 避免真实 LLM 调用）"""
         with patch(
-            "aistock_agent.services.event_conduction.run_single_event_conduction",
+            "aistock_agent.domain.event.event_conduction.run_single_event_conduction",
             new_callable=AsyncMock,
         ) as mock_conduction:
-            from aistock_agent.services.event_conduction import (
+            from aistock_agent.domain.event.event_conduction import (
                 EventConductionOutput,
                 EventConductionResult,
             )
@@ -517,13 +517,13 @@ class TestTriggerEventBriefing:
     def test_empty_body_calls_conduction_with_nonempty_title(self, client):
         """空 body 时构造非空默认事件标题，实际调用 run_single_event_conduction，
         并按共享服务结果返回状态（不因空标题提前失败）。"""
-        from aistock_agent.services.event_conduction import (
+        from aistock_agent.domain.event.event_conduction import (
             EventConductionOutput,
             EventConductionResult,
         )
 
         with patch(
-            "aistock_agent.services.event_conduction.run_single_event_conduction",
+            "aistock_agent.domain.event.event_conduction.run_single_event_conduction",
             new_callable=AsyncMock,
         ) as mock_conduction:
             mock_conduction.return_value = EventConductionOutput(
@@ -558,7 +558,7 @@ class TestTriggerEventBriefing:
     def test_agent_failure_returns_graceful_error(self, client):
         """event conduction 抛异常时返回 success=False，HTTP 200（不抛 500）"""
         with patch(
-            "aistock_agent.services.event_conduction.run_single_event_conduction",
+            "aistock_agent.domain.event.event_conduction.run_single_event_conduction",
             new_callable=AsyncMock,
             side_effect=RuntimeError("LLM 不可用"),
         ):

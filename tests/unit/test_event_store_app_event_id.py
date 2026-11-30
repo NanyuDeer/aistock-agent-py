@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services.event_store import (
+from aistock_agent.domain.event.event_store import (
     EventRecord,
     load_event_scrape,
     normalize_event,
@@ -75,7 +75,7 @@ async def test_load_event_scrape_app_event_id_roundtrip() -> None:
         }
     }
     with patch(
-        "aistock_agent.services.event_store.node_api.get_analysis_report_quiet",
+        "aistock_agent.domain.event.event_store.node_api.get_analysis_report_quiet",
         new=AsyncMock(return_value=stored),
     ):
         events = await load_event_scrape("2026-09-15")

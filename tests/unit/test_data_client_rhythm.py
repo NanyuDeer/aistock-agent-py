@@ -6,8 +6,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from aistock_agent.services.data_client import NodeApiClient
-from aistock_agent.services.http_client import HttpClientPool
+from aistock_agent.common.http_client import HttpClientPool
+from aistock_agent.tools.data.data_client import NodeApiClient
 
 
 @pytest.fixture
@@ -166,15 +166,16 @@ async def test_real_http_unwraps_code200_envelope() -> None:
 
 @pytest.mark.asyncio
 async def test_get_close_snapshot_uses_dated_path(monkeypatch):
-    from aistock_agent.services import data_client as dc
+    from aistock_agent.tools.data import data_client as dc
 
     calls: list[str] = []
 
-    async def fake_get(self, path, *args, **kwargs):
+    async def fake_get_dict(self, path, *args, **kwargs):
         calls.append(path)
         return {"breadth": {"total_count": 100, "advance_count": 60}}
 
-    monkeypatch.setattr(dc.NodeApiClient, "get", fake_get, raising=True)
+    # get_close_snapshot 现走 _get_dict（直接 httpx，为支持超时参数），非 self.get
+    monkeypatch.setattr(dc.NodeApiClient, "_get_dict", fake_get_dict, raising=True)
     api = dc.NodeApiClient()
     out = await api.get_close_snapshot("20260911")
     assert out == {"breadth": {"total_count": 100, "advance_count": 60}}

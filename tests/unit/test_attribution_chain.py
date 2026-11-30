@@ -10,14 +10,14 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from aistock_agent.agents.workers.sector_trace import judge_sector_driver_relation
-from aistock_agent.schemas.sector_trace import SectorChainResult, SectorStage
-from aistock_agent.services.attribution_chain import (
+from aistock_agent.domain.attribution.attribution_chain import (
     _trace_summary,
     assemble_attribution_chain,
     event_summary_reason,
     is_driving_event,
     is_page_noise_url,
 )
+from aistock_agent.schemas.sector_trace import SectorChainResult, SectorStage
 
 
 def _review_payload():
@@ -289,7 +289,7 @@ async def test_save_posts_to_api_internal():
     （index.ts:631）。缺 /api 前缀 → 路由不匹配 → 恒 404 → post 吞错返回 None →
     链静默不落库（生产 attribution_chains 表曾长期不存在）。
     """
-    from aistock_agent.services.attribution_chain import AttributionChainStore
+    from aistock_agent.domain.attribution.attribution_chain import AttributionChainStore
 
     store = AttributionChainStore()
     with patch.object(
@@ -313,7 +313,7 @@ async def test_save_warns_when_post_returns_none(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """M-1：node_api.post 吞错返回 None（data_client.post 失败语义）→ warning 而非 saved。"""
-    from aistock_agent.services.attribution_chain import AttributionChainStore
+    from aistock_agent.domain.attribution.attribution_chain import AttributionChainStore
 
     store = AttributionChainStore()
     with patch.object(store.node_api, "post", new=AsyncMock(return_value=None)) as mock_post:
@@ -337,7 +337,7 @@ async def test_save_failed_warning_carries_real_cause(
     **独立**日志里，得交叉 grep 才能定位。现在由 `_post_request` 经 `error_out` 出参回传，
     `save()` 把它并入同一条 warning。
     """
-    from aistock_agent.services.attribution_chain import AttributionChainStore
+    from aistock_agent.domain.attribution.attribution_chain import AttributionChainStore
 
     store = AttributionChainStore()
 
@@ -361,7 +361,7 @@ async def test_save_failed_warning_carries_real_cause(
 @pytest.mark.asyncio
 async def test_post_request_fills_error_out_on_business_error() -> None:
     """`_post_request` 失败时必须把原因写进 `error_out` 出参（成功时**不写**）。"""
-    from aistock_agent.services.data_client import HttpClientPool, node_api
+    from aistock_agent.tools.data.data_client import HttpClientPool, node_api
 
     class _Resp:
         def raise_for_status(self) -> None:
@@ -1363,7 +1363,7 @@ def test_page_noise_headline_rejected_in_search(capsys: pytest.CaptureFixture[st
     assert "page_noise" in out
     assert "rejected_not_driving" in out
     # 计数 +1 直测出参（日志渲染格式随全局 structlog 配置变化，不按字符串断言数值）
-    from aistock_agent.services.attribution_chain import _child_events
+    from aistock_agent.domain.attribution.attribution_chain import _child_events
 
     events, stats = _child_events("国家大基金持股", {}, {"sources": [source]}, [])
     assert events == []
@@ -1422,7 +1422,7 @@ def test_page_noise_url_rejected_when_headline_has_no_cause(
     assert "page_noise_url" in out
     assert "rejected_not_driving" in out
     # 计数 +1 直测出参（日志渲染格式随全局 structlog 配置变化，不按字符串断言数值）
-    from aistock_agent.services.attribution_chain import _child_events
+    from aistock_agent.domain.attribution.attribution_chain import _child_events
 
     events, stats = _child_events("国家大基金持股", {}, {"sources": [source]}, [])
     assert events == []

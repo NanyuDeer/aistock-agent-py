@@ -421,7 +421,8 @@ src/aistock_agent/
 ├── memory/              # 持久化记忆模块
 │   ├── checkpointer.py  # LangGraph checkpointer 工厂（MemorySaver 默认）
 │   ├── session_store.py # 会话历史读写
-│   └── preferences.py   # 用户偏好/自选股记忆
+│   ├── preferences.py   # 用户偏好/自选股记忆
+│   └── facts.py         # 长期事实账本（FACT）：FactEntry + quality 确定性派生 + list_facts 只读查询
 ├── utils/               # 通用工具
 │   ├── sse.py           # LangGraph 事件 → SSE 事件映射
 │   ├── parser.py        # LLM 输出解析（parse_intent）
@@ -630,7 +631,7 @@ pm2 logs aistock-agent --lines 50
 ### Stock Trace Consumer 集成模式（2026-08-01，2026-08-15 更新）
 
 - `STOCK_TRACE_CONSUMER_ENABLED=true`（默认，**2026-08-15 起 config.py 默认值改为 True**）：在 main.py lifespan 内用 `asyncio.create_task` 启动 consumer，与主服务共享进程但持有独立 aioredis 实例（db=2，不复用 RedisPool 单例 db=1）
-- `STOCK_TRACE_CONSUMER_ENABLED=false`：consumer 不启动，需独立进程运行 `python -m aistock_agent.workers.stock_trace_consumer`
+- `STOCK_TRACE_CONSUMER_ENABLED=false`：consumer 不启动，需独立进程运行 `python -m aistock_agent.consumers.stock_trace_consumer`
 - 关闭顺序：lifespan 退出时先 `cancel()` consumer task → 等待 CancelledError → 关闭独立 redis 连接 → 再关 RedisPool / HttpClientPool
 - **五层候选归因（2026-08-15）**：归因链路从三层（company/sector/market）扩展为五层（company/sector/market/capital/technical）：`schemas/stock_trace.py` 新增 `capital`（资金流向）与 `technical`（技术指标）两层候选 schema；`prompts/workers/stock_trace.py` 提示词扩展为五层；`services/insight_validator.py` 适配五层分类校验
 - **primary_phrase 主因短语（2026-08-19）**：`StockTraceResultPayload` 新增必填字段 `primary_phrase`（≤20 字，LLM 生成的简短主因短语，供列表/卡片展示；`attribution_status` 为 insufficient 时给出简短结论如"证据不足"）。`prompts/workers/stock_trace.py` 提示词增加对应输出要求。Node 端持久化为 `stock_trace_results.primary_phrase`，列表接口透传为 `primary_cause`。
@@ -751,6 +752,19 @@ content = {
 **已改造 Agent**：wind_leader（尹辰）、broadcast（尹辰）
 **待改造 Agent**：morning（王昌泽）、hot_burst（吴涵晶）、alert（李俊良）
 
+### C13 投影层独立（2026-11-29）：source / view 分离 + 投影器接口
+
+- **目录**：`src/aistock_agent/projection/`
+  - `contract.py`：产物契约 `ProjectionSource`（来源 / 主因 / 反证 / 置信度 / 下一步 / 情景 / 失效条件），由 `MarketTraceResult` + `MarketTraceSnapshot` 纯派生；来源与反证按「主因候选优先」排序。
+  - `base.py`：`ProjectionForm`（`long_form` / `card` / `notification`）、`Projector`（`async render(source) -> str`）、`TraceProjector`（额外 `apply`，长文 narrative 回写判断）。
+  - `long_form.py`：长文 = LLM narrative；逻辑自 `research/judgment_writer.py` 逐字迁入，`judgment_writer` 保留为薄兼容入口（逐字节一致）。
+  - `card.py` / `notification.py`：代码模板确定性渲染（卡片多行；通知 ≤5 行），不调 LLM、不改 source。
+  - `registry.py`：`get_projector(form, **deps)`；未知形态抛 `KeyError`。
+- **flag**：`PROJECTION_LAYER_ENABLED`（默认 `False`）。关闭时 review 仍走 `judgment_writer`（零回归）；开启后 review 经注册中心取 `long_form` 投影器，两条路径输出逐字节一致。
+- **边界**：投影层只做表达转换，不改判断；`MarketTraceResult` schema 不动。
+- **阶段 3 收口（2026-11-29）**：review 走 `get_projector`；morning 复用 `projection.dual_layer`、alert 复用 `projection.reasoning_stream`（投影 helper，不是三形态接口）；**midday / event 已落「附加 judgment」**——`content.midday_judgment`（同一次 LLM 输出追加 market_view/primary_cause/key_drivers/confidence/next_steps，opportunities/risks 由代码注入）与 `analysis_reports.event_judgment`（从 investment + counter + transmission 确定性归一化，反证透出），既有报告与 `final_response` 不变；`judgment-first`（报告由 judgment 投影）列为后续阶段，见 `docs/superpowers/specs/2026-11-29-c13-projection-layer-spec.md` §8 与 gap-inventory C13。
+- **测试**：`tests/unit/test_projection_layer.py`（契约 / 注册 / 逐字节等价 / flag 接线）、`tests/unit/test_projection_forms.py`（同一 trace 三形态 / 确定性 / 空字段降级）。
+
 ### iterate（迭代 Agent 自动闭环）
 - 用途：自动迭代 review/event_analyst 等归因类 agent 的提示词/工作流/数据源
 - 约束：回放层为 monkeypatch 注入（不改待迭代 agent 的 run()）；回放子进程所有写副作用 no-op；数据目录 data/ 全部 gitignore；LLM 走 get_deep_think 唯一入口
@@ -809,6 +823,10 @@ content = {
 > 其他工具不读 `.trae/rules/`，但都会读本文件；因此**跨工具的硬规则写在这里**。
 
 ### 红区清单（改动前必须确认）
+
+> **状态（2026-11-28）：`brain_v4/` 与 `brain_v4_evals/` 已整体删除**（总纲决定不重建 V4，
+> 被实际依赖的最小集已实体化到 `research/` + `verification/` + `iterate/`）。
+> 下列清单**保留为"若从 git 恢复该目录则仍然生效"的护栏**，以及 app-api 侧仍在的路径。
 
 ~~~text
 aistock-agent-py/src/aistock_agent/brain_v4/contracts/

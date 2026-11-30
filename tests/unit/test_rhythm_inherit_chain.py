@@ -15,12 +15,12 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from aistock_agent.agents.workers import rhythm_master as wm
+from aistock_agent.domain.rhythm import rhythm_engine as engine
 from aistock_agent.schemas.rhythm_master import (
     LedgerItem,
     PositionLedger,
     WatchPoint,
 )
-from aistock_agent.services import rhythm_engine as engine
 
 TARGET = "2026-11-03"
 BASIS_DATE = "2026-11-02"
@@ -577,7 +577,7 @@ async def test_morning_event_adjusted_ledger_is_synced() -> None:
     assert ledger is not None
     assert [p.model_dump() for p in ledger.watch_points] == ledger_payload["watch_points"]
     # 溯源文案与同一份账本同源
-    from aistock_agent.services.rhythm_position_ledger import render_causality
+    from aistock_agent.domain.rhythm.rhythm_position_ledger import render_causality
 
     assert rhythm_card["causality_text"] == render_causality(ledger).model_dump()
 

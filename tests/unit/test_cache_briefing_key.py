@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services import cache
+from aistock_agent.memory.cache import cache
 from aistock_agent.utils.date import shanghai_today
 
 
@@ -32,7 +32,7 @@ async def test_get_cached_briefing_key_uses_report_type():
     """报告类型为 midday 时，get 查询 briefing:midday 键。"""
     mock_client = AsyncMock()
     mock_client.get = AsyncMock(return_value=None)
-    with patch("aistock_agent.services.cache.RedisPool") as mock_pool:
+    with patch("aistock_agent.memory.cache.cache.RedisPool") as mock_pool:
         mock_pool.get_client = AsyncMock(return_value=mock_client)
         await cache.get_cached_briefing(report_type="midday")
     mock_client.get.assert_awaited_once_with(f"briefing:midday:{_today()}")
@@ -43,7 +43,7 @@ async def test_get_cached_briefing_key_defaults_morning():
     """默认（无参）调用 get 查询 briefing:morning 键（regression-free）。"""
     mock_client = AsyncMock()
     mock_client.get = AsyncMock(return_value=None)
-    with patch("aistock_agent.services.cache.RedisPool") as mock_pool:
+    with patch("aistock_agent.memory.cache.cache.RedisPool") as mock_pool:
         mock_pool.get_client = AsyncMock(return_value=mock_client)
         await cache.get_cached_briefing()
     mock_client.get.assert_awaited_once_with(f"briefing:morning:{_today()}")
@@ -63,7 +63,7 @@ async def test_set_cached_briefing_key_uses_report_type():
     """报告类型为 midday 时，setex 写入 briefing:midday 键。"""
     mock_client = AsyncMock()
     mock_client.setex = AsyncMock()
-    with patch("aistock_agent.services.cache.RedisPool") as mock_pool:
+    with patch("aistock_agent.memory.cache.cache.RedisPool") as mock_pool:
         mock_pool.get_client = AsyncMock(return_value=mock_client)
         await cache.set_cached_briefing("content", report_type="midday")
     mock_client.setex.assert_awaited_once_with(
@@ -76,7 +76,7 @@ async def test_set_cached_briefing_key_defaults_morning():
     """默认（无参）调用 setex 写入 briefing:morning 键（regression-free）。"""
     mock_client = AsyncMock()
     mock_client.setex = AsyncMock()
-    with patch("aistock_agent.services.cache.RedisPool") as mock_pool:
+    with patch("aistock_agent.memory.cache.cache.RedisPool") as mock_pool:
         mock_pool.get_client = AsyncMock(return_value=mock_client)
         await cache.set_cached_briefing("content")
     mock_client.setex.assert_awaited_once_with(

@@ -11,6 +11,7 @@ from aistock_agent.tools.sector_tools import (
     get_leader_stocks,
     get_wind_leaders,
     predict_sector_trend,
+    set_sector_prediction_provider,
 )
 
 
@@ -108,42 +109,56 @@ def _trend_prediction() -> PredictionResult:
     )
 
 
+@pytest.fixture
+def sector_provider():
+    """注入可控的板块预判实现。
+
+    工具层不再 import 业务层（六层原则4），实现在组合根注入；测试显式注入。
+    渲染用真实现（纯格式化），只 mock 预判部分，保持断言强度。
+    """
+    from aistock_agent.domain.prediction.prediction_service import (
+        render_prediction_markdown,
+    )
+
+    mock_predict = AsyncMock(return_value=_trend_prediction())
+    set_sector_prediction_provider(mock_predict, render_prediction_markdown)
+    yield mock_predict
+    set_sector_prediction_provider(None, None)  # type: ignore[arg-type]
+
+
 @pytest.mark.asyncio
-async def test_predict_sector_trend_success_renders_markdown():
-    """板块预判成功 → 渲染影响持续性预判文本（统一走 predict_sector 入口）"""
-    with patch(
-        "aistock_agent.services.prediction_service.predict_sector",
-        AsyncMock(return_value=_trend_prediction()),
-    ) as mock_predict:
-        result = await predict_sector_trend.ainvoke({"sector_name": "存储板块"})
+async def test_predict_sector_trend_success_renders_markdown(sector_provider):
+    """板块预判成功 → 渲染影响持续性预判文本（统一走注入的预判入口）"""
+    result = await predict_sector_trend.ainvoke({"sector_name": "存储板块"})
     assert "影响持续性预判" in result
     assert "短线(1-5交易日)" in result
     assert "方向：bearish" in result
-    mock_predict.assert_awaited_once()
-    assert mock_predict.await_args.kwargs["sector_name"] == "存储板块"
+    sector_provider.assert_awaited_once()
+    assert sector_provider.await_args.kwargs["sector_name"] == "存储板块"
 
 
 @pytest.mark.asyncio
-async def test_predict_sector_trend_none_returns_hint():
+async def test_predict_sector_trend_none_returns_hint(sector_provider):
     """板块解析失败/未产出 → 降级提示（不抛错）"""
-    with patch(
-        "aistock_agent.services.prediction_service.predict_sector",
-        AsyncMock(return_value=None),
-    ):
-        result = await predict_sector_trend.ainvoke({"sector_name": "存储板块"})
+    sector_provider.return_value = None
+    result = await predict_sector_trend.ainvoke({"sector_name": "存储板块"})
     assert "暂无法预判" in result
 
 
 @pytest.mark.asyncio
-async def test_predict_sector_trend_blank_name():
-    """空板块名 → 提示缺板块名，不触发 predict_sector"""
-    with patch(
-        "aistock_agent.services.prediction_service.predict_sector",
-        AsyncMock(return_value=None),
-    ) as mock_predict:
-        result = await predict_sector_trend.ainvoke({"sector_name": "  "})
+async def test_predict_sector_trend_blank_name(sector_provider):
+    """空板块名 → 提示缺板块名，不触发预判"""
+    result = await predict_sector_trend.ainvoke({"sector_name": "  "})
     assert "缺少板块名称" in result
-    mock_predict.assert_not_awaited()
+    sector_provider.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_predict_sector_trend_without_provider_degrades():
+    """未注入实现 → 明确降级提示（组合根注入失败时的安全行为）"""
+    set_sector_prediction_provider(None, None)  # type: ignore[arg-type]
+    result = await predict_sector_trend.ainvoke({"sector_name": "存储板块"})
+    assert "未就绪" in result
 
 
 # ── _format_wind_leaders（短长线分类标注）──────────────────────────

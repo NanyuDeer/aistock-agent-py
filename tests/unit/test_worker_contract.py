@@ -17,7 +17,7 @@ from aistock_agent.agents.workers.hot_burst import run as run_hot_burst
 from aistock_agent.agents.workers.sector import run as run_sector
 from aistock_agent.agents.workers.stock import run as run_stock
 from aistock_agent.prompts.workers.sector import SECTOR_ANALYST_PROMPT
-from aistock_agent.services.data_client import HotBurstReadResult
+from aistock_agent.tools.data.data_client import HotBurstReadResult
 
 _STOCK_CREATE = "aistock_agent.agents.workers.stock.create_react_agent"
 _STOCK_LLM = "aistock_agent.agents.workers.stock.get_deep_think"
@@ -27,7 +27,7 @@ _HOT_BURST_CREATE = "aistock_agent.agents.workers.hot_burst.create_react_agent"
 _HOT_BURST_LLM = "aistock_agent.agents.workers.hot_burst.get_deep_think"
 _HOT_BURST_NODE_API = "aistock_agent.agents.workers.hot_burst.node_api"
 # set_report 在 run 内是延迟 import，patch 模块属性即可生效
-_REPORT_CACHE_SET_REPORT = "aistock_agent.services.report_cache.set_report"
+_REPORT_CACHE_SET_REPORT = "aistock_agent.memory.cache.report_cache.set_report"
 
 _SOURCE_DATA = {
     "total": 1,

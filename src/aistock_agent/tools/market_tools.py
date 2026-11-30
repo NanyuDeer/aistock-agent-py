@@ -17,8 +17,8 @@ from typing import cast
 
 from langchain_core.tools import tool
 
-from aistock_agent.services.data_client import node_api
 from aistock_agent.tools.base import safe_tool_call
+from aistock_agent.tools.data.data_client import node_api
 
 # 请求的全球行情符号（app-api 侧支持全集；腾讯无 N225/FTSE/GDAXI/FCHI，不请求）
 GLOBAL_MARKET_SYMBOLS = (
@@ -105,6 +105,6 @@ async def get_global_markets() -> str:
 # ── 自注册到 Tool Registry ──────────────────────────────────────────
 from aistock_agent.tools.registry import register  # noqa: E402
 
-register("morning", get_global_markets)
+register("morning", get_global_markets, capabilities=["quote"])
 # advisor agent 复用
 register("advisor", get_global_markets)

@@ -6,11 +6,11 @@
 3. 无任何命中 → UNKNOWN（默认）。
 """
 
-from aistock_agent.services.event_scope_resolver import resolve_event_scope
+from aistock_agent.domain.event.event_scope_resolver import resolve_event_scope
 
 
 def test_resolve_scope_prefers_stock_over_market(monkeypatch):
-    import aistock_agent.services.event_scope_resolver as r
+    import aistock_agent.domain.event.event_scope_resolver as r
     monkeypatch.setattr(r, "detect_stock_event",
                         lambda *a, **k: {"event_scope": "STOCK", "event_scope_source": "eastmoney_rule", "event_scope_confidence": 0.95})
     scope, src, conf = resolve_event_scope("eastmoney", "美股隔夜大跌", "", {"symbol": "600519"})

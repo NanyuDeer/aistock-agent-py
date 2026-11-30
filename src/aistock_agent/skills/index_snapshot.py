@@ -10,8 +10,8 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 from aistock_agent.schemas.chat_contract import ChatSource, Evidence, InsightGoal
-from aistock_agent.services.data_client import node_api
 from aistock_agent.skills.base import skill
+from aistock_agent.tools.data.data_client import node_api
 
 DEFAULT_SYMBOLS = ("000001", "399001", "399006")
 

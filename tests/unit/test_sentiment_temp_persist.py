@@ -2,7 +2,7 @@
 
 import pytest
 
-from aistock_agent.services.sentiment_temp import (
+from aistock_agent.domain.market.sentiment_temp import (
     build_morning_sentiment_context,
     build_sentiment_payload,
     load_latest_sentiment,

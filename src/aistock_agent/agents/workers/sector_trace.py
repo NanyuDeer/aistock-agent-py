@@ -1,4 +1,4 @@
-"""板块溯源 worker（Spec D · 溯源环 · 事件层归因）。
+"""板块溯源 worker（Spec D · 溯源环 · 事件层归因）。 · 层2编排
 
 review_done 事件触发的板块级事件归因：对主因板块回答「今天为什么暴/大跌或
 异动归因」。复用 CausalChain/ChainStage 的链结构语义；独立报告
@@ -9,11 +9,11 @@ from dataclasses import dataclass, field
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from aistock_agent.domain.sector.sector_trace_snapshot import build_sector_snapshot
+from aistock_agent.model.llm import get_deep_think
 from aistock_agent.prompts.workers.sector_trace import _GENERATE_SECTOR_PROMPT
 from aistock_agent.schemas.sector_trace import SectorChainResult, validate_sector_chain
-from aistock_agent.services.data_client import node_api
-from aistock_agent.services.llm import get_deep_think
-from aistock_agent.services.sector_trace_snapshot import build_sector_snapshot
+from aistock_agent.tools.data.data_client import node_api
 
 # 板块提取来源标记（Task 9.1 三级兜底）：仅 primary_claim 为主链命中（正常依据），
 # 其余为弱依据——归因链与级联预判据此标注，不把兜底当主因。

@@ -19,7 +19,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services.event_persister import persist_event_report
+from aistock_agent.domain.event.event_persister import persist_event_report
 
 
 def _make_analysis_reports() -> dict[str, object]:
@@ -58,7 +58,7 @@ async def test_persist_event_report_request_body():
     analysis_reports = _make_analysis_reports()
 
     with patch(
-        "aistock_agent.services.event_persister.node_api.post",
+        "aistock_agent.domain.event.event_persister.node_api.post",
         new_callable=AsyncMock,
     ) as mock_post:
         await persist_event_report(event_id, event_meta, event_text, analysis_reports)
@@ -130,7 +130,7 @@ async def test_persist_event_report_event_meta_not_hardcoded():
     analysis_reports = _make_analysis_reports()
 
     with patch(
-        "aistock_agent.services.event_persister.node_api.post",
+        "aistock_agent.domain.event.event_persister.node_api.post",
         new_callable=AsyncMock,
     ) as mock_post:
         await persist_event_report(event_id, event_meta, event_text, analysis_reports)
@@ -166,7 +166,7 @@ async def test_persist_event_report_silent_failure():
     analysis_reports = _make_analysis_reports()
 
     with patch(
-        "aistock_agent.services.event_persister.node_api.post",
+        "aistock_agent.domain.event.event_persister.node_api.post",
         new_callable=AsyncMock,
         side_effect=Exception("Connection refused"),
     ):
@@ -189,7 +189,7 @@ async def test_persist_event_report_includes_source_name_and_event_type():
     analysis_reports = _make_analysis_reports()
 
     with patch(
-        "aistock_agent.services.event_persister.node_api.post",
+        "aistock_agent.domain.event.event_persister.node_api.post",
         new_callable=AsyncMock,
     ) as mock_post:
         await persist_event_report(event_id, event_meta, event_text, analysis_reports)

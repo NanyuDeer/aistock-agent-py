@@ -23,30 +23,30 @@ from aistock_agent.api.deps import (
     reset_transient_state,
     verify_internal_token,
 )
+from aistock_agent.common.http_client import HttpClientPool
 from aistock_agent.config import settings
 from aistock_agent.constants import CHAT_NODE_LABELS, SSEEventType
+from aistock_agent.domain.stock.stock_info_prediction import StockInfoPredictionRequest
 from aistock_agent.graph.builder import compile_graph
 from aistock_agent.graph.chat_builder import compile_chat_graph
 from aistock_agent.graph.nodes.qa_router import _STOCK_SYMBOL_CLARIFICATION
+from aistock_agent.memory.cache.redis_pool import RedisPool
 from aistock_agent.memory.checkpointer import delete_thread
+from aistock_agent.memory.state.chat_schema import QuestionState, UserProfile
+from aistock_agent.memory.state.schema import AgentState
+from aistock_agent.model.token_usage import reset_token_usage
 from aistock_agent.observability.metrics import get_metrics_collector as _get_metrics_collector
-from aistock_agent.schemas.chat import ChatRequest, ChatResponse
-from aistock_agent.schemas.chat_contract import ChatCard
-from aistock_agent.schemas.qa_api import QARequest
-from aistock_agent.schemas.stock_trace import StockTraceTriggerRequest, StockTraceTriggerResponse
-from aistock_agent.services.briefing import BriefType, build_and_persist_brief
-from aistock_agent.services.data_client import node_api
-from aistock_agent.services.http_client import HttpClientPool
-from aistock_agent.services.qa_briefing import (
+from aistock_agent.projection.briefing import BriefType, build_and_persist_brief
+from aistock_agent.projection.qa_briefing import (
     QaBriefingPrerequisiteError,
     QaBriefingRunError,
     run_qa_brief_chain,
 )
-from aistock_agent.services.redis_pool import RedisPool
-from aistock_agent.services.stock_info_prediction import StockInfoPredictionRequest
-from aistock_agent.services.token_usage import reset_token_usage
-from aistock_agent.state.chat_schema import QuestionState, UserProfile
-from aistock_agent.state.schema import AgentState
+from aistock_agent.schemas.chat import ChatRequest, ChatResponse
+from aistock_agent.schemas.chat_contract import ChatCard
+from aistock_agent.schemas.qa_api import QARequest
+from aistock_agent.schemas.stock_trace import StockTraceTriggerRequest, StockTraceTriggerResponse
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.utils.date import shanghai_today
 from aistock_agent.utils.sse import map_langgraph_event_to_sse
 
@@ -626,7 +626,7 @@ async def trigger_event_briefing(
     返回 JSON 含 success / message / event_id / event_generated / event_persisted / event_cached。
     禁止硬编码 success=True，只读取显式状态。
     """
-    from aistock_agent.services.event_conduction import run_single_event_conduction
+    from aistock_agent.domain.event.event_conduction import run_single_event_conduction
 
     logger = structlog.get_logger()
 
@@ -715,7 +715,7 @@ async def trigger_event_scrape(
     - 失败: {"success": False, "message": <错误说明>}
       非法 scrape_mode 与 run_event_scrape 异常均走结构化错误体，不抛 500。
     """
-    from aistock_agent.services.event_scraper import VALID_MODES, run_event_scrape
+    from aistock_agent.domain.event.event_scraper import VALID_MODES, run_event_scrape
 
     logger = structlog.get_logger()
     payload = body or {}
@@ -782,7 +782,7 @@ async def trigger_rhythm_master(
       非法 refresh_slot 与 worker 无产出均走结构化错误体，不抛 500。
     """
     from aistock_agent.agents.workers.rhythm_master import REFRESH_SLOTS
-    from aistock_agent.services.scheduler import _dispatch_rhythm_master
+    from aistock_agent.domain.jobs import _dispatch_rhythm_master
 
     logger = structlog.get_logger()
     payload = body or {}
@@ -875,7 +875,7 @@ async def event_scrape_list(date: str) -> dict[str, object]:
         date: YYYY-MM-DD（必填）。非法格式/语义非法日期返回 400。
     返回: {"events": [EventRecord, ...]}；当日无抓取事件返回空列表。
     """
-    from aistock_agent.services.event_store import load_event_scrape  # noqa: PLC0415
+    from aistock_agent.domain.event.event_store import load_event_scrape  # noqa: PLC0415
 
     date = _validate_scrape_date(date)
     events = await load_event_scrape(date)
@@ -899,7 +899,7 @@ async def event_scrape_by_symbol(
     子串过滤（"000" 类短符号可能误命中多股，对 stock_trace 证据源可接受，
     Task 2 评审备注）。
     """
-    from aistock_agent.services.event_store import (  # noqa: PLC0415
+    from aistock_agent.domain.event.event_store import (  # noqa: PLC0415
         load_event_scrape_by_symbol,
     )
 
@@ -1501,7 +1501,7 @@ async def list_reports(date: str = "") -> dict[str, object]:
 
     返回格式: { "date": "2026-07-15", "items": [{report_type, label, icon}, ...] }
     """
-    from aistock_agent.services.report_cache import list_reports as cache_list
+    from aistock_agent.memory.cache.report_cache import list_reports as cache_list
 
     report_date = date or shanghai_today().isoformat()
     items = cache_list(report_date)
@@ -1516,7 +1516,7 @@ async def get_report(report_type: str, report_date: str) -> dict[str, object]:
         report_type: morning / wind_leader / hot_burst / alert / broadcast / review
         report_date: YYYY-MM-DD
     """
-    from aistock_agent.services.report_cache import get_report as cache_get
+    from aistock_agent.memory.cache.report_cache import get_report as cache_get
 
     r = cache_get(report_type, report_date)
     if r:
@@ -1534,8 +1534,8 @@ async def get_stock_trace_observability() -> dict[str, object]:
     gauge 实时读 Redis（stream lag / DLQ 长度 / 未确认 pending），读失败以降级值返回，
     不阻塞 /metrics。
     """
+    from aistock_agent.consumers.stock_trace_consumer import DLQ_STREAM, STREAM
     from aistock_agent.observability.metrics import get_metrics
-    from aistock_agent.workers.stock_trace_consumer import DLQ_STREAM, STREAM
 
     snapshot = get_metrics()
     # snapshot 为 dict[str, object]（get_metrics 快照），子项契约恒为计数字典 →
@@ -1628,7 +1628,7 @@ async def readiness(response: Response) -> dict[str, object]:
     if settings.health_check_llm:
         try:
             # 惰性导入：未启用时不加载 langchain_openai，保持 /health/ready 轻量
-            from aistock_agent.services.llm import get_quick_think
+            from aistock_agent.model.llm import get_quick_think
             await get_quick_think().ainvoke("ping")
             checks["llm"] = "ok"
         except Exception as e:
@@ -1639,7 +1639,7 @@ async def readiness(response: Response) -> dict[str, object]:
 
     # Stock Trace Consumer 心跳（集成模式下检查；未启用或刚启动未消费过则 skipped/pending）
     try:
-        import aistock_agent.workers.stock_trace_consumer as _stc_module
+        import aistock_agent.consumers.stock_trace_consumer as _stc_module
 
         if not _stc_module._stock_trace_consumer_enabled:
             checks["stock_trace_consumer"] = "skipped"
@@ -1659,7 +1659,7 @@ async def readiness(response: Response) -> dict[str, object]:
     # 不代表调度停摆（进程内调度实际仍在跑）。心跳戳写在进程内，readiness 直接读它，
     # 真正停摆时才会 degraded，避免再被日志丢失误导。
     try:
-        import aistock_agent.services.scheduler as _sched_module
+        import aistock_agent.common.scheduler as _sched_module
 
         if not settings.scheduler_enabled or settings.qa_mode_enabled:
             checks["scheduler"] = "skipped"
@@ -1718,8 +1718,8 @@ async def _publish_review_done_for_chain(report_date: str, trace_id: str) -> boo
     返回值语义 = "发布路径执行完成（未抛异常）"：`publish_review_done` 内部吞掉 Redis 异常并
     warning（既有"发布失败不阻断 review"契约），故极端情况下可能乐观为 True（同义告警在日志）。
     """
-    from aistock_agent.services.event_bus import EventBus, get_default_bus
-    from aistock_agent.services.event_consumers import publish_review_done
+    from aistock_agent.domain.event.event_bus import EventBus, get_default_bus
+    from aistock_agent.domain.event.event_consumers import publish_review_done
 
     logger = structlog.get_logger()
     bus = get_default_bus()
@@ -1912,7 +1912,7 @@ async def trigger_evening_chain(
     （TTL 2h）时快速返回；显式传入 report_date 时跳过交易日检查。
     返回各阶段状态，供前端/日志诊断。
     """
-    from aistock_agent.services.scheduler import _run_evening_chain_task
+    from aistock_agent.domain.jobs import _run_evening_chain_task
 
     report_date = _resolve_manual_report_date(body)
     trace_id = f"manual-evening-{report_date}-{int(time.time())}"
@@ -1956,7 +1956,7 @@ async def trigger_midday(
     （_run_midday_task 内部校验，非交易日返回 skipped）。
     返回任务状态（skipped/ok/partial/failed），供前端/日志诊断。
     """
-    from aistock_agent.services.scheduler import _run_midday_task
+    from aistock_agent.domain.jobs import _run_midday_task
 
     report_date = _resolve_manual_report_date(body)
     trace_id = f"manual-midday-{report_date}-{int(time.time())}"
@@ -2003,7 +2003,7 @@ async def replay_stock_trace_dlq(
     """
     import redis.asyncio as _aioredis
 
-    from aistock_agent.workers.stock_trace_consumer import replay_dlq
+    from aistock_agent.consumers.stock_trace_consumer import replay_dlq
 
     client = _aioredis.from_url(  # type: ignore[no-untyped-call]
         settings.stock_trace_redis_url, max_connections=2
@@ -2036,7 +2036,7 @@ async def trigger_predictions_from_trace(
     成功/llm_failed/parse_failed 均返回 ``{status, reason, record}``（后两者
     record=None 不落库，调用方（T6 代理）可重试）；意外异常兜底 502（"永不 500"）。
     """
-    from aistock_agent.services.prediction_service import (
+    from aistock_agent.domain.prediction.prediction_service import (
         TraceUnavailableError,
         predict_from_trace,
         save_skipped_prediction,
@@ -2110,8 +2110,8 @@ async def predictions_from_stock_info(
     同口径）。门槛不达 → 200 skipped（不落库）；同 source_id 已验证 → 409 拒覆盖；
     意外异常兜底 502（"永不 500"）。
     """
-    from aistock_agent.services.prediction_service import _compute_due_dates
-    from aistock_agent.services.stock_info_prediction import (
+    from aistock_agent.domain.prediction.prediction_service import _compute_due_dates
+    from aistock_agent.domain.stock.stock_info_prediction import (
         build_stock_info_prediction_with_reason,
         stock_info_source_id,
     )
@@ -2283,7 +2283,7 @@ async def build_insight_report_sections(
     app-api 组装数据 → 本端点纯模板构建（无 LLM）→ 返回 {header, sections}，
     sections 元素为 {heading, blocks}；由 app-api 分块推送 SSE，
     前端按 block.type 渲染（六阶段因果链为纵向时间轴）。"""
-    from aistock_agent.services.insight_report import (  # noqa: PLC0415
+    from aistock_agent.domain.insight.insight_report import (  # noqa: PLC0415
         build_report_response,
     )
 

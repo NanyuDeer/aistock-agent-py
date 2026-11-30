@@ -1,5 +1,258 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/p0-review-research-loop] 2026-11-30 — P1 runner 回迁 + morning 契约影子
+
+**开发者**: Aria
+
+### 新增
+
+- `research/kernel/`：通用 `StageContext` / `Stage` 协议 / `run_profile` 顺序执行器；不依赖 settings/LLM/DB。
+- review 研究链与增强链迁移到 kernel runner：`review_research → review_synthesis → review_sufficiency`、`debate → revision → collaboration → writer → stop_check → risk → validate`；行为与迁移前逐分支一致。
+- morning M0/M1：`morning_judgment_shadow` 默认关闭；开启后用确定性 adapter 生成 `BriefingEnvelope` 并写 RunArchive（baseline=旧报告，candidate=信封），用户可见输出不变。
+- `common/run_archive.py`：RunArchive JSON 落盘；规则 `docs/agent-outputs/runs/<date>/<profile>/<run_id>.json`。
+
+### 修复
+
+- morning 影子归档跳过降级报告；`invalidators` 只取情景失效条件，`risk_flags` 仍取 risks；`style_sector_hypotheses` 只接受具名股票；run_id 内容哈希避免同日覆盖。
+- review 增强链校验失败仍回滚原 trace 并清空 revision_sink。
+
+### 测试
+
+- P1 相关 19 个文件：277 passed；ruff All checks passed；mypy 改动源文件 Success。
+
+---
+
+## [feat/p0-review-research-loop] 2026-11-30 — P0 研究闭环：review 深度链 + 灰度硬化
+
+**开发者**: Aria
+
+### 新增
+
+- `research/review_sufficiency.py`：`MarketTraceResult + snapshot + 检索登记表 → Hypothesis/EvidenceItem/CausalEdge` 确定性适配器；只映射 supported/weak 的 live 候选，证据全量，`as_of/data_cutoff` 取 `snapshot.captured_at`。
+- `research/gap_loop.py`：充分性门 → 定向补证 → 重裁决的纯编排；最多 2 轮，每轮 ≤3 条缺口，回调边界清晰、无 IO。
+- `review` 增强链：A2 研究循环后接充分性门与定向补证；`insufficient`/无 live 候选时跳过门控；补证轮带冻结快照上下文并复用本 run 账本。
+- 单写者扩权：`research/judgment_writer.py` 可裁决 `attribution_status / primary_chain_id / alternative_chain_id / confidence / candidate_statuses`，非法裁决整份回滚；review 层增加「校验失败回滚原 trace」安全网。
+- 影子模式：`review_research_shadow` 只跑研究并落账本/日志，输出仍走 base synthesis；影子研究使用独立 `review_shadow` TokenMeter，影子账本不进入增强链。
+- 灰度 Runbook：`docs/superpowers/specs/2026-11-30-p0-review-rollout-runbook.md`（S0-S6 阶段、flag_gate 命令、观察指标、回滚、证据模板）。
+
+### 修复
+
+- `run_review` 调增强链时补上 `extra_sources` / `revision_sink`，与 `run` 共用 `_enhance_with_context`。
+- A1/P3/C13/stop_check 子 flag 独立生效：`_enhancement_plan` 逐节点 gating，全关不再进入增强链。
+- 纯投影（`PROJECTION_LAYER_ENABLED` 单开）改为 narrative-only，不再改写 status/primary/confidence/候选状态；master+projection 仍裁决。
+- 校验失败回滚时同步清空 `revision_sink`；裁决拒绝日志补 status/primary/alternative/candidate 信息。
+- review 适配器显式过滤 magnitude/invalidator 未评估缺口并重算 `passed`，记 `review_sufficiency_unsupported_checks`。
+
+### 测试
+
+- P0 相关 19 个测试文件：278 passed；ruff All checks passed；mypy 7 个改动源文件 Success。
+- 所有新增 flag 默认 False，默认路径零回归。
+
+---
+
+## [refactor/six-layer-migration] 2026-11-29 — C11 阶段3 工具权限硬门禁（policy gate）
+
+**开发者**: Aria
+
+### 新增
+
+- `src/aistock_agent/tools/policy.py`：`AGENT_TOOL_POLICY`（agent → 精确工具名白名单）、`tool_policy_scope(agent)`（ContextVar）、`enforce_tool_policy(func_name)`（flag 关恒放行；flag 开未声明 agent / 未列工具 / 无上下文 → 拒绝）、固定拒绝文本 `TOOL_POLICY_DENIED`、函数名→工具名别名（`get_hot_burst_report_history → get_hot_burst_history`）。
+- `src/aistock_agent/tools/base.py`：`safe_tool_call` 在原函数执行前查授权；拒绝直接返回文本，原工具绝不执行。
+- `src/aistock_agent/config.py`：`tool_policy_gate_enabled`（默认 False，env `TOOL_POLICY_GATE_ENABLED`）。
+- 14 处 agent 执行入口设置 scope（morning/midday/stock/event/sector/alert×3/wind_leader/trend_score/general×2/hot_burst/prediction/review/skill_executor）。
+- 动态工具补检查：`read_source`（review 动态工具）与 `wrap_evidence_tool`（structured_search 分支会绕过底层 `safe_tool_call`）。
+- 测试：新增 `tests/unit/test_tool_policy.py`（33 例：策略快照、默认拒绝、allow/deny、原函数不执行、flag 默认/关闭、scope 复位、真实 ReAct 图上下文穿透、动态工具特例、A~E 入口 scope 守卫）。
+
+### 改进
+
+- `.env.example`：补 `TOOL_POLICY_GATE_ENABLED=false` 与开启前检查说明。
+- `AGENT_STANDARDS.md`：补「工具权限硬门禁」小节，明确默认拒绝与新增 agent/工具需同步 scope + 白名单。
+
+### 测试
+
+- 门禁 33 passed；全量 `pytest -q`（flag 默认关）= 5739 passed / 5 skipped / 1 failed；唯一失败为既有 D14 `test_score_detail_carries_error_axes`（与 C11 无关）。
+- ruff 全绿；mypy 除 `research/on_demand_search.py` 既有报错外全绿（新增两行不引入新错误）。
+
+---
+
+## [refactor/six-layer-migration] 2026-11-29 — C8 阶段3 评估（现状已够用，无代码变更）
+
+**开发者**: Aria
+
+### 文档
+
+- C8 spec 补 §8：探查坐实 `fact_layer` / `hypothesis_layer` 全仓零生产读写、worker 无原地写 state、scratch 为节点局部变量；判定阶段 3「现状已够用，本轮不落地」，记录主流做法、将来触发条件与最小方案。
+- gap-inventory（2026-11-28）第 6 节 C8 更新为「已评估：现状已够用」，替换原「需另开 spec」。
+
+### 测试
+
+- 无代码变更；C8 定向 + 分层守卫 + task_runner 状态边界回归 28 passed。
+- 未重跑全量：本轮仅文档决定，代码零改动；上次全量基线为 5670 passed / 1 failed（并发 D14）/ 5 skipped。
+
+---
+
+## [refactor/six-layer-migration] 2026-11-29 — C13 阶段3：midday/event 附加 judgment（含事件反证）
+
+**开发者**: Aria
+
+### 新增
+
+- `src/aistock_agent/projection/judgment.py`：通用 `Judgment`（kind/trade_date/primary_cause/counter_evidence/confidence/next_steps/sources + `extra`，`to_dict()` 保留键优先）。
+- `src/aistock_agent/projection/midday.py`：`build_midday_judgment`——归一化 `market_view/primary_cause/key_drivers/confidence/next_steps`，`risks→counter_evidence`，代码侧 opportunities/risks 注入；缺失/非法字段逐项降级。
+- `src/aistock_agent/projection/event.py`：`build_event_judgment`——从 `event_investment + event_transmission_counter + event_transmission` 归一化，反证 `counter_points` 透出，confidence 取 `transmission_confidence`。
+
+### 改进
+
+- `src/aistock_agent/projection/base.py`：新增 `JudgmentView` 契约；`Projector.render` 泛化到通用 judgment。
+- `src/aistock_agent/projection/card.py` / `notification.py`：读 `JudgmentView`；review 的 `ProjectionSource` 增加 `card_title="A股收盘溯源"` / `notification_prefix="A股收盘"`，输出逐字节不变。
+- `src/aistock_agent/prompts/workers/midday.py`：同一次 LLM 输出追加 `midday_judgment`（不新增调用）；修正 podcast_brief 消费端说明。
+- `src/aistock_agent/utils/output_parser.py`：新增 `parse_midday_output`（display_report + podcast_brief + midday_judgment）。
+- `src/aistock_agent/agents/workers/midday.py`：`_build_midday_report` / `run` 始终附加 `midday_judgment`（旧/降级路径兜底）。
+- `src/aistock_agent/agents/workers/event.py`：`analysis_reports.event_judgment`（含 counter_points/counter_note/transmission_confidence），既有字段与 final_response 不变。
+- `src/aistock_agent/agents/workers/midday_broadcast.py`：播报优先消费 judgment（主因/驱动/机会/风险），回退 podcast_brief → details[:500]。
+
+### 测试
+
+- 新增 `tests/unit/test_projection_judgment.py`（review 逐字节不变 + 通用 judgment 渲染）、`test_midday_judgment.py`（prompt/parser/build/注入/降级）、`test_event_judgment.py`（映射/反证/序列化/run 接线）、`test_midday_broadcast_judgment.py`（优先/回退）。
+- 定向：projection + midday/event 邻近共 140 passed。
+
+### 验证
+
+- 全量：`pytest tests/ -q` → `5706 passed, 5 skipped, 1 failed`；唯一失败为既有任务外 `test_method_learning::test_score_detail_carries_error_axes`（D14 evaluator 并发改动，单跑同样失败，与 C13 无关）。
+- `ruff check src/` 全绿；改动文件 mypy 0 error（全量 mypy 既有 39 个任务外错误）。
+
+---
+
+## [refactor/six-layer-migration] 2026-11-29 — C8 状态层单写规则（judgment_layer 单写 reducer + 受控解锁）
+
+**开发者**: Aria
+
+### 新增
+
+- `src/aistock_agent/memory/state/schema.py`：新增 `judgment_single_writer` reducer 并挂到 `judgment_layer`（`NotRequired[Annotated[...]]`）。首写/空写允许；已存在时无凭证覆盖抛 `ValueError`；回改携带 `_revision_event` 时解锁，`data` 按 new 覆盖（缺省保留旧值），revision 累积进 `_revision_events`（旧在前、新在后）。
+- 凭证复用 A1 `RevisionEvent`：六层守卫规定 L4 memory 不得依赖 L2 research（BASELINE 为空），状态层按契约必填/允许字段做结构校验；测试用真实 `RevisionEvent.model_fields` 锁死字段集合，防契约漂移。
+- 测试：新增 `tests/unit/test_state_judgment_single_writer.py` 16 例（首写/空写/重复写冲突/合法凭证解锁/未知字段/缺字段/三次累积/仅凭证保留旧 data/真实 AgentState 图接线/build_graph 不破坏/契约字段镜像）。
+
+### 改进
+
+- 探查坐实：全仓 `judgment_layer` 无任何生产写入点（只在 schema 声明）；LangGraph 探针实测首写不经过 reducer、第二次写入才调用，故运行时惰性，flag/调用关闭零回归。
+
+### 测试
+
+- C8 定向 16 passed；状态/图/A1 回归 56 passed；架构分层守卫 4 passed；ruff、mypy 通过。
+- 全量 5670 passed / 1 failed / 5 skipped；唯一失败为并发 D14 的 `test_method_learning.py::test_score_detail_carries_error_axes`（`evaluator.py` 处于未提交修改中，单跑必现），与本任务两文件无交集。
+- 阶段 3（fact/hypothesis 写权限约束 + 公共/私有分离）按 C8 spec §7 留后，已在 gap-inventory 记录需另开 spec。
+
+---
+
+## [refactor/six-layer-migration] 2026-11-29 — C11 工具能力标签 + 按能力筛选（阶段 1+2）
+
+**开发者**: Aria
+
+### 新增
+
+- `src/aistock_agent/tools/registry.py`：受控能力词表 `CAPABILITIES`（quote 取行情 / news 搜新闻 / indicator 算指标 / relation 查关系 / fundamental 查基本面 / monitor 查监控）、`_TOOL_CAPABILITIES`、`get_tool_capabilities()`；`register(..., capabilities=...)` 校验非法标签与同一工具标签漂移（均抛 `ValueError`），默认空保持旧调用零破坏。
+- `get_tools(category=None, capabilities=None)`：新增按能力筛选——None 走旧路径；非 None 校验后按「工具标签 ∩ 声明能力非空」筛选；显式空序列 fail-closed 返回 `[]`。
+- 8 个 worker 静态声明 `TOOL_CAPABILITIES` 并切换：morning/midday（news+quote）、stock（quote+fundamental+news）、event（quote+news+relation）、sector（quote+indicator）、alert 三个子 agent（news / quote / relation）、wind_leader（quote）、trend_score（indicator）。
+- 测试：新增 `tests/unit/test_worker_tool_capabilities.py`（12 组「旧 category 全集 vs 新筛选结果」严格相等对照，含 general/advisor 覆盖校验）；`test_registry.py` 补能力元数据、筛选、非法标签、标签漂移用例。
+
+### 改进
+
+- 25 个工具全部补能力标签（11 个 tool 模块的首次 `register` 调用）。
+- `tests/unit/test_trend_score_persistence.py`：`get_tools` 打桩改为兼容 `capabilities` 关键字。
+- `AGENT_STANDARDS.md`：补「能力标签与按能力筛选」小节，说明 `category ∩ capabilities` 口径与阶段 3 边界。
+
+### 测试
+
+- 目标+邻近 9 个测试文件 93 passed；ruff、mypy 通过。
+- 全量 `pytest -q` = 5657 passed / 5 skipped / 2 failed；两个失败均为工作区并发改动（`memory/state/schema.py` 的 C13 分层违规、`test_method_learning.py` 的 D14 confidence 轴），与 C11 无关。
+
+---
+
+## [refactor/six-layer-migration] 2026-11-29 — C7+C9 长期事实账本 + 证据 provenance quality
+
+**开发者**: Aria
+
+### 新增
+
+- `src/aistock_agent/memory/facts.py`：长期事实账本（FACT）模型层——`FactEntry`（来源/双时间/quality/内容/query，粒度=一条检索证据）、`derive_quality`（source_level + captured_at 距 as_of 新鲜度确定性推导，禁 LLM）、`facts_from_evidence_ledger`（复刻 A2 稳定 ID `SEARCH_xx_yy`，逐条 `sources[]` 转 FACT，缺时间不猜）、`list_facts(date)` / `list_facts_by_source(source_id)` 只读查询。
+- `src/aistock_agent/common/archiver.py`：长期事实账本落库通道——`archive_fact_entries`（append 到 `docs/agent-outputs/facts/<YYYY-MM-DD>.jsonl`，严格日期校验、按 `fact_id` 幂等、失败只 warning 返回 0）与 `read_fact_records`（缺文件 []、坏行跳过并告警）。
+- 测试：`tests/unit/test_fact_entry.py`（19 例）、`test_fact_ledger_archive.py`（17 例）、`test_fact_ledger_query.py`（11 例）、`test_source_quality.py`（10 例）。
+
+### 改进
+
+- `src/aistock_agent/agents/workers/review.py`：`run()` / `run_review()` 结束时把 A2 `evidence_ledger` 落长期账本（附加动作；flag 关闭 / 无账本 / 异常均返回 0，不阻断主链路）；`search_sources` 局部类型收敛为 `dict[str, SourceRecord]`（纯类型修正）。
+- `src/aistock_agent/config.py`：新增 `review_fact_ledger_enabled`（默认 False，零回归）、`fact_quality_fresh_hours`（24）、`fact_quality_stale_hours`（72）。
+- `src/aistock_agent/schemas/market_trace.py`：`SourceRecord` 加性新增 `quality`（high/medium/low/None，旧缓存缺省 None 兼容）。
+- `src/aistock_agent/domain/attribution/market_trace_snapshot.py`：新增 `annotate_source_quality`，full/quick 快照构建出口按 as_of + 阈值统一标注，幂等。
+- `src/aistock_agent/research/on_demand_search.py`：A2 `to_source_records()` 的 `SEARCH_*` 证据同步带 quality，与 FACT 账本同源推导。
+- `README.md` / `src/aistock_agent/memory/__init__.py`：目录、归档路径、环境变量与记忆层说明；`AGENTS.md` 目录已在既有提交中更新。
+
+### 测试
+
+- C7/C9 定向 57 passed；相关回归 154 + 72 passed；ruff 全绿；`mypy --no-incremental` 三文件 0 error（`on_demand_search.py` 的 mypy 报错与 HEAD 基线逐条一致，新增 0 条）。
+- 全量最终回归：unit `5159 passed / 1 skipped / 1 failed`（唯一失败为并发 D14 的 `test_score_detail_carries_error_axes`，非本次改动）；integration+e2e `453 passed / 4 skipped`。
+
+---
+
+## [refactor/six-layer-migration] 2026-11-29 — C13 投影层独立（source/view 分离 + 投影器接口）
+
+**开发者**: Aria
+
+### 新增
+
+- `src/aistock_agent/projection/contract.py`：产物契约 `ProjectionSource` / `EvidenceRef`——从 `MarketTraceResult` + `MarketTraceSnapshot` 纯派生来源 / 主因 / 反证 / 置信度 / 下一步 / 情景 / 失效条件；来源与反证按「主因候选优先」排序。
+- `src/aistock_agent/projection/base.py`：`ProjectionForm`（long_form/card/notification）、`Projector`（`async render(source) -> str`）、`TraceProjector`（额外 `apply`，长文 narrative 回写判断）。
+- `src/aistock_agent/projection/long_form.py`：长文投影器；`judgment_writer` 的 LLM narrative 逻辑逐字迁入（prompt / context / 降级 / 截断规则不变）。
+- `src/aistock_agent/projection/card.py` / `notification.py`：代码模板确定性渲染（卡片多行；通知 ≤5 行），只读契约字段，不调 LLM、不改 source。
+- `src/aistock_agent/projection/registry.py`：`get_projector(form, **deps)` 注册中心；未注册形态抛 `KeyError`。
+
+### 改进
+
+- `src/aistock_agent/research/judgment_writer.py`：变为薄兼容入口，委托 `projection.long_form.render_long_form_narrative`；保留 `_as_str_list` / `_clip_summary` re-export，兼容 `research/collaboration/executor.py` 既有 import。
+- `src/aistock_agent/config.py`：新增 `projection_layer_enabled`（默认 False）。
+- `src/aistock_agent/agents/workers/review.py`：`_enhance_trace_v4_inner` 按 flag 选择 `get_projector("long_form").apply(...)` 或旧 `judgment_writer` 入口；两条路径对同一输入输出逐字节一致。
+
+### 测试
+
+- 新增 `tests/unit/test_projection_layer.py`（12 例：契约字段、注册中心、旧/新实现逐字节等价、insufficient 早退、LLM 失败降级、summary 截断、flag 默认值与 review 接线）。
+- 新增 `tests/unit/test_projection_forms.py`（5 例：同一 trace → 长文/卡片/通知三形态、内容一致、确定性、空字段降级、通知 ≤5 行）。
+
+### 验证
+
+- projection 定向：`pytest tests/unit/test_projection_layer.py tests/unit/test_projection_forms.py -q` → `25 passed`。
+- review 邻近：`pytest tests/unit/test_projection_layer.py tests/unit/test_review_judgment_writer.py tests/unit/test_review_feature_flag.py tests/unit/test_review_local_revision.py tests/unit/test_review_collaboration.py tests/unit/test_event_v4_enhancement.py tests/unit/test_method_card_drive.py tests/unit/test_method_card_checks.py -q` → `111 passed`。
+- 逐字节验收：从 `git HEAD` 取旧 `judgment_writer`，与迁移后实现对比 trace `model_dump(mode="json")` 与 LLM 输入 messages，完全一致；覆盖 insufficient 早退、LLM 失败、空/部分 payload。
+- 全量：`pytest tests/ -q --ignore=tests/unit/test_worker_tool_capabilities.py` → `5623 passed, 5 skipped, 6 failed`；6 个失败均为任务外 WIP（`test_method_learning::test_score_detail_carries_error_axes` 单跑即失败；`test_registry.py` 5 例单跑 21 passed、与 projection 同跑 38 passed，仅全量受其他测试污染）。
+- `ruff check src/` 全绿；`mypy src/aistock_agent/projection src/aistock_agent/research/judgment_writer.py` 0 error。
+
+---
+
+## [refactor/six-layer-migration] 2026-11-29 — D15 预见 agent 搜索量级门槛（重大事件才搜）
+
+**开发者**: Aria
+
+### 新增
+
+- `src/aistock_agent/config.py`：新增 `foresight_search_gate_enabled`（默认 False = foresight 开启后仍无条件搜索，零回归）与 `foresight_search_gate_min_severity`（默认 `high`，可调 `medium`，low<medium<high）。
+
+### 改进
+
+- `src/aistock_agent/domain/prediction/prediction_service.py`：新增 `_is_major_phenomenon`（`phenomenon_discovery.primary.severity ≥ 阈值`）；`run_predict` 在 foresee 开启时按量级分流——severity 达标走 ReAct 搜索（`_run_foresight_agent` 与 advisor 工具组不变、不降深度），low/medium/no_phenomenon 走单次推理（同输入、同 foresight prompt，只省搜索 token）；gate 关闭时行为与现状一致；新增 `prediction.foresight_search_decision` 日志（searched/gate_enabled/severity）。
+
+### 测试
+
+- `tests/unit/test_prediction_foresight.py`：新增 9 例覆盖默认值、high 走 ReAct、low/medium 单次推理、no_phenomenon 单次推理、gate 关闭零回归、阈值调 medium 两档。
+
+### 验证
+
+- D15 单文件：`pytest tests/unit/test_prediction_foresight.py -q` → `14 passed`。
+- 目标 + 邻近：`pytest tests/unit/test_prediction_foresight.py tests/unit/test_prediction_service.py tests/unit/test_prediction_service_horizon_policy.py tests/unit/test_prediction_prompt.py tests/unit/test_prediction_schema.py -q` → `144 passed`。
+- 全量：`pytest tests/ -q` → `5618 passed, 5 skipped, 1 failed`；唯一失败 `tests/unit/test_method_learning.py::test_score_detail_carries_error_axes` 来自工作区并发的 D14 evaluator 改动（GT confidence → agent 自报 confidence），与 D15 无关。
+- `ruff check` 3 个改动文件通过；`mypy` 2 个源码文件 strict 通过。
+
+---
+
 ## [main] 2026-11-27 — 早/午/晚报 live 接入分析师研判（P13-briefing-live-llm）
 
 **开发者**: NanyuDeer

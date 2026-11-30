@@ -1,4 +1,4 @@
-"""Hot Burst Agent — 机构调研热门股 AI 解读（v2.0 双层输出）"""
+"""Hot Burst Agent — 机构调研热门股 AI 解读（v2.0 双层输出） · 层2编排"""
 
 import json
 import re
@@ -7,11 +7,12 @@ import structlog
 from langchain_core.messages import SystemMessage
 from langgraph.prebuilt import create_react_agent
 
+from aistock_agent.memory.state.schema import AgentState
+from aistock_agent.model.llm import get_deep_think
 from aistock_agent.prompts.workers.hot_burst import HOT_BURST_ANALYST_PROMPT
-from aistock_agent.services.data_client import node_api
-from aistock_agent.services.llm import get_deep_think
-from aistock_agent.state.schema import AgentState
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.tools.hot_burst_tools import get_hot_burst_report_history
+from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.utils.date import shanghai_today
 from aistock_agent.utils.message import extract_final_ai_response
 from aistock_agent.utils.report_parser import (
@@ -159,14 +160,16 @@ async def run(state: AgentState) -> dict[str, object]:
         tools = [get_hot_burst_report_history]
         agent = create_react_agent(llm, tools)
 
-        result = await agent.ainvoke(
-            {
-                "messages": [
-                    SystemMessage(content=HOT_BURST_ANALYST_PROMPT),
-                    *state.get("messages", [])[-5:],
-                ]
-            }
-        )
+        # C11 阶段 3：声明当前 agent，供工具执行前做「agent × 工具」授权检查。
+        with tool_policy_scope("hot_burst_agent"):
+            result = await agent.ainvoke(
+                {
+                    "messages": [
+                        SystemMessage(content=HOT_BURST_ANALYST_PROMPT),
+                        *state.get("messages", [])[-5:],
+                    ]
+                }
+            )
 
         final_response = extract_final_ai_response(result.get("messages", []))
 
@@ -189,7 +192,7 @@ async def run(state: AgentState) -> dict[str, object]:
             # 防止对话结果污染前端"机构调研"报告列表（D7 语义一致）
             if state.get("trigger_source") == "scheduler":
                 try:
-                    from aistock_agent.services.report_cache import set_report
+                    from aistock_agent.memory.cache.report_cache import set_report
                     set_report("hot_burst", report_date, dual)
                 except Exception:
                     pass

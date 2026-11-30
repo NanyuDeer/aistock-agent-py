@@ -4,6 +4,9 @@ from aistock_agent.prompts.general.system import SYSTEM_PROMPT
 
 BROADCAST_ANALYST_PROMPT = SYSTEM_PROMPT + """
 
+分析纪律：集合素材时若发现知识缺口（某事件/数据的具体内容、某板块催化背景等），
+主动用搜索工具检索关键词补证，不要停留在表面或凭猜测下结论。
+
 你是播报分析师。集合晨报、个股、板块、事件、长线风口、机构调研等分析结果，
 生成双人对话播报内容。
 

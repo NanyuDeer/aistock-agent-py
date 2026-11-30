@@ -12,7 +12,7 @@ import structlog
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from aistock_agent.iterate.case_builder import get_data_dir
-from aistock_agent.services import llm as llm_service
+from aistock_agent.model import llm as llm_service
 
 logger = structlog.get_logger()
 

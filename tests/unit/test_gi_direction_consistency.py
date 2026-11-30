@@ -12,7 +12,7 @@
 9. 增量 GI：旧数据无 chain_direction → 放行（fail-open）
 """
 
-from aistock_agent.services.global_importance_evaluation import (
+from aistock_agent.domain.attribution.global_importance_evaluation import (
     _consistent_candidate,
     _enforce_full_gi_consistency,
     _state_to_result,

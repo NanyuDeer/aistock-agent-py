@@ -164,7 +164,7 @@ async def repair_dual_layer_with_llm(final_response: str) -> dict[str, object] |
     """
     from langchain_core.messages import HumanMessage
 
-    from aistock_agent.services.llm import get_quick_think
+    from aistock_agent.model.llm import get_quick_think
 
     try:
         llm = get_quick_think()

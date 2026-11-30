@@ -1,4 +1,4 @@
-"""Midday Agent — 盘中报（12:05 大盘报，MVP）
+"""Midday Agent — 盘中报（12:05 大盘报，MVP） · 层2编排
 
 模式：create_react_agent + get_quick_think（H4：不跑独立 deep_think）
 工具集：get_tools("morning")（外盘 get_global_markets + 新闻 get_cls_news + 搜索
@@ -12,25 +12,54 @@
 """
 
 import json
+from collections.abc import Mapping
 
 import structlog
 
-from aistock_agent.prompts.workers.midday import MIDDAY_PROMPT
-from aistock_agent.services.data_client import node_api
-from aistock_agent.services.midday_persister import (
+from aistock_agent.domain.briefing.midday_persister import (
     _is_degraded_report,
     persist_midday_report,
 )
-from aistock_agent.services.midday_sectors import (
+from aistock_agent.domain.briefing.midday_sectors import (
     select_opportunities,
     select_risks,
 )
-from aistock_agent.state.schema import AgentState
+from aistock_agent.memory.state.schema import AgentState
+from aistock_agent.projection.midday import (
+    build_midday_judgment,
+    extract_midday_risk_opportunities,
+)
+from aistock_agent.prompts.workers.midday import MIDDAY_PROMPT
+from aistock_agent.tools.data.data_client import node_api
+from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.utils.date import is_trading_day, shanghai_today
 from aistock_agent.utils.message import extract_final_ai_response
-from aistock_agent.utils.output_parser import parse_event_output
+from aistock_agent.utils.output_parser import parse_midday_output
 
 logger = structlog.get_logger()
+
+# C11 阶段 2：盘中报复用 morning category，但独立声明所需能力（新闻 + 外盘行情）
+TOOL_CAPABILITIES: tuple[str, ...] = ("news", "quote")
+
+
+def _attach_midday_judgment(
+    report: dict[str, object],
+    raw: Mapping[str, object] | None,
+    report_date: str | None,
+) -> dict[str, object]:
+    """在已组装 report 上追加 midday_judgment（就地写入，旧字段不变）。"""
+    display = report.get("display_report")
+    summary = str(display.get("summary", "")) if isinstance(display, dict) else ""
+    opportunities, risks = extract_midday_risk_opportunities(report)
+    judgment = build_midday_judgment(
+        raw,
+        report_date=report_date or shanghai_today().isoformat(),
+        summary=summary,
+        opportunities=opportunities,
+        risks=risks,
+    )
+    report["midday_judgment"] = judgment.to_dict()
+    return report
 
 
 def _build_midday_report(
@@ -40,6 +69,8 @@ def _build_midday_report(
     *,
     opportunities: list[str] | None = None,
     risks: list[str] | None = None,
+    midday_judgment: Mapping[str, object] | None = None,
+    report_date: str | None = None,
 ) -> dict[str, object]:
     """组装双层报告。
 
@@ -65,7 +96,7 @@ def _build_midday_report(
             if not matched:
                 overridden.append({"title": "午后前瞻", "opportunities": opportunities})
             sections = overridden
-        return {
+        report: dict[str, object] = {
             "display_report": {
                 "summary": str(display_report.get("summary", "")),
                 "sections": sections,
@@ -84,7 +115,8 @@ def _build_midday_report(
             "podcast_brief": podcast_brief or str(display_report.get("podcast_brief", "")),
             "schema_version": "2.1",
         }
-    return {
+        return _attach_midday_judgment(report, midday_judgment, report_date)
+    report = {
         "display_report": {
             "summary": "",
             "sections": [],
@@ -95,6 +127,7 @@ def _build_midday_report(
         "podcast_brief": "",
         "schema_version": "1.0",
     }
+    return _attach_midday_judgment(report, midday_judgment, report_date)
 
 
 async def _resolve_morning_context(report_date: str) -> str:
@@ -103,7 +136,7 @@ async def _resolve_morning_context(report_date: str) -> str:
     盘中报 MVP 的"上午回顾"核心素材来自晨报结论（H6 不新增 A 股工具）。
     """
     try:
-        from aistock_agent.services.cache import get_cached_briefing
+        from aistock_agent.memory.cache.cache import get_cached_briefing
 
         cached = await get_cached_briefing()  # morning 缓存（默认 report_type）
         if cached:
@@ -135,7 +168,11 @@ async def _resolve_morning_context(report_date: str) -> str:
     return "（今日晨报暂不可用，其余信息以工具获取结果为准）"
 
 
-async def _invoke_agent(system_prompt: str) -> dict[str, object]:
+async def _invoke_agent(
+    system_prompt: str,
+    *,
+    report_date: str | None = None,
+) -> dict[str, object]:
     """用 quick_think + morning 工具集执行盘中报生成。
 
     MVP 用 get_quick_think（H4）；create_react_agent 深度受限可接受。
@@ -143,21 +180,25 @@ async def _invoke_agent(system_prompt: str) -> dict[str, object]:
     from langchain_core.messages import SystemMessage
     from langgraph.prebuilt import create_react_agent
 
-    from aistock_agent.services.llm import get_quick_think
+    from aistock_agent.model.llm import get_quick_think
     from aistock_agent.tools.registry import get_tools
 
     llm = get_quick_think()
-    tools = get_tools("morning")
+    tools = get_tools("morning", capabilities=TOOL_CAPABILITIES)
     agent = create_react_agent(llm, tools)
 
-    result = await agent.ainvoke(
-        {"messages": [SystemMessage(content=system_prompt)]},
-        config={"recursion_limit": 20},
-    )
+    # C11 阶段 3：声明当前 agent，供工具执行前做「agent × 工具」授权检查。
+    with tool_policy_scope("midday_agent"):
+        result = await agent.ainvoke(
+            {"messages": [SystemMessage(content=system_prompt)]},
+            config={"recursion_limit": 20},
+        )
 
-    # 复用晨报同款双层解析：parse_event_output 返回 (display_report, podcast_brief)，
-    # 构建兼容双层结构；解析失败时以原始文本作 details。
-    display_report, podcast_brief = parse_event_output(result.get("messages", []))
+    # 复用晨报同款双层解析：同一次 LLM 输出里额外取 midday_judgment；
+    # 解析失败时以原始文本作 details。
+    display_report, podcast_brief, raw_judgment = parse_midday_output(
+        result.get("messages", [])
+    )
     raw_text = extract_final_ai_response(result.get("messages", []))
     # 机会/风险数据锚定：从真实板块行情候选集生成；数据源失败（None）→ 机会/风险一并为空
     # （对位区隐藏），不阻断叙述生成。
@@ -173,6 +214,8 @@ async def _invoke_agent(system_prompt: str) -> dict[str, object]:
         podcast_brief or "",
         opportunities=opportunities,
         risks=risks,
+        midday_judgment=raw_judgment,
+        report_date=report_date,
     )
 
 
@@ -213,7 +256,11 @@ async def run(state: AgentState) -> dict[str, object]:
             "{{MORNING_CONTEXT}}", morning_context
         )
 
-        report = await _invoke_agent(system_prompt)
+        report = await _invoke_agent(system_prompt, report_date=report_date)
+        # 兜底：旧/降级路径（或被替换的实现）也必须带稳定 judgment 字段，
+        # 保证前端/播报消费方无需判空分支。
+        if "midday_judgment" not in report:
+            report = _attach_midday_judgment({**report}, None, report_date)
 
         degraded = _is_degraded_report(report)
         # H5 降级不静默：落库前标记；不调用 persist_midday_report（内部也会拒存）

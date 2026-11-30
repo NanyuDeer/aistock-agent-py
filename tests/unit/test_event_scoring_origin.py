@@ -1,4 +1,4 @@
-from aistock_agent.services.event_scoring import apply_rule_score, apply_source_score
+from aistock_agent.domain.event.event_scoring import apply_rule_score, apply_source_score
 
 
 def test_peripheral_never_positive():

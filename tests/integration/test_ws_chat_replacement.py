@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-from aistock_agent.services.chat_task_manager import chat_task_manager
+from aistock_agent.api.chat_task_manager import chat_task_manager
 
 
 @pytest.fixture

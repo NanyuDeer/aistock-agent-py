@@ -13,8 +13,9 @@ from __future__ import annotations
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.prebuilt import create_react_agent
 
+from aistock_agent.model.llm import get_quick_think
 from aistock_agent.observability.logging import get_logger
-from aistock_agent.services.llm import get_quick_think
+from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.tools.search_tools import tavily_finance_search
 from aistock_agent.utils.message import extract_final_ai_response
 
@@ -50,14 +51,16 @@ async def run_gap(question: str) -> str:
     try:
         llm = get_quick_think()
         agent = create_react_agent(llm, tools=[tavily_finance_search])
-        result = await agent.ainvoke(
-            {
-                "messages": [
-                    SystemMessage(content=GAP_PROMPT),
-                    HumanMessage(content=question),
-                ]
-            }
-        )
+        # C11 阶段 3：声明当前 agent，供工具执行前做「agent × 工具」授权检查。
+        with tool_policy_scope("general_agent"):
+            result = await agent.ainvoke(
+                {
+                    "messages": [
+                        SystemMessage(content=GAP_PROMPT),
+                        HumanMessage(content=question),
+                    ]
+                }
+            )
         messages = result.get("messages", [])
         text = extract_final_ai_response(messages)
         if not text and messages:  # 兼容非 BaseMessage 消息对象（测试/扩展形态）

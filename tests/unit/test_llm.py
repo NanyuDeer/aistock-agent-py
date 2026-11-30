@@ -4,9 +4,9 @@ import pytest
 from langchain_core.callbacks import BaseCallbackHandler
 from pydantic import BaseModel
 
-from aistock_agent.services import llm
-from aistock_agent.services.http_client import LlmHttpClient
-from aistock_agent.services.llm import with_chat_structured_output
+from aistock_agent.common.http_client import LlmHttpClient
+from aistock_agent.model import llm
+from aistock_agent.model.llm import with_chat_structured_output
 
 
 @pytest.mark.parametrize(

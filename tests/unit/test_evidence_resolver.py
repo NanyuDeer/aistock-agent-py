@@ -321,19 +321,19 @@ async def test_forbidden_functions_not_called():
             mock_run_review,
         ),
         patch(
-            "aistock_agent.services.market_trace_snapshot.build_market_trace_snapshot",
+            "aistock_agent.domain.attribution.market_trace_snapshot.build_market_trace_snapshot",
             mock_build_trace,
         ),
         patch(
-            "aistock_agent.services.market_trace_snapshot.build_quick_snapshot",
+            "aistock_agent.domain.attribution.market_trace_snapshot.build_quick_snapshot",
             mock_build_quick,
         ),
         patch(
-            "aistock_agent.services.llm.get_deep_think",
+            "aistock_agent.model.llm.get_deep_think",
             mock_llm,
         ),
         patch(
-            "aistock_agent.services.tavily.TavilyService.search",
+            "aistock_agent.tools.data.tavily.TavilyService.search",
             mock_tavily,
         ),
     ]

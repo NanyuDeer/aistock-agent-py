@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services import prediction_validator as pv
+from aistock_agent.verification import prediction_validator as pv
 from scripts.backfill_condition_met import _parse_args, render_report
 
 
@@ -61,7 +61,7 @@ def _patch_env(records: list[dict[str, object]], rows: list[dict[str, object]]):
         patch.object(pv.node_api, "get_index_kline", new=AsyncMock(return_value=rows)),
         patch.object(pv.node_api, "update_prediction_verification",
                      new=AsyncMock(return_value={"id": 1})),
-        patch("aistock_agent.services.prediction_validator.shanghai_today",
+        patch("aistock_agent.verification.prediction_validator.shanghai_today",
               return_value=date(2026, 9, 17)),
     )
 

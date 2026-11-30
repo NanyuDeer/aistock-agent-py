@@ -2,8 +2,8 @@
 
 import pytest
 
-from aistock_agent.services import rhythm_engine
-from aistock_agent.services.rhythm_engine import (
+from aistock_agent.domain.rhythm import rhythm_engine
+from aistock_agent.domain.rhythm.rhythm_engine import (
     build_event_branch,
     build_event_hint,
     build_next_event_anchor,
@@ -467,14 +467,14 @@ def test_event_branch_bullish_steps_from_current_index() -> None:
 
 
 def test_qian_yuan_to_yi_constant_exposed():
-    from aistock_agent.services.rhythm_engine import QIAN_YUAN_TO_YI
+    from aistock_agent.domain.rhythm.rhythm_engine import QIAN_YUAN_TO_YI
 
     assert QIAN_YUAN_TO_YI == 1e-5
 
 
 def test_trend_anchor_zero_amounts_has_no_volume_bias():
     """avg20=0（量能不可用）时不得伪装"缩量 -0.5"：均线满锚 +1.5，量能不加不减。"""
-    from aistock_agent.services.rhythm_engine import trend_anchor
+    from aistock_agent.domain.rhythm.rhythm_engine import trend_anchor
 
     closes = [float(i) for i in range(1, 22)]  # 单边上升 → 满锚 1.5（1.0 均线 + 0.5 位置）
     assert trend_anchor(closes, [0.0] * 21) == pytest.approx(1.5)
@@ -537,7 +537,7 @@ def test_project_event_window_importance_min_and_limit() -> None:
 
 def test_branch_band_matches_to_index_when_gate_blocked():
     """闸门命中时 band 文案必须等于实际档位，不得出现「半仓~6 成」配 to_index=0（spec §11-3）。"""
-    from aistock_agent.services.rhythm_engine import (
+    from aistock_agent.domain.rhythm.rhythm_engine import (
         POSITION_BANDS,
         POSITION_LADDER,
         position_band_to_action,
@@ -551,7 +551,7 @@ def test_branch_band_matches_to_index_when_gate_blocked():
 
 
 def test_branch_band_matches_to_index_when_free():
-    from aistock_agent.services.rhythm_engine import (
+    from aistock_agent.domain.rhythm.rhythm_engine import (
         POSITION_BANDS,
         POSITION_LADDER,
         position_band_to_action,
@@ -566,7 +566,7 @@ def test_branch_band_matches_to_index_when_free():
 
 def test_branch_band_legacy_when_no_from_index():
     """无档位可接（旧卡/旧调用）仍回退静态文案，行为不变。"""
-    from aistock_agent.services.rhythm_engine import POSITION_BANDS, position_band_to_action
+    from aistock_agent.domain.rhythm.rhythm_engine import POSITION_BANDS, position_band_to_action
 
     out = position_band_to_action(POSITION_BANDS["normal"], "neutral")
     assert out["band"] is POSITION_BANDS["normal"]

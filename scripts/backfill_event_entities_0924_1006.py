@@ -20,8 +20,8 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from aistock_agent.services.data_client import node_api  # noqa: E402
-from aistock_agent.services.http_client import HttpClientPool  # noqa: E402
+from aistock_agent.tools.data.data_client import node_api  # noqa: E402
+from aistock_agent.common.http_client import HttpClientPool  # noqa: E402
 
 # (event_start_time, title, summary, impact_sectors)
 # 全部事件均已 WebSearch 核实为 2026 年真实发生，非陈旧信息。

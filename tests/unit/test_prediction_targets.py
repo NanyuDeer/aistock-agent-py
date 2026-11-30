@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services.prediction_targets import (
+from aistock_agent.domain.prediction.prediction_targets import (
     INDEX_TARGETS,
     classify_target,
     resolve_sector_target,
@@ -42,7 +42,7 @@ def test_classify_target_unknown():
 async def test_resolve_sector_target_strips_suffix_and_resolves():
     """剥 _SECTOR_MARKERS 后缀 → node_api.resolve_ths_name，返回 {ts_code, name}。"""
     with patch(
-        "aistock_agent.services.data_client.node_api.resolve_ths_name",
+        "aistock_agent.tools.data.data_client.node_api.resolve_ths_name",
         new=AsyncMock(return_value={"ts_code": "881121.TI", "name": "半导体"}),
     ) as m:
         out = await resolve_sector_target("半导体板块")
@@ -54,7 +54,7 @@ async def test_resolve_sector_target_strips_suffix_and_resolves():
 async def test_resolve_sector_target_empty_or_whitespace_returns_none():
     """空/空白 target → None，不触发 resolve。"""
     with patch(
-        "aistock_agent.services.data_client.node_api.resolve_ths_name",
+        "aistock_agent.tools.data.data_client.node_api.resolve_ths_name",
         new=AsyncMock(return_value={"ts_code": "881121.TI", "name": "半导体"}),
     ) as m:
         assert await resolve_sector_target("") is None
@@ -66,7 +66,7 @@ async def test_resolve_sector_target_empty_or_whitespace_returns_none():
 async def test_resolve_sector_target_unmatched_returns_none():
     """resolve 未命中（None）→ 返回 None（H2：reason 标'未匹配板块名'）。"""
     with patch(
-        "aistock_agent.services.data_client.node_api.resolve_ths_name",
+        "aistock_agent.tools.data.data_client.node_api.resolve_ths_name",
         new=AsyncMock(return_value=None),
     ) as m:
         assert await resolve_sector_target("不存在的板块") is None

@@ -11,10 +11,11 @@ from typing import Any
 
 import structlog
 
+from aistock_agent.memory.state.chat_schema import QuestionState
 from aistock_agent.schemas.chat_contract import Evidence, SkillCall
 from aistock_agent.skills.base import skill
 from aistock_agent.skills.registry import SKILL_REGISTRY
-from aistock_agent.state.chat_schema import QuestionState
+from aistock_agent.tools.policy import tool_policy_scope
 
 logger = structlog.get_logger()
 
@@ -95,15 +96,18 @@ async def skill_executor_node(state: QuestionState) -> dict[str, Any]:
     groups = _topo_sort(skill_calls)
     evidences: list[Evidence] = []
 
-    for group in groups:
-        if len(group) == 1:
-            ev = await _execute_skill_safe(group[0], goal)
-            evidences.append(ev)
-        else:
-            # 并行执行
-            tasks = [_execute_skill_safe(c, goal) for c in group]
-            group_evs = await asyncio.gather(*tasks, return_exceptions=False)
-            evidences.extend(group_evs)
+    # C11 阶段 3：skill 内部直接 tool.ainvoke，无 agent 框架可挂 middleware，
+    # 故在 skill 执行入口声明 agent，供工具执行前做「agent × 工具」授权检查。
+    with tool_policy_scope("chat_skill_executor"):
+        for group in groups:
+            if len(group) == 1:
+                ev = await _execute_skill_safe(group[0], goal)
+                evidences.append(ev)
+            else:
+                # 并行执行
+                tasks = [_execute_skill_safe(c, goal) for c in group]
+                group_evs = await asyncio.gather(*tasks, return_exceptions=False)
+                evidences.extend(group_evs)
 
     logger.info(
         "skill_executor.done",

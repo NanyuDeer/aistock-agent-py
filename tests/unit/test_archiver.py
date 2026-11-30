@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from aistock_agent.common import archiver
 from aistock_agent.schemas.market_trace import (
     DataReadiness,
     DetectedPhenomenon,
@@ -20,7 +21,6 @@ from aistock_agent.schemas.market_trace import (
     PhenomenonDiscoveryResult,
     SourceRecord,
 )
-from aistock_agent.services import archiver
 
 # ============================================================================
 # fixtures — 最小合法 MarketTraceSnapshot + tmp_path 重定向 REVIEW_OUTPUT_DIR

@@ -245,6 +245,43 @@ register("review", get_sector_performance)   # review 专属（expose=True，前
 
 **跨 category 注册要点**：同一工具可注册到多个 category（如 `tavily_finance_search` 同时属于 `"search"` 和 `"review"`），`register()` 自动去重。复盘 agent 通过 `get_tools("review")` 一次性获取全部 5 个工具，无需手动 import + 拼接。
 
+### 能力标签与按能力筛选（C11）
+
+工具注册时可声明受控能力标签（`quote` 取行情 / `news` 搜新闻 / `indicator` 算指标 /
+`relation` 查关系 / `fundamental` 查基本面 / `monitor` 查监控）：
+
+```python
+register("stock", get_quote, capabilities=["quote"])
+```
+
+worker 同时声明 category 与所需能力，`get_tools` 取交集：
+
+```python
+TOOL_CAPABILITIES = ("quote", "fundamental", "news")
+tools = get_tools("stock", capabilities=TOOL_CAPABILITIES)
+```
+
+- `capabilities` 默认空 → 旧调用零破坏；显式传空序列 → 返回空列表（fail-closed）。
+- 能力是**候选池维度**，category 是分组边界；真正的「谁能调什么工具」由 C11 阶段 3
+  的权限硬门禁负责（见下节），二者职责分离。
+- 每个 worker 的新旧工具集严格相等由 `tests/unit/test_worker_tool_capabilities.py` 守护；
+  改标签或新增工具后若某 worker 集合变化，该测试会失败。
+
+### 工具权限硬门禁（C11 阶段 3）
+
+`config.tool_policy_gate_enabled`（env `TOOL_POLICY_GATE_ENABLED`，默认 False）控制
+执行前授权检查：
+
+- 权限表：`tools/policy.py::AGENT_TOOL_POLICY`，**agent → 精确工具名**白名单；
+  未声明 agent、未列工具、无上下文一律拒绝（fail-closed）。
+- 生效点：`safe_tool_call` 统一 wrapper（覆盖所有 `@tool`）+ 两个动态工具
+  （`read_source`、`wrap_evidence_tool`）。
+- 上下文：agent 执行入口用 `with tool_policy_scope("<agent>"):` 包住 `ainvoke/astream`；
+  新增 agent 或工具时必须同时补 scope 与白名单，否则会被拒绝（预期行为）。
+- 拒绝语义：返回固定文本 `TOOL_POLICY_DENIED`，原工具不执行，记
+  `tool_policy_denied` warning；ReAct 继续，不中断图。
+- flag 关：完全跳过检查，工具对象与行为零变化。
+
 `api/routes.py` 的 `list_skills` 不再手动维护 `all_tools`，直接调用 `get_exposed_skills()`。
 
 ### 绑定到 Agent

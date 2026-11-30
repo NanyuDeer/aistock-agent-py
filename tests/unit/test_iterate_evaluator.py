@@ -63,7 +63,7 @@ async def test_transmission_path_merged_into_drivers() -> None:
             "corpus": "隔夜美股暴涨，A股高开",
         }
     }
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             side_effect=[
                 _mock_llm_extract("bullish", ["隔夜美股暴涨", "美股传导A股"], []),
@@ -86,7 +86,7 @@ async def test_driver_judge_uses_temperature_zero() -> None:
             "corpus": "财联社：A股高开，半导体领涨",
         }
     }
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             side_effect=[
                 _mock_llm_extract("bullish", ["隔夜美股暴涨"], ["半导体"]),
@@ -114,7 +114,7 @@ async def test_structured_sectors_preferred_over_extract() -> None:
             "corpus": "财联社：美国拟限制含光模块的中国数据中心组件对美出口",
         }
     }
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             side_effect=[
                 # extract 提取（文本）只给出泛化板块——不应被采纳
@@ -143,7 +143,7 @@ async def test_extract_input_promotes_sector_list() -> None:
 
     text = _sample_sector_list_text()
     assert "SECTOR_LIST_START" in text
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             return_value=type(
                 "R",
@@ -163,7 +163,7 @@ async def test_extract_input_promotes_sector_list() -> None:
 
 @pytest.mark.asyncio
 async def test_perfect_match_scores_high() -> None:
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             side_effect=[
                 _mock_llm_extract(
@@ -182,7 +182,7 @@ async def test_perfect_match_scores_high() -> None:
 
 @pytest.mark.asyncio
 async def test_wrong_direction_loses_direction_score() -> None:
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             side_effect=[
                 _mock_llm_extract("bearish", ["国内政策收紧"], ["银行"]),
@@ -198,7 +198,7 @@ async def test_wrong_direction_loses_direction_score() -> None:
 @pytest.mark.asyncio
 async def test_sector_overlap_partial() -> None:
     """agent drivers 为空时 _driver_hit_score 直接返回 0.0，不调 judge LLM。"""
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             return_value=_mock_llm_extract("bullish", [], ["半导体", "银行", "白酒"])
         )
@@ -210,7 +210,7 @@ async def test_sector_overlap_partial() -> None:
 @pytest.mark.asyncio
 async def test_extract_agent_attribution_returns_struct() -> None:
     """提取函数返回结构必须包含三键（供评分使用）。"""
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             return_value=_mock_llm_extract("bullish", ["a"], ["半导体"])
         )
@@ -231,7 +231,7 @@ async def test_empty_ground_truth_scores_zero_not_full() -> None:
             "affected_sectors": [],
         }
     }
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         # extract 返回空结构；drivers 空 → 不调 judge
         factory.return_value.ainvoke = AsyncMock(
             return_value=type(
@@ -260,7 +260,7 @@ async def test_neutral_direction_excluded_from_denominator() -> None:
             "affected_sectors": ["半导体"],
         }
     }
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             side_effect=[
                 # extract：direction=neutral（撞 GT）、drivers/sectors 全中
@@ -301,7 +301,7 @@ async def test_gap_analysis_no_phantom_gap_when_all_dims_excluded() -> None:
             "affected_sectors": [],
         }
     }
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         # extract 返回 neutral（与 GT 语义匹配）；drivers 空 → 不调 judge
         factory.return_value.ainvoke = AsyncMock(
             return_value=_mock_llm_extract("neutral", [], [])
@@ -324,7 +324,7 @@ async def test_gap_analysis_reports_direction_only_when_present() -> None:
             "affected_sectors": [],
         }
     }
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             return_value=_mock_llm_extract("bearish", ["国内政策收紧"], ["银行"])
         )
@@ -348,7 +348,7 @@ async def test_driver_hit_score_uses_fixed_denominator() -> None:
             "corpus": "a b c 语料",
         }
     }
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             side_effect=[
                 # extract：direction=bearish 与 GT(bullish) 不匹配 → direction_score=0，
@@ -377,7 +377,7 @@ async def test_driver_hit_rejects_unverifiable_quote() -> None:
             "corpus": "财联社：A股高开，半导体领涨",  # 语料不含"隔夜美股"
         }
     }
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             side_effect=[
                 _mock_llm_extract("bullish", ["隔夜美股暴涨"], []),
@@ -408,7 +408,7 @@ async def test_driver_hit_accepts_reworded_quote_with_keywords() -> None:
             "corpus": "财联社：美国拟限制含光模块的中国数据中心组件对美出口，光模块概念股下跌",
         }
     }
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             side_effect=[
                 _mock_llm_extract("bullish", ["美国FCC限制中国光模块对美出口"], []),
@@ -439,7 +439,7 @@ async def test_corpus_null_does_not_trigger_verification() -> None:
             "corpus": None,  # 关键：corpus 显式为 None
         }
     }
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             side_effect=[
                 _mock_llm_extract("bullish", ["隔夜美股暴涨"], []),
@@ -468,7 +468,7 @@ async def test_only_drivers_truth_directions_excluded() -> None:
             "affected_sectors": [],
         }
     }
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             side_effect=[
                 _mock_llm_extract("neutral", ["外盘传导"], []),
@@ -493,7 +493,7 @@ async def test_only_sectors_truth_drivers_excluded() -> None:
             "affected_sectors": ["半导体"],
         }
     }
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             return_value=_mock_llm_extract("neutral", [], ["半导体"])
         )
@@ -524,7 +524,7 @@ async def test_renormalization_threshold_impact() -> None:
             "affected_sectors": ["半导体"],
         }
     }
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             side_effect=[
                 _mock_llm_extract("bullish", ["外盘传导"], ["半导体"]),
@@ -542,7 +542,7 @@ async def test_renormalization_threshold_impact() -> None:
             "affected_sectors": ["半导体"],
         }
     }
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             return_value=_mock_llm_extract("neutral", [], ["半导体"])
         )

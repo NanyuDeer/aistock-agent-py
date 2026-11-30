@@ -7,7 +7,7 @@ D11（P2）：QuestionState 支持 user_id 字段（None 缺省）。
 实际透传行为由 tests/unit/test_ws_chat_replacement.py 中的 ws_chat 用例覆盖。
 """
 
-from aistock_agent.state.chat_schema import QuestionState
+from aistock_agent.memory.state.chat_schema import QuestionState
 
 
 def test_question_state_supports_user_id() -> None:

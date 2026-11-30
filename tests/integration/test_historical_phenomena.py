@@ -24,7 +24,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-import aistock_agent.services.market_trace_snapshot as snapshot_module
+import aistock_agent.domain.attribution.market_trace_snapshot as snapshot_module
 
 FIXTURE_ROOT = Path(__file__).parents[1] / "fixtures" / "historical_snapshots"
 

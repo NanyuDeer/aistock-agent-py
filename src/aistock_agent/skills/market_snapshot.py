@@ -9,10 +9,10 @@ import asyncio
 from datetime import UTC, datetime
 from typing import Any
 
+from aistock_agent.domain.attribution.market_trace_snapshot import normalize_a_share
 from aistock_agent.schemas.chat_contract import ChatSource, Evidence, InsightGoal
-from aistock_agent.services.data_client import node_api
-from aistock_agent.services.market_trace_snapshot import normalize_a_share
 from aistock_agent.skills.base import skill
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.tools.market_tools import collect_global_market_facts
 
 _VALID_SCOPES = frozenset({"a_share", "global", "both"})

@@ -4,6 +4,10 @@ from datetime import UTC, datetime
 
 import pytest
 
+from aistock_agent.domain.stock.stock_trace_validator import (
+    StockTraceValidationError,
+    validate_stock_trace_result,
+)
 from aistock_agent.prompts.workers.stock_trace import STOCK_TRACE_PROMPT
 from aistock_agent.schemas.stock_trace import (
     SourceKind,
@@ -12,10 +16,6 @@ from aistock_agent.schemas.stock_trace import (
     StockTraceSnapshot,
     TraceCandidate,
     TriggerEvent,
-)
-from aistock_agent.services.stock_trace_validator import (
-    StockTraceValidationError,
-    validate_stock_trace_result,
 )
 
 _WINDOW_END = datetime(2026, 7, 30, 2, 15, tzinfo=UTC)

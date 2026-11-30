@@ -1,4 +1,4 @@
-"""Iterate Agent — 偏差分析 + 优化建议（B方案：人工审核模式）
+"""Iterate Agent — 偏差分析 + 优化建议（B方案：人工审核模式） · 层2编排
 
 不是 ReAct agent，是纯流水线 + LLM。
 执行逻辑：代码读取文件 → 代码判断阈值 → 按需调用 LLM 生成分析报告
@@ -13,9 +13,9 @@ import json
 
 import structlog
 
-from aistock_agent.services.iterate_analyzer import analyze
-from aistock_agent.state.schema import AgentState
+from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.utils.date import shanghai_today
+from aistock_agent.verification.iterate_analyzer import analyze
 
 logger = structlog.get_logger()
 

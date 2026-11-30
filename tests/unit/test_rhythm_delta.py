@@ -1,6 +1,6 @@
 import pytest
 
-from aistock_agent.services.rhythm_delta import build_delta, resolve_prev
+from aistock_agent.domain.rhythm.rhythm_delta import build_delta, resolve_prev
 
 
 def test_resolve_prev_after_close_uses_basis() -> None:

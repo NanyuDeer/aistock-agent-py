@@ -16,13 +16,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from langchain_core.messages import HumanMessage
 
+from aistock_agent.domain.prediction import prediction_service as ps
 from aistock_agent.schemas.market_trace import (
     CandidateExplanation,
     MarketTraceResult,
     MarketTraceSnapshot,
 )
 from aistock_agent.schemas.prediction import PredictionResult
-from aistock_agent.services import prediction_service as ps
 
 _REPORT_DATE = "2026-08-10"
 
@@ -193,7 +193,7 @@ async def _run_predict_capturing(
     with (
         patch.object(ps.node_api, "get_attribution_chain", chain_mock),
         patch(
-            "aistock_agent.services.event_store.load_event_scrape", warehouse_mock
+            "aistock_agent.domain.event.event_store.load_event_scrape", warehouse_mock
         ),
         patch.object(ps, "get_deep_think", return_value=_capture_llm(captured)),
     ):
@@ -354,7 +354,7 @@ async def _run_predict_sector_capturing(
         patch.object(ps.node_api, "get_attribution_chain", AsyncMock(return_value=chain)),
         patch.object(ps.node_api, "save_prediction", save_mock),
         patch(
-            "aistock_agent.services.event_store.load_event_scrape",
+            "aistock_agent.domain.event.event_store.load_event_scrape",
             AsyncMock(return_value=list(warehouse or [])),
         ),
         patch.object(ps, "get_quick_think", return_value=MagicMock()),

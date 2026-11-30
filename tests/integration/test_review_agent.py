@@ -18,6 +18,7 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from aistock_agent.agents.workers import review as review_agent
+from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
 from aistock_agent.schemas.market_trace import (
     MarketTraceResult,
     MarketTraceSnapshot,
@@ -27,7 +28,6 @@ from aistock_agent.schemas.market_trace import (
     ReviewArtifact,
     SourceRecord,
 )
-from aistock_agent.services.phenomenon_discovery import discover_market_phenomenon
 
 # ============================================================================
 # 测试 fixtures — SCHEDULER_STATE / TRACE_SNAPSHOT / VALID_TRACE_JSON
@@ -400,7 +400,7 @@ async def test_review_freezes_snapshot_before_single_structured_llm_call(mocker)
     # set_cached_review 必须返回 True，否则严格失败顺序会返回降级文本
     mocker.patch.object(review_agent, "set_cached_review", new=AsyncMock(return_value=True))
     llm = AsyncMock()
-    llm.ainvoke.side_effect = lambda _messages: (
+    llm.ainvoke.side_effect = lambda _messages, **_kwargs: (
         order.append("llm") or AIMessage(content=VALID_TRACE_JSON)
     )
     mocker.patch.object(review_agent, "get_deep_think", return_value=llm)
@@ -1244,7 +1244,7 @@ async def test_markdown_archive_failure_blocks_redis_and_db(mocker):
     mocker.patch.object(review_agent, "build_market_trace_snapshot", build_snapshot)
     mocker.patch.object(review_agent, "archive_market_trace_snapshot")
     llm = AsyncMock()
-    llm.ainvoke.side_effect = lambda _msgs: (
+    llm.ainvoke.side_effect = lambda _msgs, **_kwargs: (
         order.append("llm") or AIMessage(content=VALID_TRACE_JSON)
     )
     mocker.patch.object(review_agent, "get_deep_think", return_value=llm)
@@ -1276,7 +1276,7 @@ async def test_redis_cache_failure_blocks_db_persistence(mocker):
     mocker.patch.object(review_agent, "build_market_trace_snapshot", build_snapshot)
     mocker.patch.object(review_agent, "archive_market_trace_snapshot")
     llm = AsyncMock()
-    llm.ainvoke.side_effect = lambda _msgs: (
+    llm.ainvoke.side_effect = lambda _msgs, **_kwargs: (
         order.append("llm") or AIMessage(content=VALID_TRACE_JSON)
     )
     mocker.patch.object(review_agent, "get_deep_think", return_value=llm)
@@ -1322,7 +1322,7 @@ async def test_full_success_sequence_is_snapshot_facts_llm_markdown_redis_db(moc
         side_effect=lambda _snap: order.append("facts_archive"),
     )
     llm = AsyncMock()
-    llm.ainvoke.side_effect = lambda _msgs: (
+    llm.ainvoke.side_effect = lambda _msgs, **_kwargs: (
         order.append("llm") or AIMessage(content=VALID_TRACE_JSON)
     )
     mocker.patch.object(review_agent, "get_deep_think", return_value=llm)
@@ -1442,7 +1442,7 @@ async def test_run_review_quick_success(mocker):
     mocker.patch.object(review_agent, "archive_review", return_value=True)
     mocker.patch.object(review_agent, "set_cached_review", new=AsyncMock(return_value=True))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.build_quick_snapshot",
+        "aistock_agent.domain.attribution.market_trace_snapshot.build_quick_snapshot",
         new=AsyncMock(return_value=TRACE_SNAPSHOT),
     )
     llm = AsyncMock()
@@ -1498,7 +1498,7 @@ async def test_run_review_full_success(mocker):
     mocker.patch.object(review_agent, "archive_review", return_value=True)
     mocker.patch.object(review_agent, "set_cached_review", new=AsyncMock(return_value=True))
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.build_market_trace_snapshot",
+        "aistock_agent.domain.attribution.market_trace_snapshot.build_market_trace_snapshot",
         new=AsyncMock(return_value=TRACE_SNAPSHOT),
     )
     llm = AsyncMock()
@@ -1525,7 +1525,7 @@ async def test_run_review_degraded_on_snapshot_failure(mocker):
         review_agent.node_api, "get_analysis_report", new=AsyncMock(return_value=None)
     )
     mocker.patch(
-        "aistock_agent.services.market_trace_snapshot.build_quick_snapshot",
+        "aistock_agent.domain.attribution.market_trace_snapshot.build_quick_snapshot",
         new=AsyncMock(side_effect=Exception("snapshot unavailable")),
     )
 

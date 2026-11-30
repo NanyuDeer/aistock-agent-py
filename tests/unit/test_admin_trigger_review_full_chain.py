@@ -92,10 +92,10 @@ def test_with_chain_absent_keeps_existing_behavior(client) -> None:
             new=AsyncMock(return_value=_review_result()),
         ),
         patch(
-            "aistock_agent.services.event_bus.get_default_bus", new=MagicMock()
+            "aistock_agent.domain.event.event_bus.get_default_bus", new=MagicMock()
         ) as get_bus,
         patch(
-            "aistock_agent.services.event_consumers.publish_review_done",
+            "aistock_agent.domain.event.event_consumers.publish_review_done",
             new=AsyncMock(),
         ) as publish,
     ):
@@ -118,11 +118,11 @@ def test_with_chain_true_publishes_on_default_bus(client) -> None:
             new=AsyncMock(return_value=_review_result()),
         ),
         patch(
-            "aistock_agent.services.event_bus.get_default_bus",
+            "aistock_agent.domain.event.event_bus.get_default_bus",
             new=MagicMock(return_value=bus),
         ),
         patch(
-            "aistock_agent.services.event_consumers.publish_review_done",
+            "aistock_agent.domain.event.event_consumers.publish_review_done",
             new=AsyncMock(),
         ) as publish,
     ):
@@ -146,11 +146,11 @@ def test_with_chain_true_does_not_publish_when_status_not_ok(client) -> None:
             new=AsyncMock(return_value=_review_result(status="degraded")),
         ),
         patch(
-            "aistock_agent.services.event_bus.get_default_bus",
+            "aistock_agent.domain.event.event_bus.get_default_bus",
             new=MagicMock(return_value=MagicMock()),
         ),
         patch(
-            "aistock_agent.services.event_consumers.publish_review_done",
+            "aistock_agent.domain.event.event_consumers.publish_review_done",
             new=AsyncMock(),
         ) as publish,
     ):
@@ -170,11 +170,11 @@ def test_with_chain_falls_back_to_temp_bus_using_pool_client(client) -> None:
             new=AsyncMock(return_value=_review_result()),
         ),
         patch(
-            "aistock_agent.services.event_bus.get_default_bus",
+            "aistock_agent.domain.event.event_bus.get_default_bus",
             new=MagicMock(return_value=None),
         ),
         patch(
-            "aistock_agent.services.redis_pool.RedisPool.get_client",
+            "aistock_agent.memory.cache.redis_pool.RedisPool.get_client",
             new=AsyncMock(return_value=redis),
         ),
     ):
@@ -197,11 +197,11 @@ def test_with_chain_temp_connection_from_settings_url_when_pool_missing(client) 
             new=AsyncMock(return_value=_review_result()),
         ),
         patch(
-            "aistock_agent.services.event_bus.get_default_bus",
+            "aistock_agent.domain.event.event_bus.get_default_bus",
             new=MagicMock(return_value=None),
         ),
         patch(
-            "aistock_agent.services.redis_pool.RedisPool.get_client",
+            "aistock_agent.memory.cache.redis_pool.RedisPool.get_client",
             new=AsyncMock(side_effect=RuntimeError("RedisPool not initialized")),
         ),
         patch("redis.asyncio.from_url", new=MagicMock(return_value=redis)) as from_url,
@@ -223,11 +223,11 @@ def test_with_chain_publish_failure_does_not_affect_response(client) -> None:
             new=AsyncMock(return_value=_review_result()),
         ),
         patch(
-            "aistock_agent.services.event_bus.get_default_bus",
+            "aistock_agent.domain.event.event_bus.get_default_bus",
             new=MagicMock(return_value=MagicMock()),
         ),
         patch(
-            "aistock_agent.services.event_consumers.publish_review_done",
+            "aistock_agent.domain.event.event_consumers.publish_review_done",
             new=AsyncMock(side_effect=RuntimeError("redis down")),
         ),
     ):
@@ -262,10 +262,10 @@ def test_review_quick_with_chain_absent_keeps_existing_behavior(client) -> None:
             new=AsyncMock(return_value=_quick_review_result()),
         ),
         patch(
-            "aistock_agent.services.event_bus.get_default_bus", new=MagicMock()
+            "aistock_agent.domain.event.event_bus.get_default_bus", new=MagicMock()
         ) as get_bus,
         patch(
-            "aistock_agent.services.event_consumers.publish_review_done",
+            "aistock_agent.domain.event.event_consumers.publish_review_done",
             new=AsyncMock(),
         ) as publish,
     ):
@@ -289,11 +289,11 @@ def test_review_quick_with_chain_true_publishes_on_default_bus(client) -> None:
             new=AsyncMock(return_value=_quick_review_result()),
         ),
         patch(
-            "aistock_agent.services.event_bus.get_default_bus",
+            "aistock_agent.domain.event.event_bus.get_default_bus",
             new=MagicMock(return_value=bus),
         ),
         patch(
-            "aistock_agent.services.event_consumers.publish_review_done",
+            "aistock_agent.domain.event.event_consumers.publish_review_done",
             new=AsyncMock(),
         ) as publish,
     ):
@@ -317,11 +317,11 @@ def test_review_quick_with_chain_true_does_not_publish_when_status_not_ok(client
             new=AsyncMock(return_value=_quick_review_result(status="degraded")),
         ),
         patch(
-            "aistock_agent.services.event_bus.get_default_bus",
+            "aistock_agent.domain.event.event_bus.get_default_bus",
             new=MagicMock(return_value=MagicMock()),
         ),
         patch(
-            "aistock_agent.services.event_consumers.publish_review_done",
+            "aistock_agent.domain.event.event_consumers.publish_review_done",
             new=AsyncMock(),
         ) as publish,
     ):
@@ -341,11 +341,11 @@ def test_review_quick_with_chain_falls_back_to_temp_bus_using_pool_client(client
             new=AsyncMock(return_value=_quick_review_result()),
         ),
         patch(
-            "aistock_agent.services.event_bus.get_default_bus",
+            "aistock_agent.domain.event.event_bus.get_default_bus",
             new=MagicMock(return_value=None),
         ),
         patch(
-            "aistock_agent.services.redis_pool.RedisPool.get_client",
+            "aistock_agent.memory.cache.redis_pool.RedisPool.get_client",
             new=AsyncMock(return_value=redis),
         ),
     ):
@@ -370,11 +370,11 @@ def test_review_quick_with_chain_temp_connection_from_settings_url_when_pool_mis
             new=AsyncMock(return_value=_quick_review_result()),
         ),
         patch(
-            "aistock_agent.services.event_bus.get_default_bus",
+            "aistock_agent.domain.event.event_bus.get_default_bus",
             new=MagicMock(return_value=None),
         ),
         patch(
-            "aistock_agent.services.redis_pool.RedisPool.get_client",
+            "aistock_agent.memory.cache.redis_pool.RedisPool.get_client",
             new=AsyncMock(side_effect=RuntimeError("RedisPool not initialized")),
         ),
         patch("redis.asyncio.from_url", new=MagicMock(return_value=redis)) as from_url,
@@ -396,11 +396,11 @@ def test_review_quick_with_chain_publish_failure_does_not_affect_response(client
             new=AsyncMock(return_value=_quick_review_result()),
         ),
         patch(
-            "aistock_agent.services.event_bus.get_default_bus",
+            "aistock_agent.domain.event.event_bus.get_default_bus",
             new=MagicMock(return_value=MagicMock()),
         ),
         patch(
-            "aistock_agent.services.event_consumers.publish_review_done",
+            "aistock_agent.domain.event.event_consumers.publish_review_done",
             new=AsyncMock(side_effect=RuntimeError("redis down")),
         ),
     ):

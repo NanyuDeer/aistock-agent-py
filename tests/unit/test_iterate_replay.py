@@ -24,16 +24,16 @@ _REPLAY_CASE_ID = "case_20260731_us_market_surge"
 def test_cache_read_isolation_targets_extended() -> None:
     """B-1：morning_forecast/briefing/report_cache 已列入缓存读隔离清单。"""
     targets = replay_layer._CACHE_READ_ISOLATION_TARGETS
-    assert "aistock_agent.services.cache.get_cached_briefing" in targets
-    assert "aistock_agent.services.cache.get_cached_morning_forecast" in targets
-    assert "aistock_agent.services.report_cache.get_report" in targets
+    assert "aistock_agent.memory.cache.cache.get_cached_briefing" in targets
+    assert "aistock_agent.memory.cache.cache.get_cached_morning_forecast" in targets
+    assert "aistock_agent.memory.cache.report_cache.get_report" in targets
 
 
 def test_semantic_fallback_short_circuits_in_replay(monkeypatch: pytest.MonkeyPatch) -> None:
     """B-2：回放模式 _try_semantic_fallback 显式短路（不发 embedding、不二次查询）。"""
     import asyncio
 
-    from aistock_agent.services import event_graph_resolver as resolver
+    from aistock_agent.domain.event import event_graph_resolver as resolver
 
     monkeypatch.setenv("REPLAY_CASE_ID", _REPLAY_CASE_ID)
     # 若未短路，会真实调用 semantic_match_industries（embedding）——用会抛错的
@@ -66,9 +66,9 @@ def test_patch_is_idempotent_and_remove_cleans_registry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """B-3：重复 patch 保留首次原函数；remove 后清理 _REPLAY_ORIGINAL。"""
-    from aistock_agent.services import cache as cache_mod
+    from aistock_agent.memory.cache import cache as cache_mod
 
-    target = "aistock_agent.services.cache.get_cached_briefing"
+    target = "aistock_agent.memory.cache.cache.get_cached_briefing"
     real_fn = cache_mod.get_cached_briefing
 
     async def _fake_a(*args: object, **kwargs: object) -> object:
@@ -156,7 +156,7 @@ async def test_apply_patches_isolates_event_analyst_registry_tools(
     adapter = get_adapter("event_analyst")
     apply_replay_patches(adapter)
 
-    from aistock_agent.services.data_client import NodeApiClient
+    from aistock_agent.tools.data.data_client import NodeApiClient
     from aistock_agent.tools.registry import get_tools
 
     event_tools = {tool.name: tool for tool in get_tools("event")}
@@ -234,8 +234,8 @@ def test_service_isolation_covers_all_public_network_methods() -> None:
     """
     import inspect
 
-    from aistock_agent.services.data_client import NodeApiClient
-    from aistock_agent.services.tavily import TavilyService
+    from aistock_agent.tools.data.data_client import NodeApiClient
+    from aistock_agent.tools.data.tavily import TavilyService
 
     isolated = set(replay_layer._SERVICE_ISOLATION_TARGETS)
     exempt = replay_layer._ISOLATION_EXEMPT_METHODS
@@ -267,7 +267,7 @@ async def test_get_industry_chain_isolated_in_replay(
     adapter = get_adapter("review")
     apply_replay_patches(adapter)
 
-    from aistock_agent.services.data_client import IndustryChainReadResult, node_api
+    from aistock_agent.tools.data.data_client import IndustryChainReadResult, node_api
 
     result = await node_api.get_industry_chain("半导体")
     assert isinstance(result, IndustryChainReadResult)
@@ -293,7 +293,7 @@ async def test_put_delete_patch_noop_in_replay(
     _enable_replay(monkeypatch, "review")
     adapter = get_adapter("review")
 
-    from aistock_agent.services.data_client import NodeApiClient, node_api
+    from aistock_agent.tools.data.data_client import NodeApiClient, node_api
 
     # spy 必须建于 apply_replay_patches 之前：wraps=真实实现；apply 将其
     # 覆盖为回放 no-op，故真实实现绝不触达。循环内 apply/remove 保证每个
@@ -330,7 +330,7 @@ async def test_report_read_degraded_contracts_in_replay(
     adapter = get_adapter("review")
     apply_replay_patches(adapter)
 
-    from aistock_agent.services.data_client import (
+    from aistock_agent.tools.data.data_client import (
         HotBurstReadResult,
         ReviewReportReadResult,
         node_api,
@@ -385,7 +385,7 @@ async def test_node_reader_filters_by_symbol(
     adapter = get_adapter("review")
     apply_replay_patches(adapter)
 
-    from aistock_agent.services.data_client import node_api
+    from aistock_agent.tools.data.data_client import node_api
 
     # 切片 fixture 中无 symbol 字段 → fail-loud 返回 None（不静默退化全量）
     out = await node_api.get("/internal/news/search/600519")
@@ -431,7 +431,7 @@ async def test_node_reader_positive_symbol_and_id_matching(
     adapter = get_adapter("review")
     apply_replay_patches(adapter)
 
-    from aistock_agent.services.data_client import node_api
+    from aistock_agent.tools.data.data_client import node_api
 
     # 1) symbol 精确匹配正路径：只含匹配记录，不含不匹配记录
     out = await node_api.get("/internal/news/search/600519")
@@ -482,14 +482,14 @@ def test_market_patch_targets_both_bindings() -> None:
     """market patch 必须同时覆盖绑定模块与源模块（防函数体内 from-import 绕过）。"""
     targets = set(replay_layer._REPLAY_PATCH_TARGETS.values())
     assert "aistock_agent.agents.workers.review.build_market_trace_snapshot" in targets
-    assert "aistock_agent.services.market_trace_snapshot.build_market_trace_snapshot" in targets
+    assert "aistock_agent.domain.attribution.market_trace_snapshot.build_market_trace_snapshot" in targets
 
 
 @pytest.mark.asyncio
 async def test_run_review_rejects_replay_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     """回放模式下 run_review 必须显式拒绝（B11/G11 修复）。
 
-    run_review 函数体内有 `from aistock_agent.services.market_trace_snapshot import
+    run_review 函数体内有 `from aistock_agent.domain.attribution.market_trace_snapshot import
     build_market_trace_snapshot` 等运行时 from-import，会从源模块重新绑定原函数、
     绕过 iterate replay 的模块属性 patch；守卫在函数体开头（is_replay_mode 读 env
     REPLAY_CASE_ID）直接抛错，防止未来委托接入时静默泄漏。
@@ -564,7 +564,7 @@ async def test_run_once_prediction_branch_serializes_prediction(
     with patch("aistock_agent.iterate.replay_runner._load_case", return_value=case), patch(
         "aistock_agent.iterate.replay_runner.apply_replay_patches"
     ), patch(
-        "aistock_agent.services.prediction_service.predict_from_trace", new=fake_run
+        "aistock_agent.domain.prediction.prediction_service.predict_from_trace", new=fake_run
     ):
         result = await run_once("prediction", "case_p4_replay", "h")
 
@@ -666,7 +666,7 @@ async def test_run_once_sector_prediction_branch_calls_keyword_only_signature() 
     with patch("aistock_agent.iterate.replay_runner._load_case", return_value=case), patch(
         "aistock_agent.iterate.replay_runner.apply_replay_patches"
     ), patch(
-        "aistock_agent.services.prediction_service.predict_sector", new=fake_run
+        "aistock_agent.domain.prediction.prediction_service.predict_sector", new=fake_run
     ):
         result = await run_once("sector_prediction", "case_sp_replay", "h")
 
@@ -772,7 +772,7 @@ async def test_run_once_stock_prediction_branch_calls_keyword_only_signature() -
     with patch("aistock_agent.iterate.replay_runner._load_case", return_value=case), patch(
         "aistock_agent.iterate.replay_runner.apply_replay_patches"
     ), patch(
-        "aistock_agent.services.prediction_service.predict_stock", new=fake_run
+        "aistock_agent.domain.prediction.prediction_service.predict_stock", new=fake_run
     ):
         result = await run_once("stock_prediction", "case_stock_replay", "h")
 

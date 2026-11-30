@@ -36,6 +36,9 @@ class SourceRecord(BaseModel):
     # 溯源证据地域（外围资讯标记，2026-10-15 批次）：domestic/peripheral；
     # 无 extra="forbid"，加性可选字段，旧缓存/旧 facts 缺省 None 兼容。
     origin: Literal["domestic", "peripheral"] | None = None
+    # C9：质量（来源权威性 + captured_at 距 as_of 新鲜度确定性推导，零 LLM）。
+    # 加性可选字段：旧缓存/旧 facts 缺省 None 兼容；由快照构建与检索证据登记时填充。
+    quality: Literal["high", "medium", "low"] | None = None
 
 
 class DataReadiness(BaseModel):
@@ -116,6 +119,7 @@ class CandidateExplanation(BaseModel):
         "domestic_macro_policy",
         "industry_technology_supply",
         "market_positioning_liquidity",
+        "custom",
     ]
     status: Literal["supported", "weak", "rejected", "insufficient"]
     verdict: str
@@ -215,6 +219,13 @@ class MarketTraceResult(BaseModel):
     prediction_validation: PredictionValidation | None = None
     # 渠道B：溯源结论印证的历史预判场景（增量字段，默认空兼容旧缓存）
     confirmed_prediction: list[PredictionConfirmation] = Field(default_factory=list)
+    # 投影层显式化（P2，加性可选字段，默认空兼容旧缓存；总纲 2.3 / north-star 2.3）：
+    # - scenarios：情景（基准/乐观/悲观）
+    # - invalidation_conditions：失效条件（什么情况下判断失效）
+    # - observation_items：观察项（后续需持续跟踪的变量）
+    scenarios: list[str] = Field(default_factory=list)
+    invalidation_conditions: list[str] = Field(default_factory=list)
+    observation_items: list[str] = Field(default_factory=list)
 
 
 class MarketTraceSnapshot(BaseModel):
@@ -231,6 +242,21 @@ class MarketTraceSnapshot(BaseModel):
     # review 会重算 discovery 并与快照比对，输入若来自实时查询就无法复现。
     phenomenon_rarity: dict[str, float] = Field(default_factory=dict)
     data_availability: dict[str, DataAvailability] = Field(default_factory=dict)
+
+    def research_view(self, *, content_chars: int = 120) -> dict[str, object]:
+        """研究阶段用的快照视图：事实全量 + 来源索引（只压正文，不减条目）。
+
+        为什么要压：研究循环每一轮都要重发整份快照，来源正文是大头（实测 14 条源
+        约 5k 字符 / 每轮）。压正文不动 id，配合 ``read_source`` 按需取全文，
+        保证「可达性不降」——这是北极星 §3.8 第 5 条的要求。
+        """
+        data = self.model_dump(mode="json")
+        sources = data.get("sources")
+        if isinstance(sources, dict):
+            for entry in sources.values():
+                if isinstance(entry, dict):
+                    entry["content"] = str(entry.get("content") or "")[:content_chars]
+        return data
     collection_status: dict[str, SourceCollectionStatus] = Field(default_factory=dict)
     # 早报预测（增量字段，默认 None 兼容旧缓存）
     morning_forecast: MorningForecast | None = None
@@ -245,3 +271,10 @@ class ReviewArtifact(BaseModel):
     sectors: list[str]
     # 影响持续性预判（增量字段，默认 None 兼容旧缓存；大盘溯源内联生成）
     prediction: PredictionResult | None = None
+    # 本次 run 的检索证据登记表（A2 按需搜索）：source_id → SourceRecord。
+    # 与 snapshot.sources 分开存，冻结快照不被改写；回放/审计按这份登记表
+    # 还原「trace 里引用的 SEARCH_* 到底是什么」。旧缓存缺省 None 兼容。
+    search_sources: dict[str, SourceRecord] | None = None
+    # A1 局部回改留痕：每项含 event（RevisionEvent）+ decision（改口前后/振荡/影响）。
+    # 加性可选字段，旧缓存缺省 None 兼容；回放时据此还原「何时因何证据改口」。
+    local_revisions: list[dict[str, object]] | None = None

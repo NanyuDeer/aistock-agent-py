@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from aistock_agent.services.reasoning_stream import stream_reasoning_text
-from aistock_agent.services.token_usage import get_token_usage, reset_token_usage
+from aistock_agent.model.token_usage import get_token_usage, reset_token_usage
+from aistock_agent.projection.reasoning_stream import stream_reasoning_text
 
 
 @pytest.mark.asyncio
@@ -17,7 +17,7 @@ async def test_sends_chunks_with_custom_node_and_type():
         for chunk in ["我在核对", "资讯与盘口"]:
             yield MagicMock(content=chunk)
 
-    with patch("aistock_agent.services.reasoning_stream.get_quick_think") as mock_llm:
+    with patch("aistock_agent.projection.reasoning_stream.get_quick_think") as mock_llm:
         mock_llm.return_value.astream = fake_astream
         await stream_reasoning_text(
             sink, prompt="PROMPT", node="alert_scan", fallback_label="兜底文案"
@@ -32,7 +32,7 @@ async def test_sends_chunks_with_custom_node_and_type():
 async def test_empty_prompt_uses_fallback_without_llm():
     """prompt 为空 → 不调 LLM，直接发兜底。"""
     sink = AsyncMock()
-    with patch("aistock_agent.services.reasoning_stream.get_quick_think") as mock_llm:
+    with patch("aistock_agent.projection.reasoning_stream.get_quick_think") as mock_llm:
         await stream_reasoning_text(
             sink, prompt="", node="alert_scan", fallback_label="兜底文案"
         )
@@ -44,7 +44,7 @@ async def test_empty_prompt_uses_fallback_without_llm():
 async def test_llm_failure_falls_back():
     """LLM 抛异常 → 发兜底，不抛异常。"""
     sink = AsyncMock()
-    with patch("aistock_agent.services.reasoning_stream.get_quick_think") as mock_llm:
+    with patch("aistock_agent.projection.reasoning_stream.get_quick_think") as mock_llm:
         mock_llm.side_effect = RuntimeError("LLM down")
         await stream_reasoning_text(
             sink, prompt="PROMPT", node="alert_master", fallback_label="兜底文案"
@@ -63,8 +63,8 @@ async def test_timeout_falls_back():
         await asyncio.sleep(5)
         yield MagicMock(content="never")  # type: ignore[unreachable]
 
-    with patch("aistock_agent.services.reasoning_stream.get_quick_think") as mock_llm, \
-         patch("aistock_agent.services.reasoning_stream.REASONING_TIMEOUT_SEC", 0.1):
+    with patch("aistock_agent.projection.reasoning_stream.get_quick_think") as mock_llm, \
+         patch("aistock_agent.projection.reasoning_stream.REASONING_TIMEOUT_SEC", 0.1):
         mock_llm.return_value.astream = slow_astream
         await stream_reasoning_text(
             sink, prompt="PROMPT", node="alert_scan", fallback_label="兜底文案"
@@ -80,7 +80,7 @@ async def test_not_billed():
     async def fake_astream(*_args, **_kwargs):
         yield MagicMock(content="我在分析")
 
-    with patch("aistock_agent.services.reasoning_stream.get_quick_think") as mock_llm:
+    with patch("aistock_agent.projection.reasoning_stream.get_quick_think") as mock_llm:
         mock_llm.return_value.astream = fake_astream
         reset_token_usage()
         await stream_reasoning_text(

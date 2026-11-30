@@ -19,7 +19,8 @@ async def test_scheduler_persists_trend_score_with_data_source(monkeypatch):
     )
     save_report = AsyncMock()
     monkeypatch.setattr(trend_score, "get_deep_think", MagicMock())
-    monkeypatch.setattr(trend_score, "get_tools", lambda _: [])
+    # get_tools 现接受 capabilities 关键字（C11），打桩需兼容任意签名
+    monkeypatch.setattr(trend_score, "get_tools", lambda *_, **__: [])
     monkeypatch.setattr(trend_score, "create_react_agent", lambda *_: agent)
     monkeypatch.setattr(trend_score, "_archive_trend_score", lambda _: None)
     # 必须 patch 类方法：实例属性还原会在 node_api 单例上留下遮蔽类属性的实例属性（污染回放隔离）

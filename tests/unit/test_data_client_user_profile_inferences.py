@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services.data_client import NodeApiClient
+from aistock_agent.tools.data.data_client import NodeApiClient
 
 INFERENCES = [
     {
@@ -51,7 +51,7 @@ async def test_get_user_profile_inferences_success(client: NodeApiClient):
     redis = _redis_client()
     with (
         patch(
-            "aistock_agent.services.data_client.RedisPool.get_client",
+            "aistock_agent.tools.data.data_client.RedisPool.get_client",
             new=AsyncMock(return_value=redis),
         ),
         patch.object(
@@ -76,7 +76,7 @@ async def test_get_user_profile_inferences_cache_hit(client: NodeApiClient):
     redis = _redis_client(cached_value=cached)
     with (
         patch(
-            "aistock_agent.services.data_client.RedisPool.get_client",
+            "aistock_agent.tools.data.data_client.RedisPool.get_client",
             new=AsyncMock(return_value=redis),
         ),
         patch.object(client, "get_list", new=AsyncMock()) as get_list,
@@ -96,7 +96,7 @@ async def test_get_user_profile_inferences_failure_degrades_to_none(
     redis = _redis_client()
     with (
         patch(
-            "aistock_agent.services.data_client.RedisPool.get_client",
+            "aistock_agent.tools.data.data_client.RedisPool.get_client",
             new=AsyncMock(return_value=redis),
         ),
         patch.object(client, "get_list", new=AsyncMock(return_value=None)) as get_list,
@@ -114,7 +114,7 @@ async def test_get_user_profile_inferences_empty_list_cached(client: NodeApiClie
     redis = _redis_client()
     with (
         patch(
-            "aistock_agent.services.data_client.RedisPool.get_client",
+            "aistock_agent.tools.data.data_client.RedisPool.get_client",
             new=AsyncMock(return_value=redis),
         ),
         patch.object(client, "get_list", new=AsyncMock(return_value=[])),
@@ -135,7 +135,7 @@ async def test_get_user_profile_inferences_corrupt_cache_falls_back(
     redis = _redis_client(cached_value=b'{"not": "a list"}')
     with (
         patch(
-            "aistock_agent.services.data_client.RedisPool.get_client",
+            "aistock_agent.tools.data.data_client.RedisPool.get_client",
             new=AsyncMock(return_value=redis),
         ),
         patch.object(

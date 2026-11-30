@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services.http_client import HttpClientPool
+from aistock_agent.common.http_client import HttpClientPool
 
 
 @pytest.fixture(autouse=True)
@@ -27,7 +27,7 @@ def _reset_http_client_pool():
 @pytest.mark.asyncio
 async def test_init_creates_client():
     """init 后 get_client 返回 AsyncClient 实例"""
-    with patch("aistock_agent.services.http_client.httpx.AsyncClient") as mock_cls:
+    with patch("aistock_agent.common.http_client.httpx.AsyncClient") as mock_cls:
         mock_client = AsyncMock()
         mock_cls.return_value = mock_client
 
@@ -41,7 +41,7 @@ async def test_init_creates_client():
 @pytest.mark.asyncio
 async def test_init_default_timeout_10s():
     """默认超时 10s"""
-    with patch("aistock_agent.services.http_client.httpx.AsyncClient") as mock_cls:
+    with patch("aistock_agent.common.http_client.httpx.AsyncClient") as mock_cls:
         mock_cls.return_value = AsyncMock()
 
         await HttpClientPool.init()
@@ -52,7 +52,7 @@ async def test_init_default_timeout_10s():
 @pytest.mark.asyncio
 async def test_init_custom_timeout():
     """自定义超时"""
-    with patch("aistock_agent.services.http_client.httpx.AsyncClient") as mock_cls:
+    with patch("aistock_agent.common.http_client.httpx.AsyncClient") as mock_cls:
         mock_cls.return_value = AsyncMock()
 
         await HttpClientPool.init(timeout=30.0)
@@ -70,7 +70,7 @@ async def test_get_client_before_init_raises():
 @pytest.mark.asyncio
 async def test_close_resets_state():
     """close 后 get_client 抛 RuntimeError"""
-    with patch("aistock_agent.services.http_client.httpx.AsyncClient") as mock_cls:
+    with patch("aistock_agent.common.http_client.httpx.AsyncClient") as mock_cls:
         mock_client = AsyncMock()
         mock_cls.return_value = mock_client
 
@@ -86,7 +86,7 @@ async def test_close_resets_state():
 @pytest.mark.asyncio
 async def test_double_init_is_idempotent():
     """重复 init 不创建新 client"""
-    with patch("aistock_agent.services.http_client.httpx.AsyncClient") as mock_cls:
+    with patch("aistock_agent.common.http_client.httpx.AsyncClient") as mock_cls:
         mock_cls.return_value = AsyncMock()
 
         await HttpClientPool.init()

@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from aistock_agent.services import scheduler
+from aistock_agent.domain import jobs
 
 
 @pytest.fixture(autouse=True)
@@ -30,11 +30,11 @@ async def test_retries_until_snapshot_ready(monkeypatch, _no_real_sleep):
         return {"date": target, "score": 45.0, "ice": {"is_ice": False}}
 
     monkeypatch.setattr(
-        "aistock_agent.services.sentiment_temp.compute_and_persist_sentiment_temp",
+        "aistock_agent.domain.market.sentiment_temp.compute_and_persist_sentiment_temp",
         fake_compute,
     )
 
-    await scheduler._run_sentiment_temp_task()
+    await jobs._run_sentiment_temp_task()
 
     assert len(calls) == 2
     assert _no_real_sleep == [600]  # 只在重试前等一次
@@ -49,11 +49,11 @@ async def test_gives_up_after_all_attempts(monkeypatch, _no_real_sleep):
         return None
 
     monkeypatch.setattr(
-        "aistock_agent.services.sentiment_temp.compute_and_persist_sentiment_temp",
+        "aistock_agent.domain.market.sentiment_temp.compute_and_persist_sentiment_temp",
         fake_compute,
     )
 
-    await scheduler._run_sentiment_temp_task()
+    await jobs._run_sentiment_temp_task()
 
     assert len(calls) == 3  # 0 / 10 / 20 分钟共三次
     assert _no_real_sleep == [600, 1200]
@@ -70,10 +70,10 @@ async def test_exception_does_not_abort_remaining_attempts(monkeypatch, _no_real
         return {"date": target, "score": 50.0, "ice": {"is_ice": False}}
 
     monkeypatch.setattr(
-        "aistock_agent.services.sentiment_temp.compute_and_persist_sentiment_temp",
+        "aistock_agent.domain.market.sentiment_temp.compute_and_persist_sentiment_temp",
         fake_compute,
     )
 
-    await scheduler._run_sentiment_temp_task()
+    await jobs._run_sentiment_temp_task()
 
     assert len(calls) == 2

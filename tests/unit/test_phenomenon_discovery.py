@@ -5,12 +5,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from aistock_agent.schemas import market_trace as market_trace_schema
-from aistock_agent.schemas.market_trace import SourceRecord
-from aistock_agent.services.phenomenon_discovery import (
+from aistock_agent.domain.attribution.phenomenon_discovery import (
     classify_causal_evidence,
     discover_market_phenomenon,
 )
+from aistock_agent.schemas import market_trace as market_trace_schema
+from aistock_agent.schemas.market_trace import SourceRecord
 
 _CAPTURED_AT = datetime(2026, 7, 19, 15, 30, tzinfo=UTC)
 

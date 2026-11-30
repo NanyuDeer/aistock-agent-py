@@ -3,7 +3,7 @@ import pytest
 
 @pytest.mark.asyncio
 async def test_warehouse_pool_excludes_peripheral_and_root_lists_them(monkeypatch):
-    import aistock_agent.services.attribution_chain as ac
+    import aistock_agent.domain.attribution.attribution_chain as ac
 
     rows = [
         {"event_id": "a", "title": "半导体板块大涨", "summary": "", "source": "cls"},
@@ -14,7 +14,7 @@ async def test_warehouse_pool_excludes_peripheral_and_root_lists_them(monkeypatc
         return rows
 
     # 函数内 from-import 在调用时读取源模块属性 → patch 源模块（from-import 绑定陷阱）
-    monkeypatch.setattr("aistock_agent.services.event_store.load_event_scrape", fake_load)
+    monkeypatch.setattr("aistock_agent.domain.event.event_store.load_event_scrape", fake_load)
 
     assert [e["event_id"] for e in await ac.load_chain_warehouse_events("2026-10-15")] == ["a"]
     assert [e["event_id"] for e in await ac.load_chain_peripheral_events("2026-10-15")] == ["b"]
@@ -26,7 +26,7 @@ async def test_warehouse_pool_excludes_peripheral_and_root_lists_them(monkeypatc
 
 
 def test_peripheral_event_refs_maps_caps_and_sorts():
-    from aistock_agent.services.attribution_chain import _peripheral_event_refs
+    from aistock_agent.domain.attribution.attribution_chain import _peripheral_event_refs
 
     events = [
         {

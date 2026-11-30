@@ -135,7 +135,8 @@ async def test_experiment_record_has_real_variant_hash(iterate_data_dir: object)
         "attribution": {},
     }
     score = SimpleNamespace(
-        total=0.5, direction=0.1, drivers=0.2, sectors=0.2, gap_analysis="gap"
+        total=0.5, direction=0.1, drivers=0.2, sectors=0.2, gap_analysis="gap",
+        error_tags=(),  # P2 score_detail_payload 序列化 error_tags，mock 需提供该字段
     )
     with patch(
         "aistock_agent.iterate.variant_engine._run_replay_subprocess",
@@ -194,7 +195,7 @@ async def test_generate_variant_feeds_current_file_content(tmp_path: Path) -> No
         "old_snippet": 'REVIEW_PROMPT = "外盘传导优先"',
         "new_snippet": 'REVIEW_PROMPT = "新"',
     }
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             return_value=SimpleNamespace(content=json.dumps(payload, ensure_ascii=False))
         )
@@ -527,7 +528,7 @@ async def test_generate_variant_parses_files_and_type(tmp_path: Path) -> None:
         "new_snippet": "async def run(state):\n    return {'ok': True}",
         "instructions": "增强入口返回",
     }
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             return_value=SimpleNamespace(content=json.dumps(payload, ensure_ascii=False))
         )
@@ -622,7 +623,7 @@ async def test_experiment_record_includes_patch_spec(iterate_data_dir: object) -
     with patch(
         "aistock_agent.iterate.variant_engine._run_replay_subprocess",
         AsyncMock(return_value={"final_response": "x"}),
-    ), patch("aistock_agent.services.llm.get_deep_think") as factory:
+    ), patch("aistock_agent.model.llm.get_deep_think") as factory:
         extract_payload = {"direction": "bullish", "drivers": [], "sectors": []}
         judge_payload = {"hit_count": 0, "total_count": 0, "quotes": []}
         factory.return_value.ainvoke = AsyncMock(
@@ -884,7 +885,7 @@ def test_variant_hash_differs_for_different_patches() -> None:
 def _prediction_adapter(ground_truth_kind: str = "verification") -> IterableAgentAdapter:
     return IterableAgentAdapter(
         agent_id="prediction",
-        module_path="aistock_agent.services.prediction_service",
+        module_path="aistock_agent.domain.prediction.prediction_service",
         run_entry="predict_from_trace",
         prompt_files=("src/aistock_agent/prompts/workers/prediction.py",),
         workflow_files=("src/aistock_agent/services/prediction_service.py",),
@@ -976,7 +977,7 @@ async def test_generate_variant_verification_kind_uses_verification_context(
     with patch(
         "aistock_agent.iterate.variant_engine._verification_context",
         return_value={"text": "验证画像：hit_rate 50%", "prediction": {}},
-    ), patch("aistock_agent.services.llm.get_deep_think") as factory:
+    ), patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             return_value=SimpleNamespace(content=json.dumps(payload, ensure_ascii=False))
         )
@@ -1011,7 +1012,7 @@ async def test_generate_variant_attribution_kind_unchanged(tmp_path: Path) -> No
         "new_snippet": 'y',
         "instructions": "归因改进",
     }
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             return_value=SimpleNamespace(content=json.dumps(payload, ensure_ascii=False))
         )

@@ -11,7 +11,7 @@
 
 mock 路径说明：
 - 路由在函数内 from-import _dispatch_rhythm_master，
-  patch import 源 aistock_agent.services.scheduler._dispatch_rhythm_master 即生效。
+  patch import 源 aistock_agent.domain.jobs._dispatch_rhythm_master 即生效。
 """
 
 from unittest.mock import AsyncMock, patch
@@ -27,7 +27,7 @@ from aistock_agent.utils.date import shanghai_today
 AUTH_HEADERS = {"X-Internal-Token": settings.internal_api_token}
 WRONG_HEADERS = {"X-Internal-Token": "wrong-token"}
 URL = "/api/agent/briefing/rhythm-master/trigger"
-DISPATCH_PATH = "aistock_agent.services.scheduler._dispatch_rhythm_master"
+DISPATCH_PATH = "aistock_agent.domain.jobs._dispatch_rhythm_master"
 
 
 @pytest.fixture

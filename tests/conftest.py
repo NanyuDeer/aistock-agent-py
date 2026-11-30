@@ -29,7 +29,7 @@ def _reset_sse_appstatus():
 @pytest.fixture
 def mock_node_api():
     """mock NodeApiClient.get，返回预设数据"""
-    with patch("aistock_agent.services.data_client.NodeApiClient") as mock_cls:
+    with patch("aistock_agent.tools.data.data_client.NodeApiClient") as mock_cls:
         instance = mock_cls.return_value
         instance.get = AsyncMock()
         yield instance.get
@@ -49,10 +49,10 @@ def mock_tavily():
     patch services/tavily.py 模块级 ``from tavily import TavilyClient`` 绑定的
     ``TavilyClient`` 名称。tavily_finance_search 已迁移到 tools/search_tools.py，
     实际调用委托给 services.tavily.TavilyService.search()，后者在模块级引用
-    TavilyClient，因此必须 patch ``aistock_agent.services.tavily.TavilyClient``
+    TavilyClient，因此必须 patch ``aistock_agent.tools.data.tavily.TavilyClient``
     而非源模块 ``tavily.TavilyClient``。
     """
-    with patch("aistock_agent.services.tavily.TavilyClient") as mock_cls:
+    with patch("aistock_agent.tools.data.tavily.TavilyClient") as mock_cls:
         yield mock_cls
 
 
@@ -64,7 +64,7 @@ def mock_redis():
     services.cache 通过 RedisPool.get_client() 获取客户端。
     此 fixture patch services.cache.RedisPool，注入 mock_client。
     """
-    with patch("aistock_agent.services.cache.RedisPool") as mock_pool:
+    with patch("aistock_agent.memory.cache.cache.RedisPool") as mock_pool:
         mock_client = AsyncMock()
         mock_client.get = AsyncMock(return_value=None)
         mock_client.setex = AsyncMock()

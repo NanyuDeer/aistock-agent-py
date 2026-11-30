@@ -7,7 +7,7 @@
 """
 
 
-from aistock_agent.services.impact_sectors_precompute import (
+from aistock_agent.domain.attribution.impact_sectors_precompute import (
     _eligible_for_precompute,
     _non_empty_sectors,
     _select_top_industries,

@@ -7,8 +7,8 @@ import pytest
 
 from aistock_agent.agents.workers.review import ReviewRunResult
 from aistock_agent.config import settings
-from aistock_agent.services.event_bus import Event, EventBus
-from aistock_agent.services.event_consumers import (
+from aistock_agent.domain.event.event_bus import Event, EventBus
+from aistock_agent.domain.event.event_consumers import (
     CHANNEL_BROADCAST,
     CHANNEL_ITERATE,
     CHANNEL_REVIEW_DONE,
@@ -27,7 +27,7 @@ from aistock_agent.services.event_consumers import (
     _consumer_loop,
     start_all_consumers,
 )
-from aistock_agent.services.prediction_service import (
+from aistock_agent.domain.prediction.prediction_service import (
     PredictionRunResult,
     TraceUnavailableError,
 )
@@ -73,7 +73,7 @@ async def test_review_quick_consumer_calls_run_review_with_quick(mock_event_bus,
     )
 
     with patch(
-        "aistock_agent.services.event_consumers.run_review",
+        "aistock_agent.domain.event.event_consumers.run_review",
         new_callable=AsyncMock,
     ) as mock_run:
         mock_run.return_value = ReviewRunResult(
@@ -111,7 +111,7 @@ async def test_review_full_consumer_calls_run_review_with_full(mock_event_bus, m
     )
 
     with patch(
-        "aistock_agent.services.event_consumers.run_review",
+        "aistock_agent.domain.event.event_consumers.run_review",
         new_callable=AsyncMock,
     ) as mock_run:
         mock_run.return_value = ReviewRunResult(
@@ -151,7 +151,7 @@ async def test_snapshot_consumer_publishes_iterate_for_full_kind(mock_event_bus,
         "dimension_1_coverage": {"hit_rate": 0.85, "new_coverage_rate": 0.32},
         "data": {},
     }
-    with patch("aistock_agent.services.event_consumers.build_snapshot", return_value=snapshot):
+    with patch("aistock_agent.domain.event.event_consumers.build_snapshot", return_value=snapshot):
         await consumer.handle(event)
 
     # full snapshot 完成后触发 iterate
@@ -182,7 +182,7 @@ async def test_snapshot_consumer_skips_iterate_for_quick_kind(mock_event_bus, mo
         "dimension_1_coverage": {"hit_rate": 0.85, "new_coverage_rate": 0.32},
         "data": {},
     }
-    with patch("aistock_agent.services.event_consumers.build_snapshot", return_value=snapshot):
+    with patch("aistock_agent.domain.event.event_consumers.build_snapshot", return_value=snapshot):
         await consumer.handle(event)
 
     # quick snapshot 不触发 iterate，但触发 broadcast（15:30 quick 晚间双人播报，2026-08-16 修复）
@@ -239,7 +239,7 @@ async def test_broadcast_consumer_calls_broadcast_run(mock_event_bus, mock_node_
     with (
         patch("aistock_agent.agents.workers.broadcast.run", new_callable=AsyncMock) as mock_bc,
         patch(
-            "aistock_agent.services.event_consumers.build_and_persist_brief",
+            "aistock_agent.domain.event.event_consumers.build_and_persist_brief",
             new_callable=AsyncMock,
         ) as mock_brief,
     ):
@@ -266,7 +266,7 @@ async def test_review_full_consumer_publishes_review_done_on_ok(mock_event_bus, 
     )
 
     with patch(
-        "aistock_agent.services.event_consumers.run_review",
+        "aistock_agent.domain.event.event_consumers.run_review",
         new_callable=AsyncMock,
     ) as mock_run:
         mock_run.return_value = ReviewRunResult(
@@ -302,7 +302,7 @@ async def test_review_full_consumer_skips_review_done_on_degraded(mock_event_bus
     )
 
     with patch(
-        "aistock_agent.services.event_consumers.run_review",
+        "aistock_agent.domain.event.event_consumers.run_review",
         new_callable=AsyncMock,
     ) as mock_run:
         mock_run.return_value = ReviewRunResult(
@@ -332,7 +332,7 @@ async def test_review_full_consumer_skips_review_done_on_skipped(mock_event_bus,
     )
 
     with patch(
-        "aistock_agent.services.event_consumers.run_review",
+        "aistock_agent.domain.event.event_consumers.run_review",
         new_callable=AsyncMock,
     ) as mock_run:
         mock_run.return_value = ReviewRunResult(
@@ -365,11 +365,11 @@ async def test_review_quick_consumer_degraded_exhausts_publishes_degraded_snapsh
 
     with (
         patch(
-            "aistock_agent.services.event_consumers.run_review",
+            "aistock_agent.domain.event.event_consumers.run_review",
             new_callable=AsyncMock,
         ) as mock_run,
         patch(
-            "aistock_agent.services.event_consumers.REVIEW_QUICK_RETRY_BACKOFF", (0, 0)
+            "aistock_agent.domain.event.event_consumers.REVIEW_QUICK_RETRY_BACKOFF", (0, 0)
         ),
     ):
         mock_run.return_value = ReviewRunResult(
@@ -413,7 +413,7 @@ async def test_prediction_consumer_ok_no_retry(mock_event_bus, mock_node_api):
     consumer = PredictionConsumer(ctx)
 
     with patch(
-        "aistock_agent.services.event_consumers.predict_from_trace",
+        "aistock_agent.domain.event.event_consumers.predict_from_trace",
         new_callable=AsyncMock,
     ) as mock_predict:
         mock_predict.return_value = (
@@ -435,10 +435,10 @@ async def test_prediction_consumer_llm_failed_then_ok_retries_once(mock_event_bu
 
     with (
         patch(
-            "aistock_agent.services.event_consumers.predict_from_trace",
+            "aistock_agent.domain.event.event_consumers.predict_from_trace",
             new_callable=AsyncMock,
         ) as mock_predict,
-        patch("aistock_agent.services.event_consumers.PREDICTION_RETRY_BACKOFF_SEC", 0),
+        patch("aistock_agent.domain.event.event_consumers.PREDICTION_RETRY_BACKOFF_SEC", 0),
     ):
         mock_predict.side_effect = [
             (PredictionRunResult(status="llm_failed", reason="boom"), None),
@@ -460,10 +460,10 @@ async def test_prediction_consumer_llm_failed_exhausts_raises(mock_event_bus, mo
 
     with (
         patch(
-            "aistock_agent.services.event_consumers.predict_from_trace",
+            "aistock_agent.domain.event.event_consumers.predict_from_trace",
             new_callable=AsyncMock,
         ) as mock_predict,
-        patch("aistock_agent.services.event_consumers.PREDICTION_RETRY_BACKOFF_SEC", 0),
+        patch("aistock_agent.domain.event.event_consumers.PREDICTION_RETRY_BACKOFF_SEC", 0),
     ):
         mock_predict.return_value = (PredictionRunResult(status="llm_failed", reason="boom"), None)
         with pytest.raises(PredictionRetryExhaustedError):
@@ -479,7 +479,7 @@ async def test_prediction_consumer_gate_skipped_no_retry(mock_event_bus, mock_no
     consumer = PredictionConsumer(ctx)
 
     with patch(
-        "aistock_agent.services.event_consumers.predict_from_trace",
+        "aistock_agent.domain.event.event_consumers.predict_from_trace",
         new_callable=AsyncMock,
     ) as mock_predict:
         mock_predict.return_value = (
@@ -499,11 +499,11 @@ async def test_prediction_consumer_trace_unavailable_skips(mock_event_bus, mock_
 
     with (
         patch(
-            "aistock_agent.services.event_consumers.predict_from_trace",
+            "aistock_agent.domain.event.event_consumers.predict_from_trace",
             new_callable=AsyncMock,
         ) as mock_predict,
         patch(
-            "aistock_agent.services.event_consumers.save_skipped_prediction",
+            "aistock_agent.domain.event.event_consumers.save_skipped_prediction",
             new_callable=AsyncMock,
         ) as mock_skip,
     ):
@@ -524,7 +524,7 @@ async def test_start_all_consumers_registers_seven_with_groups(
     ctx = ConsumerContext(mock_event_bus, mock_node_api)
 
     with patch(
-        "aistock_agent.services.event_consumers._consumer_loop",
+        "aistock_agent.domain.event.event_consumers._consumer_loop",
         new_callable=AsyncMock,
     ) as mock_loop:
         tasks = start_all_consumers(ctx)
@@ -558,11 +558,11 @@ async def test_review_quick_consumer_retries_then_ok(mock_event_bus, mock_node_a
 
     with (
         patch(
-            "aistock_agent.services.event_consumers.run_review",
+            "aistock_agent.domain.event.event_consumers.run_review",
             new_callable=AsyncMock,
         ) as mock_run,
         patch(
-            "aistock_agent.services.event_consumers.REVIEW_QUICK_RETRY_BACKOFF", (0, 0)
+            "aistock_agent.domain.event.event_consumers.REVIEW_QUICK_RETRY_BACKOFF", (0, 0)
         ),
     ):
         mock_run.side_effect = [
@@ -606,7 +606,7 @@ async def test_review_quick_consumer_skipped_no_retry(mock_event_bus, mock_node_
     )
 
     with patch(
-        "aistock_agent.services.event_consumers.run_review",
+        "aistock_agent.domain.event.event_consumers.run_review",
         new_callable=AsyncMock,
     ) as mock_run:
         mock_run.return_value = ReviewRunResult(
@@ -639,7 +639,7 @@ async def test_review_quick_consumer_ok_no_retry_publishes_review_done(
     )
 
     with patch(
-        "aistock_agent.services.event_consumers.run_review",
+        "aistock_agent.domain.event.event_consumers.run_review",
         new_callable=AsyncMock,
     ) as mock_run:
         mock_run.return_value = ReviewRunResult(
@@ -675,7 +675,7 @@ async def test_snapshot_consumer_degraded_fallback_on_missing_reports(
     )
 
     with patch(
-        "aistock_agent.services.event_consumers.build_snapshot",
+        "aistock_agent.domain.event.event_consumers.build_snapshot",
         return_value={"error": "missing_reports"},
     ):
         await consumer.handle(event)  # 不得抛异常
@@ -702,7 +702,7 @@ async def test_snapshot_consumer_degraded_full_publishes_iterate(mock_event_bus,
     )
 
     with patch(
-        "aistock_agent.services.event_consumers.build_snapshot",
+        "aistock_agent.domain.event.event_consumers.build_snapshot",
         return_value={"error": "missing_reports"},
     ):
         await consumer.handle(event)  # 不得抛异常
@@ -740,7 +740,7 @@ async def test_snapshot_consumer_review_degraded_forces_degraded(mock_event_bus,
         "data": {},
     }
     with patch(
-        "aistock_agent.services.event_consumers.build_snapshot",
+        "aistock_agent.domain.event.event_consumers.build_snapshot",
         return_value=snapshot,
     ):
         await consumer.handle(event)

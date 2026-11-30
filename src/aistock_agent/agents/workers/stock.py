@@ -1,4 +1,4 @@
-"""Stock Analyst Agent — 个股综合分析
+"""Stock Analyst Agent — 个股综合分析 · 层2编排
 
 工具集：get_quote, get_capital_flow, get_profit_forecast, search_cls_news
 """
@@ -7,13 +7,17 @@ import structlog
 from langchain_core.messages import SystemMessage
 from langgraph.prebuilt import create_react_agent
 
+from aistock_agent.memory.state.schema import AgentState
+from aistock_agent.model.llm import get_deep_think
 from aistock_agent.prompts.workers.stock import STOCK_ANALYST_PROMPT
-from aistock_agent.services.llm import get_deep_think
-from aistock_agent.state.schema import AgentState
+from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.tools.registry import get_tools
 from aistock_agent.utils.message import extract_final_ai_response
 
 logger = structlog.get_logger()
+
+# C11 阶段 2：个股分析需要行情 + 基本面 + 新闻三类能力
+TOOL_CAPABILITIES: tuple[str, ...] = ("quote", "fundamental", "news")
 
 
 async def run(state: AgentState) -> dict[str, object]:
@@ -24,17 +28,19 @@ async def run(state: AgentState) -> dict[str, object]:
 
     try:
         llm = get_deep_think()
-        tools = get_tools("stock")
+        tools = get_tools("stock", capabilities=TOOL_CAPABILITIES)
         agent = create_react_agent(llm, tools)
 
-        result = await agent.ainvoke(
-            {
-                "messages": [
-                    SystemMessage(content=STOCK_ANALYST_PROMPT),
-                    *state.get("messages", [])[-5:],
-                ]
-            }
-        )
+        # C11 阶段 3：声明当前 agent，供工具执行前做「agent × 工具」授权检查。
+        with tool_policy_scope("stock_analyst"):
+            result = await agent.ainvoke(
+                {
+                    "messages": [
+                        SystemMessage(content=STOCK_ANALYST_PROMPT),
+                        *state.get("messages", [])[-5:],
+                    ]
+                }
+            )
 
         final_response = extract_final_ai_response(result.get("messages", []))
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from aistock_agent.services.entity_recall import recall_nodes
+from aistock_agent.tools.data.entity_recall import recall_nodes
 
 
 def test_overseas_leader_maps_to_sector() -> None:

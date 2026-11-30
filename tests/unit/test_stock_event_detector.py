@@ -10,8 +10,8 @@ symbol 只表示事件关联股票，不能单独触发 STOCK。
 
 import pytest
 
-import aistock_agent.services.stock_basic_index as sbi
-from aistock_agent.services.stock_event_detector import detect_stock_event
+import aistock_agent.tools.data.stock_basic_index as sbi
+from aistock_agent.domain.stock.stock_event_detector import detect_stock_event
 
 
 @pytest.fixture(autouse=True)

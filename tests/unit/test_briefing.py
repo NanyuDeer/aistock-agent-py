@@ -203,7 +203,7 @@ def _legacy_raw_json_iterate_report(
 
 @pytest.mark.asyncio
 async def test_morning_brief_has_three_required_items_and_real_evidence() -> None:
-    from aistock_agent.services.briefing import build_brief
+    from aistock_agent.projection.briefing import build_brief
 
     api = AsyncMock()
     reports = {
@@ -238,7 +238,7 @@ async def test_morning_brief_has_three_required_items_and_real_evidence() -> Non
 @pytest.mark.asyncio
 async def test_morning_brief_includes_trend_score_when_the_report_is_available() -> None:
     """晨间综合 Brief 应纳入当天已完成的趋势股评分，并保留真实证据来源。"""
-    from aistock_agent.services.briefing import build_brief
+    from aistock_agent.projection.briefing import build_brief
 
     api = AsyncMock()
     reports = {
@@ -260,7 +260,7 @@ async def test_morning_brief_includes_trend_score_when_the_report_is_available()
 @pytest.mark.asyncio
 async def test_brief_as_of_is_anchored_to_requested_shanghai_date() -> None:
     """导入时间不能改变固定日期 Brief 的 as_of 日期。"""
-    from aistock_agent.services.briefing import build_brief
+    from aistock_agent.projection.briefing import build_brief
 
     api = AsyncMock()
     reports = {
@@ -278,7 +278,7 @@ async def test_brief_as_of_is_anchored_to_requested_shanghai_date() -> None:
 
 @pytest.mark.asyncio
 async def test_morning_brief_reads_event_intent_from_persisted_event_conduction_only() -> None:
-    from aistock_agent.services.briefing import build_brief
+    from aistock_agent.projection.briefing import build_brief
 
     api = AsyncMock()
     api.get_analysis_report.side_effect = lambda report_type, _date: _report(report_type, 1)
@@ -318,7 +318,7 @@ async def test_morning_brief_reads_event_intent_from_persisted_event_conduction_
 @pytest.mark.asyncio
 async def test_evening_brief_is_degraded_and_names_missing_review_dimensions() -> None:
     """review 报告存在但缺 market_trace（板块/归因）时，晚报降级并标明缺失维度。"""
-    from aistock_agent.services.briefing import build_brief
+    from aistock_agent.projection.briefing import build_brief
 
     api = AsyncMock()
     api.get_analysis_report.side_effect = lambda report_type, _date: (
@@ -336,7 +336,7 @@ async def test_evening_brief_is_degraded_and_names_missing_review_dimensions() -
 
 @pytest.mark.asyncio
 async def test_brief_marks_missing_data_source_without_fabricating_evidence() -> None:
-    from aistock_agent.services.briefing import build_brief
+    from aistock_agent.projection.briefing import build_brief
 
     api = AsyncMock()
     reports = {
@@ -365,7 +365,7 @@ async def test_evening_brief_uses_attribution_summary_as_insight() -> None:
     attribution_status/candidates，把真实洞见降级成缺失文案，
     导致晚报播报与 App 大盘洞见卡都缺洞见。
     """
-    from aistock_agent.services.briefing import build_brief
+    from aistock_agent.projection.briefing import build_brief
 
     review = _structured_review_report(attribution_status="insufficient")
     trace = review["content"]["market_trace"]["trace"]  # type: ignore[index]
@@ -388,7 +388,7 @@ async def test_evening_brief_uses_attribution_summary_as_insight() -> None:
 @pytest.mark.asyncio
 async def test_evening_brief_rejects_raw_json_attribution_summary() -> None:
     """归因摘要若是原始 JSON 片段，仍应回落「证据不足」，不能直接展示。"""
-    from aistock_agent.services.briefing import build_brief
+    from aistock_agent.projection.briefing import build_brief
 
     review = _structured_review_report(attribution_status="insufficient")
     trace = review["content"]["market_trace"]["trace"]  # type: ignore[index]
@@ -410,7 +410,7 @@ async def test_evening_brief_rejects_raw_json_attribution_summary() -> None:
 @pytest.mark.asyncio
 async def test_brief_rejects_wrong_type_or_failed_persisted_rows() -> None:
     """报告类型或落库状态不可信时必须列为缺失，不能伪装成所需工件。"""
-    from aistock_agent.services.briefing import build_brief
+    from aistock_agent.projection.briefing import build_brief
 
     api = AsyncMock()
     reports = {
@@ -436,7 +436,7 @@ async def test_brief_rejects_wrong_type_or_failed_persisted_rows() -> None:
 @pytest.mark.parametrize("report_id", [0, False, ""])
 async def test_brief_rejects_untraceable_persisted_report_ids(report_id: object) -> None:
     """SERIAL 主键必须是真实正整数或非空外部字符串，不能伪造证据 ID。"""
-    from aistock_agent.services.briefing import build_brief
+    from aistock_agent.projection.briefing import build_brief
 
     api = AsyncMock()
     reports = {
@@ -460,7 +460,7 @@ async def test_brief_rejects_untraceable_persisted_report_ids(report_id: object)
 async def test_morning_brief_uses_nested_event_podcast_brief_and_skips_invalid_newer_events(
 ) -> None:
     """事件结论来自真实嵌套 event_podcast_brief，最多选择两条有效的最新事件。"""
-    from aistock_agent.services.briefing import build_brief
+    from aistock_agent.projection.briefing import build_brief
 
     api = AsyncMock()
     api.get_analysis_report.side_effect = lambda report_type, _date: _report(report_type, 1)
@@ -502,7 +502,7 @@ async def test_morning_brief_uses_nested_event_podcast_brief_and_skips_invalid_n
 @pytest.mark.asyncio
 async def test_evening_brief_uses_only_same_trade_date_review_report() -> None:
     """晚报三条均从当日 review 报告提取，只查询 review 一次，归因结论放头条。"""
-    from aistock_agent.services.briefing import build_brief
+    from aistock_agent.projection.briefing import build_brief
 
     api = AsyncMock()
     api.get_analysis_report.side_effect = lambda report_type, report_date: (
@@ -523,7 +523,7 @@ async def test_evening_brief_uses_only_same_trade_date_review_report() -> None:
 
 @pytest.mark.asyncio
 async def test_persist_brief_writes_matching_brief_report_type() -> None:
-    from aistock_agent.services.briefing import build_and_persist_brief
+    from aistock_agent.projection.briefing import build_and_persist_brief
 
     api = AsyncMock()
     api.get_analysis_report.side_effect = lambda report_type, _date: _report(report_type, 50)
@@ -577,7 +577,7 @@ def _assert_item_contract(item: dict[str, object]) -> None:
 @pytest.mark.asyncio
 async def test_morning_brief_items_never_carry_raw_json_conclusion() -> None:
     """晨报 Brief 每个 item 字段完整，且 conclusion 不得以 { 或 [ 开头。"""
-    from aistock_agent.services.briefing import build_brief
+    from aistock_agent.projection.briefing import build_brief
 
     api = AsyncMock()
     reports = {
@@ -598,7 +598,7 @@ async def test_morning_brief_items_never_carry_raw_json_conclusion() -> None:
 @pytest.mark.asyncio
 async def test_evening_brief_items_never_carry_raw_json_conclusion() -> None:
     """晚报 Brief 每个 item 字段完整，且 conclusion 不得以 { 或 [ 开头。"""
-    from aistock_agent.services.briefing import build_brief
+    from aistock_agent.projection.briefing import build_brief
 
     api = AsyncMock()
     api.get_analysis_report.side_effect = lambda report_type, _date: (
@@ -616,7 +616,7 @@ async def test_evening_brief_items_never_carry_raw_json_conclusion() -> None:
 @pytest.mark.asyncio
 async def test_evening_brief_shows_sector_changes_for_user() -> None:
     """市场快照条目展示当日领涨/领跌板块（用户可读），不再展示晨报迭代命中率。"""
-    from aistock_agent.services.briefing import build_brief
+    from aistock_agent.projection.briefing import build_brief
 
     api = AsyncMock()
     api.get_analysis_report.side_effect = lambda report_type, _date: _structured_review_report()
@@ -632,7 +632,7 @@ async def test_evening_brief_shows_sector_changes_for_user() -> None:
 @pytest.mark.asyncio
 async def test_evening_brief_shows_attribution_chain_for_user() -> None:
     """归因结论条目展示主因链（触发→传导→结果），中文可读。"""
-    from aistock_agent.services.briefing import build_brief
+    from aistock_agent.projection.briefing import build_brief
 
     api = AsyncMock()
     api.get_analysis_report.side_effect = lambda report_type, _date: _structured_review_report()
@@ -648,7 +648,7 @@ async def test_evening_brief_shows_attribution_chain_for_user() -> None:
 @pytest.mark.asyncio
 async def test_evening_brief_attribution_degrades_when_not_confirmed() -> None:
     """归因未确认（not_applicable/insufficient）时，归因条目显示降级文案。"""
-    from aistock_agent.services.briefing import build_brief
+    from aistock_agent.projection.briefing import build_brief
 
     api = AsyncMock()
     api.get_analysis_report.side_effect = lambda report_type, _date: _structured_review_report(
@@ -664,7 +664,7 @@ async def test_evening_brief_attribution_degrades_when_not_confirmed() -> None:
 @pytest.mark.asyncio
 async def test_brief_rejects_json_event_conclusion() -> None:
     """event JSON 不能绕过受控摘要进入 Brief。"""
-    from aistock_agent.services.briefing import build_brief
+    from aistock_agent.projection.briefing import build_brief
 
     api = AsyncMock()
     reports = {

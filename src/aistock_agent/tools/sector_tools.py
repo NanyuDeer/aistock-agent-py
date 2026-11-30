@@ -1,9 +1,39 @@
-"""板块工具 — 通过 Node.js /internal/* API 获取板块数据"""
+"""板块工具 — 通过 Node.js /internal/* API 获取板块数据。
+
+``predict_sector_trend`` 是「动作型工具」：它触发一条业务编排（影响持续性预判），
+而预判实现在层2 ``domain.prediction``。按六层原则4「工具独立可演化，不跟编排
+绑死」，工具层**不 import 业务层**，改为声明"需要什么能力"、由组合根注入实现
+（依赖倒置）。
+
+北极星 §3.6「同一个研究内核只建一次」：预判逻辑只有一份（prediction_service），
+工具只是把它暴露给对话，不复制、不重写。
+"""
+
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from langchain_core.tools import tool
 
-from aistock_agent.services.data_client import node_api
 from aistock_agent.tools.base import safe_tool_call
+from aistock_agent.tools.data.data_client import node_api
+
+#: 预判实现签名：async (report_date, sector_name, sector_snapshot) -> prediction|None
+SectorPredictor = Callable[..., Awaitable[Any]]
+#: 渲染实现签名：(prediction) -> markdown 文本
+SectorPredictionRenderer = Callable[[Any], str]
+
+_predict_sector_impl: SectorPredictor | None = None
+_render_prediction_impl: SectorPredictionRenderer | None = None
+
+
+def set_sector_prediction_provider(
+    predictor: SectorPredictor,
+    renderer: SectorPredictionRenderer,
+) -> None:
+    """注入板块预判实现（由组合根 ``main.py`` 启动时调用；测试可直接注入）。"""
+    global _predict_sector_impl, _render_prediction_impl
+    _predict_sector_impl = predictor
+    _render_prediction_impl = renderer
 
 
 @tool
@@ -40,22 +70,23 @@ async def predict_sector_trend(sector_name: str) -> str:
 
     用户询问板块**未来走势 / 能否持续 / 还会不会涨跌**时调用：对指定板块产出
     短线(1-5交易日)/中线(1-4周)/长线(1-6月)三档影响持续性推演（hypothesis）。
-    内部统一走 services.prediction_service.predict_sector（与主链级联同一入口，
-    落库 source_type="sector_prediction" → 16:00 到期验证 → 板块预判迭代样本）。
+    内部统一走注入的预判实现（生产是 domain.prediction.prediction_service.predict_sector，
+    与主链级联同一入口；落库 source_type="sector_prediction" → 16:00 到期验证 →
+    板块预判迭代样本）。
 
     Args:
         sector_name: 板块中文名，如 存储、半导体、白酒（带"板块/概念/行业"后缀亦可）；非 BK 码
     """
-    from aistock_agent.services.prediction_service import (
-        predict_sector,
-        render_prediction_markdown,
-    )
     from aistock_agent.utils.date import shanghai_today
 
     name = (sector_name or "").strip()
     if not name:
         return "缺少板块名称，无法预判。请用 get_wind_leaders 或用户问题确认板块中文名"
-    prediction = await predict_sector(
+    predictor = _predict_sector_impl
+    renderer = _render_prediction_impl
+    if predictor is None or renderer is None:
+        return "板块预判能力未就绪（预判实现未注入），请稍后重试或联系维护者。"
+    prediction = await predictor(
         report_date=shanghai_today().isoformat(),
         sector_name=name,
         sector_snapshot={},
@@ -65,7 +96,7 @@ async def predict_sector_trend(sector_name: str) -> str:
             f"板块【{name}】暂无法预判（板块解析失败或推演未产出）。"
             "可先用 get_wind_leaders 了解板块热度与主线再评估"
         )
-    return render_prediction_markdown(prediction)
+    return renderer(prediction)
 
 
 def _format_leaders(data: dict[str, object]) -> str:
@@ -132,9 +163,9 @@ def _format_wind_leaders(data: dict[str, object]) -> str:
 # ── 自注册到 Tool Registry ──────────────────────────────────────────
 from aistock_agent.tools.registry import register  # noqa: E402
 
-register("sector", get_leader_stocks)
-register("sector", get_wind_leaders)
-register("sector", predict_sector_trend)
+register("sector", get_leader_stocks, capabilities=["quote"])
+register("sector", get_wind_leaders, capabilities=["quote"])
+register("sector", predict_sector_trend, capabilities=["indicator"])
 register("wind_leader", get_wind_leaders)
 # advisor agent 复用
 register("advisor", get_leader_stocks)

@@ -13,14 +13,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from aistock_agent.services.event_scraper import _spawn_conduction, _trigger_conduction
-from aistock_agent.services.event_store import normalize_event
+from aistock_agent.domain.event.event_scraper import _spawn_conduction, _trigger_conduction
+from aistock_agent.domain.event.event_store import normalize_event
 from aistock_agent.utils.date import shanghai_today
 
 # patch 目标说明：`_trigger_conduction` 内函数级 `from event_analysis_pipeline import
 # run_event_analysis_pipeline`（运行期从源模块取属性），必须 patch 源模块属性
 # （from-import 绑定陷阱，对齐 event_scraper 模块 docstring 备注）。
-_PIPELINE_PATH = "aistock_agent.services.event_analysis_pipeline.run_event_analysis_pipeline"
+_PIPELINE_PATH = "aistock_agent.domain.event.event_analysis_pipeline.run_event_analysis_pipeline"
 
 
 def _make_event(*, title: str, impact_score: int, **extra: object) -> dict[str, object]:
@@ -135,7 +135,7 @@ async def test_spawn_conduction_keeps_reference_and_discards_on_done():
     模块级集合可能含其他测试残留的未完成 task（不同 event loop），
     断言基于快照差值，只观察本次创建的 task。
     """
-    from aistock_agent.services import event_scraper as scraper_module
+    from aistock_agent.domain.event import event_scraper as scraper_module
 
     before = set(scraper_module._pending_conduction_tasks)
     events = [_make_event(title="传导事件", impact_score=5)]
@@ -166,25 +166,25 @@ async def test_scrape_full_daily_triggers_conduction_when_persisted():
     major = _make_event(title="盘前重磅", impact_score=5)
     normal = _make_event(title="普通公告", impact_score=1)
     with patch(
-        "aistock_agent.services.event_scrape_sources.collect_cls_telegraph",
+        "aistock_agent.domain.event.event_scrape_sources.collect_cls_telegraph",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_eastmoney_judgements",
+        "aistock_agent.domain.event.event_scrape_sources.collect_eastmoney_judgements",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_ths_original",
+        "aistock_agent.domain.event.event_scrape_sources.collect_ths_original",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_tavily",
+        "aistock_agent.domain.event.event_scrape_sources.collect_tavily",
         new=AsyncMock(return_value=[normal]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_global_markets",
+        "aistock_agent.domain.event.event_scrape_sources.collect_global_markets",
         new=AsyncMock(return_value=[major]),
     ), patch(
-        "aistock_agent.services.event_scraper.forward_event_sources.collect_l3_forward",
+        "aistock_agent.domain.event.event_scraper.forward_event_sources.collect_l3_forward",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_store.save_event_scrape",
+        "aistock_agent.domain.event.event_store.save_event_scrape",
         new=AsyncMock(
             return_value={
                 "persisted": 1,
@@ -196,13 +196,13 @@ async def test_scrape_full_daily_triggers_conduction_when_persisted():
         ),
     ), patch(
         # 隔离真实物化（HTTP）：本用例有重大事件会走进物化分支
-        "aistock_agent.services.event_scrape_sources._materialize_event_entity",
+        "aistock_agent.domain.event.event_scrape_sources._materialize_event_entity",
         new=AsyncMock(return_value=None),
     ), patch(
-        "aistock_agent.services.event_scraper._spawn_conduction",
+        "aistock_agent.domain.event.event_scraper._spawn_conduction",
         new=MagicMock(),
     ) as mock_spawn:
-        from aistock_agent.services.event_scraper import scrape_full_daily
+        from aistock_agent.domain.event.event_scraper import scrape_full_daily
 
         result = await scrape_full_daily(today)
 
@@ -220,25 +220,25 @@ async def test_scrape_full_daily_skips_conduction_when_nothing_persisted():
     today = shanghai_today().isoformat()
     major = _make_event(title="盘前重磅", impact_score=5)
     with patch(
-        "aistock_agent.services.event_scrape_sources.collect_cls_telegraph",
+        "aistock_agent.domain.event.event_scrape_sources.collect_cls_telegraph",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_eastmoney_judgements",
+        "aistock_agent.domain.event.event_scrape_sources.collect_eastmoney_judgements",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_ths_original",
+        "aistock_agent.domain.event.event_scrape_sources.collect_ths_original",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_tavily",
+        "aistock_agent.domain.event.event_scrape_sources.collect_tavily",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_global_markets",
+        "aistock_agent.domain.event.event_scrape_sources.collect_global_markets",
         new=AsyncMock(return_value=[major]),
     ), patch(
-        "aistock_agent.services.event_scraper.forward_event_sources.collect_l3_forward",
+        "aistock_agent.domain.event.event_scraper.forward_event_sources.collect_l3_forward",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_store.save_event_scrape",
+        "aistock_agent.domain.event.event_store.save_event_scrape",
         new=AsyncMock(
             return_value={
                 "persisted": 0,
@@ -250,13 +250,13 @@ async def test_scrape_full_daily_skips_conduction_when_nothing_persisted():
         ),
     ), patch(
         # 隔离真实物化（HTTP）：本用例有重大事件会走进物化分支
-        "aistock_agent.services.event_scrape_sources._materialize_event_entity",
+        "aistock_agent.domain.event.event_scrape_sources._materialize_event_entity",
         new=AsyncMock(return_value=None),
     ), patch(
-        "aistock_agent.services.event_scraper._spawn_conduction",
+        "aistock_agent.domain.event.event_scraper._spawn_conduction",
         new=MagicMock(),
     ) as mock_spawn:
-        from aistock_agent.services.event_scraper import scrape_full_daily
+        from aistock_agent.domain.event.event_scraper import scrape_full_daily
 
         await scrape_full_daily(today)
 
@@ -273,25 +273,25 @@ async def test_scrape_full_daily_skips_conduction_when_all_deduped():
     today = shanghai_today().isoformat()
     major = _make_event(title="盘前重磅", impact_score=5)
     with patch(
-        "aistock_agent.services.event_scrape_sources.collect_cls_telegraph",
+        "aistock_agent.domain.event.event_scrape_sources.collect_cls_telegraph",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_eastmoney_judgements",
+        "aistock_agent.domain.event.event_scrape_sources.collect_eastmoney_judgements",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_ths_original",
+        "aistock_agent.domain.event.event_scrape_sources.collect_ths_original",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_tavily",
+        "aistock_agent.domain.event.event_scrape_sources.collect_tavily",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_global_markets",
+        "aistock_agent.domain.event.event_scrape_sources.collect_global_markets",
         new=AsyncMock(return_value=[major]),
     ), patch(
-        "aistock_agent.services.event_scraper.forward_event_sources.collect_l3_forward",
+        "aistock_agent.domain.event.event_scraper.forward_event_sources.collect_l3_forward",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_store.save_event_scrape",
+        "aistock_agent.domain.event.event_store.save_event_scrape",
         new=AsyncMock(
             return_value={
                 "persisted": 5,
@@ -303,13 +303,13 @@ async def test_scrape_full_daily_skips_conduction_when_all_deduped():
         ),
     ), patch(
         # 隔离真实物化（HTTP）：本用例有重大事件会走进物化分支
-        "aistock_agent.services.event_scrape_sources._materialize_event_entity",
+        "aistock_agent.domain.event.event_scrape_sources._materialize_event_entity",
         new=AsyncMock(return_value=None),
     ), patch(
-        "aistock_agent.services.event_scraper._spawn_conduction",
+        "aistock_agent.domain.event.event_scraper._spawn_conduction",
         new=MagicMock(),
     ) as mock_spawn:
-        from aistock_agent.services.event_scraper import scrape_full_daily
+        from aistock_agent.domain.event.event_scraper import scrape_full_daily
 
         result = await scrape_full_daily(today)
 
@@ -323,25 +323,25 @@ async def test_scrape_full_daily_skips_conduction_when_no_major_events():
     today = shanghai_today().isoformat()
     normal = _make_event(title="普通公告", impact_score=1)
     with patch(
-        "aistock_agent.services.event_scrape_sources.collect_cls_telegraph",
+        "aistock_agent.domain.event.event_scrape_sources.collect_cls_telegraph",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_eastmoney_judgements",
+        "aistock_agent.domain.event.event_scrape_sources.collect_eastmoney_judgements",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_ths_original",
+        "aistock_agent.domain.event.event_scrape_sources.collect_ths_original",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_tavily",
+        "aistock_agent.domain.event.event_scrape_sources.collect_tavily",
         new=AsyncMock(return_value=[normal]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_global_markets",
+        "aistock_agent.domain.event.event_scrape_sources.collect_global_markets",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scraper.forward_event_sources.collect_l3_forward",
+        "aistock_agent.domain.event.event_scraper.forward_event_sources.collect_l3_forward",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_store.save_event_scrape",
+        "aistock_agent.domain.event.event_store.save_event_scrape",
         new=AsyncMock(
             return_value={
                 "persisted": 1,
@@ -352,10 +352,10 @@ async def test_scrape_full_daily_skips_conduction_when_no_major_events():
             }
         ),
     ), patch(
-        "aistock_agent.services.event_scraper._spawn_conduction",
+        "aistock_agent.domain.event.event_scraper._spawn_conduction",
         new=MagicMock(),
     ) as mock_spawn:
-        from aistock_agent.services.event_scraper import scrape_full_daily
+        from aistock_agent.domain.event.event_scraper import scrape_full_daily
 
         await scrape_full_daily(today)
 
@@ -368,13 +368,13 @@ async def test_scrape_intraday_triggers_conduction_when_persisted():
     major = _make_event(title="盘中异动公告", impact_score=5)
     normal = _make_event(title="普通快讯", impact_score=1)
     with patch(
-        "aistock_agent.services.event_scrape_sources.collect_cls_telegraph",
+        "aistock_agent.domain.event.event_scrape_sources.collect_cls_telegraph",
         new=AsyncMock(return_value=[normal]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_eastmoney_judgements",
+        "aistock_agent.domain.event.event_scrape_sources.collect_eastmoney_judgements",
         new=AsyncMock(return_value=[major]),
     ), patch(
-        "aistock_agent.services.event_store.save_event_scrape",
+        "aistock_agent.domain.event.event_store.save_event_scrape",
         new=AsyncMock(
             return_value={
                 "persisted": 1,
@@ -386,13 +386,13 @@ async def test_scrape_intraday_triggers_conduction_when_persisted():
         ),
     ), patch(
         # 隔离真实物化（HTTP）：本用例有重大事件会走进物化分支
-        "aistock_agent.services.event_scrape_sources._materialize_event_entity",
+        "aistock_agent.domain.event.event_scrape_sources._materialize_event_entity",
         new=AsyncMock(return_value=None),
     ), patch(
-        "aistock_agent.services.event_scraper._spawn_conduction",
+        "aistock_agent.domain.event.event_scraper._spawn_conduction",
         new=MagicMock(),
     ) as mock_spawn:
-        from aistock_agent.services.event_scraper import scrape_intraday
+        from aistock_agent.domain.event.event_scraper import scrape_intraday
 
         result = await scrape_intraday("2026-08-12")
 
@@ -408,13 +408,13 @@ async def test_scrape_intraday_skips_conduction_when_nothing_persisted():
     """intraday：落库失败/未新增（added=0）→ 不触发传导。"""
     major = _make_event(title="盘中异动公告", impact_score=5)
     with patch(
-        "aistock_agent.services.event_scrape_sources.collect_cls_telegraph",
+        "aistock_agent.domain.event.event_scrape_sources.collect_cls_telegraph",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_eastmoney_judgements",
+        "aistock_agent.domain.event.event_scrape_sources.collect_eastmoney_judgements",
         new=AsyncMock(return_value=[major]),
     ), patch(
-        "aistock_agent.services.event_store.save_event_scrape",
+        "aistock_agent.domain.event.event_store.save_event_scrape",
         new=AsyncMock(
             return_value={
                 "persisted": 0,
@@ -426,13 +426,13 @@ async def test_scrape_intraday_skips_conduction_when_nothing_persisted():
         ),
     ), patch(
         # 隔离真实物化（HTTP）：本用例有重大事件会走进物化分支
-        "aistock_agent.services.event_scrape_sources._materialize_event_entity",
+        "aistock_agent.domain.event.event_scrape_sources._materialize_event_entity",
         new=AsyncMock(return_value=None),
     ), patch(
-        "aistock_agent.services.event_scraper._spawn_conduction",
+        "aistock_agent.domain.event.event_scraper._spawn_conduction",
         new=MagicMock(),
     ) as mock_spawn:
-        from aistock_agent.services.event_scraper import scrape_intraday
+        from aistock_agent.domain.event.event_scraper import scrape_intraday
 
         await scrape_intraday("2026-08-12")
 
@@ -500,7 +500,7 @@ async def test_trigger_conduction_double_failure_logs_without_raise():
     with patch(
         _PIPELINE_PATH,
         new=fake_pipeline,
-    ), patch("aistock_agent.services.event_scraper.logger") as mock_logger:
+    ), patch("aistock_agent.domain.event.event_scraper.logger") as mock_logger:
         await _trigger_conduction([_major_event()])  # type: ignore[arg-type]
     assert mock_logger.exception.call_count == 2
 
@@ -518,7 +518,7 @@ async def test_trigger_conduction_marks_triggered():
     fake_client = AsyncMock()
     # patch 目标为 RedisPool 源模块（event_scraper 顶部将新增 import；
     # 函数内 from-import 约束同 _PIPELINE_PATH，patch 源模块属性才生效）
-    with patch("aistock_agent.services.event_scraper.RedisPool") as mock_pool, patch(
+    with patch("aistock_agent.domain.event.event_scraper.RedisPool") as mock_pool, patch(
         _PIPELINE_PATH,
         new=AsyncMock(
             return_value={

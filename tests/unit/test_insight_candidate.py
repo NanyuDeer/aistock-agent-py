@@ -6,7 +6,7 @@
 "预计/风险提示"等例行词不再连带抑制正文候选（保障归因率）。
 """
 
-from aistock_agent.services.insight_candidate import (
+from aistock_agent.domain.insight.insight_candidate import (
     CandidateFactor,
     classify_title_keyword,
     extract_candidates,

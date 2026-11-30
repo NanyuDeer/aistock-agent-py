@@ -1,4 +1,4 @@
-"""风口龙头 Agent — 长短线风口趋势分析
+"""风口龙头 Agent — 长短线风口趋势分析 · 层2编排
 
 工具集：get_wind_leaders（从 sector_tools 注册到 wind_leader category）
 模型：deep_think（多维度风口研判）
@@ -11,12 +11,13 @@ from pathlib import Path
 from langchain_core.messages import SystemMessage
 from langgraph.prebuilt import create_react_agent
 
+from aistock_agent.memory.state.schema import AgentState
+from aistock_agent.model.llm import get_deep_think
 from aistock_agent.observability.logging import get_logger
 from aistock_agent.prompts.workers.wind_leader import WIND_LEADER_ANALYST_PROMPT
-from aistock_agent.services.data_client import node_api
-from aistock_agent.services.data_guard import DataCheck, ensure_data_available
-from aistock_agent.services.llm import get_deep_think
-from aistock_agent.state.schema import AgentState
+from aistock_agent.tools.data.data_client import node_api
+from aistock_agent.tools.data_guard import DataCheck, ensure_data_available
+from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.tools.registry import get_tools
 from aistock_agent.utils.date import shanghai_today
 from aistock_agent.utils.message import extract_final_ai_response
@@ -30,6 +31,9 @@ logger = get_logger(__name__)
 
 # 风口分析归档目录
 WIND_LEADER_OUTPUT_DIR = Path("docs/agent-outputs/wind_leader")
+
+# C11 阶段 2：风口龙头只依赖行情类工具（get_wind_leaders 打 quote 标签）
+TOOL_CAPABILITIES: tuple[str, ...] = ("quote",)
 
 
 def _is_wind_leaders_empty(data: dict[str, object] | None) -> bool:
@@ -59,17 +63,19 @@ async def run(state: AgentState) -> dict[str, object]:
                 return {"final_response": "风口龙头分析暂时不可用：后端数据源为空，请稍后重试"}
 
         llm = get_deep_think()
-        tools = get_tools("wind_leader")
+        tools = get_tools("wind_leader", capabilities=TOOL_CAPABILITIES)
         agent = create_react_agent(llm, tools)
 
-        result = await agent.ainvoke(
-            {
-                "messages": [
-                    SystemMessage(content=WIND_LEADER_ANALYST_PROMPT),
-                    *state.get("messages", [])[-5:],
-                ]
-            }
-        )
+        # C11 阶段 3：声明当前 agent，供工具执行前做「agent × 工具」授权检查。
+        with tool_policy_scope("wind_leader_agent"):
+            result = await agent.ainvoke(
+                {
+                    "messages": [
+                        SystemMessage(content=WIND_LEADER_ANALYST_PROMPT),
+                        *state.get("messages", [])[-5:],
+                    ]
+                }
+            )
 
         final_response = extract_final_ai_response(result.get("messages", []))
 

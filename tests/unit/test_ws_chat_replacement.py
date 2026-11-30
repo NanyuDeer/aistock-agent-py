@@ -14,9 +14,9 @@ import pytest
 from fastapi import WebSocketDisconnect
 
 from aistock_agent.api import ws as ws_module
+from aistock_agent.api.chat_task_manager import ChatRunState
 from aistock_agent.api.routes import _select_graph
 from aistock_agent.api.ws import _NODE_LABELS, ws_chat
-from aistock_agent.services.chat_task_manager import ChatRunState
 
 
 def test_node_labels_contains_chat_subgraph_nodes():

@@ -13,6 +13,8 @@ import structlog
 from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, ConfigDict
 
+from aistock_agent.memory.state.chat_schema import DeepReportRef, QuestionState, UserProfile
+from aistock_agent.model.llm import get_quick_think, with_chat_structured_output
 from aistock_agent.observability.metrics import get_metrics_collector
 from aistock_agent.prompts.general.system import (
     ACTION_KEYWORDS,
@@ -25,10 +27,8 @@ from aistock_agent.schemas.chat_contract import (
     SkillCall,
     SubGoal,
 )
-from aistock_agent.services.llm import get_quick_think, with_chat_structured_output
-from aistock_agent.services.name_resolver import resolve_symbol
-from aistock_agent.services.sector_resolver import resolve_tag_code
-from aistock_agent.state.chat_schema import DeepReportRef, QuestionState, UserProfile
+from aistock_agent.tools.data.name_resolver import resolve_symbol
+from aistock_agent.tools.data.sector_resolver import resolve_tag_code
 from aistock_agent.utils.context_window import build_summary_context, trim_messages
 from aistock_agent.utils.message import extract_last_human_message
 

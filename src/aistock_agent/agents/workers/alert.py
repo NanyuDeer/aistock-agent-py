@@ -1,4 +1,4 @@
-"""Alert Agent — 异动提醒多维分析
+"""Alert Agent — 异动提醒多维分析 · 层2编排
 
 架构（Phase 6 重构，2026-07-10）：
   - 3 个子 Agent 并行执行（资讯情报 / 盘口风控 / 图谱发散）
@@ -25,6 +25,9 @@ from langchain_openai import ChatOpenAI
 from langgraph.prebuilt import create_react_agent
 
 from aistock_agent.constants import SSEEventType
+from aistock_agent.memory.state.schema import AgentState
+from aistock_agent.model.llm import get_deep_think, get_quick_think
+from aistock_agent.projection.reasoning_stream import stream_reasoning_text
 from aistock_agent.prompts.workers.alert import (
     GRAPH_DIVERGE_PROMPT,
     MASTER_DETAIL_PROMPT,
@@ -37,21 +40,34 @@ from aistock_agent.prompts.workers.alert_reasoning import (
     heartbeat_fallback,
     render_alert_reasoning_prompt,
 )
-from aistock_agent.services.data_client import node_api
-from aistock_agent.services.llm import get_deep_think, get_quick_think
-from aistock_agent.services.reasoning_stream import stream_reasoning_text
-from aistock_agent.state.schema import AgentState
+from aistock_agent.tools.data.data_client import node_api
+from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.tools.registry import get_tools
 from aistock_agent.utils.date import shanghai_today
 from aistock_agent.utils.message import extract_final_ai_response
 
 logger = structlog.get_logger()
 
+# C11 阶段 2：三个子 Agent 按各自职责声明能力，与对应 category 取交集。
+# 资讯情报只搜新闻；盘口风控只用行情；图谱发散只查关系，互不越界。
+NEWS_TOOL_CAPABILITIES: tuple[str, ...] = ("news",)
+RISK_TOOL_CAPABILITIES: tuple[str, ...] = ("quote",)
+GRAPH_TOOL_CAPABILITIES: tuple[str, ...] = ("relation",)
+
 # cycle 参数值 → 中文标签映射
 _CYCLE_MAP: dict[str, str] = {
     "short": "短线（1-5天）",
     "mid": "中线（1-4周）",
     "long": "长线（1-6月）",
+}
+
+# C11 阶段 3：子 agent 中文名 → 工具授权策略里的 agent 名。
+# 不改 _run_sub_agent 的函数签名（多处 autospec 测试依赖签名），只在函数内按
+# name 映射出 scope；未知名字退化为自身（未声明 → fail-closed，且打 warning）。
+_SUB_AGENT_POLICY_SCOPES: dict[str, str] = {
+    "资讯情报": "alert_news",
+    "盘口风控": "alert_risk",
+    "图谱发散": "alert_graph",
 }
 
 
@@ -76,12 +92,14 @@ async def _run_sub_agent(
         agent = create_react_agent(llm, tools)
         prompt = prompt_template.format(symbol=symbol, cycle=cycle_label)
 
-        result = await agent.ainvoke({
-            "messages": [
-                SystemMessage(content=prompt),
-                HumanMessage(content=user_instruction),
-            ]
-        })
+        # C11 阶段 3：声明当前子 agent，供工具执行前做「agent × 工具」授权检查。
+        with tool_policy_scope(_SUB_AGENT_POLICY_SCOPES.get(name, name)):
+            result = await agent.ainvoke({
+                "messages": [
+                    SystemMessage(content=prompt),
+                    HumanMessage(content=user_instruction),
+                ]
+            })
 
         response = extract_final_ai_response(result.get("messages", []))
         return response
@@ -281,7 +299,7 @@ def _cache_alert_result(state: dict[str, object], final_response: str) -> None:
     # 兜底日期用上海自然日（报告日，非展示时间戳）
     report_date = str(state.get("report_date") or shanghai_today().isoformat())
     try:
-        from aistock_agent.services.report_cache import set_report
+        from aistock_agent.memory.cache.report_cache import set_report
         # content 中记录 symbol，避免同日多股票 alert 互相覆盖后无法区分
         set_report("alert", report_date, {
             "symbol": symbol,
@@ -353,18 +371,18 @@ async def stream(state: dict[str, object]) -> AsyncGenerator[dict[str, object], 
         pending.extend(phase1_bg)
         work1 = asyncio.gather(
             _run_sub_agent(
-                name="资讯情报", prompt_template=NEWS_INTEL_PROMPT, tools=get_tools("alert_news"),
+                name="资讯情报", prompt_template=NEWS_INTEL_PROMPT, tools=get_tools("alert_news", capabilities=NEWS_TOOL_CAPABILITIES),
                 model_type="quick", symbol=symbol, cycle_label=cycle_label,
                 user_instruction=f"查询 {symbol} 的最新资讯，找出异动原因",
             ),
             _run_sub_agent(
-                name="盘口风控", prompt_template=RISK_DIAG_PROMPT, tools=get_tools("alert_risk"),
+                name="盘口风控", prompt_template=RISK_DIAG_PROMPT, tools=get_tools("alert_risk", capabilities=RISK_TOOL_CAPABILITIES),
                 model_type="deep", symbol=symbol, cycle_label=cycle_label,
                 user_instruction=f"分析 {symbol} 的盘口结构和资金面，判断真实意图",
             ),
             _run_sub_agent(
                 name="图谱发散", prompt_template=GRAPH_DIVERGE_PROMPT,
-                tools=get_tools("alert_graph"),
+                tools=get_tools("alert_graph", capabilities=GRAPH_TOOL_CAPABILITIES),
                 model_type="quick", symbol=symbol, cycle_label=cycle_label,
                 user_instruction=f"以 {symbol} 为中心，用知识图谱寻找产业链补涨标的",
             ),
@@ -486,19 +504,19 @@ async def run(state: AgentState) -> dict[str, object]:
     try:
         results = await asyncio.gather(
             _run_sub_agent(
-                name="资讯情报", prompt_template=NEWS_INTEL_PROMPT, tools=get_tools("alert_news"),
+                name="资讯情报", prompt_template=NEWS_INTEL_PROMPT, tools=get_tools("alert_news", capabilities=NEWS_TOOL_CAPABILITIES),
                 model_type="quick", symbol=str(symbol), cycle_label=cycle_label,
                 user_instruction=f"查询 {symbol} 的最新资讯，找出异动原因",
             ),
             _run_sub_agent(
-                name="盘口风控", prompt_template=RISK_DIAG_PROMPT, tools=get_tools("alert_risk"),
+                name="盘口风控", prompt_template=RISK_DIAG_PROMPT, tools=get_tools("alert_risk", capabilities=RISK_TOOL_CAPABILITIES),
                 model_type="deep", symbol=str(symbol), cycle_label=cycle_label,
                 user_instruction=f"分析 {symbol} 的盘口结构和资金面，判断真实意图",
             ),
             _run_sub_agent(
                 name="图谱发散",
                 prompt_template=GRAPH_DIVERGE_PROMPT,
-                tools=get_tools("alert_graph"),
+                tools=get_tools("alert_graph", capabilities=GRAPH_TOOL_CAPABILITIES),
                 model_type="quick", symbol=str(symbol), cycle_label=cycle_label,
                 user_instruction=f"以 {symbol} 为中心，用知识图谱寻找产业链补涨标的",
             ),

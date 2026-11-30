@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.services import sentiment_temp
+from aistock_agent.domain.market import sentiment_temp
 
 
 @pytest.fixture

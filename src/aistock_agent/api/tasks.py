@@ -16,7 +16,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 
 from aistock_agent.api.deps import verify_internal_token
-from aistock_agent.services import task_store
+from aistock_agent.common import task_store
 
 router = APIRouter(tags=["internal-tasks"])
 

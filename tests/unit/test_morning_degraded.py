@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aistock_agent.agents.workers.morning import _is_degraded_report
+from aistock_agent.projection.dual_layer import is_degraded_report as _is_degraded_report
 
 # ── _is_degraded_report 测试 ─────────────────────────────────
 

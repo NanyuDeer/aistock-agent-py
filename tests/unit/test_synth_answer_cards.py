@@ -11,8 +11,8 @@ from aistock_agent.graph.nodes.synth_answer import (
     _build_deep_card,
     synth_answer_node,
 )
+from aistock_agent.memory.state.chat_schema import DeepReportRef, QuestionState
 from aistock_agent.schemas.chat_contract import Evidence, InsightGoal
-from aistock_agent.state.chat_schema import DeepReportRef, QuestionState
 
 
 def _evidence(skill: str, *, raw: dict | None = None,

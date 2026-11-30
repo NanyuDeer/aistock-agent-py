@@ -13,11 +13,18 @@ from aistock_agent.api.routes import health_router
 from aistock_agent.api.routes import router as api_router
 from aistock_agent.api.tasks import router as tasks_router
 from aistock_agent.api.ws import router as ws_router
+from aistock_agent.common.http_client import HttpClientPool, LlmHttpClient
+from aistock_agent.common.scheduler import shutdown_scheduler, start_scheduler
 from aistock_agent.config import settings
+from aistock_agent.domain.jobs import register_all_jobs
+from aistock_agent.domain.prediction.prediction_service import (
+    predict_sector,
+    render_prediction_markdown,
+)
+from aistock_agent.memory.cache.redis_pool import RedisPool
 from aistock_agent.observability.logging import get_logger, setup_logging
-from aistock_agent.services.http_client import HttpClientPool, LlmHttpClient
-from aistock_agent.services.redis_pool import RedisPool
-from aistock_agent.services.scheduler import shutdown_scheduler, start_scheduler
+from aistock_agent.tools.sector_tools import set_sector_prediction_provider
+from aistock_agent.tools.trace_tools import set_historical_trace_provider
 
 # 配置 structlog JSON 日志（应用启动前；输出含 timestamp/level/event/request_id）
 setup_logging(settings.log_level)
@@ -58,18 +65,42 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     except Exception:
         logger.error("llm_http_client_init_failed", exc_info=True)
 
-    # 启动定时调度（在连接池初始化之后；异常不崩溃，降级为无调度运行）
+    # 组合根注入：板块预判工具的实现（工具层不 import 业务层，依赖倒置）。
+    # 用 try 包住：注入失败只让该工具降级返回"未就绪"，不影响进程启动。
     try:
-        start_scheduler()
+        set_sector_prediction_provider(predict_sector, render_prediction_markdown)
+    except Exception:
+        logger.error("sector_prediction_provider_inject_failed", exc_info=True)
+
+    # 组合根注入：A3 跨期溯源摘要实现（同上，工具层不 import 业务层）。
+    # 注入失败只让 read_historical_market_traces 返回"未就绪"，不影响进程启动；
+    # 本地 import：避免 main 顶层在启动前拉全部 domain.attribution 依赖链。
+    try:
+        from aistock_agent.domain.attribution.historical_trace_summary import (
+            load_trace_history,
+        )
+
+        set_historical_trace_provider(load_trace_history)
+    except Exception:
+        logger.error("historical_trace_provider_inject_failed", exc_info=True)
+
+    # 启动定时调度（在连接池初始化之后；异常不崩溃，降级为无调度运行）
+    # 组合根在此注入任务注册表：引擎(common/scheduler)不认识任何业务模块，
+    # 任务定义(domain/jobs)由层2 提供。
+    try:
+        start_scheduler(register_all_jobs)
     except Exception:
         logger.error("scheduler_start_failed", exc_info=True)
 
     # 启动事件消费者（quick_snapshot_enabled 时）
     if settings.quick_snapshot_enabled:
         try:
-            from aistock_agent.services.event_bus import EventBus, set_default_bus
-            from aistock_agent.services.event_consumers import ConsumerContext, start_all_consumers
-            from aistock_agent.services.redis_pool import RedisPool as _RP  # noqa: N814
+            from aistock_agent.domain.event.event_bus import EventBus, set_default_bus
+            from aistock_agent.domain.event.event_consumers import (
+                ConsumerContext,
+                start_all_consumers,
+            )
+            from aistock_agent.memory.cache.redis_pool import RedisPool as _RP  # noqa: N814
 
             redis = await _RP.get_client()
             event_bus = EventBus(
@@ -92,8 +123,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     stock_trace_redis: aioredis.Redis | None = None
     if settings.stock_trace_consumer_enabled:
         try:
-            import aistock_agent.workers.stock_trace_consumer as _stc_module
-            from aistock_agent.workers.stock_trace_consumer import StockTraceConsumer
+            import aistock_agent.consumers.stock_trace_consumer as _stc_module
+            from aistock_agent.consumers.stock_trace_consumer import StockTraceConsumer
 
             # 局部变量收窄：from_url 无注解（返回 Any），直接赋回声明为 Redis | None 的
             # stock_trace_redis 会被退回声明类型而报「Redis | None 传给要求 Redis 的
@@ -124,8 +155,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     insight_redis: aioredis.Redis | None = None
     if settings.insight_consumer_enabled:
         try:
-            from aistock_agent.workers.insight_consumer import InsightConsumer
-            from aistock_agent.workers.insight_worker import InsightWorker
+            from aistock_agent.consumers.insight_consumer import InsightConsumer
+            from aistock_agent.consumers.insight_worker import InsightWorker
 
             insight_redis = aioredis.from_url(  # type: ignore[no-untyped-call]
                 settings.insight_redis_url,
@@ -173,8 +204,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
     if settings.quick_snapshot_enabled:
         try:
-            from aistock_agent.services.event_bus import set_default_bus
-            from aistock_agent.services.event_consumers import stop_all_consumers
+            from aistock_agent.domain.event.event_bus import set_default_bus
+            from aistock_agent.domain.event.event_consumers import stop_all_consumers
 
             await stop_all_consumers()
             set_default_bus(None)  # 清除默认总线引用，防止关闭后泄漏

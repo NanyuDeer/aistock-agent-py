@@ -10,7 +10,16 @@
 测试使用集合断言（set）而非列表断言，避免顺序依赖。
 """
 
-from aistock_agent.tools.registry import get_all_tools, get_exposed_skills, get_tools
+import pytest
+
+from aistock_agent.tools.registry import (
+    CAPABILITIES,
+    get_all_tools,
+    get_exposed_skills,
+    get_tool_capabilities,
+    get_tools,
+    register,
+)
 
 
 def test_get_tools_by_category_morning():
@@ -93,15 +102,18 @@ def test_get_exposed_skills_excludes_non_exposed():
     """register(expose=False) 的工具不出现在 get_exposed_skills 中"""
     from langchain_core.tools import tool as tool_decorator
 
-    from aistock_agent.tools.registry import register
-
     @tool_decorator
     def _internal_tool_for_test() -> str:
         """内部测试工具，不应暴露给 /skills"""
         return "internal"
 
-    # 注册到一个临时 category，不暴露
-    register("__test_internal", _internal_tool_for_test, expose=False)
+    # 注册到一个临时 category，不暴露；补合法能力标签，避免污染全量断言
+    register(
+        "__test_internal",
+        _internal_tool_for_test,
+        capabilities=["quote"],
+        expose=False,
+    )
 
     exposed_names = {t.name for t in get_exposed_skills()}
     assert "_internal_tool_for_test" not in exposed_names
@@ -146,3 +158,119 @@ def test_get_tools_returns_same_object_references():
     assert id(get_news_fulltext) in event_refs
     assert id(get_quote) in event_refs
     assert id(tavily_finance_search) in event_refs
+
+
+# ---------------------------------------------------------------------------
+# C11 阶段 1：能力标签元数据
+# ---------------------------------------------------------------------------
+
+
+def test_tool_capabilities_spot_check():
+    """抽查关键工具的能力标签登记"""
+    assert get_tool_capabilities("get_quote") == ("quote",)
+    assert get_tool_capabilities("search_cls_news") == ("news",)
+    assert get_tool_capabilities("predict_sector_trend") == ("indicator",)
+    assert get_tool_capabilities("get_concepts") == ("relation",)
+    assert get_tool_capabilities("get_performance_report") == ("fundamental",)
+    assert get_tool_capabilities("get_alert_history") == ("monitor",)
+
+
+def test_all_tools_have_valid_capabilities():
+    """全量断言：每个工具都有非空能力标签，且都在受控词表内
+
+    该测试放在本文件新增用例的最前面，先于注册测试专用工具的用例执行，
+    避免临时工具未打标签污染全量结果。
+    """
+    tools = get_all_tools()
+    assert tools
+    for tool in tools:
+        caps = get_tool_capabilities(tool)
+        assert caps, f"{tool.name} 缺少能力标签"
+        assert set(caps) <= CAPABILITIES, f"{tool.name} 含有非法标签: {caps}"
+
+
+def test_register_without_capabilities_backward_compatible():
+    """不传 capabilities 时，旧调用零破坏，能力标签为空元组"""
+    from langchain_core.tools import tool as tool_decorator
+
+    @tool_decorator
+    def _legacy_tool_for_test() -> str:
+        """旧调用兼容测试工具"""
+        return "legacy"
+
+    register("__test_legacy", _legacy_tool_for_test)
+
+    assert _legacy_tool_for_test in get_tools("__test_legacy")
+    assert get_tool_capabilities(_legacy_tool_for_test) == ()
+
+
+def test_register_invalid_capability_raises():
+    """非法能力标签必须抛 ValueError"""
+    from langchain_core.tools import tool as tool_decorator
+
+    @tool_decorator
+    def _bad_capability_tool() -> str:
+        """非法标签测试工具"""
+        return "bad"
+
+    with pytest.raises(ValueError):
+        register("__test_bad", _bad_capability_tool, capabilities=["unknown"])
+
+
+def test_capability_drift_raises():
+    """同一工具第二次声明不同能力集合必须抛 ValueError；不传则保持原登记"""
+    from langchain_core.tools import tool as tool_decorator
+
+    @tool_decorator
+    def _drift_tool_for_test() -> str:
+        """能力漂移测试工具"""
+        return "drift"
+
+    register("__test_drift_a", _drift_tool_for_test, capabilities=["quote"])
+
+    with pytest.raises(ValueError):
+        register("__test_drift_b", _drift_tool_for_test, capabilities=["news"])
+
+    # 第二次不传 capabilities → 不抛错且标签保持首次登记
+    register("__test_drift_c", _drift_tool_for_test)
+    assert get_tool_capabilities(_drift_tool_for_test) == ("quote",)
+
+
+# ---------------------------------------------------------------------------
+# C11 阶段 2：按能力维度筛选 get_tools
+# ---------------------------------------------------------------------------
+
+
+def test_get_tools_filter_by_capabilities_news():
+    """get_tools(capabilities=['news']) 恰好返回全部 news 能力工具"""
+    tools = get_tools(capabilities=["news"])
+    assert {t.name for t in tools} == {
+        "get_cls_news",
+        "search_cls_news",
+        "get_news_fulltext",
+        "tavily_finance_search",
+    }
+
+
+def test_get_tools_filter_preserves_category_set():
+    """morning 声明 news+quote 后，筛选结果与旧 category 全集逐字相等"""
+    filtered = get_tools("morning", capabilities=["news", "quote"])
+    assert {t.name for t in filtered} == {t.name for t in get_tools("morning")}
+    assert len(filtered) == 3
+
+
+def test_get_tools_empty_capabilities_returns_empty():
+    """显式声明零能力 → 取不到任何工具（fail-closed）"""
+    assert get_tools("morning", capabilities=[]) == []
+    assert get_tools(capabilities=[]) == []
+
+
+def test_get_tools_invalid_capability_raises():
+    """声明非法能力标签必须抛 ValueError，且消息包含非法值"""
+    with pytest.raises(ValueError, match="unknown"):
+        get_tools(capabilities=["unknown"])
+
+
+def test_get_tools_unknown_category_with_capabilities_returns_empty():
+    """未知 category 即使声明合法能力也返回空列表"""
+    assert get_tools("nonexistent", capabilities=["news"]) == []

@@ -27,7 +27,7 @@ def test_trigger_midday_returns_ok():
     """POST /admin/trigger/midday 返回 200 + 透传 status/report_date。"""
     client = _client()
     with patch(
-        "aistock_agent.services.scheduler._run_midday_task",
+        "aistock_agent.domain.jobs._run_midday_task",
         new_callable=AsyncMock,
     ) as mock_run:
         mock_run.return_value = {"status": "ok", "report_date": "2026-08-24"}
@@ -68,7 +68,7 @@ def test_trigger_midday_defaults_report_date():
     """未传 report_date 时缺省使用当天，并将任务结果透传。"""
     client = _client()
     with patch(
-        "aistock_agent.services.scheduler._run_midday_task",
+        "aistock_agent.domain.jobs._run_midday_task",
         new_callable=AsyncMock,
     ) as mock_run:
         mock_run.return_value = {"status": "ok", "report_date": "2026-08-24"}

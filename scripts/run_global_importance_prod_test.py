@@ -50,7 +50,7 @@ async def fetch_event_detail(event_id: str) -> dict | None:
 
 def extract_from_prod(content: dict) -> dict | None:
     """从生产 API 返回的 content 中提取 Adapter 所需字段"""
-    from aistock_agent.services.global_importance_evaluation import _safe_list, _safe_str
+    from aistock_agent.domain.attribution.global_importance_evaluation import _safe_list, _safe_str
 
     ar = content.get("analysis_reports") or {}
     understanding = ar.get("event_understanding") or {}
@@ -155,7 +155,7 @@ async def test_llm_call(events: list[dict]) -> dict | None:
     from langchain_core.messages import HumanMessage, SystemMessage
 
     from aistock_agent.prompts.workers.global_importance import GLOBAL_IMPORTANCE_PROMPT
-    from aistock_agent.services.llm import get_quick_think
+    from aistock_agent.model.llm import get_quick_think
     from aistock_agent.utils.output_parser import _parse_json
 
     global_input = {
@@ -265,7 +265,7 @@ async def test_persist(result: dict) -> None:
     print("📌 Step 4: 持久化验证（save_global_importance_report）")
     print("=" * 70)
 
-    from aistock_agent.services.global_importance_evaluation import save_global_importance_report
+    from aistock_agent.domain.attribution.global_importance_evaluation import save_global_importance_report
 
     print("\n  调用 save_global_importance_report()...")
     print("  report_type: global_importance")

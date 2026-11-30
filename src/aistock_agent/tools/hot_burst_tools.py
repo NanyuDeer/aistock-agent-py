@@ -9,8 +9,8 @@ from typing import cast
 
 from langchain_core.tools import tool
 
-from aistock_agent.services.data_client import node_api
 from aistock_agent.tools.base import safe_tool_call
+from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.utils.hot_burst_history import deduplicate_history
 
 
@@ -151,8 +151,8 @@ def _format_history(data: dict[str, object]) -> str:
 # ── 自注册到 Tool Registry ──────────────────────────────────────────
 from aistock_agent.tools.registry import register  # noqa: E402
 
-register("hot_burst", get_hot_burst)
-register("hot_burst", get_hot_burst_history)
+register("hot_burst", get_hot_burst, capabilities=["indicator"])
+register("hot_burst", get_hot_burst_history, capabilities=["indicator"])
 register("general", get_hot_burst)
 register("general", get_hot_burst_history)
 # advisor agent 复用

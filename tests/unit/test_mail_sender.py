@@ -5,8 +5,8 @@ from unittest.mock import patch
 
 import pytest
 
+from aistock_agent.common.mail_sender import _build_message, resolve_mail_config, send_mail
 from aistock_agent.config import settings
-from aistock_agent.services.mail_sender import _build_message, resolve_mail_config, send_mail
 
 
 @pytest.fixture
@@ -57,7 +57,7 @@ def test_send_mail_success(_isolate_smtp_settings: object) -> None:
     settings.iterate_smtp_user = "iter@example.com"
     settings.iterate_smtp_password = "auth"
     settings.iterate_mail_to = "to@example.com"
-    with patch("aistock_agent.services.mail_sender.smtplib.SMTP_SSL") as mock_smtp:
+    with patch("aistock_agent.common.mail_sender.smtplib.SMTP_SSL") as mock_smtp:
         assert send_mail("主题", "<p>正文</p>") is True
     mock_smtp.assert_called_once()
 
@@ -67,7 +67,7 @@ def test_send_mail_retries_then_fails(_isolate_smtp_settings: object) -> None:
     settings.iterate_smtp_password = "auth"
     settings.iterate_mail_to = "to@example.com"
     with patch(
-        "aistock_agent.services.mail_sender.smtplib.SMTP_SSL",
+        "aistock_agent.common.mail_sender.smtplib.SMTP_SSL",
         side_effect=OSError("conn"),
     ) as mock_smtp:
         assert send_mail("主题", "<p>正文</p>") is False

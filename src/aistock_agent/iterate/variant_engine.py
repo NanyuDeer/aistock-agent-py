@@ -15,6 +15,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, cast
@@ -33,7 +34,7 @@ from aistock_agent.iterate.evaluator import (
     score_detail_payload,
     verification_gt_from_case,
 )
-from aistock_agent.services import llm as llm_service
+from aistock_agent.model import llm as llm_service
 from aistock_agent.utils.date import shanghai_today
 
 logger = structlog.get_logger()
@@ -703,8 +704,16 @@ def _check_repo_environment(root: Path) -> str:
 
 
 async def _run_replay_subprocess(
-    agent_id: str, case_id: str, variant_hash: str
+    agent_id: str,
+    case_id: str,
+    variant_hash: str,
+    extra_env: Mapping[str, str] | None = None,
 ) -> dict[str, object]:
+    """回放子进程：``extra_env`` 用于按轮注入额外运行时开关（默认 None = 现状）。
+
+    A4 方法学习闭环用它把 ``REPLAY_METHOD_CARD_INJECT`` / ``REPLAY_METHOD_CARD_PATH``
+    带进子进程（旧卡臂 / 新卡臂），不影响既有调用方的行为与环境变量集合。
+    """
     # 继承父进程环境；PYTHONPATH 指向 src/（src 布局下 python -m aistock_agent.* 需 src 在路径）。
     # 修正：brief 原写 parent.parent（解析为 src/aistock_agent，无法导入 aistock_agent 包），
     # 改为 parent.parent.parent 即 src 目录。
@@ -713,6 +722,8 @@ async def _run_replay_subprocess(
     # REPLAY_* 以函数参数为权威（C-2：不依赖父进程残留 env）
     env["REPLAY_CASE_ID"] = case_id
     env["REPLAY_AGENT"] = agent_id
+    if extra_env:
+        env.update(extra_env)
     proc: asyncio.subprocess.Process | None = None
     try:
         # C-4 修复：回放改异步子进程（asyncio.create_subprocess_exec）——

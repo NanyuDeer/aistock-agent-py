@@ -1,4 +1,4 @@
-from aistock_agent.services.rhythm_dense_band import dense_band
+from aistock_agent.domain.rhythm.rhythm_dense_band import dense_band
 
 
 def test_insufficient_data():

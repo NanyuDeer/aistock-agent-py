@@ -26,7 +26,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from aistock_agent.config import settings
-from aistock_agent.services.global_importance_evaluation import (
+from aistock_agent.domain.attribution.global_importance_evaluation import (
     incremental_gi,
 )
 
@@ -103,8 +103,8 @@ def make_event(
 def _gi_patches():
     """统一 mock：有状态 Redis + DB，跨批次保留 GI 状态。"""
     with (
-        patch("aistock_agent.services.global_importance_evaluation.RedisPool") as mock_pool,
-        patch("aistock_agent.services.global_importance_evaluation.node_api") as mock_api,
+        patch("aistock_agent.domain.attribution.global_importance_evaluation.RedisPool") as mock_pool,
+        patch("aistock_agent.domain.attribution.global_importance_evaluation.node_api") as mock_api,
         patch("aistock_agent.config.settings.gi_max_llm_calls_per_day", 10),
         patch("aistock_agent.config.settings.gi_compare_epsilon", 0.1),
         patch("aistock_agent.config.settings.gi_top_k", 3),
@@ -121,7 +121,7 @@ def _gi_patches():
 def _patched_llm(replace: bool):
     """patch _llm_compare 返回固定判定。"""
     return patch(
-        "aistock_agent.services.global_importance_evaluation._llm_compare",
+        "aistock_agent.domain.attribution.global_importance_evaluation._llm_compare",
         new=AsyncMock(return_value={"replace": replace, "reason": "mock"}),
     )
 
@@ -269,7 +269,7 @@ async def test_llm_failure_keeps_old_max(_gi_patches):
     await incremental_gi([make_event("e2", strength=0.8)], score_date=DATE)
     await incremental_gi([make_event("e3", strength=0.7)], score_date=DATE)
     with patch(
-        "aistock_agent.services.global_importance_evaluation._llm_compare",
+        "aistock_agent.domain.attribution.global_importance_evaluation._llm_compare",
         new=AsyncMock(side_effect=RuntimeError("boom")),
     ):
         await incremental_gi([make_event("e4", strength=0.85)], score_date=DATE)
@@ -299,7 +299,7 @@ async def test_llm_daily_cap(_gi_patches):
 async def test_gi_error_does_not_break(_gi_patches):
     _, fake_api, _ = _gi_patches
     with patch(
-        "aistock_agent.services.global_importance_evaluation.node_api.save_analysis_report",
+        "aistock_agent.domain.attribution.global_importance_evaluation.node_api.save_analysis_report",
         new=AsyncMock(side_effect=RuntimeError("db down")),
     ):
         result = await incremental_gi([make_event("evt1", strength=0.8)], score_date=DATE)
@@ -334,7 +334,7 @@ async def test_batch_sorted_by_score(_gi_patches):
 
 async def test_incremental_no_deep_think(_gi_patches):
     with patch(
-        "aistock_agent.services.global_importance_evaluation.get_deep_think"
+        "aistock_agent.domain.attribution.global_importance_evaluation.get_deep_think"
     ) as mock_deep:
         await incremental_gi([make_event("evt1", strength=0.8)], score_date=DATE)
         mock_deep.assert_not_called()

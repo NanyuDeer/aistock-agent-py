@@ -2,7 +2,7 @@
 
 import pytest
 
-from aistock_agent.workers.insight_consumer import (
+from aistock_agent.consumers.insight_consumer import (
     DLQ_STREAM,
     STREAM,
     InsightConsumer,

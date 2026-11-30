@@ -78,7 +78,7 @@ async def test_generate_data_constrained_gt_deterministic_fields(
 ) -> None:
     """方向/板块确定性；drivers 由 LLM 受约束提取（mock）。"""
     llm_payload = {"drivers": ["隔夜美股暴涨", "外盘传导"]}
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             return_value=SimpleNamespace(content=json.dumps(llm_payload, ensure_ascii=False))
         )
@@ -105,7 +105,7 @@ async def test_generate_data_constrained_gt_deterministic_fields(
 @pytest.mark.asyncio
 async def test_generate_data_constrained_gt_llm_fallback(tmp_path: Path) -> None:
     """drivers LLM 失败时兜底为空列表（不崩，且不制造"指数neutral"噪声驱动，A14/G3）。"""
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             return_value=SimpleNamespace(content="not json")
         )
@@ -135,7 +135,7 @@ async def test_driver_fallback_is_empty_not_index_neutral(iterate_data_dir: obje
         (Path(__file__).parent.parent / "fixtures" / "iterate" / "sample_case_review.json")
         .read_text(encoding="utf-8")
     )
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             return_value=SimpleNamespace(content="not json")
         )
@@ -155,7 +155,7 @@ async def test_generate_data_constrained_gt_writes_corpus(tmp_path: Path) -> Non
     corpus 来源：_corpus_text 从 window_before.cls_telegraph + global_markets 拼接。
     """
     llm_payload = {"drivers": ["隔夜美股暴涨", "外盘传导"]}
-    with patch("aistock_agent.services.llm.get_deep_think") as factory:
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
         factory.return_value.ainvoke = AsyncMock(
             return_value=SimpleNamespace(content=json.dumps(llm_payload, ensure_ascii=False))
         )

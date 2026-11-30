@@ -1,4 +1,4 @@
-from aistock_agent.services.event_timeline import (
+from aistock_agent.domain.event.event_timeline import (
     SOURCE_TYPE_TO_EVENT_TYPE,
     grade_importance,
     shanghai_start_date,

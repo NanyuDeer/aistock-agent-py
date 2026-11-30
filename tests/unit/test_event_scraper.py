@@ -2,37 +2,37 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from aistock_agent.services.event_scraper import (
+from aistock_agent.domain.event.event_scraper import (
     run_event_scrape,
     scrape_event_triggered,
     scrape_full_daily,
     scrape_intraday,
 )
-from aistock_agent.services.event_store import is_major_event, normalize_event
+from aistock_agent.domain.event.event_store import is_major_event, normalize_event
 
 
 @pytest.mark.asyncio
 async def test_run_event_scrape_full_daily():
     with patch(
-        "aistock_agent.services.event_scrape_sources.collect_cls_telegraph",
+        "aistock_agent.domain.event.event_scrape_sources.collect_cls_telegraph",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_eastmoney_judgements",
+        "aistock_agent.domain.event.event_scrape_sources.collect_eastmoney_judgements",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_ths_original",
+        "aistock_agent.domain.event.event_scrape_sources.collect_ths_original",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_tavily",
+        "aistock_agent.domain.event.event_scrape_sources.collect_tavily",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_global_markets",
+        "aistock_agent.domain.event.event_scrape_sources.collect_global_markets",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scraper.forward_event_sources.collect_l3_forward",
+        "aistock_agent.domain.event.event_scraper.forward_event_sources.collect_l3_forward",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_store.save_event_scrape",
+        "aistock_agent.domain.event.event_store.save_event_scrape",
         new=AsyncMock(
             return_value={
                 "persisted": 0,
@@ -62,13 +62,13 @@ async def test_run_event_scrape_intraday_passes_through_allow_latest_fallback():
     """
     cls_mock = AsyncMock(return_value=[])
     with patch(
-        "aistock_agent.services.event_scrape_sources.collect_cls_telegraph",
+        "aistock_agent.domain.event.event_scrape_sources.collect_cls_telegraph",
         new=cls_mock,
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_eastmoney_judgements",
+        "aistock_agent.domain.event.event_scrape_sources.collect_eastmoney_judgements",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_store.save_event_scrape",
+        "aistock_agent.domain.event.event_store.save_event_scrape",
         new=AsyncMock(
             return_value={
                 "persisted": 0,
@@ -113,20 +113,20 @@ async def test_scrape_intraday_only_persists_major_events():
         }
     )
     with patch(
-        "aistock_agent.services.event_scrape_sources.collect_cls_telegraph",
+        "aistock_agent.domain.event.event_scrape_sources.collect_cls_telegraph",
         new=AsyncMock(return_value=[normal]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_eastmoney_judgements",
+        "aistock_agent.domain.event.event_scrape_sources.collect_eastmoney_judgements",
         new=AsyncMock(return_value=[major]),
     ), patch(
-        "aistock_agent.services.event_store.save_event_scrape",
+        "aistock_agent.domain.event.event_store.save_event_scrape",
         new=save,
     ), patch(
         # 隔离真实物化（HTTP）：走物化分支但不联网，避免既有用例潜伏 flake
-        "aistock_agent.services.event_scrape_sources._materialize_event_entity",
+        "aistock_agent.domain.event.event_scrape_sources._materialize_event_entity",
         new=AsyncMock(return_value=None),
     ), patch(
-        "aistock_agent.services.event_scraper._spawn_conduction",
+        "aistock_agent.domain.event.event_scraper._spawn_conduction",
         new=MagicMock(),
     ) as mock_spawn:
         await scrape_intraday("2026-08-12")
@@ -145,13 +145,13 @@ async def test_scrape_intraday_skips_conduction_when_all_deduped():
     """I3：全去重批次（persisted>0 但 added=0）不重复触发传导（LLM 成本）。"""
     major = _make_event(title="盘中异动公告", impact_score=5)
     with patch(
-        "aistock_agent.services.event_scrape_sources.collect_cls_telegraph",
+        "aistock_agent.domain.event.event_scrape_sources.collect_cls_telegraph",
         new=AsyncMock(return_value=[]),
     ), patch(
-        "aistock_agent.services.event_scrape_sources.collect_eastmoney_judgements",
+        "aistock_agent.domain.event.event_scrape_sources.collect_eastmoney_judgements",
         new=AsyncMock(return_value=[major]),
     ), patch(
-        "aistock_agent.services.event_store.save_event_scrape",
+        "aistock_agent.domain.event.event_store.save_event_scrape",
         new=AsyncMock(
             return_value={
                 "persisted": 10,
@@ -163,10 +163,10 @@ async def test_scrape_intraday_skips_conduction_when_all_deduped():
         ),
     ), patch(
         # 隔离真实物化（HTTP）：此用例标题无日期，未隔离会多出 1 次真实调用（潜伏 flake）
-        "aistock_agent.services.event_scrape_sources._materialize_event_entity",
+        "aistock_agent.domain.event.event_scrape_sources._materialize_event_entity",
         new=AsyncMock(return_value=None),
     ), patch(
-        "aistock_agent.services.event_scraper._spawn_conduction",
+        "aistock_agent.domain.event.event_scraper._spawn_conduction",
         new=MagicMock(),
     ) as mock_spawn:
         await scrape_intraday("2026-08-12")
@@ -191,10 +191,10 @@ async def test_scrape_event_triggered_persists_all_evidence_unfiltered():
         }
     )
     with patch(
-        "aistock_agent.services.event_scrape_sources.collect_eastmoney_judgements",
+        "aistock_agent.domain.event.event_scrape_sources.collect_eastmoney_judgements",
         new=AsyncMock(return_value=[by_symbol, by_keyword, other]),
     ), patch(
-        "aistock_agent.services.event_store.save_event_scrape",
+        "aistock_agent.domain.event.event_store.save_event_scrape",
         new=save,
     ):
         await scrape_event_triggered({"symbol": "600000", "score_date": "2026-08-12"})
@@ -208,10 +208,10 @@ async def test_scrape_event_triggered_persists_all_evidence_unfiltered():
 async def test_scrape_event_triggered_requires_symbol():
     """M5：symbol 为空时返回错误且不采集/不落库（避免全量东财事件污染当日事件库）。"""
     with patch(
-        "aistock_agent.services.event_scrape_sources.collect_eastmoney_judgements",
+        "aistock_agent.domain.event.event_scrape_sources.collect_eastmoney_judgements",
         new=AsyncMock(return_value=[_make_event(title="任意东财事件", impact_score=1)]),
     ) as mock_collect, patch(
-        "aistock_agent.services.event_store.save_event_scrape",
+        "aistock_agent.domain.event.event_store.save_event_scrape",
         new=AsyncMock(),
     ) as mock_save:
         result = await scrape_event_triggered({})
@@ -230,21 +230,21 @@ async def test_scrape_event_triggered_requires_symbol():
 async def test_scrape_full_daily_applies_llm_scores_when_enabled():
     """开关开启时：评分在重大筛选前应用，LLM 评分结果影响入库。"""
     with patch("aistock_agent.config.settings.event_scoring_llm_enabled", True), \
-         patch("aistock_agent.services.event_scrape_sources.collect_cls_telegraph",
+         patch("aistock_agent.domain.event.event_scrape_sources.collect_cls_telegraph",
                new=AsyncMock(return_value=[])), \
-         patch("aistock_agent.services.event_scrape_sources.collect_eastmoney_judgements",
+         patch("aistock_agent.domain.event.event_scrape_sources.collect_eastmoney_judgements",
                new=AsyncMock(return_value=[])), \
-         patch("aistock_agent.services.event_scrape_sources.collect_ths_original",
+         patch("aistock_agent.domain.event.event_scrape_sources.collect_ths_original",
                new=AsyncMock(return_value=[])), \
-         patch("aistock_agent.services.event_scrape_sources.collect_tavily",
+         patch("aistock_agent.domain.event.event_scrape_sources.collect_tavily",
                new=AsyncMock(return_value=[])), \
-         patch("aistock_agent.services.event_scrape_sources.collect_global_markets",
+         patch("aistock_agent.domain.event.event_scrape_sources.collect_global_markets",
                new=AsyncMock(return_value=[])), \
-         patch("aistock_agent.services.event_scraper.forward_event_sources.collect_l3_forward",
+         patch("aistock_agent.domain.event.event_scraper.forward_event_sources.collect_l3_forward",
                new=AsyncMock(return_value=[])), \
-         patch("aistock_agent.services.event_scraper.event_scoring_llm.score_events_llm",
+         patch("aistock_agent.domain.event.event_scraper.event_scoring_llm.score_events_llm",
                new=AsyncMock(side_effect=lambda events, **kwargs: events)) as mock_score, \
-         patch("aistock_agent.services.event_store.save_event_scrape",
+         patch("aistock_agent.domain.event.event_store.save_event_scrape",
                new=AsyncMock(return_value={"persisted": 0, "deduped": 0, "added": 0, "added_events": [], "error": None})):
         await scrape_full_daily("2026-08-13")
     mock_score.assert_awaited_once()
@@ -254,21 +254,21 @@ async def test_scrape_full_daily_applies_llm_scores_when_enabled():
 async def test_scrape_full_daily_skips_llm_scores_when_disabled():
     """开关默认关闭：零 LLM 评分调用（行为与现状一致）。"""
     with patch("aistock_agent.config.settings.event_scoring_llm_enabled", False), \
-         patch("aistock_agent.services.event_scrape_sources.collect_cls_telegraph",
+         patch("aistock_agent.domain.event.event_scrape_sources.collect_cls_telegraph",
                new=AsyncMock(return_value=[])), \
-         patch("aistock_agent.services.event_scrape_sources.collect_eastmoney_judgements",
+         patch("aistock_agent.domain.event.event_scrape_sources.collect_eastmoney_judgements",
                new=AsyncMock(return_value=[])), \
-         patch("aistock_agent.services.event_scrape_sources.collect_ths_original",
+         patch("aistock_agent.domain.event.event_scrape_sources.collect_ths_original",
                new=AsyncMock(return_value=[])), \
-         patch("aistock_agent.services.event_scrape_sources.collect_tavily",
+         patch("aistock_agent.domain.event.event_scrape_sources.collect_tavily",
                new=AsyncMock(return_value=[])), \
-         patch("aistock_agent.services.event_scrape_sources.collect_global_markets",
+         patch("aistock_agent.domain.event.event_scrape_sources.collect_global_markets",
                new=AsyncMock(return_value=[])), \
-         patch("aistock_agent.services.event_scraper.forward_event_sources.collect_l3_forward",
+         patch("aistock_agent.domain.event.event_scraper.forward_event_sources.collect_l3_forward",
                new=AsyncMock(return_value=[])), \
-         patch("aistock_agent.services.event_scraper.event_scoring_llm.score_events_llm",
+         patch("aistock_agent.domain.event.event_scraper.event_scoring_llm.score_events_llm",
                new=AsyncMock()) as mock_score, \
-         patch("aistock_agent.services.event_store.save_event_scrape",
+         patch("aistock_agent.domain.event.event_store.save_event_scrape",
                new=AsyncMock(return_value={"persisted": 0, "deduped": 0, "added": 0, "added_events": [], "error": None})):
         await scrape_full_daily("2026-08-13")
     mock_score.assert_not_awaited()
@@ -277,13 +277,13 @@ async def test_scrape_full_daily_skips_llm_scores_when_disabled():
 @pytest.mark.asyncio
 async def test_scrape_intraday_applies_llm_scores_when_enabled():
     with patch("aistock_agent.config.settings.event_scoring_llm_enabled", True), \
-         patch("aistock_agent.services.event_scrape_sources.collect_cls_telegraph",
+         patch("aistock_agent.domain.event.event_scrape_sources.collect_cls_telegraph",
                new=AsyncMock(return_value=[])), \
-         patch("aistock_agent.services.event_scrape_sources.collect_eastmoney_judgements",
+         patch("aistock_agent.domain.event.event_scrape_sources.collect_eastmoney_judgements",
                new=AsyncMock(return_value=[])), \
-         patch("aistock_agent.services.event_scraper.event_scoring_llm.score_events_llm",
+         patch("aistock_agent.domain.event.event_scraper.event_scoring_llm.score_events_llm",
                new=AsyncMock(side_effect=lambda events, **kwargs: events)) as mock_score, \
-         patch("aistock_agent.services.event_store.save_event_scrape",
+         patch("aistock_agent.domain.event.event_store.save_event_scrape",
                new=AsyncMock(return_value={"persisted": 0, "deduped": 0, "added": 0, "added_events": [], "error": None})):
         await scrape_intraday("2026-08-13")
     mock_score.assert_awaited_once()

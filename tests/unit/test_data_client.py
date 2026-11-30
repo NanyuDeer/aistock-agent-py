@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
-from aistock_agent.services.data_client import NodeApiClient
+from aistock_agent.tools.data.data_client import NodeApiClient
 
 
 @pytest.mark.asyncio
@@ -17,7 +17,7 @@ async def test_post_sends_json_and_internal_token() -> None:
     client.post.return_value = response
 
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         new=AsyncMock(return_value=client),
     ):
         result = await NodeApiClient().post(
@@ -43,7 +43,7 @@ async def test_list_analysis_reports_reads_the_type_date_list_endpoint() -> None
     client.get.return_value = response
 
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         new=AsyncMock(return_value=client),
     ):
         reports = await NodeApiClient().list_analysis_reports(
@@ -70,7 +70,7 @@ async def test_get_intraday_sectors_returns_dict() -> None:
     client.get.return_value = response
 
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         new=AsyncMock(return_value=client),
     ):
         result = await NodeApiClient().get_intraday_sectors()
@@ -88,7 +88,7 @@ async def test_get_intraday_sectors_returns_none_on_data_not_dict() -> None:
     client.get.return_value = response
 
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         new=AsyncMock(return_value=client),
     ):
         result = await NodeApiClient().get_intraday_sectors()
@@ -112,7 +112,7 @@ async def test_get_hot_burst_data_distinguishes_null_data_from_unavailable_sourc
     unavailable_client.get.side_effect = httpx.ConnectError("connection failed")
 
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         new=AsyncMock(side_effect=[empty_client, unavailable_client]),
     ):
         node_client = NodeApiClient()
@@ -137,7 +137,7 @@ async def test_get_review_analysis_report_returns_not_found_only_for_http_404() 
     node_client = NodeApiClient()
 
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         new=AsyncMock(return_value=client),
     ):
         method = getattr(node_client, "get_review_analysis_report", None)
@@ -167,7 +167,7 @@ async def test_get_review_analysis_report_treats_non_report_responses_as_unavail
     node_client = NodeApiClient()
 
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         new=AsyncMock(return_value=client),
     ):
         method = getattr(node_client, "get_review_analysis_report", None)
@@ -188,7 +188,7 @@ async def test_get_review_analysis_report_treats_invalid_json_as_unavailable() -
     node_client = NodeApiClient()
 
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         new=AsyncMock(return_value=client),
     ):
         result = await node_client.get_review_analysis_report(date(2026, 7, 17))
@@ -204,7 +204,7 @@ async def test_get_review_analysis_report_treats_request_error_as_unavailable() 
     node_client = NodeApiClient()
 
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         new=AsyncMock(return_value=client),
     ):
         method = getattr(node_client, "get_review_analysis_report", None)
@@ -222,7 +222,7 @@ async def test_get_review_analysis_report_uses_iso_date_and_rejects_path_input()
     node_client = NodeApiClient()
 
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         new=AsyncMock(return_value=client),
     ):
         method = getattr(node_client, "get_review_analysis_report", None)
@@ -257,7 +257,7 @@ async def test_get_industry_chain_returns_found_data_and_source() -> None:
     )
 
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         new=AsyncMock(return_value=client),
     ):
         result = await NodeApiClient().get_industry_chain("半导体/设备")
@@ -289,7 +289,7 @@ async def test_get_industry_chain_classifies_http_errors(
     client.get.return_value = _response(status_code)
 
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         new=AsyncMock(return_value=client),
     ):
         result = await NodeApiClient().get_industry_chain("半导体")
@@ -305,7 +305,7 @@ async def test_get_industry_chain_classifies_read_timeout() -> None:
     client.get.side_effect = httpx.ReadTimeout("timed out")
 
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         new=AsyncMock(return_value=client),
     ):
         result = await NodeApiClient().get_industry_chain("半导体")
@@ -321,7 +321,7 @@ async def test_get_industry_chain_classifies_request_error() -> None:
     client.get.side_effect = httpx.ConnectError("connection failed")
 
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         new=AsyncMock(return_value=client),
     ):
         result = await NodeApiClient().get_industry_chain("半导体")
@@ -394,7 +394,7 @@ async def test_get_industry_chain_rejects_invalid_success_payload(payload: objec
     client.get.return_value = _response(200, payload)
 
     with patch(
-        "aistock_agent.services.data_client.HttpClientPool.get_client",
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
         new=AsyncMock(return_value=client),
     ):
         result = await NodeApiClient().get_industry_chain("半导体")

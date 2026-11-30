@@ -20,6 +20,7 @@ from aistock_agent.graph.nodes.synth_answer import (
     _synth_multi_goal,
     synth_answer_node,
 )
+from aistock_agent.memory.state.chat_schema import QuestionState
 from aistock_agent.prompts.general.system import RISK_DISCLAIMER, RISK_DISCLAIMER_STRONG
 from aistock_agent.schemas.chat_contract import (
     ChatSource,
@@ -27,7 +28,6 @@ from aistock_agent.schemas.chat_contract import (
     InsightGoal,
     SubGoal,
 )
-from aistock_agent.state.chat_schema import QuestionState
 
 PROFILE_CONSERVATIVE = {
     "user_id": "u_42",

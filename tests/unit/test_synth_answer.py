@@ -15,6 +15,7 @@ from aistock_agent.graph.nodes.synth_answer import (
     _synth_multi_goal,
     synth_answer_node,
 )
+from aistock_agent.memory.state.chat_schema import QuestionState
 from aistock_agent.prompts.general.system import (
     PREDICT_DEGRADED_HINT,
     RISK_DISCLAIMER,
@@ -26,9 +27,8 @@ from aistock_agent.schemas.chat_contract import (
     InsightGoal,
     SubGoal,
 )
-from aistock_agent.services.data_client import node_api
 from aistock_agent.skills.prediction import DISCLAIMER, LOW_CONFIDENCE_HINT
-from aistock_agent.state.chat_schema import QuestionState
+from aistock_agent.tools.data.data_client import node_api
 
 CLARIFICATION = "请提供 6 位股票代码后重试。"
 
