@@ -32,7 +32,8 @@ class _Hit:
     url: str | None = None
     # 发布时间（provider 能给就给，给不了为 None）。A2 时间边界（北极星 §3.1）
     # 靠它做「published_at > as_of 不得入账」的精确判定，不再从正文猜日期。
-    # 目前只有 Tavily 提供（topic=news 的 published_date）；doubao/anysearch 无此字段。
+    # Tavily：topic=news 的 published_date（服务端时间过滤）；anysearch：结果
+    # content 末尾的 date 元数据（客户端解析，无服务端过滤）；doubao 无此字段。
     published_at: datetime | None = None
 
 
@@ -64,8 +65,9 @@ class SearchProvider(Protocol):
         filter_by_published_date: bool = False,
     ) -> SearchResult:
         """检索。``end_date`` / ``filter_by_published_date`` 是 **as-of 时间窗口**
-        （A2 严格 PIT）：只有支持按发布时间过滤的 provider（Tavily）实现，
-        其余 provider 接受参数但不生效（其 hits 的 published_at 恒为 None）。
+        （A2 严格 PIT）：Tavily 在服务端按发布时间过滤；anysearch 接受参数但
+        不生效，改为客户端解析结果自带的 date 元数据；doubao 的 published_at
+        恒为 None（无能力，会被能力路由跳过）。
         """
         ...
 
