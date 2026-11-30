@@ -3,7 +3,11 @@
 样本全部来自生产真实数据（index_daily 上证，amount 单位千元换算亿元）。
 """
 
-from aistock_agent.domain.rhythm.rhythm_reversal import detect_reversal_confirmation
+from aistock_agent.domain.rhythm.rhythm_reversal import (
+    detect_reversal_confirmation,
+    settle_probe,
+)
+from aistock_agent.schemas.rhythm_master import ProbeState, ReversalFacts
 
 # 真实收盘序列（2026-10-30 ~ 2026-11-30，升序，22 个），末位为 11-30
 # 全部来自生产 index_daily
@@ -20,6 +24,9 @@ REAL_AMOUNTS = [
     6850.0, 6700.0, 6650.0, 6800.0, 6905.15, 6502.32, 6369.09, 7025.74,
     7385.00, 7718.61, 6527.09, 6133.33, 9297.77, 10948.20,
 ]
+
+
+# ---------------------------------------------------------------- 反转确认判定
 
 
 def test_confirmed_on_2026_11_27():
@@ -75,3 +82,99 @@ def test_reclaim_window_blocks_stale_crossover():
     facts = detect_reversal_confirmation(closes, amounts, 0.9)
     assert facts.conditions["price"] is False
     assert facts.confirmed is False
+
+
+# ---------------------------------------------------------------- 试探仓状态机
+
+
+def _facts(confirmed: bool) -> ReversalFacts:
+    return ReversalFacts(confirmed=confirmed)
+
+
+def test_settle_creates_active_when_confirmed():
+    out = settle_probe(
+        prev=ProbeState(), facts=_facts(True), close=3606.49, ma20=3605.01,
+        gate_blocked=False, target_date="2026-11-27",
+    )
+    assert out.state == "active"
+    assert out.entered_date == "2026-11-27"
+    assert out.break_days == 0
+
+
+def test_settle_does_not_create_when_gate_blocked():
+    out = settle_probe(
+        prev=ProbeState(), facts=_facts(True), close=3500.0, ma20=3605.01,
+        gate_blocked=True, target_date="2026-11-27",
+    )
+    assert out.state == "none"
+
+
+def test_settle_holds_active_above_ma20_without_reconfirm():
+    prev = ProbeState(state="active", entered_date="2026-11-27", break_days=0)
+    out = settle_probe(
+        prev=prev, facts=_facts(False), close=3674.49, ma20=3606.84,
+        gate_blocked=False, target_date="2026-11-30",
+    )
+    assert out.state == "active"
+    assert out.break_days == 0
+
+
+def test_settle_counts_first_break_still_active():
+    prev = ProbeState(state="active", entered_date="2026-11-27", break_days=0)
+    out = settle_probe(
+        prev=prev, facts=_facts(False), close=3600.0, ma20=3606.84,
+        gate_blocked=False, target_date="2026-12-01",
+    )
+    assert out.state == "active"
+    assert out.break_days == 1
+
+
+def test_settle_exits_on_second_consecutive_break():
+    prev = ProbeState(state="active", entered_date="2026-11-27", break_days=1)
+    out = settle_probe(
+        prev=prev, facts=_facts(False), close=3590.0, ma20=3606.84,
+        gate_blocked=False, target_date="2026-12-02",
+    )
+    assert out.state == "exited"
+    assert out.break_days == 0
+
+
+def test_settle_resets_break_days_when_reclaimed():
+    prev = ProbeState(state="active", entered_date="2026-11-27", break_days=1)
+    out = settle_probe(
+        prev=prev, facts=_facts(False), close=3620.0, ma20=3606.84,
+        gate_blocked=False, target_date="2026-12-02",
+    )
+    assert out.state == "active"
+    assert out.break_days == 0
+
+
+def test_settle_active_still_exits_when_gate_blocked():
+    """闸门命中不得冻结状态机：已持仓必须能正常退出（spec I2）。"""
+    prev = ProbeState(state="active", entered_date="2026-11-27", break_days=1)
+    out = settle_probe(
+        prev=prev, facts=_facts(False), close=3500.0, ma20=3606.84,
+        gate_blocked=True, target_date="2026-12-02",
+    )
+    assert out.state == "exited"
+
+
+def test_settle_reenters_from_exited_when_confirmed():
+    prev = ProbeState(state="exited", entered_date="2026-11-27", break_days=0)
+    out = settle_probe(
+        prev=prev, facts=_facts(True), close=3700.0, ma20=3650.0,
+        gate_blocked=False, target_date="2026-12-10",
+    )
+    assert out.state == "active"
+    assert out.entered_date == "2026-12-10"
+
+
+def test_settle_holds_active_when_ma_unavailable():
+    """均线不可用时：已持仓不动、未持仓不新建，不得凭空退出。"""
+    prev = ProbeState(state="active", entered_date="2026-11-27", break_days=1)
+    out = settle_probe(
+        prev=prev, facts=_facts(False), close=None, ma20=None,
+        gate_blocked=False, target_date="2026-12-02",
+    )
+    assert out.state == "active"
+    assert out.break_days == 1

@@ -16,7 +16,7 @@ R3 宽度        ``breadth_ratio >= 0.75``                                11-27 
 from __future__ import annotations
 
 from aistock_agent.config import settings
-from aistock_agent.schemas.rhythm_master import ReversalFacts
+from aistock_agent.schemas.rhythm_master import ProbeState, ReversalFacts
 
 # 「刚收复」的容忍窗口：最近 N 个交易日内曾收在 ma20 下方
 RECLAIM_WINDOW = 3
@@ -122,4 +122,74 @@ def detect_reversal_confirmation(
         conditions=conditions,
         missing=missing,
         threshold_version=version,
+    )
+
+
+def settle_probe(
+    prev: ProbeState,
+    facts: ReversalFacts,
+    close: float | None,
+    ma20: float | None,
+    *,
+    gate_blocked: bool,
+    target_date: str,
+) -> ProbeState:
+    """结算当日试探仓状态（spec §5.3 六步状态机）。
+
+    **必须在定档之前调用**：档位只读本函数返回值，不得直接用 ``prev``，
+    否则会出现「当晚 break_days 已到 2、状态已 exited，档位却仍按 active 给档」。
+
+    Args:
+        prev: 上一交易日的 probe 状态（无前卡用 ``ProbeState()``）。
+        facts: 当日反转确认结果。
+        close: 当日收盘；None 表示 K 线不可用。
+        ma20: 当日 ma20；None 表示 K 线不足 20 根。
+        gate_blocked: 硬闸门是否命中。**只影响新建**，不影响维持与退出——
+            已持仓必须能在破位期正常累计 break_days 并退出，否则永远退不出去。
+        target_date: 当日 YYYY-MM-DD，用于 entered_date / last_check_date。
+
+    Returns:
+        新 ``ProbeState``。均线不可用时已持仓原样返回（不因缺数据退出），
+        未持仓不新建。
+    """
+    if close is None or ma20 is None:
+        if prev.state == "active":
+            return prev.model_copy(update={"last_check_date": target_date})
+        return prev
+
+    broke = close <= ma20
+
+    if prev.state in ("none", "exited"):
+        if facts.confirmed and not gate_blocked:
+            return ProbeState(
+                state="active",
+                entered_date=target_date,
+                break_days=0,
+                last_check_date=target_date,
+            )
+        if prev.state == "none":
+            return prev.model_copy(update={"last_check_date": target_date})
+        return prev
+
+    # state == "active"
+    if not broke:
+        return ProbeState(
+            state="active",
+            entered_date=prev.entered_date,
+            break_days=0,
+            last_check_date=target_date,
+        )
+    next_break = prev.break_days + 1
+    if next_break >= 2:
+        return ProbeState(
+            state="exited",
+            entered_date=prev.entered_date,
+            break_days=0,
+            last_check_date=target_date,
+        )
+    return ProbeState(
+        state="active",
+        entered_date=prev.entered_date,
+        break_days=next_break,
+        last_check_date=target_date,
     )
