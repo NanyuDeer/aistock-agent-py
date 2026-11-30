@@ -157,6 +157,7 @@ START → supervisor(quick_think, 意图路由)
 - **key 池**：`TAVILY_API_KEYS` / `DOUBAO_API_KEYS` / `ANYSEARCH_API_KEYS`（逗号分隔多成员共享额度），兼容单 key `*_API_KEY`；单 provider 多 key 用 `services/key_pool.py::KeyPool` 轮换 + 熔断（401/429 固定窗口冷却）
 - **fail-fast 预算**：`SEARCH_BUDGET_SECONDS`（默认 10.0s）为整链总预算，超时即返回当前错误集（`budget_exhausted`）
 - **工具输出契约**：`tavily_finance_search` 返回 `- {title}\n  {content[:200]}...\n  来源: {url}` 逐字节稳定（`tests/unit/test_search_contract.py` 回归锁定）；`TavilyService.search` 返回 `{"results", "provider", "outcome"}`（加性键，只读 title/content/url 的消费端零破坏）
+- **发布时间（PIT）能力（2026-12-01，PR #189）**：Tavily 用 `published_date` + 服务端 `end_date`/`filter_by_published_date` 过滤；anysearch 官方 general 搜索无结构化时间字段/无时间过滤，改为解析结果 `content` 末尾的 `date:` 元数据（`Oct 12, 2026` / `5 days ago`；只到天取上海当日 23:59:59 上界），解析不到为 None、由严格 PIT 账本剔除；doubao 无该能力，带 as-of 窗口的检索会被能力路由跳过。review 研究循环的 PIT 检索因此在 Tavily 故障时可落到 anysearch（官方 `finance.news` 支持 `date_range` 但 2026-12-01 实测 503，未采用）。
 
 ### 双模型策略
 
