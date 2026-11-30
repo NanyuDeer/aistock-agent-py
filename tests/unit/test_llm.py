@@ -43,6 +43,23 @@ def test_get_quick_think_observe_flag(monkeypatch: pytest.MonkeyPatch) -> None:
     assert llm.get_quick_think(observe=False).callbacks is None  # reasoning 旁路不挂
 
 
+def test_llm_client_uses_configured_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    """上游 relay 瞬时 503 需靠 SDK 指数退避跨过（2026-11-30 事件传导事故）。
+
+    默认 2 次重试只有 ~1.5s 窗口，抖一下整批事件就永久丢失；工厂必须透传
+    settings.llm_max_retries。
+    """
+    monkeypatch.setattr(llm.settings, "openai_base_url", "https://models.example.test/v1")
+    monkeypatch.setattr(llm.settings, "openai_api_key", "not-a-secret")
+    monkeypatch.setattr(llm.settings, "deep_think_base_url", "https://models.example.test/v1")
+    monkeypatch.setattr(llm.settings, "deep_think_api_key", "not-a-secret")
+    monkeypatch.setattr(llm, "_get_observability_callbacks", lambda: [])
+    monkeypatch.setattr(llm.settings, "llm_max_retries", 5)
+
+    assert llm.get_quick_think().max_retries == 5
+    assert llm.get_deep_think().max_retries == 5
+
+
 def test_temperature_override_precedence(monkeypatch: pytest.MonkeyPatch) -> None:
     """C-1：温度解析 显式参数 > env 覆盖 > settings 默认。
 

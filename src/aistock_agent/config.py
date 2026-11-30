@@ -53,6 +53,11 @@ class Settings(BaseSettings):
     quick_think_max_tokens: int = 2000
     deep_think_temperature: float = 0.3
     deep_think_max_tokens: int = 4000
+    # LLM 客户端重试次数（OpenAI SDK 对 5xx/429 做指数退避重试）。
+    # 2026-11-27 起上游 relay 的 deepseek-v4-flash 通道反复瞬时 503
+    #（"No available channel"），SDK 默认 2 次（约 1.5s 窗口）不足以跨过抖动，
+    # 导致事件理解/传导成批失败且事件被永久丢弃。5 次 ≈ 7.5s 窗口。
+    llm_max_retries: int = 5
 
     # Redis（与 Node.js 共用实例，db=1 避免 key 冲突）
     redis_url: str = "redis://localhost:6379/1"

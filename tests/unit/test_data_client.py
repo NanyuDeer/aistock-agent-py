@@ -36,6 +36,32 @@ async def test_post_sends_json_and_internal_token() -> None:
 
 
 @pytest.mark.asyncio
+async def test_get_quick_snapshot_uses_relaxed_timeout() -> None:
+    """quick-snapshot 逐股聚合全市场宽度，实测 34.9s（2026-11-30）。
+
+    生产事故：该调用沿用 10s 连接池默认超时 → 15:30 review_quick 每次都在
+    恰好 10s 时失败（run_review_snapshot_failed），当日复盘/迭代/板块溯源
+    整条链断档。必须显式传放宽后的专用超时。
+    """
+    response = MagicMock()
+    response.json.return_value = {"code": 200, "data": {"status": "complete"}}
+    client = AsyncMock()
+    client.get.return_value = response
+
+    with patch(
+        "aistock_agent.tools.data.data_client.HttpClientPool.get_client",
+        new=AsyncMock(return_value=client),
+    ):
+        result = await NodeApiClient().get_quick_snapshot()
+
+    assert result == {"status": "complete"}
+    url = client.get.await_args.args[0]
+    assert url.endswith("/internal/market/quick-snapshot")
+    assert client.get.await_args.kwargs["timeout"] == NodeApiClient._QUICK_SNAPSHOT_TIMEOUT_S
+    assert NodeApiClient._QUICK_SNAPSHOT_TIMEOUT_S >= 60.0
+
+
+@pytest.mark.asyncio
 async def test_list_analysis_reports_reads_the_type_date_list_endpoint() -> None:
     response = MagicMock()
     response.json.return_value = {"code": 200, "data": [{"id": 1}]}
