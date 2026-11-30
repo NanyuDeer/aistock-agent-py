@@ -434,9 +434,18 @@ morning 的定位是**回顾隔夜大盘与亚太股市**，不是发现新信�
 |---|---|---|
 | M0 | manifest + RunArchive + 旧输出归档 | 不变 |
 | M1 | `MorningBody` / `BriefingEnvelope` 契约 adapter + 单写者 | 不变（影子） |
-| M2 | T1 研究影子：evidence → ambiguity → targeted search → sufficiency-lite → writer | 不变（影子） |
+| M2 | T1 研究影子：evidence → ambiguity → targeted search → sufficiency-lite → writer | 已实现（影子，flag 默认 false） |
 | M3 | `morning_judgment_shadow=true` 双栏对比 | 不变 |
 | M4 | `morning_judgment_enabled=true` 灰度 | 新输出 |
+
+T1 影子的开关与硬截止（均默认零行为变化）：
+
+| 配置项 | 默认值 | 作用 |
+|---|---|---|
+| `morning_t1_shadow` | `false` | 开启后旧链照常产出用户可见晨报，T1 后台跑 5 阶段并把候选写入 RunArchive |
+| `morning_t1_token_budget` | `0` | T1 独立 TokenMeter 预算；0 = 只观测不设硬限 |
+| `morning_t1_deadline` | `"08:58"` | 硬截止（Asia/Shanghai，HH:MM）；非法值回退 08:58，超时回退确定性适配器 |
+| `morning_t1_max_searches` | `5` | 定向补搜最多覆盖的歧义事件数 |
 
 **不做：**
 - 不接 T2 全链（debate / local revision / collaboration / 全量 gap loop）；

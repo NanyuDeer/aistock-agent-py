@@ -206,6 +206,15 @@ class Settings(BaseSettings):
     # 开启后在既有晨报产出后，用确定性适配器构建 BriefingEnvelope 并落 RunArchive
     # （baseline=旧报告 / candidate=契约信封），仅审计观测，不改变用户可见输出。
     morning_judgment_shadow: bool = False
+    # ===== P1：晨报 T1 研究影子（默认关，零回归）=====
+    # 开启后旧链照常产出用户可见晨报；T1 在后台跑 5 阶段并把候选写入 RunArchive。
+    morning_t1_shadow: bool = False
+    # T1 影子预算：0 = 只观测不设硬限（影子对比后再定）
+    morning_t1_token_budget: int = 0
+    # T1 硬截止（Asia/Shanghai，HH:MM）；超时回退旧确定性适配器
+    morning_t1_deadline: str = "08:58"
+    # 定向补搜最多覆盖的歧义事件数
+    morning_t1_max_searches: int = 5
     scheduler_midday_cron: str = "5 12 * * 0-4"  # 盘中报：工作日 12:05（错开 12:00 抓取,H3）
     # 午报播报（音频/双人）：工作日 12:15，错峰于 12:05 midday 落库之后
     scheduler_midday_broadcast_cron: str = "15 12 * * 0-4"
