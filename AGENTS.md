@@ -590,7 +590,8 @@ src/aistock_agent/
 - **定位**：第三套计量，只做 trace / token / 时段归因；**不替代** `research/token_meter`（review 预算）与 `model/token_usage`（chat 计费），二者逻辑零改动。
 - **开关**：`.env.production` 设 `LANGFUSE_ENABLED=true` + `LANGFUSE_HOST/PUBLIC_KEY/SECRET_KEY`；缺 key 自动降级关闭并告警一次（不打断业务）。
 - **归因维度**：`feature_id`（review/morning/midday/chat/rhythm…）、`run_id`（Langfuse session）、`profile`、`as_of`。
-- **打点位置**：调度统一入口 `domain/jobs._run_agent`；chat WS 两个 producer；HTTP 中间件按路径映射 feature（`/admin/trigger/review*` → review 等）；review 研究 agent 经 `token_meter.meter_config()` 叠加 handler（显式 config 会覆盖 ContextVar）。
+- **打点位置**：调度统一入口 `domain/jobs._run_agent`；chat WS 两个 producer；HTTP 中间件按路径映射 feature（`/admin/trigger/review*` → review 等，手动触发再用报告日与 review trace_id 覆盖一层）；review 研究 agent 经 `token_meter.meter_config()` 叠加 handler（显式 config 会覆盖 ContextVar）。
+- **trace 粒度**：`run_scope` 会开一个 run 级 root span —— 一轮 run = **一条** trace，所有 LLM 调用挂其下（无 root span 时每个 LLM 调用各成一条碎 trace）；`meter_config` 把当前阶段写进 `run_name`（如 `review.research`），dashboard 可直接按阶段看 token。
 - **部署**：`deploy/langfuse/docker-compose.yml`（v3 全栈：web/worker/clickhouse/pg/redis/minio，仅绑 `127.0.0.1:3020`）；密钥只在服务器 `deploy/langfuse/.env`，仓库只留 `.env.example`。
 - **成本口径**：token 数准确；金额列需在 Langfuse 配置模型价格后才有值，未配置时为 0（不得当成真实成本）。
 
