@@ -478,3 +478,66 @@ class MorningTargetedSearchStage:
                 kept += 1
 
         return context
+
+
+def evaluate_sufficiency(
+    items: list[EvidenceItem],
+    ambiguities: list[Ambiguity],
+) -> list[SufficiencyResult]:
+    """按事件聚合，判断每个歧义事件是否已有可验证的独立来源。
+
+    - 有效来源：``source`` 非空 **且** ``time_confidence != "low"``；
+    - 不同有效 source 数 ≥ 1 → ``sufficient``，否则 ``insufficient``；
+    - ``reasons`` 用固定文案，可同时出现（无来源 + 来源缺时间）；
+    - 输出顺序与 ``ambiguities`` 完全一致。
+    """
+    results: list[SufficiencyResult] = []
+    for ambiguity in ambiguities:
+        related = [
+            item
+            for item in items
+            if ambiguity.event_id in item.supports_hypothesis_refs
+        ]
+        valid_sources = {
+            item.source
+            for item in related
+            if item.source and item.time_confidence != "low"
+        }
+        if valid_sources:
+            results.append(
+                SufficiencyResult(
+                    event_id=ambiguity.event_id,
+                    status="sufficient",
+                    source_count=len(valid_sources),
+                    reasons=(),
+                )
+            )
+            continue
+
+        reasons: list[str] = ["无独立来源"]
+        if any(item.source and item.time_confidence == "low" for item in related):
+            reasons.append("来源缺少可验证时间")
+        results.append(
+            SufficiencyResult(
+                event_id=ambiguity.event_id,
+                status="insufficient",
+                source_count=0,
+                reasons=tuple(reasons),
+            )
+        )
+    return results
+
+
+class MorningSufficiencyLiteStage:
+    """轻量充分性阶段：只做确定性来源计数，不调用模型自评。"""
+
+    name = "morning_sufficiency_lite"
+
+    def enabled(self, context: StageContext) -> bool:
+        return True
+
+    async def run(self, context: StageContext) -> StageContext:
+        state = _t1_state(context)
+        items = state.evidence.items if state.evidence is not None else []
+        state.sufficiency = evaluate_sufficiency(items, state.ambiguities)
+        return context
