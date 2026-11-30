@@ -4,10 +4,14 @@
 测试文件覆盖，这里不重复断言，避免同一行为两处维护。
 """
 
+from datetime import UTC, datetime
+
 import pytest
 
 from aistock_agent.agents.workers import review as review_module
 from aistock_agent.agents.workers.review import _EnhancementPlan
+from aistock_agent.config import settings
+from aistock_agent.research.on_demand_search import EvidenceLedger
 from tests.unit.test_review_validation import _make_valid_snapshot, _make_valid_trace
 
 _ALL_ON = _EnhancementPlan(
@@ -150,3 +154,132 @@ async def test_all_flags_off_returns_input_without_runner(
     out = await review_module._enhance_trace_v4_inner(trace, snapshot, None)
 
     assert out is trace
+
+
+# ============================================================================
+# P1-1c：研究链（research → synthesis → sufficiency）迁移到同一内核 runner
+# ============================================================================
+
+_RESEARCH_STAGE_NAMES = (
+    ("_ReviewResearchStage", "review_research"),
+    ("_ReviewSynthesisStage", "review_synthesis"),
+    ("_ReviewSufficiencyStage", "review_sufficiency"),
+)
+
+
+def _patch_research_stage_runs(
+    monkeypatch: pytest.MonkeyPatch,
+    order: list[str],
+    *,
+    trace,
+) -> None:
+    """把研究链各 stage 的 run 换成只记录名字的替身，隔离节点内部语义。
+
+    合成阶段替身必须回填 trace：入口契约要求 runner 结束后 trace 非空。
+    """
+
+    def _recorder(name: str):
+        async def run(self, context):  # noqa: ANN001, ARG001
+            order.append(name)
+            if name == "review_synthesis":
+                review_module._stage_research_state(context).trace = trace
+            return context
+
+        return run
+
+    for attr, name in _RESEARCH_STAGE_NAMES:
+        monkeypatch.setattr(getattr(review_module, attr), "run", _recorder(name))
+
+
+@pytest.mark.asyncio
+async def test_research_chain_stage_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    """研究链按 research → synthesis → sufficiency 串行执行。"""
+    monkeypatch.setattr(settings, "method_card_drive_enabled", False)
+    monkeypatch.setattr(settings, "method_card_injection_enabled", False)
+    order: list[str] = []
+    trace = _make_valid_trace()
+    _patch_research_stage_runs(monkeypatch, order, trace=trace)
+
+    snapshot = _make_valid_snapshot()
+
+    out_trace, out_ledger = await review_module._generate_trace_entry_inner(
+        None, snapshot
+    )
+
+    assert order == ["review_research", "review_synthesis", "review_sufficiency"]
+    assert out_trace is trace
+    assert out_ledger is None
+
+
+@pytest.mark.asyncio
+async def test_research_failure_falls_back_to_base(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """研究循环异常 → 合成阶段降级为 base 单次链（2 条消息），不返回账本。"""
+    snapshot = _make_valid_snapshot()
+    trace = _make_valid_trace()
+    captured: dict[str, object] = {}
+
+    async def broken_research(llm, snapshot_, **kwargs):  # noqa: ANN001, ARG001
+        raise RuntimeError("search provider down")
+
+    async def fake_validated(llm, messages, snapshot_, **kwargs):  # noqa: ANN001, ARG001
+        captured["messages"] = list(messages)
+        return trace
+
+    monkeypatch.setattr(settings, "review_on_demand_search", True)
+    monkeypatch.setattr(settings, "review_research_shadow", False)
+    monkeypatch.setattr(settings, "review_sufficiency_gate_enabled", False)
+    monkeypatch.setattr(settings, "method_card_drive_enabled", False)
+    monkeypatch.setattr(settings, "method_card_injection_enabled", False)
+    monkeypatch.setattr(review_module, "_run_review_research", broken_research)
+    monkeypatch.setattr(review_module, "_generate_validated_trace", fake_validated)
+
+    out_trace, out_ledger = await review_module._generate_trace_entry_inner(
+        None, snapshot
+    )
+
+    assert out_trace is trace
+    assert out_ledger is None
+    messages = captured["messages"]
+    assert isinstance(messages, list) and len(messages) == 2
+
+
+@pytest.mark.asyncio
+async def test_shadow_uses_base_synthesis_and_returns_ledger(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """影子模式：研究照跑并返回账本，但输出仍是 base 单次链（2 条消息）。"""
+    snapshot = _make_valid_snapshot()
+    trace = _make_valid_trace()
+    ledger = EvidenceLedger(datetime(2026, 7, 17, 15, 30, tzinfo=UTC))
+    ledger.record(
+        query="降准",
+        tool="tavily_finance_search",
+        raw_text="降准落地（2026-07-17）\n正文\n来源: https://example.com/a",
+    )
+    captured: list[list[object]] = []
+
+    async def fake_research(llm, snapshot_, **kwargs):  # noqa: ANN001, ARG001
+        return "研究小结", ledger
+
+    async def fake_validated(llm, messages, snapshot_, **kwargs):  # noqa: ANN001, ARG001
+        captured.append(list(messages))
+        return trace
+
+    monkeypatch.setattr(settings, "review_on_demand_search", False)
+    monkeypatch.setattr(settings, "review_research_shadow", True)
+    monkeypatch.setattr(settings, "review_sufficiency_gate_enabled", False)
+    monkeypatch.setattr(settings, "method_card_drive_enabled", False)
+    monkeypatch.setattr(settings, "method_card_injection_enabled", False)
+    monkeypatch.setattr(review_module, "_run_review_research", fake_research)
+    monkeypatch.setattr(review_module, "_generate_validated_trace", fake_validated)
+
+    out_trace, out_ledger = await review_module._generate_trace_entry_inner(
+        None, snapshot
+    )
+
+    assert out_trace is trace
+    assert out_ledger is ledger
+    assert len(captured) == 1
+    assert len(captured[0]) == 2

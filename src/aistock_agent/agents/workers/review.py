@@ -12,7 +12,7 @@ build_market_trace_snapshot 冻结的 MarketTraceSnapshot，LLM 只做归因推�
 
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
@@ -500,6 +500,279 @@ async def _run_review_research(
         )
 
 
+# ============================================================================
+# 研究链 Stage（P1-1c）：把 _generate_trace_entry_inner 的「研究 → 汇总裁决 →
+# 充分性门」三段拆成可编排阶段；prompt / 节点实现 / flag 语义保持逐字节一致。
+# ============================================================================
+
+
+@dataclass
+class _ReviewResearchState:
+    """研究链跨阶段共享的状态（放在 ``StageContext.metadata["state"]``）。
+
+    与增强链不同：研究链产出的是「新生成的 trace + 账本」，不是对既有 trace
+    的原地修正，故用独立 state 对象承载，而不是复用 metadata 的裸字段。
+    """
+
+    llm: object
+    snapshot: MarketTraceSnapshot
+    messages: list[BaseMessage]
+    generate: Callable[..., Awaitable[MarketTraceResult]]
+    memo: str | None = None
+    ledger: EvidenceLedger | None = None
+    trace: MarketTraceResult | None = None
+    search_sources: Mapping[str, SourceRecord] | None = None
+    research_failed: bool = False
+
+
+def _stage_research_state(context: StageContext) -> _ReviewResearchState:
+    """收窄 metadata 里的研究链状态（kernel 骨架刻意不依赖业务类型）。"""
+    return cast(_ReviewResearchState, context.metadata["state"])
+
+
+class _ReviewResearchStage:
+    """A2 研究阶段：多轮 ReAct + 按需搜索，产出研究小结与证据账本。
+
+    异常不向上抛：搜索是加分项，不是产出前提，交回合成阶段降级为 base 链路。
+    """
+
+    name = "review_research"
+
+    def enabled(self, context: StageContext) -> bool:
+        return True
+
+    async def run(self, context: StageContext) -> StageContext:
+        state = _stage_research_state(context)
+        # 两个 flag 都关 → 不做任何研究，合成阶段走与改造前一致的单次链路。
+        if not (settings.review_on_demand_search or settings.review_research_shadow):
+            return context
+
+        try:
+            if (
+                settings.review_research_shadow
+                and not settings.review_on_demand_search
+            ):
+                # 影子观察期：研究照跑，但 token 必须记到独立 meter——影子检索若计入
+                # base review_generate 预算，会把正式合成长文挤出 REVIEW_TOKEN_BUDGET，
+                # 让影子模式产生真实的行为变化（违背「零行为观察」前提）。
+                parent_meter = current_meter()
+                shadow_meter = TokenMeter(name="review_shadow", budget=0)
+                activate(shadow_meter)
+                try:
+                    with phase_scope("research"):
+                        memo, ledger = await _run_review_research(
+                            state.llm, state.snapshot
+                        )
+                finally:
+                    logger.info("review_shadow_tokens", **shadow_meter.summary())
+                    deactivate()
+                    if parent_meter is not None:
+                        activate(parent_meter)
+            else:
+                with phase_scope("research"):
+                    memo, ledger = await _run_review_research(
+                        state.llm, state.snapshot
+                    )
+        except Exception as e:  # noqa: BLE001
+            logger.warning(
+                "review_on_demand_research_failed",
+                error=str(e),
+                exc_info=True,
+            )
+            state.research_failed = True
+            return context
+
+        state.memo = memo
+        state.ledger = ledger
+        return context
+
+
+class _ReviewSynthesisStage:
+    """汇总裁决：按研究结果选择 base 单次链 / 研究小结+账本合成。"""
+
+    name = "review_synthesis"
+
+    def enabled(self, context: StageContext) -> bool:
+        return True
+
+    async def run(self, context: StageContext) -> StageContext:
+        state = _stage_research_state(context)
+        research_enabled = (
+            settings.review_on_demand_search or settings.review_research_shadow
+        )
+        if state.research_failed or not research_enabled:
+            with phase_scope("synthesis"):
+                state.trace = await state.generate(state.messages)
+            state.ledger = None
+            return context
+
+        # 影子模式（P0-RK-06）：研究照跑、账本照落，但输出必须与关闭 A2 时逐字节
+        # 一致（同一 base synthesis，不拼接研究小结），用于零行为变化的观察期。
+        # A2 完整开关优先：review_on_demand_search=True 时不走本分支。
+        if settings.review_research_shadow and not settings.review_on_demand_search:
+            ledger = state.ledger
+            assert ledger is not None
+            logger.info(
+                "review_research_shadow",
+                searches=len(ledger.entries),
+                citable_sources=len(ledger.to_source_records()),
+            )
+            with phase_scope("synthesis"):
+                state.trace = await state.generate(state.messages)
+            return context
+
+        ledger = state.ledger
+        assert ledger is not None
+        if not ledger.entries:
+            logger.info("review_on_demand_search_no_search")
+            if not _sufficiency_gate_enabled():
+                with phase_scope("synthesis"):
+                    state.trace = await state.generate(state.messages)
+                state.ledger = None
+                return context
+            # 门控开启：即使本轮没发生检索，也要用快照证据评估充分性（可能触发定向
+            # 补证）。先产出基础裁决作为门禁输入，再交给充分性阶段统一处理。
+            with phase_scope("synthesis"):
+                state.trace = await state.generate(state.messages)
+            return context
+
+        # 证据登记表：检索证据拿到稳定 ID（SEARCH_xx_yy），汇总裁决可**引用**它们，
+        # 校验按登记表核对（模型只能选，不能造）；快照本身不被改写。
+        search_sources = ledger.to_source_records()
+        synthesis_messages = _build_synthesis_messages(
+            state.messages,
+            state.memo or "",
+            ledger,
+            fallback_memo="（研究阶段未产出小结）",
+        )
+        with phase_scope("synthesis"):
+            trace = await state.generate(
+                synthesis_messages, extra_sources=search_sources
+            )
+        state.trace = trace
+        state.search_sources = search_sources
+        logger.info(
+            "review_on_demand_search_applied",
+            searches=len(ledger.entries),
+            citable_sources=len(search_sources),
+            attribution_status=trace.attribution_status,
+        )
+        return context
+
+
+class _ReviewSufficiencyStage:
+    """P0-RK-04 充分性门：有高重要性缺口且预算未尽时，定向补证后重裁决。"""
+
+    name = "review_sufficiency"
+
+    def enabled(self, context: StageContext) -> bool:
+        return True
+
+    async def run(self, context: StageContext) -> StageContext:
+        state = _stage_research_state(context)
+        ledger = state.ledger
+        trace = state.trace
+        if not _sufficiency_gate_enabled() or ledger is None or trace is None:
+            return context
+
+        live_candidates = [
+            candidate
+            for candidate in trace.candidates
+            if candidate.status in _LIVE_CANDIDATE_STATUSES
+        ]
+        gate_ready = (
+            trace.attribution_status not in {"insufficient", "not_applicable"}
+            and bool(live_candidates)
+        )
+        if not gate_ready:
+            # 非因果 / 无活候选的 trace（典型：insufficient 只产出 target 为空的
+            # alternative 缺口）没有可补证对象，强跑门控只会浪费两轮空检索。
+            logger.info(
+                "review_sufficiency_gate_skipped",
+                status=trace.attribution_status,
+                live_candidates=len(live_candidates),
+            )
+            return context
+
+        # P0-RK-04：首次汇总裁决后跑充分性门；有高重要性缺口且预算未尽时，
+        # 定向补证最多 MAX_GAP_ROUNDS 轮再重裁决。异常时保留**补证前的 trace**；
+        # ledger 仅保证 append-only（补证可能已追加、是最终 trace 的超集），
+        # 不阻断主链路（搜索是加分项，不是产出前提）。
+        from aistock_agent.research.controller.sufficiency import SufficiencyReport
+        from aistock_agent.research.gap_loop import MAX_GAP_ROUNDS, run_gap_search_loop
+        from aistock_agent.research.review_sufficiency import evaluate_review_sufficiency
+
+        # 补证轮不能只给缺口块：模型仍需冻结快照的事实上下文才能判断新证据是否
+        # 真的补上缺口（只给缺口 = 让它在真空里搜）。
+        snapshot_view = json.dumps(
+            state.snapshot.research_view(), ensure_ascii=False, indent=2
+        )
+
+        def _evaluate(
+            candidate: MarketTraceResult, current_ledger: EvidenceLedger
+        ) -> SufficiencyReport:
+            """确定性门禁：以快照来源 ∪ 已登记检索来源为证据集合（不新增事实源）。"""
+            return evaluate_review_sufficiency(
+                candidate,
+                state.snapshot,
+                extra_sources=current_ledger.to_source_records(),
+            )
+
+        async def _research_round(
+            block: str, current_ledger: EvidenceLedger
+        ) -> tuple[str, EvidenceLedger]:
+            """一轮定向补证：缺口 + 冻结快照事实，复用本 run 账本，小预算硬约束。"""
+            human = (
+                "【本轮预算】最多 2 次检索，超出会被硬终止。\n\n"
+                f"{block}\n\n【冻结快照事实（只读）】\n{snapshot_view}"
+            )
+            # 补证消耗的 token 记到 research 阶段（与首次研究同口径）。
+            with phase_scope("research"):
+                return await _run_review_research(
+                    state.llm,
+                    state.snapshot,
+                    human_content=human,
+                    ledger=current_ledger,
+                    budget=SearchBudget(max_searches=2, max_rounds=3),
+                )
+
+        async def _synthesize(
+            gap_memo: str, current_ledger: EvidenceLedger
+        ) -> MarketTraceResult:
+            """带补证小结与最新账本重新裁决（schema 不变，走同一套确定性校验）。"""
+            current_sources = current_ledger.to_source_records()
+            current_messages = _build_synthesis_messages(
+                state.messages,
+                gap_memo,
+                current_ledger,
+                fallback_memo="（定向补证未产出小结）",
+            )
+            with phase_scope("synthesis"):
+                return await state.generate(
+                    current_messages, extra_sources=current_sources
+                )
+
+        try:
+            outcome = await run_gap_search_loop(
+                trace,
+                ledger,
+                evaluate=_evaluate,
+                research_round=_research_round,
+                synthesize=_synthesize,
+                max_rounds=MAX_GAP_ROUNDS,
+            )
+        except Exception as e:  # noqa: BLE001
+            logger.warning("review_gap_search_failed", error=str(e), exc_info=True)
+        else:
+            state.trace, state.ledger = outcome.trace, outcome.ledger
+            logger.info(
+                "review_gap_search_done",
+                rounds=outcome.rounds,
+                passed=outcome.report.passed,
+            )
+        return context
+
+
 async def _generate_trace_entry(
     llm: object,
     snapshot: MarketTraceSnapshot,
@@ -539,7 +812,7 @@ async def _generate_trace_entry_inner(
         又要用它构造**证据登记表**（``to_source_records``）落进 artifact。
     """
     snapshot_json = snapshot.model_dump_json(indent=2)
-    messages = [
+    messages: list[BaseMessage] = [
         SystemMessage(content=_with_method_section(REVIEW_PROMPT)),
         HumanMessage(content=snapshot_json),
     ]
@@ -561,176 +834,29 @@ async def _generate_trace_entry_inner(
             )
         return await _generate_validated_trace(llm, messages_, snapshot)
 
-    research_enabled = (
-        settings.review_on_demand_search or settings.review_research_shadow
+    state = _ReviewResearchState(
+        llm=llm,
+        snapshot=snapshot,
+        messages=messages,
+        generate=_generate,
     )
-    if not research_enabled:
-        with phase_scope("synthesis"):
-            return await _generate(messages), None
-
-    try:
-        if settings.review_research_shadow and not settings.review_on_demand_search:
-            # 影子观察期：研究照跑，但 token 必须记到独立 meter——影子检索若计入
-            # base review_generate 预算，会把正式合成长文挤出 REVIEW_TOKEN_BUDGET，
-            # 让影子模式产生真实的行为变化（违背「零行为观察」前提）。
-            parent_meter = current_meter()
-            shadow_meter = TokenMeter(name="review_shadow", budget=0)
-            activate(shadow_meter)
-            try:
-                with phase_scope("research"):
-                    memo, ledger = await _run_review_research(llm, snapshot)
-            finally:
-                logger.info("review_shadow_tokens", **shadow_meter.summary())
-                deactivate()
-                if parent_meter is not None:
-                    activate(parent_meter)
-        else:
-            with phase_scope("research"):
-                memo, ledger = await _run_review_research(llm, snapshot)
-    except Exception as e:  # noqa: BLE001
-        logger.warning(
-            "review_on_demand_research_failed",
-            error=str(e),
-            exc_info=True,
-        )
-        with phase_scope("synthesis"):
-            return await _generate(messages), None
-
-    # 影子模式（P0-RK-06）：研究照跑、账本照落，但输出必须与关闭 A2 时逐字节
-    # 一致（同一 base synthesis，不拼接研究小结），用于零行为变化的观察期。
-    # A2 完整开关优先：review_on_demand_search=True 时不走本分支。
-    if settings.review_research_shadow and not settings.review_on_demand_search:
-        logger.info(
-            "review_research_shadow",
-            searches=len(ledger.entries),
-            citable_sources=len(ledger.to_source_records()),
-        )
-        with phase_scope("synthesis"):
-            return await _generate(messages), ledger
-
-    if not ledger.entries:
-        logger.info("review_on_demand_search_no_search")
-        if not _sufficiency_gate_enabled():
-            with phase_scope("synthesis"):
-                return await _generate(messages), None
-        # 门控开启：即使本轮没发生检索，也要用快照证据评估充分性（可能触发定向
-        # 补证）。先产出基础裁决作为门禁输入，再落到下面统一的 gate 块。
-        with phase_scope("synthesis"):
-            trace = await _generate(messages)
-    else:
-        # 证据登记表：检索证据拿到稳定 ID（SEARCH_xx_yy），汇总裁决可**引用**它们，
-        # 校验按登记表核对（模型只能选，不能造）；快照本身不被改写。
-        search_sources = ledger.to_source_records()
-        synthesis_messages = _build_synthesis_messages(
-            messages, memo, ledger, fallback_memo="（研究阶段未产出小结）"
-        )
-        with phase_scope("synthesis"):
-            trace = await _generate(synthesis_messages, extra_sources=search_sources)
-        logger.info(
-            "review_on_demand_search_applied",
-            searches=len(ledger.entries),
-            citable_sources=len(search_sources),
-            attribution_status=trace.attribution_status,
-        )
-
-    gate_enabled = _sufficiency_gate_enabled()
-    gate_ready = False
-    if gate_enabled:
-        live_candidates = [
-            candidate
-            for candidate in trace.candidates
-            if candidate.status in _LIVE_CANDIDATE_STATUSES
-        ]
-        gate_ready = (
-            trace.attribution_status not in {"insufficient", "not_applicable"}
-            and bool(live_candidates)
-        )
-        if not gate_ready:
-            # 非因果 / 无活候选的 trace（典型：insufficient 只产出 target 为空的
-            # alternative 缺口）没有可补证对象，强跑门控只会浪费两轮空检索。
-            logger.info(
-                "review_sufficiency_gate_skipped",
-                status=trace.attribution_status,
-                live_candidates=len(live_candidates),
-            )
-    if gate_ready:
-        # P0-RK-04：首次汇总裁决后跑充分性门；有高重要性缺口且预算未尽时，
-        # 定向补证最多 MAX_GAP_ROUNDS 轮再重裁决。异常时保留**补证前的 trace**；
-        # ledger 仅保证 append-only（补证可能已追加、是最终 trace 的超集），
-        # 不阻断主链路（搜索是加分项，不是产出前提）。
-        assert ledger is not None
-        from aistock_agent.research.controller.sufficiency import SufficiencyReport
-        from aistock_agent.research.gap_loop import MAX_GAP_ROUNDS, run_gap_search_loop
-        from aistock_agent.research.review_sufficiency import evaluate_review_sufficiency
-
-        # 补证轮不能只给缺口块：模型仍需冻结快照的事实上下文才能判断新证据是否
-        # 真的补上缺口（只给缺口 = 让它在真空里搜）。
-        snapshot_view = json.dumps(
-            snapshot.research_view(), ensure_ascii=False, indent=2
-        )
-
-        def _evaluate(
-            candidate: MarketTraceResult, current_ledger: EvidenceLedger
-        ) -> SufficiencyReport:
-            """确定性门禁：以快照来源 ∪ 已登记检索来源为证据集合（不新增事实源）。"""
-            return evaluate_review_sufficiency(
-                candidate,
-                snapshot,
-                extra_sources=current_ledger.to_source_records(),
-            )
-
-        async def _research_round(
-            block: str, current_ledger: EvidenceLedger
-        ) -> tuple[str, EvidenceLedger]:
-            """一轮定向补证：缺口 + 冻结快照事实，复用本 run 账本，小预算硬约束。"""
-            human = (
-                "【本轮预算】最多 2 次检索，超出会被硬终止。\n\n"
-                f"{block}\n\n【冻结快照事实（只读）】\n{snapshot_view}"
-            )
-            # 补证消耗的 token 记到 research 阶段（与首次研究同口径）。
-            with phase_scope("research"):
-                return await _run_review_research(
-                    llm,
-                    snapshot,
-                    human_content=human,
-                    ledger=current_ledger,
-                    budget=SearchBudget(max_searches=2, max_rounds=3),
-                )
-
-        async def _synthesize(
-            gap_memo: str, current_ledger: EvidenceLedger
-        ) -> MarketTraceResult:
-            """带补证小结与最新账本重新裁决（schema 不变，走同一套确定性校验）。"""
-            current_sources = current_ledger.to_source_records()
-            current_messages = _build_synthesis_messages(
-                messages,
-                gap_memo,
-                current_ledger,
-                fallback_memo="（定向补证未产出小结）",
-            )
-            with phase_scope("synthesis"):
-                return await _generate(current_messages, extra_sources=current_sources)
-
-        try:
-            outcome = await run_gap_search_loop(
-                trace,
-                ledger,
-                evaluate=_evaluate,
-                research_round=_research_round,
-                synthesize=_synthesize,
-                max_rounds=MAX_GAP_ROUNDS,
-            )
-        except Exception as e:  # noqa: BLE001
-            logger.warning("review_gap_search_failed", error=str(e), exc_info=True)
-        else:
-            trace, ledger = outcome.trace, outcome.ledger
-            logger.info(
-                "review_gap_search_done",
-                rounds=outcome.rounds,
-                passed=outcome.report.passed,
-            )
-
-    return trace, ledger
+    context = StageContext(
+        run_id=snapshot.snapshot_id,
+        profile="review",
+        as_of=snapshot.captured_at,
+        data_cutoff=snapshot.captured_at,
+        snapshot_id=snapshot.snapshot_id,
+        metadata={"state": state},
+    )
+    stages: list[Stage] = [
+        _ReviewResearchStage(),
+        _ReviewSynthesisStage(),
+        _ReviewSufficiencyStage(),
+    ]
+    context = await run_profile(stages, context)
+    final_state = _stage_research_state(context)
+    assert final_state.trace is not None
+    return final_state.trace, final_state.ledger
 
 
 def _persist_fact_ledger(
