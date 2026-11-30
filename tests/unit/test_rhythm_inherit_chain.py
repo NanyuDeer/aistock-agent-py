@@ -177,7 +177,7 @@ async def _compose(
         # 本文件只断言档位/账本；盘中取数固定为「不可用」，避免 midday 打真实端点。
         # 盘中降档链路见 tests/unit/test_rhythm_intraday.py。
         with patch.object(wm, "_load_intraday_snapshot", AsyncMock(return_value=None)):
-            card, composed_rows, composed_win, source, _ = await wm._compose_card(
+            card, composed_rows, composed_win, source, _, _ = await wm._compose_card(
                 run_date, slot
             )
         return card, composed_rows, composed_win, source

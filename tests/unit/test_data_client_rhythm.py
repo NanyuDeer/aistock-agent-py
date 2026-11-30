@@ -180,3 +180,48 @@ async def test_get_close_snapshot_uses_dated_path(monkeypatch):
     out = await api.get_close_snapshot("20260911")
     assert out == {"breadth": {"total_count": 100, "advance_count": 60}}
     assert calls == ["/internal/market/close-snapshot?date=2026-09-11"]
+
+
+@pytest.mark.asyncio
+async def test_get_intraday_sectors_passes_60s_timeout(client: NodeApiClient) -> None:
+    """宽度要逐股拉全市场，实测 31.7s，不得用连接池默认 10s（spec §3.2）。"""
+    captured: dict[str, object] = {}
+
+    async def _fake_get(path, *, timeout=None):
+        captured["path"] = path
+        captured["timeout"] = timeout
+        return {"indexes": [], "availability": {"state": "available"}}
+
+    client._get_dict = _fake_get  # type: ignore[method-assign]
+    await client.get_intraday_sectors()
+    assert captured["timeout"] == 60.0
+
+
+@pytest.mark.asyncio
+async def test_get_intraday_sectors_retries_once_then_succeeds(
+    client: NodeApiClient,
+) -> None:
+    """首次超时、第二次成功 → 返回数据，不落空样本。"""
+    calls = {"n": 0}
+
+    async def _flaky_get(path, *, timeout=None):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise TimeoutError("read timeout")
+        return {"indexes": [], "availability": {"state": "available"}}
+
+    client._get_dict = _flaky_get  # type: ignore[method-assign]
+    result = await client.get_intraday_sectors()
+    assert result is not None
+    assert calls["n"] == 2
+
+
+@pytest.mark.asyncio
+async def test_get_intraday_sectors_returns_none_after_two_failures(
+    client: NodeApiClient,
+) -> None:
+    async def _always_fail(path, *, timeout=None):
+        raise TimeoutError("read timeout")
+
+    client._get_dict = _always_fail  # type: ignore[method-assign]
+    assert await client.get_intraday_sectors() is None

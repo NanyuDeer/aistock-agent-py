@@ -18,6 +18,7 @@ from aistock_agent.domain.market.mainline_engine import (
     EXCESS_WEAK,
     GAP_EXCESS,
     MIN_CANDIDATES,
+    RET_WINDOW,
 )
 from aistock_agent.domain.rhythm.rhythm_engine import EVENT_WATCH_D
 from aistock_agent.schemas.rhythm_master import (
@@ -132,10 +133,13 @@ def _excess_clause() -> str:
 
     `EXCESS_WEAK <= 0` 时「≥0.0pct」是空门槛（任何正超额都过），写出来等于没写，
     此时主线不成立的**真实原因只剩间距**——故省掉超额子句，只留间距约束。
+
+    天数必须取 `RET_WINDOW`（当前 20），不得硬编码：曾写成「近 5 天」而实算 20 天，
+    卡面口径与判定口径打架（2026-11-30 spec §3.3）。
     """
     if EXCESS_WEAK > 0:
-        return f"近 5 天超额 {EXCESS_WEAK:.1f} 个百分点以上，且领先第二名 {GAP_EXCESS:.1f} 个百分点以上"
-    return f"近 5 天超额领先第二名 {GAP_EXCESS:.1f} 个百分点以上"
+        return f"近 {RET_WINDOW} 天超额 {EXCESS_WEAK:.1f} 个百分点以上，且领先第二名 {GAP_EXCESS:.1f} 个百分点以上"
+    return f"近 {RET_WINDOW} 天超额领先第二名 {GAP_EXCESS:.1f} 个百分点以上"
 
 
 def _mainline_current_text(top3: list[CandidateOutlook]) -> str:

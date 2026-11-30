@@ -45,7 +45,7 @@ async def test_compose_card_short_kline_forces_stage_none_and_missing():
         "aistock_agent.agents.workers.rhythm_master.validate_synthesis",
     ) as vs:
         vs.return_value = True
-        card, _, _, _, _ = await _compose_card(basis, "after_close")
+        card, _, _, _, _, _ = await _compose_card(basis, "after_close")
     assert card.evidence.stage is None
     assert "指数K线不足" in card.evidence.data_missing
 
@@ -131,7 +131,7 @@ async def _compose(slot: str, basis: str, kline_value):
         "aistock_agent.agents.workers.rhythm_master.validate_synthesis",
     ) as vs:
         vs.return_value = True
-        card, rows, _, _, _ = await _compose_card(basis, slot)
+        card, rows, _, _, _, _ = await _compose_card(basis, slot)
     return card
 
 
@@ -350,7 +350,7 @@ async def test_card_basis_date_is_evidence_date():
         patch.object(worker_mod, "run_synthesis", AsyncMock(return_value=None)),
         patch.object(worker_mod, "validate_synthesis", return_value=False),
     ):
-        card, _, _, _, _ = await _compose_card("2026-09-14", "morning")
+        card, _, _, _, _, _ = await _compose_card("2026-09-14", "morning")
 
     assert card.basis_date == "2026-09-11"   # 证据日（K 线末日）
     assert card.target_date == "2026-09-14"  # 运行日
@@ -405,7 +405,7 @@ async def test_mainline_none_state_is_not_marked_data_missing():
         patch.object(worker_mod, "run_synthesis", AsyncMock(return_value=None)),
         patch.object(worker_mod, "validate_synthesis", return_value=False),
     ):
-        card, rows, win, _, _ = await worker_mod._compose_card("2026-09-10", "after_close")
+        card, rows, win, _, _, _ = await worker_mod._compose_card("2026-09-10", "after_close")
         rhythm_card = worker_mod._build_rhythm_card(card, win, rows, card.mainline_facts)
 
     # 前提：候选齐备（未触发不可用降级）且主线判定为 none
@@ -415,3 +415,69 @@ async def test_mainline_none_state_is_not_marked_data_missing():
     assert not any("主线" in m for m in missing)
     # 信息仍在：正常态由 phase_evidence.reason 承载，删除留痕不丢信息
     assert rhythm_card["phase_evidence"]["reason"].startswith("主线：无清晰主线")
+
+
+# ------------------------------------------------ A1 基准日校验（2026-11-30）
+
+
+def test_is_basis_lagged_detects_t_minus_one_kline():
+    """当日 K 线未入库 → lagged；K 线到位 → exact；非 after_close 不设门禁。"""
+    from aistock_agent.agents.workers.rhythm_master import _is_basis_lagged
+
+    rows = [{"trade_date": "20261126", "close": 100.0}]
+    assert _is_basis_lagged("after_close", "2026-11-27", rows) is True
+    assert _is_basis_lagged("after_close", "2026-11-26", rows) is False
+    assert _is_basis_lagged("morning", "2026-11-27", rows) is False
+    assert _is_basis_lagged("after_close", "2026-11-27", []) is True
+
+
+@pytest.mark.asyncio
+async def test_after_close_lagged_inherits_prev_day_position():
+    """11-27 场景：K 线只到 11-26 时，档位沿用上一交易日，不用 T-1 数据重算。
+
+    修复前该场景会用 11-26 的 3476.88 判「破位 127 点」把档位压到 0。
+    """
+    from aistock_agent.agents.workers import rhythm_master as worker_mod
+    from aistock_agent.agents.workers.rhythm_master import _compose_card
+
+    kline = _mock_kline(30)
+    for row in kline:
+        row["trade_date"] = "20261126"          # 末日 = 11-26（T-1）
+    prev_card = {
+        "content": {
+            "refresh_slot": "after_close",
+            "basis_date": "2026-11-26",
+            "evidence": {"stage": "ebb", "stage_reason": "宽度收缩+量能萎缩"},
+            "rhythm_card": {
+                "position_index": 2,
+                "position_band": {"text": "半仓（四~六成）"},
+                "position_ledger": {
+                    "items": [],
+                    "base_index": 2,
+                    "adjust": 0,
+                    "final_index": 2,
+                },
+            },
+        }
+    }
+    with patch.object(
+        worker_mod.node_api, "get_index_kline", AsyncMock(return_value=kline)
+    ), patch.object(
+        worker_mod.node_api, "get_fear_greed", AsyncMock(return_value={"index": 40})
+    ), patch.object(
+        worker_mod.node_api, "get_close_snapshot",
+        AsyncMock(return_value={"breadth": {"total_count": 100, "advance_count": 50}}),
+    ), patch.object(
+        worker_mod, "load_event_timeline",
+        AsyncMock(return_value=type("W", (), {"events": [], "high_events": []})()),
+    ), patch.object(
+        worker_mod, "run_synthesis", AsyncMock(return_value=None)
+    ), patch.object(
+        worker_mod.node_api, "get_rhythm_report", AsyncMock(return_value=prev_card)
+    ):
+        card, rows, _, position_source, _, _ = await _compose_card("2026-11-27", "after_close")
+
+    assert rows and rows[-1]["trade_date"] == "20261126"
+    assert position_source == "inherited_prev_day"
+    assert card.evidence.position.index == 2          # 沿用上一日，不是 0
+    assert any("当日 K 线未到位" in m for m in card.evidence.data_missing)

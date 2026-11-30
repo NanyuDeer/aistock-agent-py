@@ -4,6 +4,7 @@ Python 服务不拥有 A 股数据，通过回调 Node.js 获取。
 httpx.AsyncClient 由 ``HttpClientPool`` 全局复用（lifespan 管理）。
 """
 
+import asyncio
 import json
 import time
 from dataclasses import dataclass
@@ -90,6 +91,10 @@ class NodeApiClient:
     #: 实测 34.9s（两次）。沿用 10s 默认会让 15:30 review_quick 稳定失败
     #: （日志 run_review_snapshot_failed，间隔恰好 10s），故单独放宽到 120s。
     _QUICK_SNAPSHOT_TIMEOUT_S = 120.0
+    #: 盘中板块快照（/internal/market/sectors）：include_breadth 时同样要逐股拉
+    #: 全市场宽度，实测稳定 ~31.7s。沿用连接池默认 10s 会必然超时，让 12:25 归档
+    #: 落成空样本、midday 卡标「盘中数据不可用」（2026-11-30 实证，spec §3.2）。
+    _INTRADAY_SECTORS_TIMEOUT_S = 60.0
     #: 财联社当日电报要按日期分页回放（limit=200 实测数十秒），10s 默认超时会
     #: 让 V4 把「当日有新闻」误判成缺失；与快照同档 30s。
     _NEWS_TELEGRAPH_TIMEOUT_S = 30.0
@@ -1029,16 +1034,40 @@ class NodeApiClient:
         走 GET /internal/market/sectors（腾讯源，绕开 15:30 门禁），供 midday
         agent 在 12:05 取得当日真实板块/指数/宽度数据，用于机会/风险数据锚定。
 
+        超时 **必须 60s**：``include_breadth=True`` 时服务端要逐股拉全市场宽度，
+        实测稳定 31.7s；用连接池默认 10s 会必然超时，落成空归档（spec §3.2，
+        2026-11-30 两份归档即因此为空）。
+
+        失败重试一次：超时多为抖动，重试可救回大部分；两次都失败才返回 None，
+        由调用方落「数据不可用」样本。
+
         Args:
-            include_breadth: 是否请求全市场宽度。宽度需对全市场逐股批量拉取
-                （实测稳定 ~31.7s），V4 早午晚报只消费 indexes/gainers/losers，
-                传 False 可把响应压到秒级；默认 True 兼容 legacy 午报/节奏大师。
+            include_breadth: 是否请求全市场宽度。宽度需对全市场逐股批量拉取，
+                V4 早午晚报只消费 indexes/gainers/losers，传 False 可压到秒级；
+                但节奏卡的宽度判定需要它，不得关闭。
 
         Returns:
-            dict（indexes/breadth/gainers/losers/availability）；失败或 data 非 dict 返回 None。
+            dict（indexes/breadth/gainers/losers/availability）；两次都失败返回 None。
         """
         suffix = "" if include_breadth else "?include_breadth=false"
-        return await self.get(f"/internal/market/sectors{suffix}")
+        for attempt in range(2):
+            try:
+                # 用 _get_dict 而非 get：只有它透传 timeout（get 走连接池默认 10s）
+                return await self._get_dict(
+                    f"/internal/market/sectors{suffix}",
+                    timeout=self._INTRADAY_SECTORS_TIMEOUT_S,
+                )
+            except Exception:  # noqa: BLE001
+                if attempt == 0:
+                    await asyncio.sleep(3)
+                    continue
+                logger.warning(
+                    "intraday_sectors_fetch_failed",
+                    include_breadth=include_breadth,
+                    attempts=2,
+                    exc_info=True,
+                )
+        return None
 
     async def get_last_close_snapshot(self) -> dict[str, object] | None:
         """拉取最近一个已完成交易日的收盘快照（跳过时钟门禁）。

@@ -297,3 +297,97 @@ def apply_intraday_rules(
     target = LADDER_MIN if RULE_A in rules else base_index - len(rules)
     new_index = max(LADDER_MIN, min(LADDER_MAX, target))
     return min(base_index, new_index), rules
+
+
+# ---------------------------------------------------------------- 盘中反转窗口信号
+# 2026-11-30 spec §5.4：只出信号、不改档位。midday 走继承路径不重算仓位，
+# 这里若改档会引入第二套真相源（职责重定义 spec §5.3 已拆过一次）。
+
+INTRADAY_SIGNAL_MIN_PCT = 1.0
+INTRADAY_SIGNAL_MIN_RATIO = 0.75
+INTRADAY_SIGNAL_AMOUNT_WINDOW = 5
+INTRADAY_WINDOW_OPEN_TEXT = "盘中加仓窗口已打开（可试 1 档）"
+
+
+def derive_intraday_signal(
+    factors: IntradayFactors,
+    *,
+    amounts: list[float | None] | None,
+    intr_amount: float | None,
+    elapsed_ratio: float | None,
+) -> dict[str, Any]:
+    """判定盘中是否出现「反转加仓窗口」（spec §5.4.2 的 M0-M3）。
+
+    Args:
+        factors: 盘中因子（含 intr_close / intr_ma20 / intr_pct / intr_ratio）。
+        amounts: 近 N 个交易日**全日**成交额，升序，末位为前一交易日。
+        intr_amount: 当日截至当前的累计成交额；None 表示接口未透出。
+        elapsed_ratio: 已交易时长占全日比例（12:25 ≈ 0.52、14:25 ≈ 0.86）。
+
+    Returns:
+        spec §5.4.4 契约 dict。``conditions`` 四项全 True 与
+        ``kind == "reversal_window_open"`` 互为充要条件。
+
+    **成交额必须按已交易时长折算**：12:25 只走了半天的量，直接与全日均值比会
+    系统性偏低，播报将永远不会触发。
+    """
+    missing: list[str] = []
+    conditions: dict[str, bool | None] = {
+        "price": False,
+        "pct": False,
+        "breadth": False,
+        "volume": None,
+    }
+
+    conditions["price"] = bool(
+        factors.intr_close is not None
+        and factors.intr_ma20 is not None
+        and factors.intr_close > factors.intr_ma20
+    )
+    if factors.intr_ma20 is None:
+        missing.append("intr_ma20")
+
+    conditions["pct"] = bool(
+        factors.intr_pct is not None and factors.intr_pct >= INTRADAY_SIGNAL_MIN_PCT
+    )
+    conditions["breadth"] = bool(
+        factors.intr_ratio is not None
+        and factors.intr_ratio >= INTRADAY_SIGNAL_MIN_RATIO
+    )
+
+    # M3：成交额按已交易时长折算后再与全日均值比
+    amount_ratio: float | None = None
+    if not amounts or len(amounts) < INTRADAY_SIGNAL_AMOUNT_WINDOW:
+        missing.append("amount")
+    elif intr_amount is None or elapsed_ratio is None or elapsed_ratio <= 0:
+        missing.append("amount")
+    else:
+        valid = [a for a in amounts[-INTRADAY_SIGNAL_AMOUNT_WINDOW:] if a is not None]
+        if len(valid) < INTRADAY_SIGNAL_AMOUNT_WINDOW:
+            missing.append("amount")
+        else:
+            base = sum(valid) / len(valid)
+            if base > 0:
+                amount_ratio = (intr_amount / elapsed_ratio) / base
+                conditions["volume"] = (
+                    amount_ratio >= settings.rhythm_reversal_amount_ratio
+                )
+
+    opened = all(v is True for v in conditions.values())
+    gap_pct: float | None = None
+    if factors.intr_close is not None and factors.intr_ma20:
+        gap_pct = (factors.intr_close - factors.intr_ma20) / factors.intr_ma20 * 100.0
+
+    return {
+        "kind": "reversal_window_open" if opened else "none",
+        "conditions": conditions,
+        "metrics": {
+            "intr_pct": factors.intr_pct,
+            "intr_ratio": factors.intr_ratio,
+            "amount_ratio": round(amount_ratio, 2) if amount_ratio is not None else None,
+            "intr_ma20_gap_pct": round(gap_pct, 2) if gap_pct is not None else None,
+        },
+        "missing": missing,
+        "text": INTRADAY_WINDOW_OPEN_TEXT if opened else None,
+        "threshold_version": settings.rhythm_reversal_threshold_version,
+    }
