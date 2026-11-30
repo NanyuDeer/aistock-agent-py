@@ -547,17 +547,42 @@ def _maybe_archive_morning_shadow(
 # ─── T1 研究影子生产依赖（模块级，便于测试 patch）─────────────────
 
 _MORNING_T1_DEFAULT_DEADLINE = "08:58"
+# 隔夜快照预取上限：预取发生在 T1 wait_for 之外，必须有独立超时，
+# 否则网络挂起会无限拖延晨报返回（影子链不得影响用户可见输出）。
+_MORNING_T1_OVERNIGHT_TIMEOUT_SECONDS = 15.0
+# 工具体降级文本：这些不是证据，不能当隔夜行情写进账本。
+_MORNING_T1_DEGRADED_MARKERS = (
+    "实时连接受限",
+    "全球市场数据获取失败",
+    "全球市场数据暂不可用",
+    "工具调用被拒绝",
+)
 
 
 async def _load_morning_t1_overnight_text() -> str:
-    """T1 影子用的隔夜快照文本；失败或为空返回空串，不阻断晨报。"""
+    """T1 影子用的隔夜快照文本；失败、超时或降级文本返回空串，不阻断晨报。"""
     try:
         with tool_policy_scope("morning_agent"):
-            raw = await get_global_markets.ainvoke({})
+            raw = await asyncio.wait_for(
+                get_global_markets.ainvoke({}),
+                timeout=_MORNING_T1_OVERNIGHT_TIMEOUT_SECONDS,
+            )
+    except TimeoutError:
+        logger.warning(
+            "morning_t1_overnight_timeout",
+            timeout_seconds=_MORNING_T1_OVERNIGHT_TIMEOUT_SECONDS,
+        )
+        return ""
     except Exception as exc:  # noqa: BLE001
         logger.warning("morning_t1_overnight_failed", error=str(exc))
         return ""
-    return raw.strip() if isinstance(raw, str) else ""
+    if not isinstance(raw, str):
+        return ""
+    text = raw.strip()
+    if text and any(marker in text for marker in _MORNING_T1_DEGRADED_MARKERS):
+        logger.warning("morning_t1_overnight_degraded", text=text[:80])
+        return ""
+    return text
 
 
 def _morning_t1_searcher(as_of: datetime) -> Searcher:
@@ -614,13 +639,13 @@ def _morning_t1_deadline(report_date: str) -> datetime:
             raise ValueError
     except ValueError:
         logger.warning("morning_t1_deadline_invalid", value=raw)
-        hour, minute = 8, 58
+        fallback_hour, fallback_minute = _MORNING_T1_DEFAULT_DEADLINE.split(":")
+        hour, minute = int(fallback_hour), int(fallback_minute)
     return datetime.fromisoformat(f"{report_date}T{hour:02d}:{minute:02d}:00+08:00")
 
 
 async def _maybe_archive_morning_t1_shadow(
     report: dict[str, object],
-    state: AgentState,
     report_date: str,
     major_events: list[dict[str, object]],
     event_records: list[dict[str, object]],
@@ -777,7 +802,7 @@ async def run(state: AgentState) -> dict[str, object]:
 
             if settings.morning_t1_shadow:
                 await _maybe_archive_morning_t1_shadow(
-                    report, state, report_date, major_events, event_store_events
+                    report, report_date, major_events, event_store_events
                 )
             else:
                 _maybe_archive_morning_shadow(report, state, report_date, major_events)
@@ -881,7 +906,7 @@ async def run(state: AgentState) -> dict[str, object]:
 
         if settings.morning_t1_shadow:
             await _maybe_archive_morning_t1_shadow(
-                report, state, report_date, major_events, event_store_events
+                report, report_date, major_events, event_store_events
             )
         else:
             _maybe_archive_morning_shadow(report, state, report_date, major_events)

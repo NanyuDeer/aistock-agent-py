@@ -90,6 +90,24 @@ def test_duplicate_event_ids_are_deduped() -> None:
     assert [item.evidence_id for item in items] == ["evt:e1"]
 
 
+def test_future_dated_event_is_dropped() -> None:
+    """严格 PIT：晚于 as_of 的事件记录不能以高时间置信度进入账本。"""
+    items = build_evidence_items(
+        [
+            {
+                "event_id": "future",
+                "title": "未来事件",
+                "impact_score": 5,
+                "published_at": "2026-12-01T09:00:00+08:00",
+            }
+        ],
+        report_date=REPORT_DATE,
+        as_of=AS_OF,
+    )
+
+    assert items == []
+
+
 def test_record_without_title_is_skipped() -> None:
     items = build_evidence_items(
         [

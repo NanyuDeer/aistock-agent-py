@@ -218,6 +218,9 @@ def build_evidence_items(
         seen.add(event_id)
 
         parsed = _parse_dt(record.get("published_at") or record.get("event_time"))
+        if parsed is not None and parsed > as_of:
+            # 严格 PIT：晚于 as_of 的事件属于未来信息，与定向补搜同规则不入账。
+            continue
         if parsed is not None:
             event_time = published_at = parsed
             time_confidence: QualityLevel = "high"
@@ -694,7 +697,11 @@ def _build_scenarios(raw_scenarios: object, ledger_ids: set[str]) -> list[Scenar
         unknown = [eid for eid in evidence_ids if eid not in ledger_ids]
         if unknown:
             raise ValueError(f"T1 writer referenced unknown evidence id: {unknown[0]}")
-        if not evidence_ids and scenario_id != _NO_SIGNAL_SCENARIO_ID:
+        # 「无有效情景」只在账本确实没有任何证据时才允许空引用；
+        # 有证据时必须引用证据，避免用一个固定 scenario_id 绕过绑定校验。
+        if not evidence_ids and (
+            scenario_id != _NO_SIGNAL_SCENARIO_ID or ledger_ids
+        ):
             raise ValueError("T1 scenario must cite at least one evidence id")
 
         scenarios.append(

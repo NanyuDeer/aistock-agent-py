@@ -5,6 +5,7 @@ fake searcher / fake writer，全程不触网、不调真 LLM。
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
 
 import pytest
@@ -107,6 +108,55 @@ async def test_runner_deadline_passed_returns_timeout() -> None:
     assert result.status == "timeout"
     assert result.envelope is None
     assert result.tokens["meter"] == "morning_t1"
+
+
+@pytest.mark.asyncio
+async def test_runner_timeout_cancels_running_stage_and_restores_meter() -> None:
+    """截止前的真实超时：wait_for 取消 stage，且不泄漏 meter。"""
+    deactivate()
+    deadline = datetime.fromisoformat("2026-12-01T08:35:00.050000+08:00")
+
+    async def slow_searcher(query: str) -> list[dict[str, object]]:
+        await asyncio.sleep(10)
+        return []
+
+    result = await run_morning_t1(
+        report_date=REPORT_DATE,
+        as_of=AS_OF,
+        event_records=EVENT_RECORDS,
+        searcher=slow_searcher,
+        writer=_writer,
+        deadline=deadline,
+        now=lambda: NOW,
+    )
+
+    assert result.status == "timeout"
+    assert result.envelope is None
+    assert current_meter() is None
+
+
+@pytest.mark.asyncio
+async def test_runner_meter_is_visible_to_writer() -> None:
+    """独立 meter 必须真正激活给 stage 内 LLM 调用使用，而不只是事后恢复。"""
+    seen: list[str | None] = []
+
+    async def writer(payload: dict[str, object]) -> dict[str, object]:
+        meter = current_meter()
+        seen.append(meter.name if meter is not None else None)
+        return await _writer(payload)
+
+    result = await run_morning_t1(
+        report_date=REPORT_DATE,
+        as_of=AS_OF,
+        event_records=EVENT_RECORDS,
+        searcher=_searcher,
+        writer=writer,
+        deadline=DEADLINE,
+        now=lambda: NOW,
+    )
+
+    assert result.status == "ok"
+    assert seen == ["morning_t1"]
 
 
 @pytest.mark.asyncio

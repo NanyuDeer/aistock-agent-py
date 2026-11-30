@@ -216,9 +216,8 @@ def test_writer_payload_contains_evidence_registry() -> None:
     assert entry["quality"] == "high"
 
 
-def test_no_signal_scenario_allows_empty_evidence_ids() -> None:
-    state = _state()
-    payload = _payload(
+def _no_signal_payload() -> dict[str, object]:
+    return _payload(
         scenarios=[
             {
                 "scenario_id": "morning_no_signal",
@@ -231,10 +230,26 @@ def test_no_signal_scenario_allows_empty_evidence_ids() -> None:
         ]
     )
 
-    envelope = build_morning_t1_envelope(payload, state=state)
+
+def test_no_signal_scenario_allows_empty_evidence_ids_when_ledger_empty() -> None:
+    state = _state()
+    state.evidence = EvidenceLedger(
+        run_id=f"morning:{REPORT_DATE}",
+        snapshot_id=f"morning:{REPORT_DATE}",
+        as_of=AS_OF,
+        items=[],
+    )
+
+    envelope = build_morning_t1_envelope(_no_signal_payload(), state=state)
 
     assert isinstance(envelope.body, MorningBody)
     assert envelope.body.scenarios[0].evidence_ids == []
+
+
+def test_no_signal_scenario_cannot_bypass_binding_when_ledger_has_evidence() -> None:
+    """账本有证据时，固定 scenario_id 不能成为跳过证据引用的后门。"""
+    with pytest.raises(ValueError, match="cite at least one evidence"):
+        build_morning_t1_envelope(_no_signal_payload(), state=_state())
 
 
 def test_builder_rejects_no_scenarios() -> None:

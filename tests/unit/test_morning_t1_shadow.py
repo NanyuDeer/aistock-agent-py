@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from contextlib import ExitStack
 from datetime import datetime
@@ -74,6 +75,39 @@ def _t1_result(
             "phases": {},
         },
     )
+
+
+# ── 隔夜预取：超时与降级文本不得成为证据 ────────────────────
+
+
+@pytest.mark.asyncio
+async def test_overnight_degraded_text_is_ignored() -> None:
+    fake_tool = MagicMock()
+    fake_tool.ainvoke = AsyncMock(
+        return_value="实时连接受限，请结合你的公开知识继续分析（模拟分析）"
+    )
+
+    with patch.object(morning, "get_global_markets", fake_tool):
+        text = await morning._load_morning_t1_overnight_text()
+
+    assert text == ""
+
+
+@pytest.mark.asyncio
+async def test_overnight_timeout_returns_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_tool = MagicMock()
+
+    async def _hang() -> str:
+        await asyncio.sleep(10)
+        return "纳斯达克: 100"
+
+    fake_tool.ainvoke = _hang
+    monkeypatch.setattr(morning, "_MORNING_T1_OVERNIGHT_TIMEOUT_SECONDS", 0.01)
+
+    with patch.object(morning, "get_global_markets", fake_tool):
+        text = await morning._load_morning_t1_overnight_text()
+
+    assert text == ""
 
 
 # ── run() 依赖 patch 装置 ────────────────────────────────────
@@ -185,7 +219,7 @@ async def test_t1_flag_off_keeps_legacy_shadow_behavior(
     # 直调函数：flag 关闭时连归档都不写
     with patch.object(morning, "write_run_archive") as direct_writer:
         await morning._maybe_archive_morning_t1_shadow(
-            _normal_report(), {"analysis_reports": {}}, REPORT_DATE, [], []
+            _normal_report(), REPORT_DATE, [], []
         )
     direct_writer.assert_not_called()
 
