@@ -28,6 +28,7 @@ import aistock_agent.agents.workers as _workers_pkg
 from aistock_agent.config import settings
 from aistock_agent.domain.attribution.impact_sectors_precompute import run_impact_sectors_precompute
 from aistock_agent.memory.state.schema import AgentState
+from aistock_agent.observability.langfuse_tracing import run_scope
 from aistock_agent.projection.briefing import build_and_persist_brief
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.utils.brief_contract import (
@@ -84,19 +85,27 @@ async def _run_agent(
     调用点全部是 ``agents/workers/<agent_name>.py``；general（在 agents/general/node.py）
     不在 scheduler 路径上，故此处不处理。
     """
-    if _use_task_runner(job_id):
-        from aistock_agent.agents.task_runner import run_agent_task
+    # Langfuse run 归因：feature=agent 名，run_id 取 job+交易日（调度路径无 DB run_id），
+    # as_of 用报告日期 —— 三者是成本按功能/时段归因的最小必要维度。
+    report_date = str(state.get("report_date") or shanghai_today().isoformat())
+    with run_scope(
+        feature_id=agent_name,
+        run_id=f"{job_id}:{report_date}",
+        profile=agent_name,
+        as_of=report_date,
+    ):
+        if _use_task_runner(job_id):
+            from aistock_agent.agents.task_runner import run_agent_task
 
-        task = await run_agent_task(job_id, agent_name, state)
-        return task.result or {}
+            task = await run_agent_task(job_id, agent_name, state)
+            return task.result or {}
 
-    # 先确保子模块已加载（首次会顺带把模块挂到包属性上），再从**包属性**取模块：
-    # importlib.import_module 查 sys.modules，会绕过 mock.patch 替换的包属性；
-    # getattr(包, 名) 才与既有测试的 patch 方式（patch("...workers.morning")）对齐。
-    importlib.import_module(f"aistock_agent.agents.workers.{agent_name}")
-    module = getattr(_workers_pkg, agent_name)
-    return await module.run(state)  # type: ignore[no-any-return]
-
+        # 先确保子模块已加载（首次会顺带把模块挂到包属性上），再从**包属性**取模块：
+        # importlib.import_module 查 sys.modules，会绕过 mock.patch 替换的包属性；
+        # getattr(包, 名) 才与既有测试的 patch 方式（patch("...workers.morning")）对齐。
+        importlib.import_module(f"aistock_agent.agents.workers.{agent_name}")
+        module = getattr(_workers_pkg, agent_name)
+        return await module.run(state)  # type: ignore[no-any-return]
 _scheduler: AsyncIOScheduler | None = None
 
 # 调度器启动/心跳时间戳（2026-11-03）：心跳只写日志不足以判断调度存活——

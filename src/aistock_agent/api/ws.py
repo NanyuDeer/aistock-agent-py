@@ -19,8 +19,10 @@ from aistock_agent.graph.nodes._reasoning import stream_reasoning
 from aistock_agent.memory.state.chat_schema import QuestionState, UserProfile
 from aistock_agent.model.token_usage import get_token_usage, reset_token_usage
 from aistock_agent.observability.callback import get_default_callbacks
+from aistock_agent.observability.langfuse_tracing import run_scope, with_langfuse_callbacks
 from aistock_agent.schemas.chat_contract import ChatCard
 from aistock_agent.tools.data.data_client import node_api
+from aistock_agent.utils.date import shanghai_today
 
 logger = logging.getLogger(__name__)
 
@@ -140,7 +142,9 @@ async def _run_chat_graph_to_events(
             initial_state,
             config={
                 "configurable": {"thread_id": session_id},
-                "callbacks": get_default_callbacks(),
+                # Langfuse 必须显式合并：显式 config 的 callbacks 会覆盖
+                # run_scope 写入的 ContextVar（langchain ensure_config 语义）。
+                "callbacks": with_langfuse_callbacks(get_default_callbacks()),
             },
             version="v2",
         ):
@@ -653,7 +657,13 @@ async def _run_confirm_stage2(
         uid: str | None = user_id_for_billing2,
         rid: str = run_id2,
     ) -> dict[str, object] | None:
-        return await _run_chat_graph_to_events(st, g, is_, m, sid, uid, rid)
+        with run_scope(
+            feature_id="chat",
+            run_id=rid,
+            profile="chat",
+            as_of=shanghai_today().isoformat(),
+        ):
+            return await _run_chat_graph_to_events(st, g, is_, m, sid, uid, rid)
 
     state2 = chat_task_manager.start(
         session_id, run_id2, producer2, user_id_for_billing2
@@ -750,7 +760,13 @@ async def _handle_user_message(
         uid: str | None = user_id_for_billing,
         rid: str = run_id,
     ) -> dict[str, object] | None:
-        return await _run_chat_graph_to_events(st, g, is_, m, sid, uid, rid)
+        with run_scope(
+            feature_id="chat",
+            run_id=rid,
+            profile="chat",
+            as_of=shanghai_today().isoformat(),
+        ):
+            return await _run_chat_graph_to_events(st, g, is_, m, sid, uid, rid)
 
     state = chat_task_manager.start(session_id, run_id, producer, user_id_for_billing)
     if state is None:
