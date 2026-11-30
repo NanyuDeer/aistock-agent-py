@@ -563,6 +563,8 @@ class Settings(BaseSettings):
     review_shadow_full_report: bool = False
     # 充分性门 + 定向补证（P0-RK-04）：默认 False，A2 先影子/灰度观察后再开。
     review_sufficiency_gate_enabled: bool = False
+    # review 研究阶段是否注入前一交易日 FACT 账本（L3）；默认关。
+    review_facts_context_enabled: bool = False
 
     # ===== C7/C9：长期事实账本（FACT）=====
     # 默认 False：review run 结束不落长期账本，主链路与改造前逐字节一致（零回归）。
