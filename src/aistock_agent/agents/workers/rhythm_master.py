@@ -252,7 +252,7 @@ def _snapshot_amount(snapshot: object) -> float | None:
     if not isinstance(breadth, dict):
         return None
     amount = breadth.get("amount")
-    if isinstance(amount, (int, float)) and not isinstance(amount, bool):
+    if isinstance(amount, int | float) and not isinstance(amount, bool):
         return float(amount)
     return None
 
@@ -266,15 +266,15 @@ def _breadth_ratio(breadth: dict[str, Any] | None) -> float | None:
     if not isinstance(breadth, dict):
         return None
     ratio = breadth.get("advance_ratio")
-    if isinstance(ratio, (int, float)) and not isinstance(ratio, bool):
+    if isinstance(ratio, int | float) and not isinstance(ratio, bool):
         value = float(ratio)
         if 0.0 <= value <= 1.0:
             return value
     total = breadth.get("total_count")
     advance = breadth.get("advance_count")
     if (
-        isinstance(total, (int, float))
-        and isinstance(advance, (int, float))
+        isinstance(total, int | float)
+        and isinstance(advance, int | float)
         and not isinstance(total, bool)
         and not isinstance(advance, bool)
         and total > 0

@@ -1,5 +1,59 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [main] 2026-11-30 — 架构总纲补充跨功能联动 DAG
+
+**开发者**: NanyuDeer
+
+### 文档
+
+- `docs/superpowers/specs/2026-11-30-architecture-audit.md` 新增 §5A：时间有序的判断 DAG、依赖边、置信度门、L1+L2 最小落地、现状缺口。
+- `docs/superpowers/specs/2026-11-30-architecture-audit.html` 同步新增「5A. 跨功能联动」章节。
+- `docs/architecture/2026-11-30-team-integration-spec.md` 新增 §5.5：`review_full → sector_trace → prediction`、`parent_judgment_ids + relation`、PIT 读取规则。
+
+### 结论
+
+- 正确链路：`review_full → sector_trace → prediction`；prediction 只吸收高置信板块结论，低置信/不可用则只用 review。
+- 联动先做 L1+L2：写父子 id + relation；facts 读取、prediction 父子、broadcast 改造暂缓。
+
+---
+
+## [main] 2026-11-30 — 文档同步新链路：README / AGENTS / AGENT_STANDARDS
+
+**开发者**: NanyuDeer
+
+### 文档
+
+- `README.md` 增加「当前架构（2026-11-30）」：六层 + 投影层、运行时四层、新链路入口、必读文档；历史拓扑与目录树标注为参考；修正 `services/*` 旧路径。
+- `AGENTS.md` 顶部增加「新链路必读」：六层、运行时四层、红黄绿、worker 负责人、research/kernel、RunArchive、manifest、flag、D1–D4、测试命令；修正产品→Agent 映射（删除不存在的 `tenx.py` / `forecast.py`，补全 16 worker + prediction / insight_worker）；历史段落标注。
+- `AGENT_STANDARDS.md` 增加路径迁移说明，修正 `state/schema.py`、`services/*` 等旧路径。
+
+---
+
+## [main] 2026-11-30 — 团队分工：worker 负责人表 + 统一接入 PR 模板
+
+**开发者**: NanyuDeer
+
+### 文档
+
+- 新增 `docs/architecture/2026-11-30-worker-ownership.md`：16 个 worker、prediction / insight_worker / event_scraper，以及 app-api / 前端功能的负责人表；统一 7 步接入作业包、消费边界、红黄绿与 D1–D4。
+- `docs/architecture/2026-11-30-team-integration-spec.md` §13 增加负责人列，并指向 ownership 文件。
+- 新增 `.github/pull_request_template.md`：manifest / flag / 契约 / 测试 / 影子门禁 / 回滚 / 旧链 / 范围自查。
+
+### 决策
+
+- `sector`（板块分析）→ 尹辰；`sector_trace`（板块溯源）→ 尹辰；`prediction`（大盘预判）→ 尹辰。
+- `insight_worker`（自选股洞察归因）→ 李俊良。
+- 业绩预测、个股情报、个股详情页、`stock` worker → 高婧雯；尹辰不再负责。
+- 即时通知 → 林晓研。
+- 陈菲名下暂无独立功能，待确认承接个股详情页前端实现或其他 worker。
+
+### 说明
+
+- 选股 Agent 在 app-api（`aiStockSelectionRouter` + `stock-selection`），与 `sector` worker 不耦合。
+- `stock` worker 仅聊天入口消费；个股情报 / 个股详情页走 app-api / 前端，不由 `stock` worker 产出。
+
+---
+
 ## [feat/p0-review-research-loop] 2026-11-30 — P1 runner 回迁 + morning 契约影子
 
 **开发者**: Aria

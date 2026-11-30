@@ -57,7 +57,7 @@ mypy src/
 - 境外数据: yfinance（美股/亚太/大宗/汇率）
 - 全网搜索: 多供应商 failover（Tavily 主源 → Doubao → AnySearch 兜底，链路顺序固定，`SEARCH_ENABLED_PROVIDERS` 只控制启停不控制顺序）
 - 抖音视频转写: requests + ffmpeg-python（硅基流动 SenseVoice；FFmpeg/FFprobe 为宿主二进制依赖）
-- 洞察报告章节构建: 纯模板 JSON blocks（`services/insight_report.py`，无 LLM/无字体依赖；六类 block 供前端按类型渲染，六阶段因果链为纵向时间轴）
+- 洞察报告章节构建: 纯模板 JSON blocks（`domain/insight/insight_report.py`，无 LLM/无字体依赖；六类 block 供前端按类型渲染，六阶段因果链为纵向时间轴）
 - 配置: pydantic-settings
 
 > **全网搜索削峰现状（2026-08-18，如实记录）**：需求侧 TTL 缓存尚未上线，当前容量仅由
@@ -66,6 +66,42 @@ mypy src/
 > 只缓解单源限流，高峰期容量仍取决于各源 key 配额与预算上限；TTL 缓存为后续可选增强。
 
 ## 架构
+
+### 当前架构（2026-11-30，先读这一节）
+
+本服务已从「单层 worker 集合」升级为**六层 + 投影层**：
+
+```text
+gateway/        HTTP / WS / SSE 接入，只做鉴权、参数校验、转发
+graph/          交互编排：supervisor + 交互 agent，只做意图路由与对话
+agents/         worker 实现（16 个），每个 worker 自带 manifest
+research/       研究内核：on_demand_search / EvidenceLedger / kernel runner / 契约
+memory/         状态、缓存、事实账本
+observability/  日志、指标、追踪
+projection/     投影层：只读 JudgmentArtifact / BriefingEnvelope，只渲染不新增结论
+```
+
+运行时四层：
+
+1. **交互编排**：`supervisor + graph/builder`，用户消息 → 意图路由 → 交互 agent → END。
+2. **触发编排**：`common/scheduler.py` + EventBus + `/trigger/*`，cron / review_done / 手动请求 → `worker.run`。
+3. **worker 内部编排**：`research/kernel/runner.py`，研究 → 门禁 → 可选反证/回改/协作 → 单写者 → 风险 → 投影。
+4. **离线闭环**：`iterate/` + `verification/` + `iterate/scheduler.py`，到期验证、产片、回放、门控、方法学习。
+
+新链路入口：
+
+- 研究 runner：`src/aistock_agent/research/kernel/runner.py`
+- 影子归档：`src/aistock_agent/common/run_archive.py` → `docs/agent-outputs/runs/<date>/<profile>/<run_id>.json`
+- review 双栏页：`scripts/render_review_shadow.py`
+- worker manifest：`src/aistock_agent/agents/workers/<name>.manifest.yaml`
+
+必读文档：
+
+- `docs/architecture/2026-11-30-team-integration-spec.md`：接入规范、红黄绿、flag、D1–D4。
+- `docs/architecture/2026-11-30-worker-ownership.md`：worker / 功能负责人表与统一作业包。
+- `docs/superpowers/specs/2026-11-30-architecture-audit.md`：架构审计与优先路线。
+
+> 以下「服务边界 / Graph 拓扑 / 播报链路 / 复盘流水线」保留为**历史交互拓扑与业务链路说明**；其中 `services/*` 路径已迁移（如数据客户端 `tools/data/data_client.py`、事件抓取 `domain/event/event_scraper.py`、节奏 `domain/rhythm/rhythm_engine.py`、洞察报告 `domain/insight/insight_report.py`）。**架构事实以本节和代码为准。**
 
 ### 服务边界
 
@@ -245,7 +281,7 @@ content = {
 
 ### 定时调度
 
-`services/scheduler.py` 基于 APScheduler `AsyncIOScheduler` 集成，交易日自动执行（非交易日通过 `utils/date.is_trading_day()` 自动跳过）。调度器在 `main.py` lifespan 中启动/关闭，与 RedisPool / HttpClientPool 同生命周期。
+`common/scheduler.py` 基于 APScheduler `AsyncIOScheduler` 集成，交易日自动执行（非交易日通过 `utils/date.is_trading_day()` 自动跳过）。调度器在 `main.py` lifespan 中启动/关闭，与 RedisPool / HttpClientPool 同生命周期。
 
 | 时间 | 任务 | job_id | 说明 |
 |------|------|--------|------|
@@ -275,11 +311,11 @@ content = {
 |----|------|------|
 | 采集层 | `services/event_scrape_sources.py` | 直调 Node.js `/internal/*` 复用既有爬虫管线（财联社电报/最新、东财、同花顺、外盘、**金十快讯**）；Tavily 全网检索 Python 侧直连；**不新增 @tool 注册**；L3 前瞻（2026-08-30）：前瞻查询走 `/internal/calendar/events` 事件日历（含 earnings-density）。**金十（2026-10-16 新增）**：直接 HTTP 快讯采集，**fail-safe**（失败即返回 `[]`、不抛不重试）、**仅当日**（调用点当日门控）、**逐条日期过滤**（条目 `time` 过上海日期、非当日即丢）；只取资讯文本、**不采其行情数值** |
 | 规则评分层 | `services/event_scoring.py` | **单一真源**：`apply_source_score(raw, *, source, origin=None)` 全源分发——`global_markets`→方向恒 `neutral`（行情事实无多空语义）；`eastmoney`→`_apply_eastmoney_ai_impact`（原采集层内联块已搬入）；其余→`apply_rule_score(raw, *, source, origin=None)`（cls/ths/tavily）：强词 5 分过阈 / 弱词 3 分不过阈 / 语境词降权防误判；已有有效 impact_score 不覆盖。**`origin == "peripheral"` 时跳过 A 股强/弱词表、方向恒 `neutral`**（2026-10-16 口径纠偏，修正「加息→利好」式误标） |
-| LLM 精评层 | `services/event_scoring_llm.py` | Phase-2：`score_events_llm` 入口（开关 `EVENT_SCORING_LLM_ENABLED` 默认关闭）→ 候选门槛 ≥3 送 quick_think 批量粗筛（`_quick_filter`，batch 20）→ deep_think 逐条精评（`_deep_score`，direction 校验 + 分数截断 [1,5]）→ `apply_llm_scores` 按 content_hash 合并覆盖规则分；`event_score:{content_hash}` Redis 缓存 TTL 24h；全链降级不阻断抓取 |
-| 归一化层 | `services/event_store.py` + `services/stock_event_detector.py` | 统一 `EventRecord` 模型（收敛旧两套 SourceRecord）；`content_hash = sha1(title|url)` 精确去重 + **近似去重**（归一化标题 SequenceMatcher >0.9：同源由 `_is_near_duplicate` 吸收，异源由 `_is_cross_source_absorbable` 吸收，后者附**数字序列一致**与**股票代码不冲突**两道守卫，2026-11-06 起不再要求「至少一侧 peripheral」——修正 cls/jin10 同题国内新闻重复入库）；`source_level` A/B/C/D 分级；`normalize_event` 调用 **`resolve_event_scope`**（主体层级单一裁决 `STOCK > MARKET > UNKNOWN`，内部复用 `detect_stock_event` 的 STOCK/UNKNOWN 二值）并同 pass 调 **`derive_event_origin`**（地域判定），二者均为纯函数、零 LLM。新增纯函数模块 `services/event_origin.py`（`derive_event_origin`/`is_peripheral`/`OVERSEAS_MACRO_KEYWORDS`）与 `services/event_scope_resolver.py`（`classify_event_scope`/`resolve_event_scope`） |
-| 筛选层 | `services/event_store.py` | `impact_score >= MAJOR_IMPACT_THRESHOLD` 判重大事件 |
-| 入库层 | `services/event_store.py::save_event_scrape` | 幂等 upsert（content_hash 去重），返回 `{persisted, deduped, added, added_events}`（`added`=本批真正新增数，供传导守卫；final review 修复） |
-| 传导层 | `services/event_scraper.py` | 入库有**新增**重大事件（`added>0`）时 fire-and-forget 触发 `run_event_analysis_pipeline`（Event Conduction → Global Importance 全链路），只传新增子集；传导失败重试 1 次（`error` 非空或异常时重试，仍失败记 error 日志不抛，H7，2026-08-13） |
+| LLM 精评层 | `domain/event/event_scoring_llm.py` | Phase-2：`score_events_llm` 入口（开关 `EVENT_SCORING_LLM_ENABLED` 默认关闭）→ 候选门槛 ≥3 送 quick_think 批量粗筛（`_quick_filter`，batch 20）→ deep_think 逐条精评（`_deep_score`，direction 校验 + 分数截断 [1,5]）→ `apply_llm_scores` 按 content_hash 合并覆盖规则分；`event_score:{content_hash}` Redis 缓存 TTL 24h；全链降级不阻断抓取 |
+| 归一化层 | `domain/event/event_store.py` + `services/stock_event_detector.py` | 统一 `EventRecord` 模型（收敛旧两套 SourceRecord）；`content_hash = sha1(title|url)` 精确去重 + **近似去重**（归一化标题 SequenceMatcher >0.9：同源由 `_is_near_duplicate` 吸收，异源由 `_is_cross_source_absorbable` 吸收，后者附**数字序列一致**与**股票代码不冲突**两道守卫，2026-11-06 起不再要求「至少一侧 peripheral」——修正 cls/jin10 同题国内新闻重复入库）；`source_level` A/B/C/D 分级；`normalize_event` 调用 **`resolve_event_scope`**（主体层级单一裁决 `STOCK > MARKET > UNKNOWN`，内部复用 `detect_stock_event` 的 STOCK/UNKNOWN 二值）并同 pass 调 **`derive_event_origin`**（地域判定），二者均为纯函数、零 LLM。新增纯函数模块 `services/event_origin.py`（`derive_event_origin`/`is_peripheral`/`OVERSEAS_MACRO_KEYWORDS`）与 `services/event_scope_resolver.py`（`classify_event_scope`/`resolve_event_scope`） |
+| 筛选层 | `domain/event/event_store.py` | `impact_score >= MAJOR_IMPACT_THRESHOLD` 判重大事件 |
+| 入库层 | `domain/event/event_store.py::save_event_scrape` | 幂等 upsert（content_hash 去重），返回 `{persisted, deduped, added, added_events}`（`added`=本批真正新增数，供传导守卫；final review 修复） |
+| 传导层 | `domain/event/event_scraper.py` | 入库有**新增**重大事件（`added>0`）时 fire-and-forget 触发 `run_event_analysis_pipeline`（Event Conduction → Global Importance 全链路），只传新增子集；传导失败重试 1 次（`error` 非空或异常时重试，仍失败记 error 日志不抛，H7，2026-08-13） |
 
 > **物化前批内去重（2026-11-06）**：`scrape_full_daily` / `scrape_intraday` 在 `_materialize_events` **之前**调用 `event_store.dedupe_batch_events`。Event Entity 的 canonical key 由「日期 + 归一化标题」生成，同题转载若措辞不同会各自物化成一条实体并各自触发传导（事件时间线出现重复卡片），入库阶段再吸收已无法回收实体；跨批（当日已入库事件）去重仍由 `save_event_scrape` 的 near_pool 承担。
 
@@ -312,7 +348,30 @@ content = {
 
 ### 目录结构
 
-> Phase 4 物理分层 + Phase 5 基础设施增强后的结构（2026-07-08）。
+**现行六层（2026-11-30）**：
+
+```
+src/aistock_agent/
+├── gateway/          # HTTP/WS/SSE 接入
+├── graph/            # 交互编排（supervisor + 交互 agent）
+├── agents/           # supervisor / general / workers（16 个 worker + manifest）
+├── research/         # 研究内核（kernel/、on_demand_search、契约）
+├── memory/           # state / cache / facts
+├── observability/    # 日志 / 指标 / 回调
+├── projection/       # 投影层（只读 JudgmentArtifact / BriefingEnvelope）
+├── domain/           # 业务域（event / prediction / attribution / rhythm / stock / insight / briefing）
+├── tools/            # 工具（data/、search、stock、sector...）
+├── common/           # scheduler、run_archive、archiver、http_client
+├── consumers/        # Redis Stream 消费者（insight / stock_trace）
+├── api/              # REST 路由
+├── schemas/          # Pydantic / TypedDict
+├── prompts/          # 提示词（supervisor / workers / general / chat）
+├── iterate/          # 离线闭环
+├── verification/     # 验证
+└── config.py / constants.py / main.py
+```
+
+> 以下为 **2026-07-08 历史树**，仅用于追旧路径；`services/*` 已迁移到 `domain/*`、`tools/*`、`memory/*`、`common/*`、`consumers/*`。找文件请用上面的现行六层或直接 glob。
 
 ```
 src/aistock_agent/
@@ -514,7 +573,7 @@ Python 服务通过以下接口获取 A 股数据（需携带 `X-Internal-Token`
 ### 新增 Tool 流程
 1. 在 `tools/` 对应文件中定义 `@tool` + `@safe_tool_call` 装饰的 async 函数
 2. 参数必须定义类型注解和 docstring（供 LLM 理解工具用途）
-3. 通过 `services/data_client.py` 的 `NodeApiClient` 调用 Node.js `/internal/*` 接口
+3. 通过 `tools/data/data_client.py` 的 `NodeApiClient` 调用 Node.js `/internal/*` 接口
 4. 在定义该 tool 的文件底部调用 `register("category", tool)` 自注册（无需编辑 registry.py）
 5. 默认 `expose=True`，自动出现在 `GET /api/agent/skills`；如需隐藏，加 `expose=False`
 6. 必须编写 mock 测试（正常 + 异常降级，`tests/unit/` 目录）
@@ -525,9 +584,9 @@ Python 服务通过以下接口获取 A 股数据（需携带 `X-Internal-Token`
 3. 在 `graph/routers/intent_router.py` 添加路由条件（如果需要新 intent）
 4. 在该 agent 使用的 tool 文件底部调用 `register("category", tool)` 注册到对应 category（如已有工具复用现有 category，无需新增）
 5. agent 内通过 `from aistock_agent.tools.registry import get_tools` + `get_tools("<category>")` 获取工具集，禁止手动 import + 拼接工具列表
-6. 在 `services/llm.py` 绑定对应的工具集（quick_think / deep_think）
+6. 在 `model/llm.py` 绑定对应的工具集（quick_think / deep_think）
 
-> **例外：定时触发型 Agent**：review / iterate agent 不经过 supervisor 路由，不注册到 `graph/builder.py`，而是由 `services/scheduler.py` 的 `_run_review_task` / `_run_iterate_task` 直接调用 `agent.run(state)`。详见 `AGENT_STANDARDS.md` 规范 3。
+> **例外：定时触发型 Agent**：review / iterate agent 不经过 supervisor 路由，不注册到 `graph/builder.py`，而是由 `common/scheduler.py` 的 `_run_review_task` / `_run_iterate_task` 直接调用 `agent.run(state)`。详见 `AGENT_STANDARDS.md` 规范 3。
 
 ### 提示词管理
 - 统一存放 `prompts/` 目录

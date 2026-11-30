@@ -75,6 +75,7 @@ from aistock_agent.research.token_meter import (
     meter_kwargs,
     phase_scope,
 )
+from aistock_agent.schemas.lineage import JudgmentLineage, make_judgment_id
 from aistock_agent.schemas.market_trace import (
     CandidateExplanation,
     DetectedPhenomenon,
@@ -148,6 +149,31 @@ _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*\n?(.*?)\n?\s*```\s*$", re.DOTALL)
 _INDEX_TARGET: Target = make_target("上证指数") or Target(
     kind="index", internal_id="000001.SH", code="000001.SH", name="上证指数"
 )
+
+
+def attach_review_lineage(trace: MarketTraceResult, report_date: str) -> None:
+    """写入复盘判断血缘：复用当日盘前简报与盘中判断，关系为 verify。
+
+    测试/兼容 stub 可能没有 ``confidence`` 字段，缺失时 lineage.confidence 留空，
+    不影响 lineage 的 id/parent/relation。
+    """
+    raw_confidence = getattr(trace, "confidence", None)
+    confidence = (
+        raw_confidence
+        if raw_confidence in {"high", "medium", "low"}
+        else None
+    )
+    trace.lineage = JudgmentLineage(
+        judgment_id=make_judgment_id("review", report_date),
+        profile="review",
+        trade_date=report_date,
+        parent_judgment_ids=[
+            f"briefing_morning:{report_date}",
+            f"midday:{report_date}",
+        ],
+        relation="verify",
+        confidence=confidence,
+    )
 
 
 def attach_confirmations_to_trace(
@@ -2484,6 +2510,7 @@ async def _persist_review_report(
     review_done / 返回 status=ok，禁止把「未写库」当成功（2026-11-20 事故：
     晚报因此读不到 review，降级为空壳）。
     """
+    attach_review_lineage(artifact.trace, report_date)
     content = _build_review_report(artifact)
     for attempt in range(1, _REVIEW_PERSIST_ATTEMPTS + 1):
         try:

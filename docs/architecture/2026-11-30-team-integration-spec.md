@@ -140,15 +140,15 @@ async def run_research_profile(
 | profile | stages | 说明 |
 |---|---|---|
 | review | research → sufficiency → debate → revision → collaboration → writer → risk → long_form | 已有候选/因果链，保留全链 |
-| morning | **不接 runner**：契约 adapter → 单写者 → briefing projection | morning 只回顾隔夜大盘/亚太，不做发现式检索，不需要 research/gate/debate |
+| morning | **T1**：evidence → ambiguity → targeted search → sufficiency-lite → writer；不接 debate/revision/collaboration | 只对高影响/冲突事件做 1 轮定向补搜，不做无界发现 |
 
-> morning 只复用 `research/contracts` 与 `projection`，不调用 `run_research_profile`。
+> morning 复用 `research/kernel` 的 Stage 协议与 `research/contracts`，但不接 review 全链；具体 stage 实现在 morning 绿区。
 
 ### 4.5 迁移步骤
 
 1. 新建 `research/kernel/runner.py`（只抽 review 需要的通用顺序/flag/账本/预算）。
 2. review 先作为第一个 profile 接入，行为保持不变。
-3. morning 不接 runner；**prediction foresight 是更可能的第二消费者**（待评估），event 次之。
+3. morning 接 T1 runner（轻量 stage）；**prediction foresight 是更可能的第二消费者**（待评估），event 次之。
 4. review 回迁完成、测试全绿后，才考虑 event。
 
 ---
@@ -185,6 +185,18 @@ async def run_research_profile(
 - 只在“高冲突、高影响、且存在竞争候选”时启用；review 的 collaboration tier 2/3 继续 opt-in。
 - morning 不接；event 以后可接轻量 red team。
 - 不恢复 9 席位默认议会。
+
+### 5.5 跨功能联动（2026-11-30，L1+L2）
+
+- 联动是**时间有序的判断 DAG**，不是合并报告；每个 profile 仍保留单写者。
+- **两条独立链**：
+  - 大盘链：`review_full → 大盘 prediction`；大盘预见只读大盘溯源，不读 `sector_trace`。
+  - 板块链：`review_full → sector_trace → 板块 prediction`；板块预见只读板块溯源，不读大盘预见。
+- 两条链互不消费；`sector_trace` 的置信度只门控板块预见，不影响大盘预见。
+- 每个 `Judgment` / `BriefingEnvelope` 必须写 `parent_judgment_ids` 与 `relation`（`confirm / weaken / revise / reverse / explain / verify / carry_forward`）；冲突写 `ContradictionEvent`。
+- 统一 `ConfidenceLevel = high | medium | low`：review 沿用 `MarketTraceResult.confidence`；`SectorChainResult` 新增确定性 `confidence`；`PredictionResult` 记录父判断与 confidence。
+- 下游只读 `as_of <= 自己 data_cutoff` 的上游 artifact；父判断缺失时显式降级。
+- 详细依赖边见 `D:/aistock/docs/superpowers/specs/2026-11-30-architecture-audit.md` §5A（同 HTML 版）。
 
 ---
 
@@ -379,14 +391,14 @@ review（样板，已完成 D1）
 
 - **review**：已完成（唯一全链 profile）。
 - **event**：评估后决定是否抽共享传导链；不强行接 review 全链。
-- **morning**：**不接**。morning 只回顾隔夜大盘与亚太市场，不做发现式检索/多轮补证，只接契约/provenance/单写者/投影。
+- **morning**：**接 T1，不接 T2**。只做证据账本、歧义识别、1 轮定向补搜、轻量充分性与单写者，不做 debate / local revision / collaboration / 全量 gap loop。
 
-> 当前 runner 只有 review 一个消费者；“通用性”要等 event 或未来新的深度 profile 再验证，不能为了验证给 morning 硬塞研究。
+> runner 现在有 review（T2）和 morning（T1）两个消费者；T1 用于验证“轻量研究”是否可复用，不把 morning 变成第二个 review。
 
 ### 11.2 只接契约/投影，不接研究
 
-- morning（只做 `BriefingEnvelope` + 单写者 + dual_layer 投影）。
 - midday、broadcast、rhythm_master、sector_trace、stock_trace、midday_broadcast。
+- morning 已升到 T1（见 §12），不再属于本类。
 
 ### 11.3 不需要接
 
@@ -403,18 +415,18 @@ review（样板，已完成 D1）
 
 ---
 
-## 12. morning 决策结果（已定：不接研究内核）
+## 12. morning 决策结果（2026-11-30 修订：接 T1，不接 T2）
 
 ### 12.1 决策依据
 
-morning 的定位是**回顾隔夜大盘与亚太股市**，不是发现新信息。四个判断：
+morning 的定位是**回顾隔夜大盘与亚太股市**，不是发现新信息；但它已经有 ReAct 搜索，缺的是证据账本、多源核验、可证伪情景与显式不足。四个判断：
 
-1. 是否需要发现快照之外的新信息？**否**，盘前数据/隔夜市场已固定。
-2. 是否需要多轮补证？**否**，没有“先广搜再定向补”的场景。
+1. 是否需要发现快照之外的新信息？**不需要无界发现**，盘前数据/隔夜市场已固定。
+2. 是否需要多轮补证？**需要但不做全量**：只对 3–5 个高影响/证据冲突事件做 1 轮定向补搜。
 3. 是否需要结论可追溯到 evidence_id？**是**。
-4. 能否接受额外 30–90 秒与 token 成本？**不需要为此付费**。
+4. 能否接受额外 30–90 秒与 token 成本？**可以，但必须硬截止**。
 
-结论：**只接第 3 项**，即契约/provenance/单写者/投影，不接 `run_research_loop`、不接 sufficiency gate、不接 debate/council。
+结论：morning 接 **T1**：证据账本 → 歧义识别 → 定向补搜 → 轻量充分性 → 单写者；不接 debate / local revision / collaboration / 全量 gap loop（T2）。
 
 ### 12.2 morning 接入路径
 
@@ -422,14 +434,16 @@ morning 的定位是**回顾隔夜大盘与亚太股市**，不是发现新信�
 |---|---|---|
 | M0 | manifest + RunArchive + 旧输出归档 | 不变 |
 | M1 | `MorningBody` / `BriefingEnvelope` 契约 adapter + 单写者 | 不变（影子） |
-| M2 | `BriefingEnvelope → dual_layer / podcast_brief` 投影，影子对比 | 不变 |
-| M3 | `morning_judgment_enabled=true` 灰度 | 新输出 |
+| M2 | T1 研究影子：evidence → ambiguity → targeted search → sufficiency-lite → writer | 不变（影子） |
+| M3 | `morning_judgment_shadow=true` 双栏对比 | 不变 |
+| M4 | `morning_judgment_enabled=true` 灰度 | 新输出 |
 
 **不做：**
-- 不跑 A2 研究循环；
-- 不建 morning 证据账本（只引用现有快照/事件源 id）；
-- 不跑 debate/council；
-- 不需要 `morning_research_*` flag。
+- 不接 T2 全链（debate / local revision / collaboration / 全量 gap loop）；
+- 不把 morning 变成第二个 review；
+- 08:58 硬截止，超时回退旧链；
+- 独立 TokenMeter，不挤占 baseline；
+- 预算待定，参考 review 的真实 token/耗时分布。
 
 ### 12.3 MorningBody 规则
 
@@ -449,25 +463,28 @@ morning 的定位是**回顾隔夜大盘与亚太股市**，不是发现新信�
 
 ## 13. 现有 worker 映射
 
-| worker | 触发 | 形态 | 研究内核 | 迁移状态 |
-|---|---|---|---|---|
-| review | cron / review_done / trigger | 研究链 + 单写者 + long_form | 全链（A2+gate+debate+revision+writer） | D1 完成；D2 待生产影子 |
-| morning | cron 08:50 / interactive | ReAct + dual_layer | 不接；只做契约/provenance/单写者/投影 | 未开始 |
-| event | interactive / cron | 5 步流水线 + 自研 C+ | 自研，不共享 | 待评估 |
-| midday | cron 12:05 | ReAct | 无 | 只登记 manifest |
-| midday_broadcast | cron 12:15 | 单次 LLM | 无 | 只登记 manifest |
-| broadcast | cron / EventBus | 单次 LLM | 无 | 只登记 manifest |
-| rhythm_master | cron 4 时点 | 代码 + 结构化 LLM | 无 | 只登记 manifest |
-| alert | interactive | 多 ReAct | 无 | 不需要 |
-| hot_burst | interactive / cron | ReAct | 无 | 不需要 |
-| trend_score | interactive / cron | ReAct | 无 | 不需要 |
-| wind_leader | interactive / cron | ReAct | 无 | 不需要 |
-| sector | interactive | ReAct | 无 | 不需要 |
-| stock | interactive | ReAct | 无 | 不需要 |
-| sector_trace | EventBus | 单次结构化 LLM | 无 | 只登记 manifest |
-| stock_trace | EventBus | 结构化 LLM | 无 | 只登记 manifest |
-| iterate | cron / EventBus | 纯代码 | 无 | 只登记 manifest |
-| prediction | review_done | ReAct / 单次 | **候选**：foresight 模式可能需要 A2 研究 + 证据账本；待评估 | 未开始 |
+| worker | 触发 | 形态 | 研究内核 | 迁移状态 | 负责人 |
+|---|---|---|---|---|---|
+| review | cron / review_done / trigger | 研究链 + 单写者 + long_form | 全链（A2+gate+debate+revision+writer） | D1 完成；D2 待生产影子 | 王昌泽 |
+| morning | cron 08:50 / interactive | ReAct + dual_layer | **T1**：evidence → ambiguity → targeted search → sufficiency-lite → writer；不接 T2 | 未开始 | 尹辰 |
+| event | interactive / cron | 5 步流水线 + 自研 C+ | 自研，不共享 | 待评估 | 徐思云 |
+| midday | cron 12:05 | ReAct | 无 | 只登记 manifest | 尹辰 |
+| midday_broadcast | cron 12:15 | 单次 LLM | 无 | 只登记 manifest | 尹辰 |
+| broadcast | cron / EventBus | 单次 LLM | 无 | 只登记 manifest | 尹辰 |
+| rhythm_master | cron 4 时点 | 代码 + 结构化 LLM | 无 | 只登记 manifest | 王昌泽 |
+| alert | interactive | 多 ReAct | 无 | 不需要 | 李俊良 |
+| hot_burst | interactive / cron | ReAct | 无 | 不需要 | 吴涵晶 |
+| trend_score | interactive / cron | ReAct | 无 | 不需要 | 尹辰 |
+| wind_leader | interactive / cron | ReAct | 无 | 不需要 | 尹辰 |
+| sector | interactive | ReAct | 无 | 不需要 | 尹辰 |
+| stock | interactive | ReAct | 无 | 不需要 | 高婧雯 |
+| sector_trace | EventBus | 单次结构化 LLM | 无 | 只登记 manifest | 尹辰 |
+| stock_trace | EventBus | 结构化 LLM | 无 | 只登记 manifest | 李俊良 |
+| iterate | cron / EventBus | 纯代码 | 无 | 只登记 manifest | 尹辰 |
+| prediction（大盘） | review_done | ReAct / 单次 | 候选：foresight 模式可能需要 A2 研究 + 证据账本；待评估 | 未开始 | 尹辰 |
+| prediction（板块） | sector_trace 后级联 | 单次 | 无 | 已接线；补 confidence 门 | 尹辰 |
+
+> 负责人表以 [`2026-11-30-worker-ownership.md`](2026-11-30-worker-ownership.md) 为准；本表只保留 worker 迁移状态。
 
 ---
 
@@ -528,9 +545,40 @@ completion_evidence:
 ## 15. 当前状态
 
 - review：D1 完成，P0/P0.1 已合并前就绪；D2 需要在生产开 `review_research_shadow` 观察至少 3 个交易日。
-- morning：**不接研究内核**；按 §12 只做契约/单写者/投影（M0–M3）。
-- prediction：foresight 模式是 runner 第二消费者候选；先补历史预判检索、父子关系、证据账本，再单独详细设计，不插到 review 前面。
-- event：自研 C+，不共享研究内核；等 review 验证后再评估。
+- morning：**接 T1，不接 T2**；按 §12 做证据账本 + 定向补搜 + 轻量充分性 + 单写者（M0–M4）。
+- prediction：**两条独立链**——大盘 prediction 只读 review；板块 prediction 只读 sector_trace（confidence 门 high/medium）。foresight 模式是 runner 第二消费者候选，先补历史预判检索、父子关系、证据账本。
+- event：自研 C+，不共享研究内核；等 review/morning 验证后再评估。
 - 其他 worker：保持 legacy，只补 manifest。
 
-本规范只定义接入规则、红黄绿、契约、flag、完成定义与 PR 要求；具体执行包/排期由平台 owner 的本地执行计划维护，不写入本规范。
+---
+
+## 16. 执行顺序 P0–P2（2026-12-01）
+
+> 本顺序是团队接入的现行排期；具体 packet 由平台 owner 维护，但顺序与门禁以本节为准。
+
+### P0 稳定与落地
+
+1. **主仓稳定**：等并行会话停止 push/merge，拉最新 main，确认无未合并冲突。
+2. **LINEAGE-01 packet**：共享 lineage 契约 → artifact 字段 + sector confidence → 板块 confidence 门 → morning/midday lineage → review/prediction lineage → 投影边界守护。
+3. **稳定文档合回主仓**：`docs/new-chain-docs` @ `e37ea20c` rebase/cherry-pick；spec §12 morning T1、§5.5 两条链。
+4. **飞书 Base 负责人更新**：sector→尹辰、prediction→尹辰、insight_worker→李俊良、个股情报/详情/业绩→高婧雯、即时通知→林晓研；陈菲待定。
+5. **全员 manifest PR**：每个 worker owner 只改绿区，零行为变化。
+
+### P1 双链对比
+
+6. **morning T1 packet**：5 stages、08:58 硬截止、独立 TokenMeter、flag 默认 false。
+7. **morning 影子 3 个交易日**，与旧链对比；预算对比后再定。
+8. **review shadow 生产验证**：最新 main + `REVIEW_RESEARCH_SHADOW=true`、`REVIEW_SHADOW_FULL_REPORT=true`、`REVIEW_ON_DEMAND_SEARCH=false`；查 18:30 归档与双栏页。
+9. **投影边界纳入 CI**：`brief_evening` 不携带 lineage。
+
+### P2 后续联动
+
+10. **L3 facts 读取**：`list_facts(day)` / `list_facts_by_source` 接入 morning/review。
+11. **L4 prediction 父子**：`PredictionResult` 补 `parent_judgment_ids` + `relation`。
+12. **event 评估**：review/morning 稳定后再评估共享传导链。
+13. **陈菲安排**：个股详情页前端实现或其他 worker。
+
+### 门禁
+
+- 进入 P1 前：P0 的 LINEAGE-01 测试全绿、docs 已合回、Base 负责人唯一。
+- 进入 P2 前：morning 影子 ≥3 交易日、review shadow 可回读、投影边界测试在 CI。

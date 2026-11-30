@@ -296,6 +296,10 @@ class Settings(BaseSettings):
     # （2026-09-03 组长裁决：review_full 20:30→18:30、板块批量 21:30→19:30，整体前移。）
     # ⚠️ APScheduler day_of_week 0=周一，crontab 必须用 0-4 表示周一~周五，禁止写 1-5。
     scheduler_sector_wind_prediction_cron: str = "30 19 * * 0-4"
+    # 板块预见 confidence 门（LINEAGE-01，默认关闭）：False=全部板块照常级联预判（零回归）；
+    # True=仅对归因置信度 high/medium 的板块触发 predict_sector，low（证据不足）跳过并留痕
+    # sector_prediction_skipped_low_confidence。开启前需灰度观察，回滚只需置 false。
+    sector_prediction_confidence_gate_enabled: bool = False
     # 节奏大师三时点（spec §8/D13）：17:30 收盘定档 + 次日 9:00 盘前 + 12:30 午间
     # 17:30 收盘定档（周一至周五；周五收盘生成下周一预告）
     # ⚠️ 2026-11-13 由 16:05 推后至 17:30：情绪归档 `scheduler_sentiment_cron` 在 17:00
