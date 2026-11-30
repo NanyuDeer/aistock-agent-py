@@ -7,22 +7,84 @@
 > 规范（可观测性 / API / 配置 / 代码风格）+ 目录结构与常用命令速查。本文件不重复其内容，
 > 仅保留入口地图、目录结构速览与异常降级规范。
 
-## 开发智能体行为规范（跨工具通用，最高优先）
+## 新链路必读（2026-11-30）
 
-> 本规范约束所有开发智能体（Trae Work / WorkBuddy / Codex 等），工具配置各异，但以本文件为唯一事实源。完整规划见本仓库 `docs/架构可观测与开发规范规划.md`。
+> 本节是现行架构摘要。下方历史段落保留用于追背景，但**架构事实以本节 + 代码为准**。
 
-### 流程铁律（spec-driven：先画图再动手）
+### 六层目录 + 投影层
 
-1. 非平凡改动先写 spec（目标 / 阶段 / 每阶段验收标准 / 依赖 / 红线），再拆 plan（逐 phase 的可独立实现 + 独立验证任务），逐 phase 执行。
-2. 禁止「分析完直接给最容易实现的改动」；禁止跳过 spec 直接编码。
-3. 一次只改一个可归因维度（prompt / 工具集 / 预算 / 循环策略分开改）。
-4. 每个 phase 结束先验证（跑命令 / 测试）再进入下一个；没跑验证不得声称「完成 / 通过 / 修复」。
-5. 收尾用大白话 + 打比方总结「做了什么、为什么、处于架构哪一环」。
+```text
+gateway/        HTTP / WS / SSE 接入，只做鉴权、参数校验、转发
+graph/          交互编排：supervisor + 交互 agent，只做意图路由与对话
+agents/         worker 实现（16 个），每个 worker 自带 manifest
+research/       研究内核：on_demand_search / EvidenceLedger / kernel runner / 契约
+memory/         状态、缓存、事实账本
+observability/  日志、指标、追踪
+projection/     投影层：只读 JudgmentArtifact / BriefingEnvelope，只渲染不新增结论
+```
 
-### 反模式（禁止）
+### 运行时四层
 
-- 禁止猜：拿不到代码 / 数据证据就标「未核实」，不编造。
-- 禁止降级目标：实现与目标冲突时改架构，不改目标。
+1. **交互编排**：`supervisor + graph/builder`，用户消息 → 意图路由 → 交互 agent → END。
+2. **触发编排**：`common/scheduler.py` + EventBus + `/trigger/*`，cron / review_done / 手动请求 → `worker.run`。
+3. **worker 内部编排**：`research/kernel/runner.py`，研究 → 门禁 → 可选反证/回改/协作 → 单写者 → 风险 → 投影。
+4. **离线闭环**：`iterate/` + `verification/` + `iterate/scheduler.py`。
+
+硬规则：APScheduler 不进 LangGraph；worker 只能被 cron / EventBus / trigger API 调用；禁止 worker 之间直接 `await other_worker.run()`。
+
+### 红黄绿（AI 只能改哪里）
+
+| 区域 | 目录 | 谁能改 |
+|---|---|---|
+| 红区 | `research/`、`graph/` | 平台 owner（尹辰）主改；其他人先提 Execution Packet |
+| 黄区 | `projection/`、`memory/`、`tools/`、`domain/`、`common/`、`prompts/shared` | capability owner 改 + 平台联审 + 受影响 profile 回放 |
+| 绿区 | `agents/workers/<name>.py`、`prompts/workers/<name>.py`、该 worker tests、manifest | 功能 owner 自主 |
+
+### worker 负责人
+
+完整表见 `docs/architecture/2026-11-30-worker-ownership.md`。要点：
+
+- review → 王昌泽；event → 徐思云；stock_trace / alert / insight_worker → 李俊良；hot_burst → 吴涵晶；stock / 个股情报 / 个股详情 / 业绩预测 → 高婧雯；即时通知 → 林晓研。
+- morning / midday / broadcast / midday_broadcast / sector / sector_trace / trend_score / wind_leader / iterate / prediction / event_scraper → 尹辰。
+
+### 新链路入口
+
+- 研究 runner：`src/aistock_agent/research/kernel/runner.py`
+- 影子归档：`src/aistock_agent/common/run_archive.py` → `docs/agent-outputs/runs/<date>/<profile>/<run_id>.json`
+- review 双栏页：`scripts/render_review_shadow.py`
+- worker manifest：`src/aistock_agent/agents/workers/<name>.manifest.yaml`
+- 研究零件：`research/on_demand_search.py`、`research/debate_gate.py`、`research/local_revision.py`、`research/judgment_writer.py`、`research/risk_override.py`、`research/stop_check.py`、`research/token_meter.py`
+
+### flag 规则
+
+- 命名：`<profile>_research_enabled` / `<profile>_research_shadow`；不接研究用 `<profile>_judgment_shadow`。
+- 默认必须 `false`；一个 flag 只控制一个可归因行为。
+- flag 只在 worker/profile 边界读取；`research/` 内部不直接读 `settings`。
+- 回滚只关 flag，不回滚代码。
+
+### 完成定义
+
+- **D1**：代码合并、测试绿、flag 默认 false。
+- **D2**：≥3 冻结案例 + 影子归档 + 双栏对比 + `flag_gate` exit 0。
+- **D3**：灰度 100%、旧链只读、回滚演练。
+- **D4**：稳定 N 个交易日、无调用方、删旧链。
+
+**D1 ≠ D3**；开正式 flag 前必须有 D2 证据。
+
+### 测试与检查
+
+```bash
+uv run --frozen ruff check src tests scripts
+uv run --frozen mypy src
+uv run --frozen python -m pytest tests/ -q
+```
+
+### 必读文档
+
+- `docs/architecture/2026-11-30-team-integration-spec.md`：接入规范、红黄绿、flag、D1–D4。
+- `docs/architecture/2026-11-30-worker-ownership.md`：worker / 功能负责人表与统一作业包。
+- `docs/superpowers/specs/2026-11-30-architecture-audit.md`：架构审计与优先路线。
+- `docs/brain-v4/north-star.md`：产品最终目标与分析纪律。
 
 ## 项目概述
 
@@ -38,25 +100,31 @@ AiStock Agent 推理服务，基于 Python FastAPI + LangGraph，负责多 Agent
 
 ## 产品功能 → Agent 映射
 
-| 产品功能 | Agent 文件 | 模型 | 优先级 |
+| 产品功能 | 实现位置 | 形态/模型 | 备注 |
 |---------|-----------|------|--------|
 | 意图路由 | agents/supervisor/node.py | quick_think | P0 |
 | 早点听/晨报 | agents/workers/morning.py | deep_think | P0 |
 | 个股分析 | agents/workers/stock.py | deep_think | P0 |
 | 板块分析 | agents/workers/sector.py | deep_think | P0 |
 | 事件传导链 | agents/workers/event.py | deep_think | P0 |
-| 长线风口/风口龙头 | workers/wind_leader.py | deep_think | P0（报告区分短线/长线风口） |
-| 异动提醒/持仓监控 | workers/alert.py | deep_think | P1 |
+| 长线风口/风口龙头 | agents/workers/wind_leader.py | deep_think | P0（报告区分短线/长线风口） |
+| 异动提醒/持仓监控 | agents/workers/alert.py | deep_think | P1 |
 | 节奏大师 | agents/workers/rhythm_master.py | deep_think | P1 |
 | 个股异动溯源 | agents/workers/stock_trace.py | deep_think | P0 |
-| 机构调研热门股 | workers/hot_burst.py | deep_think | P1 |
-| 播报生成 | workers/broadcast.py | deep_think | P0（核心特色） |
-| 交易复盘/大盘溯源 | workers/review.py | deep_think | P2 |
-| 统一事件抓取中台 | services/event_scraper.py（非 LLM Agent，pipeline：采集→规则评分→LLM 精评→归一化→筛选→入库→传导；Phase-2 LLM 精评 2026-08-13，默认关闭灰度开启；Phase-3 事件传导过滤 2026-08-25：event_scope=STOCK 事件跳过事件传导，不执行 event_agent，UNKNOWN 放行；Phase-4 纯个股事件过滤 2026-08-25：Call1 事件传导价值判断 is_stock_only/transmission_needed，纯个股事件在 Agent 内立即终止（不执行图谱查询/Call2-5、不落库、不进 GI、不进传导前端），字段缺失默认放行；L3 前瞻 2026-08-30：采集层前瞻查询走 `/internal/calendar/events` 事件日历，含 earnings-density；**Phase-5 外围资讯标记 2026-10-16**：采集层新增金十快讯源（fail-safe、仅当日、逐条日期过滤）；`event_scope` 由 STOCK/UNKNOWN 扩为 STOCK/MARKET/UNKNOWN（单一裁决 `resolve_event_scope`），新增 `event_origin` 三键（单一真源 `derive_event_origin`）；评分口径收敛到 `event_scoring`（`apply_source_score`，peripheral 恒 neutral）；外围资讯（MARKET+peripheral）在 `_trigger_conduction` 跳过事件传导/GI（reason=peripheral_event），但保留在事件库；大盘归因链 root 增 `peripheral_events` 通道、children 匹配池则剔除外围。**已知边界**：晨报兜底重放与手动触发两条旁路未做外围门控，列入下批待办） | 无（代码管线） | P0（中台底座） |
-| 十倍股评分 | workers/tenx.py（Phase 5+） | deep_think | P2 |
-| 趋势股评分 | workers/trend_score.py | deep_think | P2 |
-| 业绩预测 | workers/forecast.py（Phase 5+） | quick_think | 后续 |
+| 机构调研热门股 | agents/workers/hot_burst.py | deep_think | P1 |
+| 播报生成 | agents/workers/broadcast.py | deep_think | P0（核心特色） |
+| 交易复盘/大盘溯源 | agents/workers/review.py | deep_think + research/kernel | D2 影子中 |
+| 统一事件抓取中台 | domain/event/event_scraper.py（非 LLM Agent，pipeline：采集→规则评分→LLM 精评→归一化→筛选→入库→传导；Phase-2 LLM 精评 2026-08-13，默认关闭灰度开启；Phase-3 事件传导过滤 2026-08-25：event_scope=STOCK 事件跳过事件传导，不执行 event_agent，UNKNOWN 放行；Phase-4 纯个股事件过滤 2026-08-25：Call1 事件传导价值判断 is_stock_only/transmission_needed，纯个股事件在 Agent 内立即终止（不执行图谱查询/Call2-5、不落库、不进 GI、不进传导前端），字段缺失默认放行；L3 前瞻 2026-08-30：采集层前瞻查询走 `/internal/calendar/events` 事件日历，含 earnings-density；**Phase-5 外围资讯标记 2026-10-16**：采集层新增金十快讯源（fail-safe、仅当日、逐条日期过滤）；`event_scope` 由 STOCK/UNKNOWN 扩为 STOCK/MARKET/UNKNOWN（单一裁决 `resolve_event_scope`），新增 `event_origin` 三键（单一真源 `derive_event_origin`）；评分口径收敛到 `event_scoring`（`apply_source_score`，peripheral 恒 neutral）；外围资讯（MARKET+peripheral）在 `_trigger_conduction` 跳过事件传导/GI（reason=peripheral_event），但保留在事件库；大盘归因链 root 增 `peripheral_events` 通道、children 匹配池则剔除外围。**已知边界**：晨报兜底重放与手动触发两条旁路未做外围门控，列入下批待办） | 无（代码管线） | P0（中台底座） |
+| 趋势股评分 | agents/workers/trend_score.py | deep_think | P2 |
 | 兜底对话 | agents/general/node.py | quick_think | P0 |
+| 板块溯源 | agents/workers/sector_trace.py | 结构化 LLM | review_done 触发 |
+| 盘中报 | agents/workers/midday.py | ReAct | cron 12:05 |
+| 午报播报 | agents/workers/midday_broadcast.py | deep_think | cron 12:15 |
+| 迭代Agent | agents/workers/iterate.py | 纯代码 + LLM | cron / EventBus |
+| 大盘预判 | domain/prediction/prediction_service.py | 单次 / ReAct | review_done / 内部 |
+| 自选股洞察归因 | consumers/insight_worker.py | 受约束选择 | Redis Stream |
+
+> **非 agent-py worker**：选股 Agent 在 app-api `aiStockSelectionRouter`；个股情报在 app-api `StockInfoService`；个股详情页在前端 `favorites/detail`；业绩预测在 app-api `profitForecastController`。这些不要在本仓库找 worker。
 
 > **命名澄清（2026-08-02 大盘溯源改进）**：`review_agent` 实际承担大盘溯源归因职责（输出 `MarketTraceResult` 4 候选 × 6 阶段链），前端"大盘溯源"页面读它的报告。晚报用的是 `broadcast_agent`，不要混淆。
 >
@@ -70,9 +138,9 @@ AiStock Agent 推理服务，基于 Python FastAPI + LangGraph，负责多 Agent
 >
 > **改进后能力**：含预判对照（`morning_forecast` 注入 + `prediction_validation` 输出）、证据源读统一事件库优先（`load_event_scrape(report_date)`，有库用事件库做 event_evidence、缺库降级到财联社电报当日全量爬取 `/internal/news/telegraph`，再降级 `/internal/news/latest`，2026-08-12 起）、外盘传导数据源强化（`GLOBAL_MARKET_TICKERS` 新增欧洲股市 ^GDAXI / ^FTSE / ^FCHI）。
 >
-> **大盘主线 / 主升浪仓位节奏（2026-09-14 spec 批次）**：新增 `services/mainline_engine.py`（主线判定纯函数 + `load_mainline_candidates()` 候选清单加载器 + `detect_sector_breakdown`/`detect_breakdown` 破位判据，阈值全部绝对锚定 H1）、`services/trend_reversal.py`（② 放量阴线后摆动点抬高的趋势反转确定性判定）、`data/mainline_candidates.json`（AI 科技组优先，`group="ai_tech"` 先判）；`services/rhythm_engine.py` 新增 `POSITION_LADDER` 五档仓位阶梯 + `derive_position_text`（合成序：指数趋势定 base → 硬闸门 → 主线 strong/none 调整 → 事件档位 → clamp）+ `build_event_branch` 的 d 约束（>3 交易日不产分支）；`services/event_calendar.py` 读取端关键词升格 L3 宏观事件为 high（关键词 ⊆ app-api macro 正则词元 H3；**2026-09-22 R3 裁决移除该读侧升格——high 仅种子/source=L4 或候选晋升产，读侧原样透传，`MACRO_EVENT_TERMS` 保留仅供 app-api 做 macro 类型分类**）。worker `_compose_card`/`_build_rhythm_card` 接线：`position_band.text` 改主线驱动（H11 只作用文案层，stage/继承语义不变）、`event_high_hint`/`phase_evidence.technical` 确定性生产者、`next_event_anchor` 改交易日差口径、盘中档剔除未完成 bar；synthesis 主线段受确定性事实约束（LLM 不得自创主线，`prune_invalid` 校验 name∈候选集 且 data_date==证据日）。开关 `rhythm_mainline_enabled`（env `RHYTHM_MAINLINE_ENABLED`，默认 True，False 回退旧主档文案）。跨仓：`aistock-app-api`/`aistock-app-frontend` 生产代码 0 改动（前端只读消费既有字段槽）。
+> **大盘主线 / 主升浪仓位节奏（2026-09-14 spec 批次）**：新增 `domain/market/mainline_engine.py`（主线判定纯函数 + `load_mainline_candidates()` 候选清单加载器 + `detect_sector_breakdown`/`detect_breakdown` 破位判据，阈值全部绝对锚定 H1）、`domain/market/trend_reversal.py`（② 放量阴线后摆动点抬高的趋势反转确定性判定）、`data/mainline_candidates.json`（AI 科技组优先，`group="ai_tech"` 先判）；`domain/rhythm/rhythm_engine.py` 新增 `POSITION_LADDER` 五档仓位阶梯 + `derive_position_text`（合成序：指数趋势定 base → 硬闸门 → 主线 strong/none 调整 → 事件档位 → clamp）+ `build_event_branch` 的 d 约束（>3 交易日不产分支）；`domain/event/event_calendar.py` 读取端关键词升格 L3 宏观事件为 high（关键词 ⊆ app-api macro 正则词元 H3；**2026-09-22 R3 裁决移除该读侧升格——high 仅种子/source=L4 或候选晋升产，读侧原样透传，`MACRO_EVENT_TERMS` 保留仅供 app-api 做 macro 类型分类**）。worker `_compose_card`/`_build_rhythm_card` 接线：`position_band.text` 改主线驱动（H11 只作用文案层，stage/继承语义不变）、`event_high_hint`/`phase_evidence.technical` 确定性生产者、`next_event_anchor` 改交易日差口径、盘中档剔除未完成 bar；synthesis 主线段受确定性事实约束（LLM 不得自创主线，`prune_invalid` 校验 name∈候选集 且 data_date==证据日）。开关 `rhythm_mainline_enabled`（env `RHYTHM_MAINLINE_ENABLED`，默认 True，False 回退旧主档文案）。跨仓：`aistock-app-api`/`aistock-app-frontend` 生产代码 0 改动（前端只读消费既有字段槽）。
 >
-> **重大事件时间线 Event Entity（2026-09-15，agent-py 侧接入 + 收口，spec 冻结版 §4.2/§5A.3/§5B.3/§6/§10）**：P0 做 app-api 权威 `event_id` 透传——`EventRecord` 增可选 `app_event_id`/`app_event_status`（既有 `event_id` 降级为 **source_event_id** 语义）；`event_scraper._trigger_conduction` 条件透传（缺省不落键，major_events 形状逐字节不变）；`event_conduction.run_single_event_conduction` 优先消费 `app_event_id` 作传导隔离键（缺省回退 `evt_md5`=execution_id，逐字节不变）并向 state 注入 `event_id/event_status` 供 worker 优先消费；`event_persister` content 加性回写 `appEventId/appEventStatus`。P0.5 做确定性事件时间抽取（`_extract_event_start_time`，只认明确绝对日期/区间，禁 LLM 猜日期）+ **有明确绝对日期即物化**（`_materialize_event_entity` → `node_api.post_event_entity`，未来/已发生都落，time_confidence=0.9=抽取方法确定性，挂接在 `scrape_full_daily`/`scrape_intraday` 的**落库之前**（`_materialize_events`，先物化再 `save_event_scrape`，2026-10-02 修正）并原地回填 app id/status）。**未来事件守卫（spec §6.2 红线）**：`app_event_status∈{scheduled,upcoming}` → 不执行已发生传导（`event_conduction_phase="pre"` 标记跳过，Pre 双套 P2 未落地）。开关 `event_entity_enabled`（env `EVENT_ENTITY_ENABLED`，默认 **True**（已启用））：app-api 端点已落地（2026-09-15，`aistock-app-api` migration 019 + `/internal/event-entities` POST/GET），本地真实 HTTP 联调通过（信封 code:200/幂等重放/读时重算 status/降级契约）。**STOCK 事件跳过物化**（`_materialize_event_entity` 守卫：`event_scope == 'STOCK'` 的普通个股事件不进重大事件时间线，由个股情报 Agent 消费，日志事件名 `event_entity_materialize_skipped_stock`；重大公司事件白名单放行属后续增强）。降级纪律：物化失败 warning、不阻断抓取/传导主链路；`event_status` 由 app-api 确定性计算（写库为 display-only 快照，读时重算为权威）。跨仓：`aistock-app-frontend` 0 改动；`event_status/canonical` 语义归 app-api。**2026-09-24 发布时间兜底物化**：`_materialize_event_entity` 抽不出绝对日期时，用 `_extract_publish_time`（遍历 payload/顶层时间字段：publish_time → published_at → event_time → ctime_stamp → ctime → create_time → date，`_normalize_datetime_to_iso` 兼容 ISO 带偏移/UTC Z/无时区绑上海/unix 秒毫秒）作 `event_start_time` 兜底 → `time_source=publish_time_fallback`、`time_confidence=0.5`（仅落已发生/当日，不投递为未来事件）；两值皆无才跳过物化（STOCK 守卫仍生效，`event_entity_materialize_skipped_stock`）。**2026-09-24 影响板块预计算**：新增 `services/impact_sectors_precompute.py` + cron `impact_sectors_precompute`（07:00，`scheduler_impact_sectors_precompute_cron`，开关 `impact_sectors_precompute_enabled` 默认 True）——对 `GET /internal/event-entities`（[今天, 今天+90]）中 calendar + scheduled/upcoming + `impact_sectors` 列为空的事件，`semantic_match_industries`（embedding→pgvector，阈值 0.7）对 title+summary 匹配 Top3（`_select_top_industries` similarity 降序去重）写回 POST upsert；宏观事件匹配不到保持 `[]`（方案 A，不 LLM 强猜）；单行失败 log 不中断；作为 app-api 时间线展示 `impactSectors` 兜底数据源（chain Top3 > 本列 > []）。
+> **重大事件时间线 Event Entity（2026-09-15，agent-py 侧接入 + 收口，spec 冻结版 §4.2/§5A.3/§5B.3/§6/§10）**：P0 做 app-api 权威 `event_id` 透传——`EventRecord` 增可选 `app_event_id`/`app_event_status`（既有 `event_id` 降级为 **source_event_id** 语义）；`event_scraper._trigger_conduction` 条件透传（缺省不落键，major_events 形状逐字节不变）；`event_conduction.run_single_event_conduction` 优先消费 `app_event_id` 作传导隔离键（缺省回退 `evt_md5`=execution_id，逐字节不变）并向 state 注入 `event_id/event_status` 供 worker 优先消费；`event_persister` content 加性回写 `appEventId/appEventStatus`。P0.5 做确定性事件时间抽取（`_extract_event_start_time`，只认明确绝对日期/区间，禁 LLM 猜日期）+ **有明确绝对日期即物化**（`_materialize_event_entity` → `node_api.post_event_entity`，未来/已发生都落，time_confidence=0.9=抽取方法确定性，挂接在 `scrape_full_daily`/`scrape_intraday` 的**落库之前**（`_materialize_events`，先物化再 `save_event_scrape`，2026-10-02 修正）并原地回填 app id/status）。**未来事件守卫（spec §6.2 红线）**：`app_event_status∈{scheduled,upcoming}` → 不执行已发生传导（`event_conduction_phase="pre"` 标记跳过，Pre 双套 P2 未落地）。开关 `event_entity_enabled`（env `EVENT_ENTITY_ENABLED`，默认 **True**（已启用））：app-api 端点已落地（2026-09-15，`aistock-app-api` migration 019 + `/internal/event-entities` POST/GET），本地真实 HTTP 联调通过（信封 code:200/幂等重放/读时重算 status/降级契约）。**STOCK 事件跳过物化**（`_materialize_event_entity` 守卫：`event_scope == 'STOCK'` 的普通个股事件不进重大事件时间线，由个股情报 Agent 消费，日志事件名 `event_entity_materialize_skipped_stock`；重大公司事件白名单放行属后续增强）。降级纪律：物化失败 warning、不阻断抓取/传导主链路；`event_status` 由 app-api 确定性计算（写库为 display-only 快照，读时重算为权威）。跨仓：`aistock-app-frontend` 0 改动；`event_status/canonical` 语义归 app-api。**2026-09-24 发布时间兜底物化**：`_materialize_event_entity` 抽不出绝对日期时，用 `_extract_publish_time`（遍历 payload/顶层时间字段：publish_time → published_at → event_time → ctime_stamp → ctime → create_time → date，`_normalize_datetime_to_iso` 兼容 ISO 带偏移/UTC Z/无时区绑上海/unix 秒毫秒）作 `event_start_time` 兜底 → `time_source=publish_time_fallback`、`time_confidence=0.5`（仅落已发生/当日，不投递为未来事件）；两值皆无才跳过物化（STOCK 守卫仍生效，`event_entity_materialize_skipped_stock`）。**2026-09-24 影响板块预计算**：新增 `domain/attribution/impact_sectors_precompute.py` + cron `impact_sectors_precompute`（07:00，`scheduler_impact_sectors_precompute_cron`，开关 `impact_sectors_precompute_enabled` 默认 True）——对 `GET /internal/event-entities`（[今天, 今天+90]）中 calendar + scheduled/upcoming + `impact_sectors` 列为空的事件，`semantic_match_industries`（embedding→pgvector，阈值 0.7）对 title+summary 匹配 Top3（`_select_top_industries` similarity 降序去重）写回 POST upsert；宏观事件匹配不到保持 `[]`（方案 A，不 LLM 强猜）；单行失败 log 不中断；作为 app-api 时间线展示 `impactSectors` 兜底数据源（chain Top3 > 本列 > []）。
 >
 > **事件抓取近似去重（2026-09-30，时间轴重复事件根治）**：财联社等数据源对同一事件可能发两条几乎相同的电报（实测 9/30「中国汽车流通协会：9月经销商库存预警指数63.2%」两条原文 detail/2495917 与 2495923 标题仅差「汽车」二字，content_hash 逐字比对无法拦截 → 时间轴同日同主题重复）。修法：`event_store.save_event_scrape` 在 content_hash 精确去重之外增加**近似去重层**——`_is_near_duplicate(ev, near_pool)`：同数据源（`source` 相同）+ 归一化标题（`_normalize_title`，unicodedata 过滤空白/标点/符号 + 小写，对齐 forward_events 同款实现）`SequenceMatcher` 比值 > `TITLE_SIMILARITY_THRESHOLD`（0.9）→ 吸收进已有事件（计入 `deduped`、不进 `added_events`，传导守卫据此不重复触发）。近重复池 = 当日已有事件 + 本批已吸收新增（循环内增量）。跨源相似标题**当时**不吸收（不同媒体独立报道各自保留；2026-11-06 已修订，见下条）。空标题不参与判断。新增单测 4 个（同源吸收/跨源保留/批内吸收/辅助函数契约），`event_store.py` mypy strict 0 error。
 >
@@ -84,7 +152,7 @@ AiStock Agent 推理服务，基于 Python FastAPI + LangGraph，负责多 Agent
   >
   > **待观察样本清单（事件准入"研报观点/展望"漏网，2026-09-18 组长裁定"先攒样本、暂不改词表"）**：现存一类漏网——**研报观点/展望体裁**标题既非现象也非基本事件，靠弱原因词（`落地`/`方案`/`规划`/`标准`/`业绩`/`财报`）被 `_CAUSE_TOKENS` 豁免放行。**攒够 3–5 条再定词表**（候选方向：把 `_CAUSE_TOKENS` 拆**硬事件信号**〔公告/披露/预案/中标/订单/签约/招标/获批/并购/重组/收购/增持/回购/立案/调查/涨价/提价/降价/减产/扩产/投产/关税/补贴/试点〕与弱词两级，弱词不再豁免**展望体裁**；再新增 `outlook_without_event` 判据：展望词〔或/有望/预计/料将/看好/空间/趋势/逻辑/建议/评级/目标价/首次覆盖/研报/分析师/观点/展望〕× 无硬事件信号 → 拒）。**已收样本**：① 2026-09-18（重跑）`注册制次新股`/`科创次新股` 各 1 条 —— `自主崛起叠加电动智能趋势，出海与具身智能落地或进一步打开空间 - 财闻`（`https://www.caiwennews.com/article/1612022.shtml`，靠「落地」豁免）；② 同日 `国家大基金持股` —— `国家大基金持股概念涨4.03%，主力资金净流入39股-证券之星`（`https://4g.stockstar.com/detail/IG2026091800026698`）**属"现象判据覆盖不足"族**：板块涨幅语 + 资金流，但无市场级词元（沪指/大盘/两市/A股）故 ② 判据〔`_MARKET_WIDE_TOKENS` × `_PCT_RECAP_RE`〕不生效 → 需放宽为"板块级涨幅式描述 + 资金流/家数"；③ 同日 `汽车芯片` —— `今日A股上演魔幻一幕，完全看不懂了…… - 股票`（`https://stock.jrj.com.cn/2026/09/18155458485706.shtml`）**属"情绪化评论体裁"族**（标题党/吐槽），需新增 `commentary_without_event` 判据；④ 2026-09-18（当日最后一次重跑 14:31）`科创次新股` —— `政策支持集成电路发展，科创综指ETF华夏(589000)昨日净流入超1200万元_每日经济新闻` **属"资金流报道"族**：主体是 ETF 净流入/主力资金（`_NON_PRICE_DOMAIN_KEYWORDS` 的资金流词族只作用于条件点亮 G1，**不作用于事件准入**），靠夹带的「政策支持」被 `_CAUSE_TOKENS` 豁免 → 需在事件准入侧补资金流/份额/净流入类词（与 G1 词表对齐）；⑤ 2026-09-18（换词后重跑 15:09，新 query 生效后的新样本）`汽车芯片` —— `声明`（**纯栏目/页脚碎片标题，仅 2 字**）**属"标题过短非事件"族**：它既非现象也非原因，靠正文命中板块词过相关性门槛 → 候选修法是加**标题长度下限**（如 headline 去空白后 < 6 字直接拒）——事件标题不可能只有两个字；同时把「声明/免责声明/风险提示/版权声明」入页面噪声词。
 > ② **弱归因兜底（R16）**：`primary_chain_id` 为空或主链未命中任何板块名（"证据不足但板块集中异动"日为**常态**，9/17 实测 4 候选全 weak）→ 严格降级三级：T1 主链 claim → T2 全部候选链 claim（含 `weak`）→ T3 快照 `top_losers` 头部（不足补 `top_gainers`）；上限 3、跨层去重，**上级有产出即不降级**。弱依据**必须标注**（`root.evidence_weak=true` + `children[].extraction.source/weak`，摘要空缺用中性「证据不足，未确认主因」禁编造主因；**T1 正常路径不得出现这些键**），**兜底板块照常级联预判**（不因弱而跳过）；前端据此出「归因较弱」/「依据较弱」/「无归因依据」。
-> ③ **条件点亮判定（`services/condition_met_judge.py`，**禁 LLM 的纯函数**）**：类型只由**已落库字段确定性推断**（优先级 `anchor.event_ref` > 显式 `metric`〔volume/amount → ma20/ma60/prior_low/prior_high → today_open/high/low〕> 文本兜底 > 涨跌幅），**不新增 `condition_type` 字段**（`extra="forbid"` 下新增字段会整条丢预判）；参考位口径=**窗口最后一行（当日）开/高/低 vs 同行 close**（非窗口极值），`cross_*` 恒 `None`。两值 `judge_condition_met`（到期前**只写 true**）与三值 `judge_condition_met_state`（`false`=确定性不成立 / `None`=无法判定**保持键缺失、绝不写 null**）路由与守卫**同源**。
+> ③ **条件点亮判定（`verification/condition_met_judge.py`，**禁 LLM 的纯函数**）**：类型只由**已落库字段确定性推断**（优先级 `anchor.event_ref` > 显式 `metric`〔volume/amount → ma20/ma60/prior_low/prior_high → today_open/high/low〕> 文本兜底 > 涨跌幅），**不新增 `condition_type` 字段**（`extra="forbid"` 下新增字段会整条丢预判）；参考位口径=**窗口最后一行（当日）开/高/低 vs 同行 close**（非窗口极值），`cross_*` 恒 `None`。两值 `judge_condition_met`（到期前**只写 true**）与三值 `judge_condition_met_state`（`false`=确定性不成立 / `None`=无法判定**保持键缺失、绝不写 null**）路由与守卫**同源**。
 
 **2026-09-19（组长专项取证：条件为何永不点亮 + 方案 A）**：三仓交叉取证得三条结论——① **主因已修**：`/internal/ths/:code/daily` 对 ISO 日期**恒 400**（生产日志 2026-09-18T08:05 实证 `node_api_http_error` × N），导致**板块条件判定取数全空 → 一律 None**；该缺陷已由 app-api X1（Service 边界归一 `YYYYMMDD`）修复并部署，实测 ISO 入参已 `200`。② **剩余为口径分流问题**：2026-09-18 生产 32 条条件**全部 `met=null`（0 true / 0 false）**，其中 **32/32 是复合「且」条件**、**14/32 含「板块主力资金净流入」**——**板块级资金流数据源已于 2026-08-19 下线**，该子句永不可判，叠加 G2（复合不得半判）→ 整体 None。③ **本轮实施（方案 A 的可落地部分）**：新增 `condition_met_judge.explain_unjudgeable_reason`（**纯诊断、不参与判定**，守卫口径与 `_judge_clause_state` 逐子句同序：`event_channel` / `guard_domain`(G1) / `guard_dir_pct`(G3) / `guard_or`(G4) / `compound_other_unjudgeable` / `single_other_unjudgeable`；`False` 由调用方归为 `deterministic_false`），并在当时第①段 `_scan_condition_met`（已于 2026-10-06 条件链路清理时物理删除）按记录聚合落一条 `prediction_condition_met_unlit_reasons`（`{id, checked, lit, reasons}`）——**判定行为与四道护栏一律不变**。
 **⚠️ 后续任务（组长指定，暂不实施）**：为「板块主力资金 / 情绪家数 / 外盘走势」等**无数据源口径补数据源**——不采用"生成侧禁写"（会阉割预判信息量）；补齐后含该类子句的复合条件即可正常点亮。事件类条件的判径（状态锚 → 受限 LLM，默认关）已具备，**无需新建"验证 agent"**。
@@ -94,7 +162,9 @@ AiStock Agent 推理服务，基于 Python FastAPI + LangGraph，负责多 Agent
 > ⑦ **手动验证入口**：`POST /api/agent/admin/trigger/review_full`（20:30 full）与 `POST /api/agent/admin/trigger/review_quick`（15:30 quick，2026-09-18 **对称补齐**）共用一个可选参数 `with_chain`（**需 `X-Internal-Token`**）+ JSON body `{"report_date":"YYYY-MM-DD","with_chain":true}` → 复盘 `status=ok` 后自动发布 `review_done`（缺省总线，不可用则临时 RedisPool 建总线），链与级联预判一并触发，返回体含 `chain_published`；`with_chain` 缺省 `false` 时既有行为逐字不变（两入口请求体字段名/发布时机/降级策略/返回字段/日志键完全对称）。
 > ⑧ **未闭环/遗留**：生成侧 `condition` 文本百分数与 `anchor.threshold` **不一致**（R22，id=24 实证文本 -3% vs 锚 -4%）→ 收敛后可评估把 G3 放宽为涨跌幅口径；**弱反馈应用层未实现**（`attribution_feedback_mode` 仅 `off`/`observe`，只落建议不改写溯源，真正加权待立项）。
 
-## 核心架构
+## 核心架构（历史交互拓扑，现行以顶部「新链路必读」为准）
+
+> 以下内容保留用于追背景；其中 `services/*` 路径已迁移到 `domain/` / `tools/` / `common/`，架构事实以顶部新链路和代码为准。
 
 ### Graph 拓扑
 
@@ -163,7 +233,7 @@ START → supervisor(quick_think, 意图路由)
 
 ### 数据流
 
-- Python 通过 `services/data_client.py`（httpx）回调 Node.js `/internal/*` 获取 A 股数据
+- Python 通过 `tools/data/data_client.py`（httpx）回调 Node.js `/internal/*` 获取 A 股数据
 - 境外市场数据（yfinance）和全网搜索（Tavily 主源 + Doubao / AnySearch 兜底的多供应商 failover）在 Python 侧直接调用
 - **禁止在 Python 重复实现 A 股数据获取逻辑**
 
@@ -171,7 +241,7 @@ START → supervisor(quick_think, 意图路由)
 
 - **链路顺序由配置决定（2026-08-24）**：`SEARCH_ENABLED_PROVIDERS` 同时控制启停与顺序（`_build_providers` 按配置顺序建链）；空值=默认 `tavily,doubao,anysearch`。生产配 `anysearch,tavily,doubao` 使 anysearch 优先（日 1000 次额度充足），tavily/doubao 兜底
 - **惰性注册**：未配置 key 的 provider 不注册进链路（如只配 Tavily key 则仅注册 tavily），全部未配时保底注册 Tavily 主源
-- **key 池**：`TAVILY_API_KEYS` / `DOUBAO_API_KEYS` / `ANYSEARCH_API_KEYS`（逗号分隔多成员共享额度），兼容单 key `*_API_KEY`；单 provider 多 key 用 `services/key_pool.py::KeyPool` 轮换 + 熔断（401/429 固定窗口冷却）
+- **key 池**：`TAVILY_API_KEYS` / `DOUBAO_API_KEYS` / `ANYSEARCH_API_KEYS`（逗号分隔多成员共享额度），兼容单 key `*_API_KEY`；单 provider 多 key 用 `common/key_pool.py::KeyPool` 轮换 + 熔断（401/429 固定窗口冷却）
 - **fail-fast 预算**：`SEARCH_BUDGET_SECONDS`（默认 10.0s）为整链总预算，超时即返回当前错误集（`budget_exhausted`）
 - **工具输出契约**：`tavily_finance_search` 返回 `- {title}\n  {content[:200]}...\n  来源: {url}` 逐字节稳定（`tests/unit/test_search_contract.py` 回归锁定）；`TavilyService.search` 返回 `{"results", "provider", "outcome"}`（加性键，只读 title/content/url 的消费端零破坏）
 - **发布时间（PIT）能力（2026-12-01，PR #189）**：Tavily 用 `published_date` + 服务端 `end_date`/`filter_by_published_date` 过滤；anysearch 官方 general 搜索无结构化时间字段/无时间过滤，改为解析结果 `content` 末尾的 `date:` 元数据（`Oct 12, 2026` / `5 days ago`；只到天取上海当日 23:59:59 上界），解析不到为 None、由严格 PIT 账本剔除；doubao 无该能力，带 as-of 窗口的检索会被能力路由跳过。review 研究循环的 PIT 检索因此在 Tavily 故障时可落到 anysearch（官方 `finance.news` 支持 `date_range` 但 2026-12-01 实测 503，未采用）。
@@ -290,7 +360,7 @@ START → supervisor(quick_think, 意图路由)
 ### CHAT QA P10 线 2 + P11 线 3（2026-08-05）：token 计费采集 + 后端卡片结构化
 
 **P10 线 2（用户维度计费，billing）**：
-- **contextvar 采集层**：`services/token_usage.py`（新增）`TokenUsageAccumulator`/`TokenUsageContext` + 模块级 `reset_token_usage`/`get_token_usage`/`record_token_usage`。**为什么用 contextvar 而非 state 传参**：`TokenUsageCallback` 挂在 ChatOpenAI callbacks= 上（services/llm.py），回调层无法访问节点 state；contextvar 随 `asyncio.create_task` 继承（ws 后台图任务 `routes.py _run_graph_to_queue` 与节点内 LLM 调用发生在同一 context 副本），record 与读取天然对齐。`observability/callback.py` `on_llm_end` 在 record_llm_tokens 后追加 `record_token_usage`（非 chat 场景无读取方零副作用）
+- **contextvar 采集层**：`model/token_usage.py`（新增）`TokenUsageAccumulator`/`TokenUsageContext` + 模块级 `reset_token_usage`/`get_token_usage`/`record_token_usage`。**为什么用 contextvar 而非 state 传参**：`TokenUsageCallback` 挂在 ChatOpenAI callbacks= 上（model/llm.py），回调层无法访问节点 state；contextvar 随 `asyncio.create_task` 继承（ws 后台图任务 `routes.py _run_graph_to_queue` 与节点内 LLM 调用发生在同一 context 副本），record 与读取天然对齐。`observability/callback.py` `on_llm_end` 在 record_llm_tokens 后追加 `record_token_usage`（非 chat 场景无读取方零副作用）
 - **synth_answer 收口**：原节点改名 `_synth_answer_node_core`，新增包装 `synth_answer_node`——core 任意 return 路径统一附加 `result["token_usage"] = get_token_usage()`（全 0/未采集为 None）；与 cards 汇总逻辑块（在 core 内）分居两层隔离，git 合并友好
 - **WS 计费落库（选项 A）**：ws.py 入口 `reset_token_usage()` 按轮重置；on_chain_end 一次性捕获 token_usage + cards；`_drain_reasoning_tasks` 后、发 DONE 前落库——仅 `user_id` 非空 **且** token_usage 非空时 `await node_api.save_token_usage(...)`（try/except + logger.warning，落库失败不阻断 DONE，"永不 500"）；DONE 负载新增 `token_usage` + `cards`（无则 None，null 兼容）
 - **HTTP/SSE 双通道**：routes.py `chat_message`（HTTP 非流式）+ `chat_stream_messages`（SSE）入口均 `reset_token_usage()` 按轮重置；SSE DONE（`_stream_messages`）从 final_state.values 附带 `token_usage` + `cards`（None 默认，仅展示不落库）；HTTP 非流式路径透出 `token_usage`（P10 线 2 缺口修复：前端降级分支读取展示，不落库）
@@ -311,7 +381,7 @@ START → supervisor(quick_think, 意图路由)
 ### CHAT QA 断点续传（问题 15，2026-08-11）：生成任务与 WS 连接解耦
 
 - **根因**：ws.py 在 handler 内直接 `graph.astream_events`，连接断开即取消生成；light 结论仅 DONE 一次性下发，断连即丢。
-- **方案 B**：`services/chat_task_manager.py`（ChatTaskManager 单例）按 session 管理后台任务——`start(session_id, run_id, producer)`（同 session 活跃任务拒绝）、事件 append 进 `state.events` + `notify()`、终态 result 缓存 TTL 10 分钟（`get` 惰性清理）；`_run_chat_graph_to_events` 为生产者（跑图 + 事件 sink 进 events + token 计费收尾）；`_forward(state, send, replay)` 为转发器（断连仅终止转发不取消任务）。
+- **方案 B**：`api/chat_task_manager.py`（ChatTaskManager 单例）按 session 管理后台任务——`start(session_id, run_id, producer)`（同 session 活跃任务拒绝）、事件 append 进 `state.events` + `notify()`、终态 result 缓存 TTL 10 分钟（`get` 惰性清理）；`_run_chat_graph_to_events` 为生产者（跑图 + 事件 sink 进 events + token 计费收尾）；`_forward(state, send, replay)` 为转发器（断连仅终止转发不取消任务）。
 - **协议**：普通消息新增可选 `run_id`；控制消息 `{type:"resume", session_id}` → `resume_status`（none/running + run_id）/ done 直接补发终态 payload。`stream_reasoning` 签名改为 `(sink, node, message)`（sink 化解耦连接）。
 - **前端**：socket 模块级单例（页面生命周期不销毁连接）；`hasPendingRun()`（最后一条是 user）→ `onShow` 且断开时 `resume()`；`resume_status none` 自动重发最后一条 user 消息兜底。
 
@@ -325,7 +395,7 @@ START → supervisor(quick_think, 意图路由)
 ### CHAT QA Phase 3 快赢补丁（2026-08-12）：用例 7 停用词 + 问题 17 reasoning 不计费
 
 - **用例 7**：`_STOCK_NAME_STOPWORDS` 补「深度」——「深度分析贵州茅台」→ 候选名"贵州茅台"（此前"深度贵州茅台" resolve 404 误澄清）；T1 859b91c。
-- **问题 17**：`get_quick_think(*, observe: bool = True)`（services/llm.py，observe=False 不挂计费 callbacks）；`graph/nodes/_reasoning.py::stream_reasoning` 改用 `observe=False` → reasoning 旁路 token 不进用户 contextvar 账单；主链路默认 True 零破坏；T2 1d31a47。
+- **问题 17**：`get_quick_think(*, observe: bool = True)`（model/llm.py，observe=False 不挂计费 callbacks）；`graph/nodes/_reasoning.py::stream_reasoning` 改用 `observe=False` → reasoning 旁路 token 不进用户 contextvar 账单；主链路默认 True 零破坏；T2 1d31a47。
 - **验证**：全量 A/B 新增失败清零 + ruff 改动文件 0（2026-08-12，待部署验证，见 changelog）。
 
 ### CHAT QA 问题 18 WS recv 竞态修复（2026-08-12）：done 后连接崩溃
@@ -359,7 +429,7 @@ START → supervisor(quick_think, 意图路由)
 ### CHAT QA Phase 4-3 全局用户记忆（2026-08-12）：user_profile 注入 + 个性化消费（改进 15）
 
 - **存储/API（app-api）**：`user_profiles` 表 + `GET/PUT /api/user/profile`（JWT，部分更新）+ `GET /internal/user-profile/:user_id`（内部访问令牌，agent-py 检索用；无记录 200 + 空对象）
-- **拉取（`services/data_client.py`）**：`get_user_profile(user_id)`——Redis 缓存 `user_profile:{user_id}` TTL 300s（失败/空画像同样缓存防每轮重复拉取）→ `GET /internal/user-profile/{user_id}`；非 dict → None（失败降级，warning 不阻断，"永不 500"）；空画像 `{}` 与失败 `None` 语义分离
+- **拉取（`tools/data/data_client.py`）**：`get_user_profile(user_id)`——Redis 缓存 `user_profile:{user_id}` TTL 300s（失败/空画像同样缓存防每轮重复拉取）→ `GET /internal/user-profile/{user_id}`；非 dict → None（失败降级，warning 不阻断，"永不 500"）；空画像 `{}` 与失败 `None` 语义分离
 - **注入（`QuestionState.user_profile` 可选字段）**：ws.py 阶段 1/2 + routes.py（/chat/message、/chat/stream/messages）**无条件显式赋值**——`user_id` 非空拉取注入，匿名写 `None` 覆盖 checkpointer 旧值（**条件注入会跨轮污染画像：上一轮登录态画像残留到匿名轮，集成冒烟实证**；对齐 T6/messages 置空先例）
 - **消费**：qa_router `_build_user_profile_context(profile)` 在 LLM prompt 追加"称呼/投资偏好/风险偏好"参考段（profile 为 None 返回 ""，SYSTEM_PROMPT 常量字节不变，不改技能/闸门规则）；synth_answer 风险段三档——`RISK_DISCLAIMER_CONSERVATIVE`（conservative 强化"风险较高，谨慎对待"，优先级高于动作词 strong 档，三档互斥去重）+ `_sort_goals_by_preferences` 多子目标按偏好重排（stable，不改 evidence 的 goal_id 关联）
 - **验证**：全量 A/B HEAD 失败集 ⊆ BASE（归一化后新增 0）；ruff 改动文件 0 新增；tsc 0；profile 定向 15/15；**集成冒烟全绿**——登录态 PUT→GET→internal 链路 + 对话 conservative 风险段生效 + 匿名常规档零行为变化
@@ -397,7 +467,7 @@ START → supervisor(quick_think, 意图路由)
 - **ChatTaskManager finalizing 护栏**：`ChatRunState.finalizing: bool`（producer 已产出终态 result 后 `_runner` 置位）→ `cancel()` 检查 `if s is None or s.done or s.finalizing: return False`——前端 idle 超时联动 stop 不误杀将成之轮（stop_status 落 not_found，前端已本地复位可重试）。
 - **总时长兜底（T2）**：`_RUN_TOTAL_TIMEOUT_SEC = 660`（LLM 单次 600s + 60s 余量，对齐 llm.py `_LLM_REQUEST_TIMEOUT_SECONDS`）；`_runner` 用 **`asyncio.timeout`**（内联执行 producer，无 wait_for 的独立内层 task 调度副作用）包裹 → 超时置 ERROR 终态「生成超时，请稍后重试」→ done → session 释放可重试；**必须显式 `except TimeoutError`**（继承 Exception，否则落 producer_failed 死区）；`chat.run_timeout` / `chat.run_finished`（elapsed_ms + done）观测日志。
 - **LLM 连接池复用 + WS 静默段看门狗（2026-08-17，问题 20 延续）**：线上偶发转圈追根为 **ChatOpenAI 底层 httpx 连接池泄漏**——现场 `ss` 观测 agent → DeepSeek(43.242.198.77:443) 累积 50+ CLOSE-WAIT，fd 增到 85。修复：
-  - `services/http_client.py` 新增 **`LlmHttpClient`**（LLM 专用 AsyncClient 单例，`httpx.Limits(max_connections=20, max_keepalive_connections=10)`）；`services/llm.py` 的 `get_quick_think/deep_think` 注入 `http_async_client=LlmHttpClient.client()`（**每实例新建 httpx client 是泄漏根因，必须复用共享池**）；`main.py` lifespan init/close；**`LlmHttpClient.close()` 跨 event loop 关闭防御（2026-08-30）**：close 必须在创建该 client 的 event loop 内调用，跨 loop 关闭（如 scheduler/线程池路径触发）需捕获 `RuntimeError` 兜底，避免关闭时抛异常打断 lifespan 收尾。
+  - `common/http_client.py` 新增 **`LlmHttpClient`**（LLM 专用 AsyncClient 单例，`httpx.Limits(max_connections=20, max_keepalive_connections=10)`）；`model/llm.py` 的 `get_quick_think/deep_think` 注入 `http_async_client=LlmHttpClient.client()`（**每实例新建 httpx client 是泄漏根因，必须复用共享池**）；`main.py` lifespan init/close；**`LlmHttpClient.close()` 跨 event loop 关闭防御（2026-08-30）**：close 必须在创建该 client 的 event loop 内调用，跨 loop 关闭（如 scheduler/线程池路径触发）需捕获 `RuntimeError` 兜底，避免关闭时抛异常打断 lifespan 收尾。
   - `api/ws.py` `_forward_until_done_or_cmd` 加 **静默段看门狗**（`_FORWARD_STALL_TIMEOUT_SEC=240`）：events 长度无新增且 recv 无新消息超阈值 → `chat_task_manager.cancel(session_id)` + 补发 error「生成超时，请重试」。**只依赖 660s 总超时不够**（<660s 悬挂 + timeout 可能被吞），看门狗保证前端绝不无限转圈。finally 补 `await gather` 收尾。
   - **经验**：`asyncio.timeout(660)` 对 <660s 悬挂是 no-op；查连接类问题优先 `ss -tnp | grep pid` 看 CLOSE-WAIT 堆积（比 attach py-spy 更易得，perf_event_paranoid/无 sudo 时唯一手段）。
 
@@ -412,7 +482,7 @@ START → supervisor(quick_think, 意图路由)
   - `preview`：`{"type":"preview","display_report":{"summary","impact","keywords"}}`，速览三件套里 quick 先到先渲染（字段可缺省）。
   - 既有 `tool_start/tool_end/llm_start/result/done/error` 全部保留、语义不变。
 - **prompt 场景 key 与节点 node 是两回事**：`prompts/workers/alert_reasoning.py` 的 `render_alert_reasoning_prompt(scene=...)` 场景 key 有 `alert_scan` / `alert_master` / `alert_heartbeat` 三个（心跳场景 key 只用于渲染、没有独立 node）；而帧里的 `node` 只有前两者。心跳复用所在阶段的 node，以聚合成同一个步骤。`ALERT_REASONING_FALLBACKS` 仅覆盖两个 node；心跳兜底走独立的 `heartbeat_fallback()`。
-- **通用解说流抽取**：新增 `services/reasoning_stream.py::stream_reasoning_text(sink, *, prompt, node, fallback_label, event_type="reasoning", timeout_sec=None)`——LLM 流式 + 首块超时（`REASONING_TIMEOUT_SEC=2.0`，`timeout_sec=None` 时**在调用时**读取常量便于测试 patch）+ 失败/超时发静态兜底、任何异常不向上抛、`observe=False` 不计费。`graph/nodes/_reasoning.py::stream_reasoning` 迁移为内部调用该通用函数，**对外签名与行为不变**，chat 侧零改动；既有单测 `test_reasoning_streamer.py` 的 patch 目标 `graph.nodes._reasoning.get_quick_think` / `_REASONING_TIMEOUT_SEC` 随迁移改指 `services.reasoning_stream.*`，断言未动。
+- **通用解说流抽取**：新增 `projection/reasoning_stream.py::stream_reasoning_text(sink, *, prompt, node, fallback_label, event_type="reasoning", timeout_sec=None)`——LLM 流式 + 首块超时（`REASONING_TIMEOUT_SEC=2.0`，`timeout_sec=None` 时**在调用时**读取常量便于测试 patch）+ 失败/超时发静态兜底、任何异常不向上抛、`observe=False` 不计费。`graph/nodes/_reasoning.py::stream_reasoning` 迁移为内部调用该通用函数，**对外签名与行为不变**，chat 侧零改动；既有单测 `test_reasoning_streamer.py` 的 patch 目标 `graph.nodes._reasoning.get_quick_think` / `_REASONING_TIMEOUT_SEC` 随迁移改指 `services.reasoning_stream.*`，断言未动。
 - **Master 拆为并发双调用（职责不重叠，总耗时≈不变、首屏提前）**：`agents/workers/alert.py` 新增 `_run_master_preview`（quick 模型，只出 `summary/impact/keywords` 速览三件套）与 `_run_master_detail`（deep 模型，只出 `details/stocks/risks` + `podcast_brief` 详情四件套 + 播报稿），共用同一份子报告输入 `_build_master_input`，`_merge_report` 合并后 `display_report` 仍是既有 **6 字段**（summary/impact/keywords/details/stocks/risks）。prompt 拆分见 `prompts/workers/alert.py` 的 `MASTER_PREVIEW_PROMPT` / `MASTER_DETAIL_PROMPT`（删除了旧 `MASTER_PROMPT`）。
 - **心跳参数**：`ALERT_REASONING_HEARTBEAT_SEC=8.0`（阶段进行中每 8s 一条解说）、`ALERT_REASONING_MAX_HEARTBEATS=8`（每阶段上限，防超长请求无上限调用）；阶段结束 `stop_event.set()` 立即停心跳。心跳输入为**轻上下文**（不带 3 份子报告全文，只传阶段名/已用秒数/已完成步骤），保证快且便宜。
 - **`stream()` 改为 asyncio.Queue + sink**：由"直接 yield"改 `queue` + `_sink`，使等待期能并发推送 reasoning/心跳与 preview 帧；`_drain_until_done` / `_drain_queue` / `_flush` 负责吞吐与收尾。**`try/finally` 无条件回收**：`_finalize()` 统一置位所有 `*_stop`、cancel 未完成并发对象并 gather 吞掉结果（`GeneratorExit` 是 `BaseException`，`except Exception` 捕获不到，必须在 `finally` 回收，杜绝孤儿任务）。
@@ -513,6 +583,9 @@ src/aistock_agent/
 
 ## 开发规范
 
+> 完整规范见 [AGENT_STANDARDS.md](./AGENT_STANDARDS.md)。以下为速览，新增 Agent / Tool
+> 时以 AGENT_STANDARDS.md 为准。
+
 ### Langfuse 观测（2026-12-01，默认关闭）
 - **定位**：第三套计量，只做 trace / token / 时段归因；**不替代** `research/token_meter`（review 预算）与 `model/token_usage`（chat 计费），二者逻辑零改动。
 - **开关**：`.env.production` 设 `LANGFUSE_ENABLED=true` + `LANGFUSE_HOST/PUBLIC_KEY/SECRET_KEY`；缺 key 自动降级关闭并告警一次（不打断业务）。
@@ -521,9 +594,6 @@ src/aistock_agent/
 - **部署**：`deploy/langfuse/docker-compose.yml`（v3 全栈：web/worker/clickhouse/pg/redis/minio，仅绑 `127.0.0.1:3020`）；密钥只在服务器 `deploy/langfuse/.env`，仓库只留 `.env.example`。
 - **成本口径**：token 数准确；金额列需在 Langfuse 配置模型价格后才有值，未配置时为 0（不得当成真实成本）。
 
-> 完整规范见 [AGENT_STANDARDS.md](./AGENT_STANDARDS.md)。以下为速览，新增 Agent / Tool
-> 时以 AGENT_STANDARDS.md 为准。
-
 ### State-first 原则
 - 所有数据通过 AgentState 流转，禁止节点间隐式传递
 - 新增状态字段必须修改 `state/schema.py`
@@ -531,7 +601,7 @@ src/aistock_agent/
 ### 新增 Tool 流程
 1. 在 `tools/` 对应文件中定义 `@tool` + `@safe_tool_call` 装饰的 async 函数
 2. 参数必须定义类型注解和 docstring（供 LLM 理解工具用途）
-3. 通过 `services/data_client.py` 的 `NodeApiClient` 调用 Node.js `/internal/*` 接口
+3. 通过 `tools/data/data_client.py` 的 `NodeApiClient` 调用 Node.js `/internal/*` 接口
 4. 在 `api/routes.py` 的 `all_tools` 列表中注册
 5. 必须编写 mock 测试（正常 + 异常降级，`tests/unit/` 目录）
 
@@ -539,7 +609,7 @@ src/aistock_agent/
 1. 在 `agents/workers/` 新增文件，实现 `async def run(state: AgentState) -> dict`
 2. 在 `graph/builder.py` 注册节点
 3. 在 `graph/routers/intent_router.py` 添加路由条件（如果需要新 intent）
-4. 在 `services/llm.py` 绑定对应的工具集（quick_think / deep_think）
+4. 在 `model/llm.py` 绑定对应的工具集（quick_think / deep_think）
 
 ### 提示词管理
 - 统一存放 `prompts/` 目录
@@ -609,15 +679,15 @@ Python 服务通过以下内部接口获取 A 股数据（需携带内部访问�
 | `POST /internal/event-entities` | event_entities | Event Entity 物化 upsert（canonical_event_key 幂等；响应含权威 `event_id`/`event_status`；data_client `post_event_entity`；信封恒 code:200——禁止 code:0，记忆 #59） |
 | `GET /internal/event-entities` | event_entities | Event Entity 列表查询（status/dateFrom/dateTo AND 组合；status 读时重算；data_client `get_event_entities`；响应 `data.items`） |
 
-> **B2 预测能力（影响持续性推演，独立模块 2026-08-14）**：`schemas/prediction.py` 定义 `PredictionResult` 契约；`services/prediction_service.py` 执行推演（LLM 不输出日期，`due_dates` 由 `add_trading_days` 确定性计算）。**独立拆分后**：预测从 review 内联拆出，单一入口 `predict_from_trace(trace_id, trade_date)`（缓存直读 → DB `content.market_trace` 重建 → trade_date 校验 → `run_predict` 状态化契约 → 落 `prediction_records`，仅 full review 经 `review_done` 事件触发 + from-trace 端点手动触发两条路径写入）；`run_predict` 返回 `PredictionRunResult(status=ok|gate_skipped|llm_failed|parse_failed, ...)`——gate_skipped 落 skipped（skip_reason 存 prediction 对象内），llm/parse 失败可重试一次；**越年逐档容错（P2 裁决 2026-08-14）：chinese_calendar 覆盖 2004-2026 之外时不再整条 due_dates_failed，改为越年档按「周末+已发布节假日 HOLIDAYS_EXTRA」近似计算并显式标记 `due_dates_approximate`（wire 键，Node 合并进 prediction jsonb，`PredictionRunResult.approximate_horizons` 透传）**——理由：验证器对照扫描日单日涨跌幅符号（低信噪比），精确日历无统计增益，显式标注优于预测停产；验证器 reason 加 `(approximate_due_date)` 前缀，Node 统计 `approximateHorizonCount` 分桶（近似档不计入命中率分母）。大盘溯源页预判卡片统一读 `prediction_records`（G14 空态修复，不再读 trace.prediction）。`evolution_steps` 为可选字段，旧记录可能缺失；`evolution_narrative` 保留作展示兜底。
+> **B2 预测能力（影响持续性推演，独立模块 2026-08-14）**：`schemas/prediction.py` 定义 `PredictionResult` 契约；`domain/prediction/prediction_service.py` 执行推演（LLM 不输出日期，`due_dates` 由 `add_trading_days` 确定性计算）。**独立拆分后**：预测从 review 内联拆出，单一入口 `predict_from_trace(trace_id, trade_date)`（缓存直读 → DB `content.market_trace` 重建 → trade_date 校验 → `run_predict` 状态化契约 → 落 `prediction_records`，仅 full review 经 `review_done` 事件触发 + from-trace 端点手动触发两条路径写入）；`run_predict` 返回 `PredictionRunResult(status=ok|gate_skipped|llm_failed|parse_failed, ...)`——gate_skipped 落 skipped（skip_reason 存 prediction 对象内），llm/parse 失败可重试一次；**越年逐档容错（P2 裁决 2026-08-14）：chinese_calendar 覆盖 2004-2026 之外时不再整条 due_dates_failed，改为越年档按「周末+已发布节假日 HOLIDAYS_EXTRA」近似计算并显式标记 `due_dates_approximate`（wire 键，Node 合并进 prediction jsonb，`PredictionRunResult.approximate_horizons` 透传）**——理由：验证器对照扫描日单日涨跌幅符号（低信噪比），精确日历无统计增益，显式标注优于预测停产；验证器 reason 加 `(approximate_due_date)` 前缀，Node 统计 `approximateHorizonCount` 分桶（近似档不计入命中率分母）。大盘溯源页预判卡片统一读 `prediction_records`（G14 空态修复，不再读 trace.prediction）。`evolution_steps` 为可选字段，旧记录可能缺失；`evolution_narrative` 保留作展示兜底。
 >
 > **A1/A2/A3 预测增强（2026-08-31，TradingVane 研报借鉴 v2）**：
 > - **A3 确定性置信钳制**：`prediction_stats.clamp_confidence_by_bucket`（纯函数，Wilson 95%CI 上界 < baseline 命中率时钳制到 cap_floor，n<30 返回 None 不动作）；`PredictionHorizon.confidence_source: Literal["llm","deterministic"]|None`；启用规则写死：short 桶恒调用、mid 桶仅 `prediction_conf_cap_mid != "high"`、long 桶不启用（config 新增 `prediction_conf_cap_short/mid`，env `PREDICTION_CONF_CAP_SHORT/MID`，默认 high=不钳制）；run_predict/run_chat_prediction 落库前经 `_load_horizon_stats`（verification 按 horizon 聚合 hit/baseline，只取 result∈{hit,miss}）接线，统计加载失败降级不钳制。
-> - **A1 失效条件复核触发器**：新文件 `services/prediction_invalidation.py`——`update_trigger_state` 三态迟滞状态机（inactive→armed 连续 2 日跌破 → de_escalating → inactive 连续 3 日站回，单日抖动不迁移，计数随状态持久化于 `verification[horizon].early_exit`）；`scan_active_pending` 每日扫 pending 指数目标（MA20 读数触发，行情走 `node_api.get_index_kline`），有信号即写早退标记，inactive→armed 当日返回新触发 id；`PredictionRisk` 新增 6 可选字段（indicator/direction/window/measure/snapshot_value/triggered）；验证器 skip 判定改 `"result" in entry`（early_exit-only entry 不阻塞到期验证）——早退标记与最终 result 分离存储，同一价格信号不双用。
+> - **A1 失效条件复核触发器**：新文件 `domain/prediction/prediction_invalidation.py`——`update_trigger_state` 三态迟滞状态机（inactive→armed 连续 2 日跌破 → de_escalating → inactive 连续 3 日站回，单日抖动不迁移，计数随状态持久化于 `verification[horizon].early_exit`）；`scan_active_pending` 每日扫 pending 指数目标（MA20 读数触发，行情走 `node_api.get_index_kline`），有信号即写早退标记，inactive→armed 当日返回新触发 id；`PredictionRisk` 新增 6 可选字段（indicator/direction/window/measure/snapshot_value/triggered）；验证器 skip 判定改 `"result" in entry`（early_exit-only entry 不阻塞到期验证）——早退标记与最终 result 分离存储，同一价格信号不双用。
 > - **A2 独立源冲突检测**：`corroborate_evidence`（确定性方向符号 + 新闻多数票，5 类通道 quote/flow/news/calendar/global，claim/LLM 文本不计入，须 ≥2 通道且 ≥1 非价格源）→ `PredictionResult.evidence_corroboration: dict|None`（run_chat_prediction 接线三通道；run_predict 仅 quote 恒 insufficient 不误报）；不覆盖 confidence 字段。
 > **验证口径 3.0（阶段 0，2026-08-27）**：`prediction_validator._METHODOLOGY_VERSION` 升 `"3.0"`，`_judge_window` 主判改**窗口累计**（bullish: sum>0 / bearish: sum<0 / neutral: mean(|p_i|)<thr，v2 的"任一日符号命中"保留给存量回补）；`baseline_neutral` 随版本（v2: any(|p|)<thr / v3: mean(|p_i|)<thr）。**版本分桶隔离（四处同步）**：① `prediction_stats._CURRENT_METHODOLOGY_VERSION`（统计默认过滤，保持 `"2.0"` 防跳变/混桶）② `prediction_validator._METHODOLOGY_VERSION`（`"3.0"`，主链写入）③ `prediction_validator._BACKFILL_METHODOLOGY_VERSION`（`"2.0"`，`backfill_no_data` 只回补 2.0/no_data 存量、用 2.0 口径重验、写 2.0 不混版本）④ Node `publicRouter.CURRENT_METHODOLOGY_VERSION`（`bucketStats`/`computeStats` 命中率按版本过滤、档位进度全量；旧记录无 `methodology_version` 兼容视为 2.0）。3.0 切换为默认过滤版本前，以 2.0/3.0 桶命中率漂移 ≤±1pct 为观测信号（存量重验仅观测不落库）。
 >
-> **验证口径 4.0（现役，2026-10-06）**：`prediction_validator._METHODOLOGY_VERSION` 升 `"4.0"`，`_judge_window` 主判改**单带宽 k · 复利累计**——取 `[due, due+3 交易日]` 窗口日 K 的复利累计涨跌幅 `x = ∏(1+p/100) − 1`，`bullish hit ⟺ x ≥ +k` / `bearish hit ⟺ x ≤ -k` / `neutral hit ⟺ -k < x < +k`；**`|x| < k` 时方向预判记 miss 并计入 `flat_rate`**（带内涨跌与随机噪声不可区分，不构成方向性 claim）。**口径语义 = 「到期后 3 个交易日的方向延续性」，不是「档位声明区间内的方向兑现」**；因窗口恒为 4 日，**k 只按粒度标定、不按档位细分**，**唯一来源** `services/k_band_table.py::k_for(target_type)`（标定脚本 `scripts/calibration/k_band.py`，区间 20230101–20251231）：index `0.9201` / sector `1.2935` / stock `1.2555`。4.0 恒不产 `grade`（strong_hit/strong_miss 属 legacy v2/v3）。**版本四处同批切 4.0**：① `prediction_stats._CURRENT_METHODOLOGY_VERSION` ② `prediction_validator._METHODOLOGY_VERSION` ③ `skills/prediction_validation._PROFILE_METHODOLOGY_VERSION` ④ Node `publicRouter.CURRENT_METHODOLOGY_VERSION`；⚠️ `prediction_validator._BACKFILL_METHODOLOGY_VERSION = "2.0"` 是**存量回补口径、独立保持不动**（不在同批清单）。**long 档**保留 120 交易日定义但**不计入迭代看板**（仅单独展示命中率）。**条件化预判退役边界（Task 7，已于后续清理收口）**：仅 `prediction_records.conditions` 退役（生成侧 prompt 不再产出、验证侧 `run_once` 不再写 `c{i}`）；`_scan_condition_met` / `_verify_conditions` 已**物理删除**（本文件不再存在，其单测一并删除）；`_judge_condition_met_once` / `condition_met_judge` 因存量回溯 `backfill_condition_met`（默认 dry-run）保留；节奏大师 `branches` 未受影响。**迭代看板三项口径裁决**：① `insufficient` 计入 `settled_ratio` 分母（`pending_slots`，属数据可用性状态、非判定结论）；② `flat_rate` 分母 = 方向预判已结算数（不含 neutral，使 `≈1/3` 成为跨粒度「瞎猜基准线」）；③ `settled_ratio` 的 scope = 记录声明的档位槽（旧版本已结算档位双排除）。
+> **验证口径 4.0（现役，2026-10-06）**：`prediction_validator._METHODOLOGY_VERSION` 升 `"4.0"`，`_judge_window` 主判改**单带宽 k · 复利累计**——取 `[due, due+3 交易日]` 窗口日 K 的复利累计涨跌幅 `x = ∏(1+p/100) − 1`，`bullish hit ⟺ x ≥ +k` / `bearish hit ⟺ x ≤ -k` / `neutral hit ⟺ -k < x < +k`；**`|x| < k` 时方向预判记 miss 并计入 `flat_rate`**（带内涨跌与随机噪声不可区分，不构成方向性 claim）。**口径语义 = 「到期后 3 个交易日的方向延续性」，不是「档位声明区间内的方向兑现」**；因窗口恒为 4 日，**k 只按粒度标定、不按档位细分**，**唯一来源** `tools/data/k_band_table.py::k_for(target_type)`（标定脚本 `scripts/calibration/k_band.py`，区间 20230101–20251231）：index `0.9201` / sector `1.2935` / stock `1.2555`。4.0 恒不产 `grade`（strong_hit/strong_miss 属 legacy v2/v3）。**版本四处同批切 4.0**：① `prediction_stats._CURRENT_METHODOLOGY_VERSION` ② `prediction_validator._METHODOLOGY_VERSION` ③ `skills/prediction_validation._PROFILE_METHODOLOGY_VERSION` ④ Node `publicRouter.CURRENT_METHODOLOGY_VERSION`；⚠️ `prediction_validator._BACKFILL_METHODOLOGY_VERSION = "2.0"` 是**存量回补口径、独立保持不动**（不在同批清单）。**long 档**保留 120 交易日定义但**不计入迭代看板**（仅单独展示命中率）。**条件化预判退役边界（Task 7，已于后续清理收口）**：仅 `prediction_records.conditions` 退役（生成侧 prompt 不再产出、验证侧 `run_once` 不再写 `c{i}`）；`_scan_condition_met` / `_verify_conditions` 已**物理删除**（本文件不再存在，其单测一并删除）；`_judge_condition_met_once` / `condition_met_judge` 因存量回溯 `backfill_condition_met`（默认 dry-run）保留；节奏大师 `branches` 未受影响。**迭代看板三项口径裁决**：① `insufficient` 计入 `settled_ratio` 分母（`pending_slots`，属数据可用性状态、非判定结论）；② `flat_rate` 分母 = 方向预判已结算数（不含 neutral，使 `≈1/3` 成为跨粒度「瞎猜基准线」）；③ `settled_ratio` 的 scope = 记录声明的档位槽（旧版本已结算档位双排除）。
 >
 > **M2 板块验证数据源（2026-08-15）**：sector target 走 `resolve_sector_target`（Node `/internal/ths/resolve` 三级匹配）→ `_fetch_kline_window("sector", ...)` 按 due 区间拉 `ths_daily`；**阈值参数化（H3）**：index 保持 neutral=0.5%/strong=5.0%，sector 用 G0c 分位标定 neutral=0.25%/strong=3.0%（entry 记 `threshold_version="1.0"`）；**entry 元数据（H8）**：`target_type`/`matched_ts_code`/`matched_name`/`prediction_id` 可审计；**按 due 区间拉取（Task 6）**：`_fetch_kline_window` 统一 index/sector，窗口 = due−20/+10 自然日（修复 index 200 天滚动窗口限制），**`trade_date` 归一化 YYYYMMDD→YYYY-MM-DD**（Node 返回 Tushare 原始格式而 due 为 YYYY-MM-DD，格式不匹配即存量 no_data 的根因，b4dc729）；H7 `pct_chg=None` 行保留占位计数，>0 落 insufficient；**存量回补（D4）**：`run_once` 每日尾随 `backfill_no_data()` 对 verified 中 2.0/no_data 的 index 档按区间重验（幂等，hit/miss 不回补，sector 走主链路）。**统计（Task 8，H3/H4）**：`hit_rate_summary`/`baseline_neutral_summary` 支持 `target_type` 过滤；`bucket_summary` 三桶（combined 仅描述性 + index/sector 各自判 `sufficient_sample`）；`n_predictions` 按 `prediction_id` 去重（旧记录无 id 退化为 n），`sufficient_sample = n≥30 且 n_predictions≥30`。
 
@@ -660,17 +730,17 @@ pm2 logs aistock-agent --lines 50
 - `STOCK_TRACE_CONSUMER_ENABLED=true`（默认，**2026-08-15 起 config.py 默认值改为 True**）：在 main.py lifespan 内用 `asyncio.create_task` 启动 consumer，与主服务共享进程但持有独立 aioredis 实例（db=2，不复用 RedisPool 单例 db=1）
 - `STOCK_TRACE_CONSUMER_ENABLED=false`：consumer 不启动，需独立进程运行 `python -m aistock_agent.consumers.stock_trace_consumer`
 - 关闭顺序：lifespan 退出时先 `cancel()` consumer task → 等待 CancelledError → 关闭独立 redis 连接 → 再关 RedisPool / HttpClientPool
-- **五层候选归因（2026-08-15）**：归因链路从三层（company/sector/market）扩展为五层（company/sector/market/capital/technical）：`schemas/stock_trace.py` 新增 `capital`（资金流向）与 `technical`（技术指标）两层候选 schema；`prompts/workers/stock_trace.py` 提示词扩展为五层；`services/insight_validator.py` 适配五层分类校验
+- **五层候选归因（2026-08-15）**：归因链路从三层（company/sector/market）扩展为五层（company/sector/market/capital/technical）：`schemas/stock_trace.py` 新增 `capital`（资金流向）与 `technical`（技术指标）两层候选 schema；`prompts/workers/stock_trace.py` 提示词扩展为五层；`domain/insight/insight_validator.py` 适配五层分类校验
 - **primary_phrase 主因短语（2026-08-19）**：`StockTraceResultPayload` 新增必填字段 `primary_phrase`（≤20 字，LLM 生成的简短主因短语，供列表/卡片展示；`attribution_status` 为 insufficient 时给出简短结论如"证据不足"）。`prompts/workers/stock_trace.py` 提示词增加对应输出要求。Node 端持久化为 `stock_trace_results.primary_phrase`，列表接口透传为 `primary_cause`。
-- **capital 候选层降级为条件准入层（2026-09-18）**：资金净流入/流出方向与价格涨跌是同一事实的两种记账方式，据此归因属**同义反复**且是五层中最易置 supported 的一层 → 会挤压 company/sector/market 真因；但资金的结构/来源/背离（分单结构、席位来源、量价背离）含价格读不出的增量信息，故**保留维度、收紧准入**而非删除。改动：`schemas/stock_trace.py` `_validate_selected_chain_shape` 的 `required_layers` 由五层改为 `{company, sector, market, technical}`（`capital` 仍在 `TraceCandidate.layer` 枚举中，存量结果继续通过校验）；`prompts/workers/stock_trace.py` 新增 capital 专项规则（禁同义反复；仅结构/来源/背离类证据可置 supported/weak；**时效分档**——trade_date 等于异动交易日可 supported，T-1 及更早最高只能 weak 且不得作为 primary_chain 支撑；仅方向性数据置 insufficient），并删除 primary_phrase 旧示例"主力资金撤离"；配套证据侧由 app-api `toCapitalSourceRecord` 补齐原先被丢弃的 `orders`（分单结构）与 `windows`（1/5/10/20 日拆解）；`services/insight_report.py` PDF 章节标题"五层候选归因"→"分层候选归因"。Node 侧 `validateStockTraceResult` 本就只强制 company/sector/market，无需改动。
-- **反向事实反证要求 + 纠错提示语修正（2026-09-18）**：① 提示词新增"若板块/大盘事实与个股方向相反（如个股上涨而板块/大盘下跌）仍将该层置 supported，必须在 `counter_evidence_ids` 中引用该反向 source_id，否则只能置 weak"；② `services/stock_trace_validator.py` **镜像** Node `validateStockTraceResult` 的 `missing_counter_evidence` 规则（Node 侧是回写后的终态门、被拒只会变 `partial` 且无 artifact；Python 侧失败会触发 LLM 纠错重试才有机会修，故两侧同规则）；③ `agents/workers/stock_trace.py` 纠错提示语的非法枚举值 `probable` 改为 `hypothesis`（`attribution_status` 合法值仅 confirmed/hypothesis/insufficient/not_applicable，原值会让重试再次校验失败）。
-- **洞察报告由 PDF 渲染改为章节构建（2026-09-25）**：完整洞察报告改为"页面内 SSE 流式输出"（PDF 下载在移动端需外部阅读器、体验差），**PDF 链路整体移除**。`services/insight_report.py` 删除 `render_insight_report()` / reportlab imports / `_register_font` / `_FONT` / `_FONT_FILE` / `_DISCLAIMER` / `_escape`，改为纯模板构建章节：`build_report_response(data) -> {header, sections}`（`build_report_header` + `build_report_sections`）；`_localize` 及全部中文化映射表（provider/kind/术语/证据题名/摘要模板/compact 日期）保留，职责从"渲染 PDF 文本"变为"构建章节文本"。端点 `/api/agent/insight-report/render` → **`/api/agent/insight-report/sections`**（仍 `verify_internal_token`，返回 `application/json`）；由 app-api 分块推 SSE、前端在详情页逐章节渲染。`pyproject.toml` 删除 `reportlab` 依赖、`package-data` 回退为 `data/*.json`；删除字体资产 `assets/fonts/NotoSansSC-Regular-Subset.ttf`（2.33MB）。测试 `tests/unit/test_insight_report.py` 由 PDF 渲染改为章节构建（17 passed）。**保留的历史结论**：CID 字体（STSong-Light）必须内嵌、可变字体默认实例是 Thin 等教训仍是同类"服务端生成可视产物"问题的有效根因知识（见 project_memory）。
+- **capital 候选层降级为条件准入层（2026-09-18）**：资金净流入/流出方向与价格涨跌是同一事实的两种记账方式，据此归因属**同义反复**且是五层中最易置 supported 的一层 → 会挤压 company/sector/market 真因；但资金的结构/来源/背离（分单结构、席位来源、量价背离）含价格读不出的增量信息，故**保留维度、收紧准入**而非删除。改动：`schemas/stock_trace.py` `_validate_selected_chain_shape` 的 `required_layers` 由五层改为 `{company, sector, market, technical}`（`capital` 仍在 `TraceCandidate.layer` 枚举中，存量结果继续通过校验）；`prompts/workers/stock_trace.py` 新增 capital 专项规则（禁同义反复；仅结构/来源/背离类证据可置 supported/weak；**时效分档**——trade_date 等于异动交易日可 supported，T-1 及更早最高只能 weak 且不得作为 primary_chain 支撑；仅方向性数据置 insufficient），并删除 primary_phrase 旧示例"主力资金撤离"；配套证据侧由 app-api `toCapitalSourceRecord` 补齐原先被丢弃的 `orders`（分单结构）与 `windows`（1/5/10/20 日拆解）；`domain/insight/insight_report.py` PDF 章节标题"五层候选归因"→"分层候选归因"。Node 侧 `validateStockTraceResult` 本就只强制 company/sector/market，无需改动。
+- **反向事实反证要求 + 纠错提示语修正（2026-09-18）**：① 提示词新增"若板块/大盘事实与个股方向相反（如个股上涨而板块/大盘下跌）仍将该层置 supported，必须在 `counter_evidence_ids` 中引用该反向 source_id，否则只能置 weak"；② `domain/stock/stock_trace_validator.py` **镜像** Node `validateStockTraceResult` 的 `missing_counter_evidence` 规则（Node 侧是回写后的终态门、被拒只会变 `partial` 且无 artifact；Python 侧失败会触发 LLM 纠错重试才有机会修，故两侧同规则）；③ `agents/workers/stock_trace.py` 纠错提示语的非法枚举值 `probable` 改为 `hypothesis`（`attribution_status` 合法值仅 confirmed/hypothesis/insufficient/not_applicable，原值会让重试再次校验失败）。
+- **洞察报告由 PDF 渲染改为章节构建（2026-09-25）**：完整洞察报告改为"页面内 SSE 流式输出"（PDF 下载在移动端需外部阅读器、体验差），**PDF 链路整体移除**。`domain/insight/insight_report.py` 删除 `render_insight_report()` / reportlab imports / `_register_font` / `_FONT` / `_FONT_FILE` / `_DISCLAIMER` / `_escape`，改为纯模板构建章节：`build_report_response(data) -> {header, sections}`（`build_report_header` + `build_report_sections`）；`_localize` 及全部中文化映射表（provider/kind/术语/证据题名/摘要模板/compact 日期）保留，职责从"渲染 PDF 文本"变为"构建章节文本"。端点 `/api/agent/insight-report/render` → **`/api/agent/insight-report/sections`**（仍 `verify_internal_token`，返回 `application/json`）；由 app-api 分块推 SSE、前端在详情页逐章节渲染。`pyproject.toml` 删除 `reportlab` 依赖、`package-data` 回退为 `data/*.json`；删除字体资产 `assets/fonts/NotoSansSC-Regular-Subset.ttf`（2.33MB）。测试 `tests/unit/test_insight_report.py` 由 PDF 渲染改为章节构建（17 passed）。**保留的历史结论**：CID 字体（STSong-Light）必须内嵌、可变字体默认实例是 Thin 等教训仍是同类"服务端生成可视产物"问题的有效根因知识（见 project_memory）。
 - **报告章节内容由纯文本行改为结构化 blocks（2026-09-26）**：用户反馈"完整报告排版不美观"，六阶段因果链想要表格/流程图 → 纯文本 `lines: string[]` 无法做出节点/表格，故整份报告改结构化输出。`build_report_sections` → **`build_report_blocks(data) -> list[(heading, blocks)]`**；`build_report_response` 返回 `sections:[{heading, blocks}]`。Block 判别联合（`type` 区分，6 类）：`kv`（事件事实，键值两列）/ `verdict`（主因结论，正文 + 徽标）/ `candidates`（分层候选）/ `chain`（六阶段因果链）/ `evidence`（证据清单）/ `list`（未解问题）。**空节 → `blocks: []`**（前端渲染"暂缺"），判定规则统一为"源数据非空才出块"（`event` / `attr` / `candidates` / `stages` / `evidence` / `questions` 逐个 guard）。**关键设计**：① `chain` **只含主链**（新增 `_primary_chain()`：取 `role=primary`，缺失降级取第一条，脏数据跳过）——真实 artifact 通常有 primary + alternative 两条链、各 6 节点，旧实现把 12 个节点平铺混在一起，是"看不出是因果链"的根因之一；② 链节点与候选同时给出**中文标签**与**机器 key**（`stageKey` / `epistemicKey` / `statusKey`），前端据此做中性弱化判定，**不对中文标签做字符串匹配**；③ 主因正文的三级兜底（`primaryPhrase ?? primaryCandidate.verdict ?? primary_cause`）仍在 **app-api**，agent-py 不做重复兜底（get 到什么渲染什么，缺则"暂缺"），避免两条兜底链口径漂移；④ 事件事实删掉与页眉重复的「股票：xx（code）」行，涨跌幅拆出「最新价 / 昨收」两行并带 `tone`(up/down) 供涨跌着色。测试 `tests/unit/test_insight_report.py` 由行式断言改为 blocks 断言（25 passed，含主链筛选/兜底/脏数据/空节/中文化回归）。
 
 - **`TriggerEvent` 补声明 `is_limit_up`（2026-09-27，跨服务契约修复）**：Node 侧 `buildTriggerEvent` 会把涨停标记以 camelCase `isLimitUp` 透传，而 `trigger_event_json` 就是该函数产物的冻结副本；Python 侧 `TriggerEvent` 原为 `extra="forbid"` 且未声明该字段 → `StockTraceSnapshot.model_validate` 抛 `ValidationError`，且该调用位于 worker 内层 try **之外**（内层 try 从 LLM 循环才开始），被外层 `except Exception` 兜成 `LLM_OR_DEPENDENCY_UNAVAILABLE`（错误码具误导性，看起来像 LLM 故障）→ 同一 job 连续 3 次**确定性秒失败**进 `dead_letter`、永不产出 result，前端卡片恒显示「归因中」（2026-09-24 宿迁联盛 `mv:603065:2026-09-24:1790233504581:up`）。改动：`schemas/stock_trace.py` `TriggerEvent` 新增 `is_limit_up: bool | None = None`（**保持 `extra="forbid"`**，显式声明而非改成 `extra="ignore"`，以免掩盖后续字段漂移）；测试 `tests/unit/test_stock_trace.py` 新增 `FakeNodeClientWithLimitUp` + `test_node_client_accepts_is_limit_up_in_trigger_event`。**发布顺序约束**：app-api 侧 `buildTriggerEvent` 的 `isLimitUp` 为**无条件**写入（`Boolean(...)`），所以本修复必须**先于** app-api 相应版本部署，否则每条新事件的归因都会同样失败。
-- **归因失败明细上报 `error_detail`（2026-10-06，可观测性）**：与上一条同源痛点——worker 外层 `except Exception` 会把一切非校验异常兜成**误导性**错误码 `LLM_OR_DEPENDENCY_UNAVAILABLE`，而真实异常文本（异常类名 + 消息）既没落库、日志也未留存，导致 `dead_letter` 事后**完全无法定位根因**（2026-09-30 海正生材 688203 即如此）。改动：`agents/workers/stock_trace.py` 的 `StockTraceWorkerOutcome` 新增可选 `error_detail`，通用 `except` 与 `VALIDATION_REJECTED` 路径均写 `f"{type(exc).__name__}: {exc}"`（**统一截断 500 字符**）；`workers/stock_trace_consumer.py` 的 `_handle_failure` / `_dead_letter` 透传；`services/stock_trace_client.py::StockTraceNodeClient.report_job` 按存在性**条件写入** `last_error_detail`（None/空串不写，保持既有载荷形状）。**不变量：错误码与 `REPLAYABLE_ERROR_CODES` 未改**（重投语义不变）。app-api 侧对应用 migration 024 新增 `stock_trace_jobs.last_error_detail`，并在 `PATCH /internal/stock-trace/jobs/:jobId` 服务端再截断一次 500（两处截断极限必须一致）。
+- **归因失败明细上报 `error_detail`（2026-10-06，可观测性）**：与上一条同源痛点——worker 外层 `except Exception` 会把一切非校验异常兜成**误导性**错误码 `LLM_OR_DEPENDENCY_UNAVAILABLE`，而真实异常文本（异常类名 + 消息）既没落库、日志也未留存，导致 `dead_letter` 事后**完全无法定位根因**（2026-09-30 海正生材 688203 即如此）。改动：`agents/workers/stock_trace.py` 的 `StockTraceWorkerOutcome` 新增可选 `error_detail`，通用 `except` 与 `VALIDATION_REJECTED` 路径均写 `f"{type(exc).__name__}: {exc}"`（**统一截断 500 字符**）；`workers/stock_trace_consumer.py` 的 `_handle_failure` / `_dead_letter` 透传；`domain/stock/stock_trace_client.py::StockTraceNodeClient.report_job` 按存在性**条件写入** `last_error_detail`（None/空串不写，保持既有载荷形状）。**不变量：错误码与 `REPLAYABLE_ERROR_CODES` 未改**（重投语义不变）。app-api 侧对应用 migration 024 新增 `stock_trace_jobs.last_error_detail`，并在 `PATCH /internal/stock-trace/jobs/:jobId` 服务端再截断一次 500（两处截断极限必须一致）。
   - **已知未覆盖**：占死信约 **85%** 的 `NODE_WRITEBACK_FAILED` 仍不带明细——`write_result` 失败时返回 `None` 而非抛异常，确无可捕异常文本；若要覆盖需改造 `write_result` 以回报 HTTP 状态/响应摘要（尚未决策）。
-- **板块消息 → 关联个股（2026-10-16，`sector_news` 证据域）**：事件库里的板块级新闻既无 `symbol` 也从不填 `industry`，`load_event_scrape_by_symbol` 永远匹配不到，导致 stock_trace 的 sector 域只能引用板块涨跌幅事实。改动：① 新增 `services/sector_tagging.py`（`tag_sectors` / `expand_sector_names`，**纯规则**：人工别名字典反向索引 + 标准名「/」分段 + 短 ASCII 泛化词守卫，无 LLM/DB）；② `EventRecord` 增 `sector_tags`（`normalize_event` 计算；`load_event_scrape` 对存量事件**读时补算**，无需回填）与 `match_type`（`NotRequired`）；③ `load_event_scrape_by_symbol(symbol, score_date, sectors=None)` 传入 `sectors` 时额外召回「板块标签命中」的事件，并写 `match_type`（`symbol`/`sector`/`both`）；不传时行为逐字不变；④ 路由 `GET /api/agent/event/scrape-by-symbol/{symbol}` 增可选 `sectors`（逗号分隔，≤10 项、单项 2~32，非法忽略不 400）；⑤ `SourceKind` 增 `sector_news`，`_KIND_LABELS` 映射「板块消息」，提示词允许 sector 候选引用它并禁止当公司个体事实。**归属规则**：`both` 事件归 company 域（news），sector 域只收「仅板块命中」，同一事件不重复计数。**刻意限制**：`sector_news` 不参与 `confirmed` 独立事实门槛、也不作为反向事实强制反证（新闻方向可靠性低于行情事实）。测试 `tests/unit/test_sector_tagging.py` + `test_event_store_sector_match.py`。
+- **板块消息 → 关联个股（2026-10-16，`sector_news` 证据域）**：事件库里的板块级新闻既无 `symbol` 也从不填 `industry`，`load_event_scrape_by_symbol` 永远匹配不到，导致 stock_trace 的 sector 域只能引用板块涨跌幅事实。改动：① 新增 `domain/sector/sector_tagging.py`（`tag_sectors` / `expand_sector_names`，**纯规则**：人工别名字典反向索引 + 标准名「/」分段 + 短 ASCII 泛化词守卫，无 LLM/DB）；② `EventRecord` 增 `sector_tags`（`normalize_event` 计算；`load_event_scrape` 对存量事件**读时补算**，无需回填）与 `match_type`（`NotRequired`）；③ `load_event_scrape_by_symbol(symbol, score_date, sectors=None)` 传入 `sectors` 时额外召回「板块标签命中」的事件，并写 `match_type`（`symbol`/`sector`/`both`）；不传时行为逐字不变；④ 路由 `GET /api/agent/event/scrape-by-symbol/{symbol}` 增可选 `sectors`（逗号分隔，≤10 项、单项 2~32，非法忽略不 400）；⑤ `SourceKind` 增 `sector_news`，`_KIND_LABELS` 映射「板块消息」，提示词允许 sector 候选引用它并禁止当公司个体事实。**归属规则**：`both` 事件归 company 域（news），sector 域只收「仅板块命中」，同一事件不重复计数。**刻意限制**：`sector_news` 不参与 `confirmed` 独立事实门槛、也不作为反向事实强制反证（新闻方向可靠性低于行情事实）。测试 `tests/unit/test_sector_tagging.py` + `test_event_store_sector_match.py`。
 - **板块召回收紧（2026-10-17）**：首次端到端验证发现 5 条 `sector_news` 全为噪声，根因有二：① 宽基板块（上证180成份股/两融/沪股通）几乎覆盖全市场，字面兜底会把成分股公告全部召回；② `DeepSeek概念` 同时是「AI/算力/半导体」「AI应用/办公软件」的别名，扩张后一只概念股会召回所有 AI/宏观新闻（含"人工智能"）。改动：`sector_tagging.py` 新增 `is_broad_sector_name`（名称含「成份股/成分股」+ 显式名单）与 `_NO_EXPANSION_NAMES`（`DeepSeek概念` 只保留自身）；`load_event_scrape_by_symbol` 在标签求交与字面兜底两条路径前统一过滤宽基板块。app-api 侧同步新增 `isBroadSectorName` / `selectSectorBoardNames`（排除宽基 + 按成分股数升序取 3），两侧宽基名单需同步维护。
 
 ### 调度器心跳与 readiness（2026-11-03，P0 误判收口）
@@ -681,7 +751,7 @@ pm2 logs aistock-agent --lines 50
 
 ### 事件地域判定与复盘落库（2026-11-04）
 
-- **jin10 是混合源，不是整体外围源**：`services/event_origin.py` 的 `_PERIPHERAL_SOURCES` 只保留 `global_markets`；`jin10` 归入 `_MIXED_SOURCES`，按内容重判：境内强标记（A股/沪深/两市/科创/人民银行/离岸人民币等）→ `domestic`，海外宏观强词 → `peripheral`，其余 → `unknown`（**不得回落 peripheral**）。
+- **jin10 是混合源，不是整体外围源**：`domain/event/event_origin.py` 的 `_PERIPHERAL_SOURCES` 只保留 `global_markets`；`jin10` 归入 `_MIXED_SOURCES`，按内容重判：境内强标记（A股/沪深/两市/科创/人民银行/离岸人民币等）→ `domestic`，海外宏观强词 → `peripheral`，其余 → `unknown`（**不得回落 peripheral**）。
 - **存量数据读时重算**：`event_store._rebuild_event_record` 与 `is_peripheral` 对混合源忽略已存的 `event_origin`，按内容重新判定。原因是 2026-10-16 上线的整源白名单已把大量境内 jin10 快讯写成 `peripheral`，仅改分类器不重算存量仍会复发。
 - **为什么必须修**：复盘 `_validate_origin_consumption` 规定 peripheral 证据只能支撑 `global_risk_liquidity`、`market_positioning_liquidity` 与 `industry_technology_supply`（产业链与科技供给天然跨境），不得支撑 `domestic_macro_policy`；误标的境内证据会让整份报告降级且**不落库**（quick 3 次重试后前端显示“复盘报告未能完成”）。2026-11-04 生产事故即 `沪深两市成交额`、`科创半导体ETF`、`长鑫科技回购` 三条境内证据被标 peripheral。
 - **「日央行」不得纯子串匹配（2026-11-06 事故）**：`_matches_overseas_macro` 对「日央行」用 `(?<![\d昨今当次本])日央行` 正则——`2026年11月2日央行、金融监管总局…` 会天然拼出该子串，把东山精密回购误判 peripheral → 校验拒绝 → 整份降级。其余海外宏观关键词仍是纯子串。
@@ -811,7 +881,7 @@ content = {
 - 三期历史回补（Task 3，2026-08-14）：`scripts/build_iterate_cases.py` CLI 新增 `--date YYYY-MM-DD`（仅对 `market_close_snapshot` 产片源注入 `params["date"]`，review 历史回补用）；`--window-days`（telegraph_keyword_scan）与 `--date`（market_close_snapshot）合并进**一次** new_sources 构造循环按 provider 名分别注入（两参数同时传都生效、互不覆盖）；adapter 无对应 provider 时 stderr warning（与 `--window-days` 同模式，final review I-1）；保持无 `args.agent ==` 分支（按 provider 名判断
 ）
 - 三期 monitor_tools dateFrom（Task 4，2026-08-14）：`tools/monitor_tools.py` `get_alert_history` 的 `?days=` 改为 `?dateFrom={shanghai_today()-days 天}&limit=20&offset=0`（days 钳制 max(days,1)，工具参数语义不变，Node 端点零改动）——消除 E-2 探查发现的 days 参数被 Node 静默忽略的失效窗口；`shanghai_today`/`timedelta` 顶部 import（patch 目标成立）；三期最终评审 I1（2026-08-14）：dateFrom 补东八区后缀 `YYYY-MM-DDT00:00:00+08:00`——纯日期 `YYYY-MM-DD` 的过滤语义依赖 DB session 时区，显式后缀消除时区漂移（与 Node 端既有消费先例一致，Node 端点零改动）
-- 三期历史回补（Task 2，2026-08-14）：`services/market_trace_snapshot.py` close-snapshot 调用带 `?date={report_date}`（Node 伪时刻重建；非交易日/缺失 → 409 → data_client.get 返回 None → 既有 last-close 降级链 + trade_date 校验不变）；`iterate/case_sourcers.py` `market_close_snapshot` 支持 `ctx.params["date"]` 非空直用（历史分支，不走 find_recent_trading_day），为空走二期行为；`find_recent_trading_day`/`build_market_trace_snapshot` 提升为模块级 import（brief 用例 patch 目标为模块属性）；`--date` CLI 注入为 Task 3；评审修复（IMP-1/2/3，2026-08-14）：date 分支在 `build_market_trace_snapshot` 返回后校验 `snapshot.trade_date == 请求 date`，不一致抛 RuntimeError「历史回补日期不一致」——防 Node 409 后 last-close 兜底静默产"最近交易日"case（回补失败 → provider 抛错 → source_cases 降级 0 候选）；`test_snapshot_date_mismatch_blocks_external_calls` side_effect 改 startswith 修测试假通过
+- 三期历史回补（Task 2，2026-08-14）：`domain/attribution/market_trace_snapshot.py` close-snapshot 调用带 `?date={report_date}`（Node 伪时刻重建；非交易日/缺失 → 409 → data_client.get 返回 None → 既有 last-close 降级链 + trade_date 校验不变）；`iterate/case_sourcers.py` `market_close_snapshot` 支持 `ctx.params["date"]` 非空直用（历史分支，不走 find_recent_trading_day），为空走二期行为；`find_recent_trading_day`/`build_market_trace_snapshot` 提升为模块级 import（brief 用例 patch 目标为模块属性）；`--date` CLI 注入为 Task 3；评审修复（IMP-1/2/3，2026-08-14）：date 分支在 `build_market_trace_snapshot` 返回后校验 `snapshot.trade_date == 请求 date`，不一致抛 RuntimeError「历史回补日期不一致」——防 Node 409 后 last-close 兜底静默产"最近交易日"case（回补失败 → provider 抛错 → source_cases 降级 0 候选）；`test_snapshot_date_mismatch_blocks_external_calls` side_effect 改 startswith 修测试假通过
 - 三期最终 whole-branch 评审修复（C1/C2/I1，2026-08-14）：C2 在 `build_market_trace_snapshot` last-close 兜底分支加 fail-loud（`_normalize_date_yyyymmdd` 规范化比较，兜底数据日 ≠ 请求日抛 `MarketTraceSnapshotUnavailable`「拒绝产片」）——从根源消除"快照盖章为请求日但数据是最近交易日"，使 case_sourcers 的 trade_date 守卫不再可能被死代码绕过；no-date 路径 report_date 即最近交易日，兜底 actual == report_date 正常通过，每日产片零影响。C1 两处测试 mock close-snapshot 精确匹配改 `startswith`（`test_historical_phenomena.py` 7 参数化用例 + `test_market_trace_event_store.py` 1 用例，URL 带 `?date=` 后落空的 8 个回归）。I1 `get_alert_history` dateFrom 补东八区后缀（与 Node 消费先例一致）。
 - 四期 Task 1（2026-08-14）：`iterate/case_sourcers.py` 新增 `event_store_scan` 产片源——逐日 `load_event_scrape`（近 window_days 天，`shanghai_today()` 起，只读消费统一事件抓取中台不改中台）→ `is_major_event`（impact_score>=4）过滤 → CaseCandidate（telegraph_records 用事件 summary/content 进 GT corpus；meta 带 source="event_store"/direction_hint/t_window）；中台契约：`score_date` 纯日期（YYYY-MM-DD）、`scrape_at` 上海 naive 时间（YYYY-MM-DD HH:MM:SS，无时区）、`direction` 值域 positive/negative/neutral（四期最终评审 C1/C2 修正后 event_time 用 scrape_at 补 +08:00 转 aware、direction 经 `_DIRECTION_MAP` 映射为 bullish/bearish/neutral 写 direction_hint，见下方评审修复条目）；单日读取失败 warning 降级跳过不阻断其他天；注册到 `SOURCE_PROVIDERS`（telegraph_keyword_scan 之前）。`adapters.py` event_analyst `case_sources` 更新为 `(event_store_scan, telegraph_keyword_scan)` 双源（事件库在前保证去重优先）。`load_event_scrape`/`is_major_event`/`shanghai_today` 提升为模块级 import（brief 用例 patch 目标是 case_sourcers 模块属性，对齐 market_close_snapshot 先例；无循环依赖）。
 - 四期 Task 2（2026-08-14）：`iterate/case_sourcers.py` 事件标题指纹去重——`_candidate_fingerprint`（`re.sub(r"[\s\W_]+", "", title).lower()` → sha1 hexdigest，空白/标点差异视为同事件）+ `source_cases` 合并候选后按指纹去重（首个保留，case_sources 顺序保证事件库在前优先；重复丢弃 info 日志 `case_source_candidate_deduped`；范围限单次调用内，跨日不重叠）；测试 2 用例（指纹归一化 / 两源同事件去重事件库优先，IterableAgentAdapter 按实际字段最小构造）
@@ -826,7 +896,7 @@ content = {
 
 ### mail_sender（通用 SMTP 邮件发送）
 - 用途：QQ 邮箱 SMTP 邮件发送（HTML 正文 + 可选附件），迭代报告每日汇总等场景复用
-- 配置：`services/mail_sender.py` 解析顺序为显式参数 → `settings.iterate_smtp_*` → SMTP 用户/授权码/收件人环境变量（名称见代码，同事交接约定）；授权码只放本地 .env，不进 git
+- 配置：`common/mail_sender.py` 解析顺序为显式参数 → `settings.iterate_smtp_*` → SMTP 用户/授权码/收件人环境变量（名称见代码，同事交接约定）；授权码只放本地 .env，不进 git
 - 要点：`smtplib.SMTP_SSL("smtp.qq.com", 465)` + 授权码登录；附件按扩展名映射 MIME（避免 .bin）；中文文件名用 RFC 2231 tuple 形式
 
 ### 2026-09-03 更新：自选股洞察阶段 2（定时轻量预判 + forecast 落库）——已于 2026-09-13 移除
@@ -842,7 +912,7 @@ content = {
 
 ### 2026-11-12 播报/简报解析约定（周会任务 4）
 - 报告 schema_version 判定必须兼容全部 2.x（现网 midday=2.1），禁止精确等于 2.0，否则 podcast_brief 解析为空、午间播报因素材缺失不生成（`utils/report_parser.py`）。
-- 晚报「归因结论」优先取 `market_trace.trace.attribution_summary`（strip 后 8–120 字、非原始 JSON），否则回落 attribution_status/candidates 链式逻辑与「证据不足」文案（`services/briefing.py::_review_attribution_conclusion`）；晚报播报提示词要求围绕该归因结论洞见展开。
+- 晚报「归因结论」优先取 `market_trace.trace.attribution_summary`（strip 后 8–120 字、非原始 JSON），否则回落 attribution_status/candidates 链式逻辑与「证据不足」文案（`projection/briefing.py::_review_attribution_conclusion`）；晚报播报提示词要求围绕该归因结论洞见展开。
 
 ## 智慧大脑 V4 红区变更强制流程（跨工具生效）
 
