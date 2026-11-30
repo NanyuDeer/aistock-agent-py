@@ -166,6 +166,66 @@ def test_meter_config_merges_handler(enabled: _SentinelHandler) -> None:
         deactivate()
 
 
+def test_run_scope_opens_root_span(enabled: _SentinelHandler, monkeypatch: pytest.MonkeyPatch) -> None:
+    """一次 run 必须有 root span：否则每个 LLM 调用各成一条独立 trace，丢失节点层级。"""
+    opened: list[dict[str, object]] = []
+
+    class _Client:
+        def start_as_current_observation(self, **kwargs: object):
+            opened.append(kwargs)
+            return nullcontext()
+
+    monkeypatch.setattr(lt, "_client", _Client())
+
+    with lt.run_scope(feature_id="review", run_id="run-1", profile="review"):
+        cfg = var_child_runnable_config.get()
+        assert cfg is not None
+
+    assert len(opened) == 1
+    assert opened[0]["name"] == "review"
+    assert opened[0]["as_type"] == "span"
+    span_metadata = opened[0]["metadata"]
+    assert isinstance(span_metadata, dict)
+    assert span_metadata["feature_id"] == "review"
+    assert span_metadata["run_id"] == "run-1"
+
+
+def test_run_scope_survives_span_failure(enabled: _SentinelHandler, monkeypatch: pytest.MonkeyPatch) -> None:
+    """观测层建 span 失败不得打断业务：仍要下发 callbacks / metadata。"""
+
+    class _BrokenClient:
+        def start_as_current_observation(self, **_kwargs: object):
+            raise RuntimeError("otel exporter down")
+
+    monkeypatch.setattr(lt, "_client", _BrokenClient())
+
+    with lt.run_scope(feature_id="review", run_id="run-1"):
+        cfg = var_child_runnable_config.get()
+        assert cfg is not None
+        assert enabled in cfg["callbacks"]
+
+
+def test_meter_config_names_phase_when_enabled(enabled: _SentinelHandler) -> None:
+    """阶段名要进 observation 名称：dashboard 才能按「研究/合成」看 token 成本。"""
+    from aistock_agent.research.token_meter import (
+        TokenMeter,
+        activate,
+        deactivate,
+        meter_config,
+        phase_scope,
+    )
+
+    meter = TokenMeter(name="review", budget=0)
+    activate(meter)
+    try:
+        with phase_scope("research"):
+            cfg = meter_config()
+        assert cfg["run_name"] == "review.research"
+        assert cfg["metadata"] == {"phase": "research", "meter": "review"}
+    finally:
+        deactivate()
+
+
 def test_meter_config_unchanged_when_disabled(disabled: None) -> None:
     from aistock_agent.research.token_meter import TokenMeter, activate, deactivate, meter_config
 
@@ -175,6 +235,9 @@ def test_meter_config_unchanged_when_disabled(disabled: None) -> None:
         cfg = meter_config()
         assert isinstance(cfg["callbacks"], list)
         assert len(cfg["callbacks"]) == 1
+        # 关闭观测时不得给业务 config 增加 run_name / metadata（零回归）
+        assert "run_name" not in cfg
+        assert "metadata" not in cfg
     finally:
         deactivate()
 
