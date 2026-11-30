@@ -481,6 +481,9 @@ async def _run_review_research(
         limit = kwargs.get("limit", 10)
         return await latest_news(int(limit) if isinstance(limit, int | str) else 10)
 
+    # 轮次预算：3 搜索 + 2 轮批量读 + 1 小结 = 6（settings 可调，成本随轮次线性增长）。
+    budget = budget or SearchBudget(max_rounds=settings.review_research_max_rounds)
+
     # C11 阶段 3：研究阶段是 review 唯一真正执行外部工具的地方（汇总裁决无工具）。
     # 在此声明 agent，供工具执行前做「agent × 工具」授权检查；嵌套同 agent 无害。
     with tool_policy_scope("review_agent"):

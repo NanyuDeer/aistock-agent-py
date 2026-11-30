@@ -237,16 +237,42 @@ async def test_read_source_has_its_own_budget():
 
 
 @pytest.mark.asyncio
-async def test_read_source_default_budget_is_two():
-    """默认只允许读 2 次全文：轮次预算只有 4，读全文也是模型调用，不能读到饱。"""
+async def test_read_source_default_budget_is_six():
+    """默认总读取额度 6 条：轮次 6 下最多 2 轮批量读（每轮 3 条）。"""
     snapshot = _make_valid_snapshot()
     tool = build_read_source_tool(snapshot)
 
-    await tool.ainvoke({"source_id": "NEWS_001"})
-    await tool.ainvoke({"source_id": "NEWS_001"})
+    for _ in range(6):
+        await tool.ainvoke({"source_id": "NEWS_001"})
     text = await tool.ainvoke({"source_id": "NEWS_001"})
 
     assert "次数已用完" in text
+
+
+@pytest.mark.asyncio
+async def test_read_source_reads_batch_of_ids():
+    """一次传多个 source_ids：同轮批量读，只占一轮模型调用。"""
+    snapshot = _make_valid_snapshot()
+    tool = build_read_source_tool(snapshot)
+
+    text = await tool.ainvoke({"source_ids": ["NEWS_001", "SEARCH_001"]})
+
+    assert "央行宣布降准" in text
+    assert "美联储维持利率不变" in text
+    assert text.count("来源:") == 2
+
+
+@pytest.mark.asyncio
+async def test_read_source_batch_caps_at_three():
+    """单次批量最多 3 条，避免一轮把上下文灌爆。"""
+    snapshot = _make_valid_snapshot()
+    tool = build_read_source_tool(snapshot)
+
+    text = await tool.ainvoke(
+        {"source_ids": ["NEWS_001", "SEARCH_001", "GLOBAL_001", "SECTORS_ALL"]}
+    )
+
+    assert "一次最多读 3 条" in text
 
 
 @pytest.mark.asyncio
