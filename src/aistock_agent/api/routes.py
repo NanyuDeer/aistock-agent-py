@@ -47,7 +47,7 @@ from aistock_agent.schemas.chat_contract import ChatCard
 from aistock_agent.schemas.qa_api import QARequest
 from aistock_agent.schemas.stock_trace import StockTraceTriggerRequest, StockTraceTriggerResponse
 from aistock_agent.tools.data.data_client import node_api
-from aistock_agent.utils.date import shanghai_today
+from aistock_agent.utils.date import normalize_score_date, shanghai_today
 from aistock_agent.utils.sse import map_langgraph_event_to_sse
 
 
@@ -733,11 +733,14 @@ async def trigger_event_scrape(
         }
     score_date = payload.get("score_date")
     event = payload.get("event")
+    # 归一为上海自然日：调用方（app-api stock-trace 修订路径）会传 UTC ISO，
+    # 未归一会污染 dateFrom 与当日源门控（见 normalize_score_date docstring）。
+    normalized_score_date = normalize_score_date(score_date)
     logger.info("manual_trigger_event_scrape_start", scrape_mode=scrape_mode)
     try:
         result = await run_event_scrape(
             scrape_mode,
-            score_date=str(score_date) if score_date else None,
+            score_date=normalized_score_date,
             event=dict(event) if isinstance(event, dict) else None,
         )
         logger.info("manual_trigger_event_scrape_done", **result)

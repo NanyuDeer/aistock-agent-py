@@ -30,7 +30,7 @@ from aistock_agent.domain.event import (
 from aistock_agent.domain.event.event_origin import is_peripheral
 from aistock_agent.memory.cache.redis_pool import RedisPool
 from aistock_agent.memory.cache.search_cache import SearchCache
-from aistock_agent.utils.date import shanghai_now, shanghai_today
+from aistock_agent.utils.date import normalize_score_date, shanghai_now, shanghai_today
 
 logger = structlog.get_logger()
 
@@ -357,7 +357,7 @@ async def run_event_scrape(
     if scrape_mode not in VALID_MODES:
         raise ValueError(f"unknown scrape_mode: {scrape_mode!r}")
 
-    day = score_date or _today()
+    day = normalize_score_date(score_date) or _today()
     if scrape_mode == "full_daily":
         result = await scrape_full_daily(day)
     elif scrape_mode == "intraday":

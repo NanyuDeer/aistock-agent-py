@@ -118,6 +118,42 @@ def resolve_report_date(value: object) -> str:
     return shanghai_today().isoformat()
 
 
+def normalize_score_date(value: object) -> str | None:
+    """把外部传入的 score_date 归一为上海时区的 ``YYYY-MM-DD``；无法解析返回 None。
+
+    为什么需要：app-api 的 stock-trace 修订路径把 ``trading_date``（pg DATE →
+    JS Date → JSON.stringify → UTC ISO）原样当 score_date 透传，得到
+    ``2026-11-29T16:00:00.000Z``。若不归一，会同时踩两个坑——
+    ① ``/internal/monitor/alerts?dateFrom={score_date}T00:00:00+08:00`` 拼出非法
+    日期（Node 502）；② ``score_date == _today()`` 判假，当日的 jin10 /
+    global_markets / 前瞻源被跳过，东财证据也会按日期过滤全部丢弃。
+    """
+    if isinstance(value, datetime):
+        dt = value
+    elif isinstance(value, date):
+        return value.isoformat()
+    elif isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return None
+        try:
+            return date.fromisoformat(raw).isoformat()
+        except ValueError:
+            pass
+        try:
+            # Python 3.11 起 fromisoformat 支持 "Z" 结尾的 UTC 时间戳
+            dt = datetime.fromisoformat(raw)
+        except ValueError:
+            return None
+    else:
+        return None
+    if dt.tzinfo is None:
+        # 无时区信息按上海本地时间处理（与服务器/业务口径一致）
+        return dt.date().isoformat()
+    return dt.astimezone(ZoneInfo("Asia/Shanghai")).date().isoformat()
+
+
+
 def shanghai_now() -> datetime:
     """返回上海时区的当前时刻（B-5 三时间戳采集用，防服务器/容器时区漂移）。"""
     return datetime.now(ZoneInfo("Asia/Shanghai"))
