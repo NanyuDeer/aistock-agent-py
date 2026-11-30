@@ -14,6 +14,7 @@ from aistock_agent.domain.market.mainline_engine import (
     EXCESS_WEAK,
     GAP_EXCESS,
     MIN_CANDIDATES,
+    RET_WINDOW,
     rank_candidates,
 )
 from aistock_agent.domain.rhythm.rhythm_engine import derive_position_index
@@ -167,10 +168,13 @@ def test_rank_candidates_empty_and_unscorable_return_empty() -> None:
 
 
 def _expected_excess_clause() -> str:
-    """超额子句：EXCESS_WEAK<=0 时省掉超额门槛（否则写出「0.0 个百分点以上」空条件）。"""
+    """超额子句：EXCESS_WEAK<=0 时省掉超额门槛（否则写出「0.0 个百分点以上」空条件）。
+
+    天数必须取 RET_WINDOW：曾硬编码「近 5 天」而实算 20 天，卡面口径与判定口径打架。
+    """
     if EXCESS_WEAK > 0:
-        return f"近 5 天超额 {EXCESS_WEAK:.1f} 个百分点以上，且领先第二名 {GAP_EXCESS:.1f} 个百分点以上"
-    return f"近 5 天超额领先第二名 {GAP_EXCESS:.1f} 个百分点以上"
+        return f"近 {RET_WINDOW} 天超额 {EXCESS_WEAK:.1f} 个百分点以上，且领先第二名 {GAP_EXCESS:.1f} 个百分点以上"
+    return f"近 {RET_WINDOW} 天超额领先第二名 {GAP_EXCESS:.1f} 个百分点以上"
 
 
 def _expected_mainline_condition() -> str:
@@ -194,7 +198,7 @@ def test_mainline_condition_has_no_empty_threshold() -> None:
     ledger = _ledger(OSC, NONE)
     ml = _by_key(_points(ledger, mainline_facts=NONE, event_d=None, closes=OSC))["mainline"]
     assert "超额 0.0 个百分点" not in ml.condition
-    assert f"近 5 天超额领先第二名 {GAP_EXCESS:.1f} 个百分点以上" in ml.condition
+    assert f"近 {RET_WINDOW} 天超额领先第二名 {GAP_EXCESS:.1f} 个百分点以上" in ml.condition
 
 
 def test_mainline_current_text_gap_when_excess_far_above_threshold() -> None:
@@ -427,3 +431,13 @@ def test_event_watch_point_gap():
     inside = _event_watch_point(PositionLedger(items=[]), mainline_facts=None, event_d=2, alone=False)
     assert inside is not None and inside.gap is not None
     assert inside.gap.gap == pytest.approx(0.0)   # 天数已进窗口，卡点是主线没转强
+
+
+def test_excess_clause_days_match_ret_window():
+    """文案里的天数必须与 judge_mainline 实际窗口一致，防再次写成 5 天。"""
+    from aistock_agent.domain.market.mainline_engine import RET_WINDOW
+    from aistock_agent.domain.rhythm.rhythm_position_ledger import _excess_clause
+
+    text = _excess_clause()
+    assert f"近 {RET_WINDOW} 天" in text
+    assert "近 5 天" not in text
