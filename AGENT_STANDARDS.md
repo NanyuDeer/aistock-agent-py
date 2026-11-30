@@ -5,7 +5,16 @@
 > 非前瞻性建议。新增 Agent / Tool 前请先阅读本文件对应章节。
 >
 > 配套文档：`README.md`（项目概述、架构、API、环境变量）、`AGENTS.md`（AI 开发入口地图、
-> 目录结构、异常降级规范）、`docs/refactor-plan.md`（重构设计与分阶段计划）。
+> 目录结构、异常降级规范）、`docs/refactor-plan.md`（重构设计与分阶段计划）、
+> `docs/architecture/2026-11-30-team-integration-spec.md`（接入规范）、
+> `docs/architecture/2026-11-30-worker-ownership.md`（负责人表）。
+>
+> **路径迁移（2026-11-30）**：本文历史段落中的 `services/*` 已迁移，**以代码为准**：
+> `model/llm.py` → `model/llm.py`；`tools/data/data_client.py` → `tools/data/data_client.py`；
+> `domain/event/event_scraper.py` / `event_store.py` / `event_scoring_llm.py` → `domain/event/*`；
+> `memory/cache/cache.py` → `memory/cache/cache.py`；`tools/data_guard.py` → `tools/data_guard.py`；
+> `domain/insight/insight_report.py` → `domain/insight/insight_report.py`；
+> `state/schema.py` → `memory/state/schema.py`。
 
 ---
 
@@ -43,7 +52,7 @@ LangGraph 的状态机模型依赖 `AgentState` 在节点间传递数据。若�
 
 ### 现状参考
 
-`src/aistock_agent/state/schema.py`：
+`src/aistock_agent/memory/state/schema.py`：
 
 ```python
 from typing import Annotated
@@ -190,7 +199,7 @@ return _format_events(data, title=f"【{symbol}】监控事件")
 只有两类工具可在 Python 侧直连第三方，**不走 Node.js**：
 
 1. **yfinance**（境外市场数据，美股/亚太/大宗/汇率）——见 `tools/market_tools.py` 的 `get_global_markets`。
-2. **Tavily**（全网财经新闻搜索）——见 `tools/search_tools.py` 的 `tavily_finance_search`（底层调用 `services/tavily.py` 的 `TavilyService`）。
+2. **Tavily**（全网财经新闻搜索）——见 `tools/search_tools.py` 的 `tavily_finance_search`（底层调用 `tools/data/tavily.py` 的 `TavilyService`）。
 
 这两类是 Node.js 无对应实现的例外。**A 股数据禁止在 Python 侧重复实现获取逻辑**（项目硬约束）。
 
@@ -448,9 +457,9 @@ node_map = {
 
 详见[规范 8](#规范-8测试覆盖要求)。
 
-### 模型选择不在 `services/llm.py` 绑定
+### 模型选择不在 `model/llm.py` 绑定
 
-`services/llm.py` 只提供 `get_quick_think()` / `get_deep_think()` 两个工厂函数，**不**为
+`model/llm.py` 只提供 `get_quick_think()` / `get_deep_think()` 两个工厂函数，**不**为
 每个 agent 绑定专属模型。模型选择由 agent 自身的 `run()` 决定（调哪个工厂函数）。
 新增模型参数（temperature / max_tokens）走 config，详见[补充规范 11](#补充规范-11配置标准)。
 
@@ -550,7 +559,7 @@ LLM 输出非 JSON 时包装为 `raw_text` 降级。
 
 ### 例外模式 C：快照生成器（非 Agent，service 层代码 + LLM 混合）
 
-快照生成器（`services/snapshot_builder.py`）**不是 agent**，是 service 层的流水线中间件。代码控制流程，LLM 只做语义判断。
+快照生成器（`domain/attribution/snapshot_builder.py`）**不是 agent**，是 service 层的流水线中间件。代码控制流程，LLM 只做语义判断。
 
 **代码层 / LLM 层职责边界**（核心设计原则）：
 
@@ -802,12 +811,12 @@ agent 层 try-catch 都是单次捕获，无 retry 逻辑。
 
 新增 agent 时按此原则选择，并在 `AGENTS.md` 的"产品功能 → Agent 映射"表中标注模型。
 
-### 模型工厂在 `services/llm.py`
+### 模型工厂在 `model/llm.py`
 
 `get_quick_think()` / `get_deep_think()` 是唯一合法的模型获取入口，参数从 config 读取：
 
 ```python
-# services/llm.py
+# model/llm.py
 def get_deep_think() -> ChatOpenAI:
     return ChatOpenAI(
         model=settings.deep_think_model,
@@ -823,14 +832,14 @@ def get_deep_think() -> ChatOpenAI:
 
 - 在 `agents/` 内直接 `from langchain_openai import ChatOpenAI` 构造模型。
 - 在 agent 代码中硬编码 `temperature=0.3` / `max_tokens=4000`。
-- 在 agent 代码中手动挂载 observability callback（由 `services/llm.py` 统一挂载）。
+- 在 agent 代码中手动挂载 observability callback（由 `model/llm.py` 统一挂载）。
 
 ### 新增第三种模型
 
 若未来需要 `reasoning_think`（如 o1 推理模型），流程：
 
 1. `config.py` 加 `reasoning_think_model` / `reasoning_think_temperature` / `reasoning_think_max_tokens`。
-2. `services/llm.py` 加 `get_reasoning_think()` 工厂函数。
+2. `model/llm.py` 加 `get_reasoning_think()` 工厂函数。
 3. `.env.example` 补字段示例。
 4. `tests/unit/test_config.py` 加默认值断言。
 
@@ -838,12 +847,12 @@ def get_deep_think() -> ChatOpenAI:
 
 ## 规范 7：缓存规范
 
-**核心规则**：缓存走 `services/cache.py`（基于 `RedisPool` 单例），key 格式
+**核心规则**：缓存走 `memory/cache/cache.py`（基于 `RedisPool` 单例），key 格式
 `<domain>:<sub>:<date>`，TTL 按业务幂等性设定。晨报 Redis TTL=2 小时。
 
 ### 当前缓存实现
 
-`src/aistock_agent/services/cache.py` 提供晨报 + 复盘缓存：
+`src/aistock_agent/memory/cache/cache.py` 提供晨报 + 复盘缓存：
 
 ```python
 async def get_cached_briefing() -> str | None:
@@ -911,7 +920,7 @@ client = aioredis.from_url(settings.redis_url)  # 每次请求创建连接，性
 
 ### 缓存异常不崩溃
 
-`services/cache.py` 的 get/set 都用 `try/except` 包裹，Redis 异常时返回 None（get）或
+`memory/cache/cache.py` 的 get/set 都用 `try/except` 包裹，Redis 异常时返回 None（get）或
 静默失败（set），不抛异常中断业务：
 
 ```python
@@ -1053,7 +1062,7 @@ Redis 缓存命中。
 | 层次 | 实现 | 触发方式 | 数据 |
 |------|------|----------|------|
 | 日志 | `observability/logging.py`（structlog JSON） | `setup_logging()` 在 `main.py` 启动时调用 | timestamp/level/event/request_id |
-| 回调 | `observability/callback.py`（LangChain callback） | `services/llm.py` 挂载到 ChatOpenAI + `builder.py` 挂载到图 | token 用量 + agent 步骤 |
+| 回调 | `observability/callback.py`（LangChain callback） | `model/llm.py` 挂载到 ChatOpenAI + `builder.py` 挂载到图 | token 用量 + agent 步骤 |
 | 指标 | `observability/metrics.py`（MetricsCollector） | 回调 handler 写入，`get_metrics()` 读取 | llm_calls/errors/tool_calls/tokens |
 
 ### 日志：`structlog.get_logger()` 与 `get_logger(name)` 两种入口
@@ -1088,11 +1097,11 @@ structlog 会自动合并 contextvar（含 `request_id`）。
 
 ### 回调：自动挂载，业务无感
 
-`TokenUsageCallback` / `AgentTraceCallback` 由 `services/llm.py` 在构造 `ChatOpenAI` 时
+`TokenUsageCallback` / `AgentTraceCallback` 由 `model/llm.py` 在构造 `ChatOpenAI` 时
 通过 `callbacks=` 挂载，agent 节点和工具函数完全不感知：
 
 ```python
-# services/llm.py
+# model/llm.py
 def get_deep_think() -> ChatOpenAI:
     return ChatOpenAI(
         ...
@@ -1123,7 +1132,7 @@ logger.error("agent_run_failed", ...)  # 自动带 request_id
 
 ### LangSmith 追踪（可选）
 
-`LANGSMITH_ENABLED=true` 时，`services/llm.py:_setup_langsmith_tracing` 设置 LangChain
+`LANGSMITH_ENABLED=true` 时，`model/llm.py:_setup_langsmith_tracing` 设置 LangChain
 环境变量，自动启用追踪。默认关闭，仅调试用。
 
 ---
@@ -1310,7 +1319,7 @@ def _format_quote(data: dict[str, Any]) -> str: ...
 - 不允许未类型化的定义。
 
 **已知例外**：`langchain_openai.ChatOpenAI` 的 `max_tokens` 参数是 Pydantic Field，
-mypy 无 plugin 无法识别，用 `# type: ignore[call-arg]` 抑制（见 `services/llm.py`）。
+mypy 无 plugin 无法识别，用 `# type: ignore[call-arg]` 抑制（见 `model/llm.py`）。
 
 ### import 风格
 
@@ -1344,7 +1353,7 @@ mypy 无 plugin 无法识别，用 `# type: ignore[call-arg]` 抑制（见 `serv
 
 ### 预检函数
 
-`services/data_guard.py` 提供通用的 `ensure_data_available` 函数和 `DataCheck` 数据类：
+`tools/data_guard.py` 提供通用的 `ensure_data_available` 函数和 `DataCheck` 数据类：
 
 ```python
 from aistock_agent.services.data_guard import DataCheck, ensure_data_available
@@ -1634,7 +1643,7 @@ aistock-agent-py/
         │   ├── sector_tools.py       # get_leader_stocks, get_wind_leaders
         │   ├── news_tools.py         # search_cls_news, get_news_fulltext, get_cls_news
         │   ├── market_tools.py       # get_global_markets（yfinance 境外行情）
-        │   ├── search_tools.py       # tavily_finance_search（Tavily 全网搜索，调 services/tavily.py）
+        │   ├── search_tools.py       # tavily_finance_search（Tavily 全网搜索，调 tools/data/tavily.py）
         │   ├── registry.py           # 工具注册中心（get_tools / get_all_tools）
         │   ├── monitor_tools.py      # get_stock_monitor, get_alert_history
         │   ├── tenx_tools.py         # get_tenx_score, get_tenx_top_stocks
