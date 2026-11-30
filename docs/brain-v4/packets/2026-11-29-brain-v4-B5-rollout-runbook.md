@@ -21,7 +21,9 @@
 **已知限制（必须按「未核实」对待）**：
 
 1. A2 按需搜索在回放态拿到的是**固定切片语料**，不是真实检索结果。因此批 2 门控只能证明「研究循环 + 账本 + 汇总裁决」不退化，**不能证明检索相关性**（真实性靠观察期人工抽检）。
-2. `review_token_budget=0` 时无硬上限（§1.4 差距）；批 2 前必须按 §3.3 先测基线再设预算。
+2. `review_token_budget` / `review_shadow_token_budget` 默认均为 0 = **只记账不设限**（§1.4 差距）。
+   **2026-11-30 决策：链路未稳定前两条链都保持 0，先观察满一周的真实 token 分布，再按 §3.3 定值**；
+   影子链的独立计费键见 §3.3 第 2 条。
 3. `prediction_foresight_enabled` 走 `langgraph.prebuilt.create_react_agent`（`prediction_service.py` L711-717）；本机 langgraph 1.2.22 导入正常，服务器执行前先跑一次前置检查（见批 3）。
 
 ---
@@ -242,6 +244,11 @@ ls data/cases/prediction | head -20
    echo "REVIEW_TOKEN_BUDGET=<P90×1.5 取整>" >> .env.production
    pm2 restart aistock-agent
    ```
+   影子链单独计费：`REVIEW_RESEARCH_SHADOW` / `REVIEW_SHADOW_FULL_REPORT` 的两个 meter
+   共用 **`REVIEW_SHADOW_TOKEN_BUDGET`**（各自 1.2 倍硬上限），不要用
+   `REVIEW_TOKEN_BUDGET` 去限制影子。
+   **2026-11-30 决策：链路未稳定前不设任何预算（两个键都留 0，只记账），先观察满一周
+   的真实分布再定值——预算是护栏，不是稳定性问题的替代品。**
 3. 观察期规则：
    - `unknown_calls > 0` → 记账失效，先修再谈灰度（P12 教训：统计为 0 的预算等于没有预算）；
    - `total_tokens` 超预算 1.2 倍仍未降级 → 查 `check_budget` 接线；
