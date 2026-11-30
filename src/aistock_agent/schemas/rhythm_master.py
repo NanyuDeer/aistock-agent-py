@@ -43,6 +43,52 @@ class PositionBand(BaseModel):
     index: int | None = None
 
 
+class ReversalFacts(BaseModel):
+    """反转确认判定结果（2026-11-30 spec §4.3）。纯观测，不含档位结论。"""
+
+    confirmed: bool
+    close: float | None = None
+    ma20: float | None = None
+    ma20_gap_pct: float | None = None
+    day_pct: float | None = None
+    amount_ratio: float | None = None
+    breadth_ratio: float | None = None
+    reclaimed_days_ago: int | None = None
+    conditions: dict[str, bool] = Field(
+        default_factory=lambda: {"price": False, "volume": False, "breadth": False}
+    )
+    missing: list[str] = Field(default_factory=list)
+    threshold_version: str = "rv1-20261130"
+
+
+class PolicyCatalyst(BaseModel):
+    """政策催化判定结果（2026-11-30 spec §4.4）。
+
+    只回答「今天有没有资本市场级别的政策事件」，不打分、不判断持续性。
+    """
+
+    active: bool = False
+    hit_date: str | None = None
+    matched_subject: list[str] = Field(default_factory=list)
+    matched_theme: list[str] = Field(default_factory=list)
+    headline: str | None = None
+    threshold_version: str = "rv1-20261130"
+
+
+class ProbeState(BaseModel):
+    """反转试探仓跨日状态（2026-11-30 spec §5.3）。
+
+    - ``none``：未建仓（含从未触发与退出后待重新确认）
+    - ``active``：试探仓持有中，档位维持 1~2 档
+    - ``exited``：已退出，需重新满足 R1+R2+R3 才能再建仓
+    """
+
+    state: Literal["none", "active", "exited"] = "none"
+    entered_date: str | None = None
+    break_days: int = 0
+    last_check_date: str | None = None
+
+
 class LedgerItem(BaseModel):
     """仓位账本单行（因果输出 spec §4.1）：原生数值 + 判定 + 对档位的作用。
 
@@ -50,7 +96,7 @@ class LedgerItem(BaseModel):
     supporting=在抬高档位 / missing=数据不可用（**不得**当作 neutral）。
     """
 
-    key: Literal["trend", "mainline", "event", "breadth", "retreat"]
+    key: Literal["trend", "mainline", "event", "breadth", "retreat", "reversal"]
     value_text: str
     judgement: str
     effect: str
@@ -93,8 +139,8 @@ class WatchPoint(BaseModel):
 class PositionLedger(BaseModel):
     """仓位推导账本（因果输出 spec §4.1）：position_index 的唯一真相源。
 
-    items 恒 4 项且顺序固定 trend / mainline / event / breadth；缺失项
-    status=missing 显式标注，不省略键。
+    items 固定含 trend / mainline / event / breadth 四项；可选追加 retreat（退潮闸门）
+    与 reversal（反转试探）。缺失项 status=missing 显式标注，不省略键。
     """
 
     items: list[LedgerItem]
@@ -120,6 +166,9 @@ class PositionLedger(BaseModel):
     # - None：未计入事件调整（含 d==0 未落档的封顶——那是「结果未知」的安全约束）。
     event_applied_kind: Literal["approaching", "result"] | None = None
     watch_points: list[WatchPoint] = Field(default_factory=list)
+    # 反转试探仓跨日状态（2026-11-30 spec §5.3）。
+    # morning / midday / tail 原样继承上游值，不重算（避免同日多次翻转）。
+    probe: ProbeState = Field(default_factory=ProbeState)
     ledger_version: str = "1.0"
 
 

@@ -509,6 +509,18 @@ class Settings(BaseSettings):
     rhythm_intraday_breadth_ratio_strict: float = 0.25
     rhythm_intraday_mainline_pct: float = -2.5    # 规则 C 主线板块当日跌幅阈值
 
+    # 反转试探通道（2026-11-30 spec §4.2 / §4.4）。阈值来自 11-27 / 11-30 真实样本
+    # 反推，不是经验值：11-27 成交额倍数 1.34、11-30 为 1.48，设 1.5 两个样本全漏。
+    # 版本号随每张卡落库（reversal_confirm.threshold_version / policy_catalyst），
+    # 供后续按版本分桶回测。
+    rhythm_reversal_amount_ratio: float = 1.3     # R2 放量倍数下限
+    rhythm_reversal_breadth_ratio: float = 0.75   # R3 上涨占比下限
+    rhythm_reversal_threshold_version: str = "rv1-20261130"
+    # 强度线：不靠政策也能证明资金持续进场时的 2 档判据（spec §5.1.1）
+    rhythm_reversal_strong_amount_ratio: float = 1.8
+    rhythm_reversal_strong_day_pct: float = 3.0
+    rhythm_reversal_strong_breadth: float = 0.9
+
     # 预测置信钳制（A3：LLM 不产数值，阈值/置信度/钳制全部确定性计算）
     # env: PREDICTION_CONF_CAP_SHORT；short 桶恒启用（high=不钳制）
     prediction_conf_cap_short: str = "high"
