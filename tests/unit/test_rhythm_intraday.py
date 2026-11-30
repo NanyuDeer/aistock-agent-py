@@ -558,3 +558,73 @@ async def test_after_close_card_has_no_intraday_factors() -> None:
         position_source_hint=source, intraday_factors=factors,
     )
     assert rhythm_card["phase_evidence"]["intraday_factors"] is None
+
+
+# ------------------------------------------- 盘中反转窗口信号（2026-11-30）
+
+
+def test_intraday_signal_open_when_all_conditions_met():
+    """盘中四条全满足 → 窗口打开（spec §5.4.2）。"""
+    from aistock_agent.domain.rhythm.rhythm_intraday import derive_intraday_signal
+
+    factors = IntradayFactors(
+        intr_close=3674.49, intr_pct=1.89, intr_ratio=0.82,
+        intr_ma20=3606.84, threshold_version="v1",
+    )
+    signal = derive_intraday_signal(
+        factors, amounts=[7000.0, 7100.0, 6900.0, 6800.0, 6600.0],
+        intr_amount=6000.0, elapsed_ratio=0.52,
+    )
+    assert signal["kind"] == "reversal_window_open"
+    assert signal["text"] == "盘中加仓窗口已打开（可试 1 档）"
+    assert all(signal["conditions"].values())
+
+
+def test_intraday_signal_none_when_below_ma20():
+    """指数未站上 ma20 → M0 不过，不出信号（11-27 早盘即此情形）。"""
+    from aistock_agent.domain.rhythm.rhythm_intraday import derive_intraday_signal
+
+    factors = IntradayFactors(
+        intr_close=3486.76, intr_pct=0.28, intr_ratio=0.83,
+        intr_ma20=3595.0, threshold_version="v1",
+    )
+    signal = derive_intraday_signal(
+        factors, amounts=[7000.0] * 5, intr_amount=6000.0, elapsed_ratio=0.52,
+    )
+    assert signal["kind"] == "none"
+    assert signal["text"] is None
+    assert signal["conditions"]["price"] is False
+
+
+def test_intraday_signal_missing_amount_blocks_open():
+    """成交额缺失 → M3 不可判，kind 必须为 none 且 missing 含 amount。"""
+    from aistock_agent.domain.rhythm.rhythm_intraday import derive_intraday_signal
+
+    factors = IntradayFactors(
+        intr_close=3674.49, intr_pct=1.89, intr_ratio=0.82,
+        intr_ma20=3606.84, threshold_version="v1",
+    )
+    signal = derive_intraday_signal(
+        factors, amounts=None, intr_amount=None, elapsed_ratio=0.52,
+    )
+    assert signal["kind"] == "none"
+    assert "amount" in signal["missing"]
+
+
+def test_intraday_signal_uses_elapsed_ratio():
+    """同样的盘中成交额，不折算不过线、按 0.5 折算后过线。"""
+    from aistock_agent.domain.rhythm.rhythm_intraday import derive_intraday_signal
+
+    factors = IntradayFactors(
+        intr_close=3674.49, intr_pct=1.89, intr_ratio=0.82,
+        intr_ma20=3606.84, threshold_version="v1",
+    )
+    raw = 5000.0   # 半日成交 5000 亿，全日均值 7000 亿
+    without = derive_intraday_signal(
+        factors, amounts=[7000.0] * 5, intr_amount=raw, elapsed_ratio=1.0,
+    )
+    with_ratio = derive_intraday_signal(
+        factors, amounts=[7000.0] * 5, intr_amount=raw, elapsed_ratio=0.5,
+    )
+    assert without["kind"] == "none"
+    assert with_ratio["kind"] == "reversal_window_open"
