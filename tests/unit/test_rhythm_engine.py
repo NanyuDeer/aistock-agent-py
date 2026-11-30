@@ -571,3 +571,126 @@ def test_branch_band_legacy_when_no_from_index():
     out = position_band_to_action(POSITION_BANDS["normal"], "neutral")
     assert out["band"] is POSITION_BANDS["normal"]
     assert out["to_index"] is None
+
+
+# ------------------------------------------------ 反转试探 step2.5（2026-11-30）
+
+
+def test_reversal_probe_unlocks_zero_when_mainline_none():
+    """无主线 + 反转确认 + 未破位 + 无政策催化 → 1 档（弱证据）。"""
+    from aistock_agent.schemas.rhythm_master import ProbeState, ReversalFacts
+
+    closes = [3500.0] * 19 + [3606.49]   # 收在 ma20 上方，非多头排列
+    index, ledger = rhythm_engine.derive_position_index(
+        index_closes=closes,
+        mainline={"state": "none", "strength": None},
+        event_d=None, event_result=None,
+        reversal=ReversalFacts(confirmed=True, close=3606.49, ma20=3549.5),
+        probe_before=ProbeState(),
+        target_date="2026-11-27",
+    )
+    assert index == 1
+    assert ledger.probe.state == "active"
+    assert any(i.key == "reversal" for i in ledger.items)
+
+
+def test_reversal_probe_goes_to_two_with_policy_catalyst():
+    """无主线 + 反转确认 + 政策催化 → 2 档（spec §5.1.1）。"""
+    from aistock_agent.schemas.rhythm_master import (
+        PolicyCatalyst, ProbeState, ReversalFacts,
+    )
+
+    closes = [3500.0] * 19 + [3606.49]
+    index, _ = rhythm_engine.derive_position_index(
+        index_closes=closes,
+        mainline={"state": "none", "strength": None},
+        event_d=None, event_result=None,
+        reversal=ReversalFacts(confirmed=True, close=3606.49, ma20=3549.5),
+        policy_catalyst=PolicyCatalyst(active=True),
+        probe_before=ProbeState(),
+        target_date="2026-11-27",
+    )
+    assert index == 2
+
+
+def test_reversal_probe_goes_to_two_on_strong_evidence_without_policy():
+    """无政策催化但强度极高（涨幅 3.73% + 宽度 97%）→ 2 档（11-27 的真实形态）。"""
+    from aistock_agent.schemas.rhythm_master import ProbeState, ReversalFacts
+
+    closes = [3500.0] * 19 + [3606.49]
+    index, _ = rhythm_engine.derive_position_index(
+        index_closes=closes,
+        mainline={"state": "none", "strength": None},
+        event_d=None, event_result=None,
+        reversal=ReversalFacts(
+            confirmed=True, close=3606.49, ma20=3549.5,
+            day_pct=3.73, breadth_ratio=0.97,
+        ),
+        probe_before=ProbeState(),
+        target_date="2026-11-27",
+    )
+    assert index == 2
+
+
+def test_reversal_probe_never_exceeds_two():
+    """试探仓永不产出 >= 3 档（spec I4 / I7）。"""
+    from aistock_agent.schemas.rhythm_master import (
+        PolicyCatalyst, ProbeState, ReversalFacts,
+    )
+
+    closes = [3500.0 + i * 10 for i in range(20)]   # 多头排列 → base=3，被无主线压到 0
+    index, _ = rhythm_engine.derive_position_index(
+        index_closes=closes,
+        mainline={"state": "none", "strength": None},
+        event_d=None, event_result=None,
+        reversal=ReversalFacts(confirmed=True, day_pct=5.0, breadth_ratio=0.99),
+        policy_catalyst=PolicyCatalyst(active=True),
+        probe_before=ProbeState(),
+        target_date="2026-11-27",
+    )
+    assert index == 2
+
+
+def test_reversal_probe_blocked_by_gate():
+    """硬闸门命中且未持仓 → 不建仓（spec I2 / 用例「闸门日内不新建」）。"""
+    from aistock_agent.schemas.rhythm_master import ProbeState, ReversalFacts
+
+    closes = [4000.0 - i * 20 for i in range(20)]   # 空头排列且收盘 < ma20
+    index, ledger = rhythm_engine.derive_position_index(
+        index_closes=closes,
+        mainline={"state": "none", "strength": None},
+        event_d=None, event_result=None,
+        reversal=ReversalFacts(confirmed=True),
+        probe_before=ProbeState(),
+        target_date="2026-11-27",
+    )
+    assert index == 0
+    assert ledger.probe.state == "none"
+
+
+def test_reversal_probe_ignored_when_mainline_established():
+    """有主线时走原有 +1 路径，解封段不介入（spec I3）。"""
+    from aistock_agent.schemas.rhythm_master import ProbeState, ReversalFacts
+
+    closes = [3500.0 + i * 10 for i in range(20)]
+    index, _ = rhythm_engine.derive_position_index(
+        index_closes=closes,
+        mainline={"state": "established", "strength": "strong"},
+        event_d=None, event_result=None,
+        reversal=ReversalFacts(confirmed=True),
+        probe_before=ProbeState(),
+        target_date="2026-11-27",
+    )
+    assert index == 4
+
+
+def test_no_reversal_input_keeps_legacy_behavior():
+    """不传 reversal / probe_before 时行为与改动前一致。"""
+    closes = [3500.0] * 19 + [3606.49]
+    index, ledger = rhythm_engine.derive_position_index(
+        index_closes=closes,
+        mainline={"state": "none", "strength": None},
+        event_d=None, event_result=None,
+    )
+    assert index == 0
+    assert ledger.probe.state == "none"

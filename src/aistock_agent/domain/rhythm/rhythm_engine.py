@@ -12,11 +12,15 @@ from datetime import date
 from typing import Any, Literal, cast
 
 from aistock_agent.config import settings
+from aistock_agent.domain.rhythm.rhythm_reversal import settle_probe
 from aistock_agent.schemas.rhythm_master import (
     Direction,
     LedgerItem,
+    PolicyCatalyst,
     PositionAction,
     PositionLedger,
+    ProbeState,
+    ReversalFacts,
 )
 from aistock_agent.utils.date import trading_days_between
 
@@ -358,6 +362,42 @@ def event_ledger_item(
     )
 
 
+def _reversal_is_strong(facts: ReversalFacts) -> bool:
+    """强度极高：不靠政策也能证明资金在持续进场（spec §5.1.1）。
+
+    两条并行任一成立：成交额 ≥1.8 倍，或「涨幅 ≥3% 且宽度 ≥90%」。
+    阈值来自 11-27 样本（3.73% / 0.97）：该日靠第二条独立成立，
+    11-30（1.89% / 0.80 / 1.48 倍）两条都不满足，只能靠政策催化。
+    """
+    if (
+        facts.amount_ratio is not None
+        and facts.amount_ratio >= settings.rhythm_reversal_strong_amount_ratio
+    ):
+        return True
+    return bool(
+        facts.day_pct is not None
+        and facts.day_pct >= settings.rhythm_reversal_strong_day_pct
+        and facts.breadth_ratio is not None
+        and facts.breadth_ratio >= settings.rhythm_reversal_strong_breadth
+    )
+
+
+def _reversal_value_text(facts: ReversalFacts) -> str:
+    """反转项的账本文案：只给观测值，不给结论。"""
+    if facts.close is None or facts.ma20 is None:
+        return "均线数据不足，无法判定"
+    parts = [
+        f"距 ma20 {facts.ma20_gap_pct:+.1f}%"
+        if facts.ma20_gap_pct is not None
+        else "距 ma20 未知"
+    ]
+    if facts.amount_ratio is not None:
+        parts.append(f"成交额 {facts.amount_ratio:.2f} 倍")
+    if facts.breadth_ratio is not None:
+        parts.append(f"上涨占比 {facts.breadth_ratio:.0%}")
+    return "，".join(parts)
+
+
 def derive_position_index(
     *,
     index_closes: list[float],
@@ -366,14 +406,23 @@ def derive_position_index(
     event_result: str | None,
     breadth: dict[str, Any] | None = None,
     limit_indicators: dict[str, Any] | None = None,
+    reversal: ReversalFacts | None = None,
+    policy_catalyst: PolicyCatalyst | None = None,
+    probe_before: ProbeState | None = None,
+    target_date: str | None = None,
 ) -> tuple[int, PositionLedger]:
     """仓位档位序号 0-4 + 推导账本（因果输出 spec §4.1，H1 绝对锚定）。
 
     step0 指数趋势定 base（多头 3 / 其余 2 / 破位 0）→ step1 硬闸门（指数
     close<ma20 且 ma5<ma10<ma20，或主线板块破位）可否决一切 +1 → step2 主线
-    调整（strong +1 / weak 0 / none 强制 0）→ step3 事件档位（判据全部委托
-    `event_adjustment`：d∈{1,2} 且强主线 +1；d==0 未落档 → 封顶 1；d==0 已落档
-    → 按预期差方向覆盖主线增量）→ step4 clamp 后取序号。
+    调整（strong +1 / weak 0 / none 强制 0）→ step2.5 反转试探（无可选）→
+    step3 事件档位（判据全部委托 `event_adjustment`：d∈{1,2} 且强主线 +1；
+    d==0 未落档 → 封顶 1；d==0 已落档 → 按预期差方向覆盖主线增量）→
+    step4 clamp 后取序号。
+
+    **step2.5（2026-11-30 spec §5.1）**：`reversal` / `probe_before` 为 None 时
+    整段跳过，行为与改动前完全一致。传入时按「先结算状态机、再定档」执行，
+    把「无主线即空仓」从 0 解封到 1 或 2 档（2 档是天花板）。
 
     **判据唯一真相源**：本函数是 step0-4 的唯一实现，账本只是把中间量
     （base / adj / gate_hit / mainline_state）结构化，不得在此新增或改动判据。
@@ -426,6 +475,32 @@ def derive_position_index(
             # 补到当日数据后同一天应空仓。
             # 明确「无主线」给 0 档，「不知道」给 1 档：不冒充空仓结论，也不给半仓。
             base = min(base, 1)
+
+    # step2.5 反转试探（2026-11-30 spec §5.1）
+    # 顺序硬要求：先结算状态机，再定档。档位只读 probe_new，不得用 probe_before，
+    # 否则当晚 break_days 已到 2（状态已 exited）时仍会按 active 解封。
+    probe_new = probe_before or ProbeState()
+    reversal_activated = False
+    if reversal is not None:
+        probe_new = settle_probe(
+            prev=probe_new,
+            facts=reversal,
+            close=c,
+            ma20=ma20,
+            gate_blocked=gate_blocked,
+            target_date=target_date or "",
+        )
+        if state == "none" and not gate_blocked and probe_new.state == "active":
+            # 解封力度按证据浓度分两档（spec §5.1.1）：弱证据 1 档，强证据 2 档。
+            # 2 档是天花板——给到 3 档等于承认「无主线也能重仓」，那条规则就废了。
+            if (
+                policy_catalyst is not None and policy_catalyst.active
+            ) or _reversal_is_strong(reversal):
+                base = max(base, 2)
+            else:
+                base = max(base, 1)
+            reversal_activated = True
+
     # step3 事件档位：唯一判据在 event_adjustment（d==0 未落档的「封顶 1」已折算进
     # delta），本函数只负责统一 clamp，不再另判。
     base_after_mainline = base + ml_adj
@@ -477,6 +552,34 @@ def derive_position_index(
         retreat_cap=retreat_cap,
         retreat_reason=retreat_reason,
     )
+    # 试探仓状态与反转项挂在账本上（spec §5.2 / §5.5）。
+    # 不改 _build_position_ledger 签名：它拿不到 reversal_activated 这类定档局部结论。
+    ledger = ledger.model_copy(update={"probe": probe_new})
+    if reversal is not None:
+        if reversal_activated:
+            reversal_status = "supporting"
+        elif reversal.missing:
+            reversal_status = "missing"
+        else:
+            reversal_status = "neutral"
+        ledger = ledger.model_copy(
+            update={
+                "items": [
+                    *ledger.items,
+                    LedgerItem(
+                        key="reversal",
+                        value_text=_reversal_value_text(reversal),
+                        judgement="反转确认成立" if reversal.confirmed else "未确认",
+                        effect=(
+                            "解除「无主线即空仓」，按证据浓度给 1~2 档"
+                            if reversal_activated
+                            else "不影响仓位"
+                        ),
+                        status=reversal_status,
+                    ),
+                ],
+            }
+        )
     return final, ledger
 
 
