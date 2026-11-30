@@ -792,9 +792,7 @@ async def test_snapshot_last_close_fallback_date_mismatch_raises(mocker):
     mocker.patch.object(node_api, "get", AsyncMock(return_value=None))
     # last-close 兜底返回最近交易日（YYYYMMDD 格式，兼容 Node 两种格式之一）
     last_close = {**COMPLETE_CLOSE, "trade_date": "20260813"}
-    mocker.patch.object(
-        node_api, "get_last_close_snapshot", AsyncMock(return_value=last_close)
-    )
+    mocker.patch.object(node_api, "get_last_close_snapshot", AsyncMock(return_value=last_close))
     mocker.patch(
         "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
         new=AsyncMock(return_value=[]),
@@ -984,9 +982,7 @@ async def test_build_quick_snapshot_raises_on_previous_daily_incomplete(mocker):
         ),
     )
 
-    with pytest.raises(
-        MarketTraceSnapshotUnavailable, match="previous_daily.complete is not True"
-    ):
+    with pytest.raises(MarketTraceSnapshotUnavailable, match="previous_daily.complete is not True"):
         await build_quick_snapshot("2026-07-30")
 
 
@@ -1342,9 +1338,7 @@ async def test_build_market_trace_snapshot_with_telegraph(mocker):
     )
 
     snapshot = await mts.build_market_trace_snapshot("2026-07-19")
-    news_sources = [
-        s for s in snapshot.sources.values() if s.source_id.startswith("NEWS_")
-    ]
+    news_sources = [s for s in snapshot.sources.values() if s.source_id.startswith("NEWS_")]
     assert len(news_sources) == 2
     assert news_sources[0].title == "央行降准"
 
@@ -1400,9 +1394,7 @@ async def test_build_market_trace_snapshot_telegraph_fallback_to_latest(mocker):
     # 验证调用了 telegraph 失败后回退 latest
     assert any("telegraph" in p for p in call_log)
     assert any("latest" in p for p in call_log)
-    news_sources = [
-        s for s in snapshot.sources.values() if s.source_id.startswith("NEWS_")
-    ]
+    news_sources = [s for s in snapshot.sources.values() if s.source_id.startswith("NEWS_")]
     assert len(news_sources) >= 1
 
 
@@ -1524,7 +1516,7 @@ async def test_snapshot_targeted_search_queries_loser_sectors(mocker) -> None:
         AsyncMock(return_value=None),
     )
 
-    def fake_search(query, *, topic="news", max_results=5):
+    def fake_search(query, *, topic="news", max_results=5, **kwargs):
         # 定向 query 命中存储事件；固定通用 query 返回空
         if "存储芯片" in query:
             return {
@@ -1555,7 +1547,8 @@ async def test_snapshot_targeted_search_queries_loser_sectors(mocker) -> None:
 
     # 定向搜索结果以 event_evidence 并入 sources（标题含"内存"= 存储事件）
     event_sources = [
-        s for s in snapshot.sources.values()
+        s
+        for s in snapshot.sources.values()
         if s.kind == "event_evidence" and "内存" in (s.title or "")
     ]
     assert event_sources, "定向搜索到的存储事件证据应并入快照 sources"

@@ -109,6 +109,7 @@ class ReviewRunResult:
     trace_id: str
     markdown: str
 
+
 # ============================================================================
 # 常量
 # ============================================================================
@@ -229,12 +230,8 @@ def _build_trace_llm() -> object:
     与变体生成同量级）。run_review 曾遗漏本配置（get_deep_think() 默认参数）
     导致偶发空输出降级（2026-08-18）——所有入口必须走本 helper。
     """
-    base_url = (
-        settings.deep_think_base_url or settings.openai_base_url
-    ).lower()
-    extra_body = (
-        {"thinking": {"type": "disabled"}} if "deepseek" in base_url else None
-    )
+    base_url = (settings.deep_think_base_url or settings.openai_base_url).lower()
+    extra_body = {"thinking": {"type": "disabled"}} if "deepseek" in base_url else None
     return get_deep_think(
         max_tokens=_REVIEW_TRACE_MAX_TOKENS,
         extra_body=extra_body,
@@ -263,9 +260,7 @@ async def _generate_trace_with_retry(
                 else str(ai_message.content)
             )
             cleaned = _strip_code_fences(raw_text)
-            return MarketTraceResult.model_validate_json(
-                _normalize_llm_trace_json(cleaned)
-            )
+            return MarketTraceResult.model_validate_json(_normalize_llm_trace_json(cleaned))
         except Exception as e:  # noqa: BLE001
             last_error = e
             if attempt == 0:
@@ -313,9 +308,7 @@ async def _generate_validated_trace(
     """
     trace = await _generate_trace_with_retry(llm, messages)
     try:
-        validate_trace_against_snapshot(
-            trace, snapshot, extra_sources=extra_sources, card=card
-        )
+        validate_trace_against_snapshot(trace, snapshot, extra_sources=extra_sources, card=card)
         return trace
     except ValueError as e:
         logger.warning("review_trace_validation_retry", error=str(e))
@@ -324,9 +317,7 @@ async def _generate_validated_trace(
             HumanMessage(content=_VALIDATION_RETRY_INSTRUCTION.format(error=str(e))),
         ]
         trace = await _generate_trace_with_retry(llm, retry_messages)
-        validate_trace_against_snapshot(
-            trace, snapshot, extra_sources=extra_sources, card=card
-        )
+        validate_trace_against_snapshot(trace, snapshot, extra_sources=extra_sources, card=card)
         return trace
 
 
@@ -467,11 +458,18 @@ async def _run_review_research(
     )
 
     async def _tavily_pit(**kwargs: object) -> dict[str, object]:
-        """Tavily 通道：as-of 上界下推到 provider（严格 PIT）。"""
+        """搜索通道：as-of 上界下推到 provider（严格 PIT）。
+
+        模型可按内容类型传 ``scope``：国内政策/产业 → domestic（anysearch 优先），
+        海外市场/美联储/汇率 → global（Tavily 优先）；"auto"/缺省保持配置链序。
+        """
+        raw_scope = kwargs.get("scope")
+        scope = str(raw_scope) if raw_scope not in (None, "", "auto") else None
         return await search_finance_news(
             str(kwargs.get("query", "")),
             end_date=window_end,
             filter_by_published_date=True,
+            scope=scope,
         )
 
     async def _cls_stock_news(**kwargs: object) -> dict[str, object]:
@@ -594,10 +592,7 @@ class _ReviewResearchStage:
             return context
 
         try:
-            if (
-                settings.review_research_shadow
-                and not settings.review_on_demand_search
-            ):
+            if settings.review_research_shadow and not settings.review_on_demand_search:
                 # 影子观察期：研究照跑，但 token 必须记到独立 meter——影子检索若计入
                 # base review_generate 预算，会把正式合成长文挤出 REVIEW_TOKEN_BUDGET，
                 # 让影子模式产生真实的行为变化（违背「零行为观察」前提）。
@@ -608,9 +603,7 @@ class _ReviewResearchStage:
                 activate(shadow_meter)
                 try:
                     with phase_scope("research"):
-                        memo, ledger = await _run_review_research(
-                            state.llm, state.snapshot
-                        )
+                        memo, ledger = await _run_review_research(state.llm, state.snapshot)
                 finally:
                     logger.info("review_shadow_tokens", **shadow_meter.summary())
                     deactivate()
@@ -618,9 +611,7 @@ class _ReviewResearchStage:
                         activate(parent_meter)
             else:
                 with phase_scope("research"):
-                    memo, ledger = await _run_review_research(
-                        state.llm, state.snapshot
-                    )
+                    memo, ledger = await _run_review_research(state.llm, state.snapshot)
         except Exception as e:  # noqa: BLE001
             logger.warning(
                 "review_on_demand_research_failed",
@@ -645,9 +636,7 @@ class _ReviewSynthesisStage:
 
     async def run(self, context: StageContext) -> StageContext:
         state = _stage_research_state(context)
-        research_enabled = (
-            settings.review_on_demand_search or settings.review_research_shadow
-        )
+        research_enabled = settings.review_on_demand_search or settings.review_research_shadow
         if state.research_failed or not research_enabled:
             with phase_scope("synthesis"):
                 state.trace = await state.generate(state.messages)
@@ -694,9 +683,7 @@ class _ReviewSynthesisStage:
             fallback_memo="（研究阶段未产出小结）",
         )
         with phase_scope("synthesis"):
-            trace = await state.generate(
-                synthesis_messages, extra_sources=search_sources
-            )
+            trace = await state.generate(synthesis_messages, extra_sources=search_sources)
         state.trace = trace
         state.search_sources = search_sources
         logger.info(
@@ -771,9 +758,7 @@ class _ReviewShadowCandidateStage:
             )
             activate(meter)
             try:
-                candidate = await state.generate(
-                    synthesis_messages, extra_sources=search_sources
-                )
+                candidate = await state.generate(synthesis_messages, extra_sources=search_sources)
             finally:
                 state.shadow_tokens = _flat_token_summary(meter.summary())
                 logger.info(
@@ -819,9 +804,8 @@ class _ReviewSufficiencyStage:
             for candidate in trace.candidates
             if candidate.status in _LIVE_CANDIDATE_STATUSES
         ]
-        gate_ready = (
-            trace.attribution_status not in {"insufficient", "not_applicable"}
-            and bool(live_candidates)
+        gate_ready = trace.attribution_status not in {"insufficient", "not_applicable"} and bool(
+            live_candidates
         )
         if not gate_ready:
             # 非因果 / 无活候选的 trace（典型：insufficient 只产出 target 为空的
@@ -843,9 +827,7 @@ class _ReviewSufficiencyStage:
 
         # 补证轮不能只给缺口块：模型仍需冻结快照的事实上下文才能判断新证据是否
         # 真的补上缺口（只给缺口 = 让它在真空里搜）。
-        snapshot_view = json.dumps(
-            state.snapshot.research_view(), ensure_ascii=False, indent=2
-        )
+        snapshot_view = json.dumps(state.snapshot.research_view(), ensure_ascii=False, indent=2)
 
         def _evaluate(
             candidate: MarketTraceResult, current_ledger: EvidenceLedger
@@ -875,9 +857,7 @@ class _ReviewSufficiencyStage:
                     budget=SearchBudget(max_searches=2, max_rounds=3),
                 )
 
-        async def _synthesize(
-            gap_memo: str, current_ledger: EvidenceLedger
-        ) -> MarketTraceResult:
+        async def _synthesize(gap_memo: str, current_ledger: EvidenceLedger) -> MarketTraceResult:
             """带补证小结与最新账本重新裁决（schema 不变，走同一套确定性校验）。"""
             current_sources = current_ledger.to_source_records()
             current_messages = _build_synthesis_messages(
@@ -887,9 +867,7 @@ class _ReviewSufficiencyStage:
                 fallback_memo="（定向补证未产出小结）",
             )
             with phase_scope("synthesis"):
-                return await state.generate(
-                    current_messages, extra_sources=current_sources
-                )
+                return await state.generate(current_messages, extra_sources=current_sources)
 
         try:
             outcome = await run_gap_search_loop(
@@ -1153,9 +1131,9 @@ def _archive_review_shadow(
             )
             candidate_trace_dump = generation.shadow_trace.model_dump(mode="json")
 
-        digest = hashlib.sha1(
-            (baseline_markdown + candidate_markdown).encode("utf-8")
-        ).hexdigest()[:8]
+        digest = hashlib.sha1((baseline_markdown + candidate_markdown).encode("utf-8")).hexdigest()[
+            :8
+        ]
         run_id = f"review:{report_date}:{digest}"
         # 真实指标：baseline 来自父 meter，shadow 来自影子 meter；采不到就是 null，
         # 绝不写 0 冒充（否则离线对比会把「未知」当成「零成本」）。
@@ -1738,16 +1716,12 @@ def _normalize_prediction_validation(raw_pv: dict[str, object]) -> dict[str, obj
     # 归一化 sector_hits
     raw_hits = pv.get("sector_hits", [])
     if isinstance(raw_hits, list):
-        pv["sector_hits"] = [
-            _normalize_sector_hit(h) for h in raw_hits if isinstance(h, dict)
-        ]
+        pv["sector_hits"] = [_normalize_sector_hit(h) for h in raw_hits if isinstance(h, dict)]
 
     # 归一化 event_hits
     raw_events = pv.get("event_hits", [])
     if isinstance(raw_events, list):
-        pv["event_hits"] = [
-            _normalize_event_hit(e) for e in raw_events if isinstance(e, dict)
-        ]
+        pv["event_hits"] = [_normalize_event_hit(e) for e in raw_events if isinstance(e, dict)]
 
     return pv
 
@@ -1915,9 +1889,9 @@ def validate_snapshot_discovery(snapshot: MarketTraceSnapshot) -> None:
         # 罕见度必须取自快照本身：它是闸门的输入，从别处取会让重算与冻结结果不一致
         rarity=snapshot.phenomenon_rarity,
     )
-    if _normalize_discovery_for_comparison(
-        recomputed
-    ) != _normalize_discovery_for_comparison(snapshot.phenomenon_discovery):
+    if _normalize_discovery_for_comparison(recomputed) != _normalize_discovery_for_comparison(
+        snapshot.phenomenon_discovery
+    ):
         raise ValueError("snapshot phenomenon discovery does not match recomputation")
     phenomena = []
     if snapshot.phenomenon_discovery.primary is not None:
@@ -2092,9 +2066,7 @@ def validate_trace_against_snapshot(
                 "prediction_validation.status 不得为 no_forecast：morning_forecast 非空"
             )
         if pv.status in {"hit", "partial", "miss"} and len(pv.sector_hits) == 0:
-            raise ValueError(
-                f"prediction_validation.status={pv.status} 时 sector_hits 不得为空"
-            )
+            raise ValueError(f"prediction_validation.status={pv.status} 时 sector_hits 不得为空")
     else:
         # morning_forecast 为空时，pv 必须为 None 或 status=no_forecast
         if pv is not None and pv.status != "no_forecast":
