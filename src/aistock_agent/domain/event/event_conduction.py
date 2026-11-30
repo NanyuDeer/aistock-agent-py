@@ -16,6 +16,7 @@ from typing import cast
 
 import structlog
 
+from aistock_agent.config import settings
 from aistock_agent.memory.state.schema import AgentState
 
 logger = structlog.get_logger()
@@ -337,6 +338,7 @@ async def run_event_conduction_batch(
     major_events: list[dict[str, object]],
     *,
     per_event_timeout: float | None = None,
+    max_parallel: int | None = None,
 ) -> list[EventConductionOutput]:
     """并行执行多个事件的传导分析（P0-2：单事件超时隔离，不再整批取消）。
 
@@ -353,6 +355,11 @@ async def run_event_conduction_batch(
     Args:
         major_events: major_event dict 列表
         per_event_timeout: 单事件超时秒数；None 表示不设超时（兼容手动入口）
+        max_parallel: 同时在跑的事件数上限；None 时取
+            ``settings.event_conduction_max_parallel``（默认 6）。
+            每个事件内部还要串行跑 5 个 LLM 调用，不设上限时收盘全量 100+ 事件
+            会在同一秒把数百个请求打到上游 relay，触发 "No available channel"
+            503 并让整批事件永久丢弃（2026-11-30 事故）。
 
     Returns:
         与输入等长的 EventConductionOutput 列表，顺序对应输入事件；
@@ -361,31 +368,35 @@ async def run_event_conduction_batch(
     if not major_events:
         return []
 
+    limit = max_parallel if max_parallel is not None else settings.event_conduction_max_parallel
+    semaphore = asyncio.Semaphore(max(1, limit))
+
     async def _run_one(event: dict[str, object]) -> EventConductionOutput:
-        if per_event_timeout is None:
-            return await run_single_event_conduction(event)
-        try:
-            return await asyncio.wait_for(
-                run_single_event_conduction(event),
-                timeout=per_event_timeout,
-            )
-        except TimeoutError:
-            logger.warning(
-                "event_conduction_item_timeout",
-                title=str(event.get("title", ""))[:50],
-                timeout_seconds=per_event_timeout,
-            )
-            return EventConductionOutput(
-                status=EventConductionResult(
-                    success=False,
-                    event_id="",
-                    title=str(event.get("title", "")),
-                    event_generated=False,
-                    persisted=False,
-                    error=f"event conduction timed out after {per_event_timeout}s",
-                    error_type="TimeoutError",
-                ),
-            )
+        async with semaphore:
+            if per_event_timeout is None:
+                return await run_single_event_conduction(event)
+            try:
+                return await asyncio.wait_for(
+                    run_single_event_conduction(event),
+                    timeout=per_event_timeout,
+                )
+            except TimeoutError:
+                logger.warning(
+                    "event_conduction_item_timeout",
+                    title=str(event.get("title", ""))[:50],
+                    timeout_seconds=per_event_timeout,
+                )
+                return EventConductionOutput(
+                    status=EventConductionResult(
+                        success=False,
+                        event_id="",
+                        title=str(event.get("title", "")),
+                        event_generated=False,
+                        persisted=False,
+                        error=f"event conduction timed out after {per_event_timeout}s",
+                        error_type="TimeoutError",
+                    ),
+                )
 
     tasks = [_run_one(event) for event in major_events]
     raw_results = await asyncio.gather(*tasks, return_exceptions=True)

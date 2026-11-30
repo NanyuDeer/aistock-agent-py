@@ -414,6 +414,10 @@ class Settings(BaseSettings):
     # 事件分析流水线（event_analysis_pipeline）整体超时（秒）。
     # 覆盖 Event Conduction → Global Importance 全链路，超时记录日志但不中断 broadcast。
     event_analysis_pipeline_timeout_seconds: int = 900
+    # 事件传导批量的同时并发上限（单事件内部还要串行 5 个 LLM 调用）。
+    # 2026-11-30 事故：不设上限时收盘全量 100+ 事件同一秒打数百个请求到上游
+    # relay，触发 503 "No available channel"，整批事件永久丢弃。
+    event_conduction_max_parallel: int = 6
 
     # 现象发现：同向指数异动与市场广度。
     # broad_rally / broad_decline 基础条件：至少 N 个核心指数同向超过 change_pct，且广度比例达标。

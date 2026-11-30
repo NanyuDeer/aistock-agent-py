@@ -9,6 +9,7 @@
 
 from unittest.mock import AsyncMock, patch
 
+import asyncio
 import pytest
 
 from aistock_agent.domain.event.event_conduction import (
@@ -194,6 +195,43 @@ async def test_batch_multiple_events_parallel() -> None:
 
     assert len(results) == 3
     assert all(r.status.success for r in results)
+
+
+@pytest.mark.asyncio
+async def test_batch_caps_parallel_events() -> None:
+    """并发上限：不设上限时收盘全量 100+ 事件会同时打数百个 LLM 请求。
+
+    2026-11-30 事故：上游 relay 返回 503 "No available channel"，整批事件
+    understanding 失败后被永久丢弃（event_conduction 断供）。批量入口必须
+    限制同时在跑的事件数。
+    """
+    active = 0
+    peak = 0
+
+    async def fake_run(state: object) -> dict[str, object]:
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0.02)
+        active -= 1
+        return {
+            "final_response": "A" * 150,
+            "analysis_reports": {
+                "event_understanding": {"summary": "ok"},
+                "event_generated": True,
+                "event_persisted": True,
+                "event_id": "evt_cap",
+            },
+        }
+
+    events = [{"title": f"事件{i}"} for i in range(12)]
+    with patch(_EVENT_RUN, new_callable=AsyncMock, side_effect=fake_run):
+        results = await run_event_conduction_batch(events, max_parallel=3)
+
+    assert len(results) == 12
+    assert all(r.status.success for r in results)
+    assert peak <= 3, f"并发峰值 {peak} 超过上限 3"
+    assert peak >= 2, "批量应保持并行而非退化为串行"
 
 
 @pytest.mark.asyncio
