@@ -7,9 +7,9 @@
 - 缓存命中也算成功
 """
 
+import asyncio
 from unittest.mock import AsyncMock, patch
 
-import asyncio
 import pytest
 
 from aistock_agent.domain.event.event_conduction import (

@@ -597,7 +597,9 @@ def test_reversal_probe_unlocks_zero_when_mainline_none():
 def test_reversal_probe_goes_to_two_with_policy_catalyst():
     """无主线 + 反转确认 + 政策催化 → 2 档（spec §5.1.1）。"""
     from aistock_agent.schemas.rhythm_master import (
-        PolicyCatalyst, ProbeState, ReversalFacts,
+        PolicyCatalyst,
+        ProbeState,
+        ReversalFacts,
     )
 
     closes = [3500.0] * 19 + [3606.49]
@@ -635,7 +637,9 @@ def test_reversal_probe_goes_to_two_on_strong_evidence_without_policy():
 def test_reversal_probe_never_exceeds_two():
     """试探仓永不产出 >= 3 档（spec I4 / I7）。"""
     from aistock_agent.schemas.rhythm_master import (
-        PolicyCatalyst, ProbeState, ReversalFacts,
+        PolicyCatalyst,
+        ProbeState,
+        ReversalFacts,
     )
 
     closes = [3500.0 + i * 10 for i in range(20)]   # 多头排列 → base=3，被无主线压到 0
