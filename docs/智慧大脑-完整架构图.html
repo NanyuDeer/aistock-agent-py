@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>智慧大脑 完整架构图 · 六层 + 双仓</title>
+<style>
+  :root{
+    --bg:#f5f7fb; --card:#fff; --ink:#1f2937; --muted:#6b7280;
+    --line:#e5e7eb;
+    --l1:#7c3aed; --l2:#4d7cfe; --l3:#0ea5e9; --l4:#10b981; --l5:#f59e0b; --l6:#ef4444;
+    --cross:#64748b; --unwired:#dc2626; --unwired-bg:#fdeaea;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    font-size:16px;line-height:1.6}
+  .wrap{max-width:1200px;margin:0 auto;padding:24px 20px 80px}
+  header h1{font-size:24px;margin:0 0 6px;font-weight:700}
+  header .sub{color:var(--muted);font-size:14px;margin-bottom:12px}
+  .discipline{background:#fef9c3;border:1px solid #f3e8a4;color:#854d0e;
+    padding:10px 14px;border-radius:8px;font-size:13px;margin-bottom:18px}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:18px;font-size:13px}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .dot{width:12px;height:12px;border-radius:3px;display:inline-block}
+  svg{width:100%;height:auto;background:var(--card);border:1px solid var(--line);border-radius:12px}
+  h2{font-size:19px;margin:28px 0 10px;padding-bottom:6px;border-bottom:2px solid var(--line)}
+  h3{font-size:16px;margin:0 0 8px}
+  details{background:var(--card);border:1px solid var(--line);border-radius:10px;
+    margin-bottom:10px;overflow:hidden}
+  summary{cursor:pointer;padding:12px 16px;font-weight:600;list-style:none;
+    display:flex;align-items:center;gap:10px}
+  summary::-webkit-details-marker{display:none}
+  summary .tag{font-size:12px;font-weight:600;color:#fff;border-radius:6px;padding:2px 8px}
+  .body{padding:4px 16px 16px;border-top:1px solid var(--line)}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  @media(max-width:760px){.grid{grid-template-columns:1fr}}
+  .box{background:#fafafa;border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+  .box h4{margin:0 0 6px;font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+  .box ul{margin:0;padding-left:18px;font-size:13px}
+  .box li{margin:2px 0}
+  .unwired{color:var(--unwired)}
+  .unwired::before{content:"⚠ ";color:var(--unwired)}
+  .code{font-family:ui-monospace,"SF Mono",Consolas,monospace;font-size:12.5px;color:#374151}
+  .badge{padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap}
+  .b-wired{background:#e9f9ef;color:#16a34a}
+  .b-unwired{background:#fdeaea;color:#dc2626}
+  .b-partial{background:#fdf3e4;color:#d97706}
+  table{border-collapse:collapse;width:100%;font-size:13px;background:var(--card)}
+  th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f9fafb;font-weight:600}
+  .arrow{font-family:monospace;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>智慧大脑 完整架构图</h1>
+    <div class="sub">六层架构（L1–L6）+ 双仓（aistock-agent-py / aistock-app-api），含「未接线」负面清单</div>
+  </header>
+
+  <div class="discipline">
+    证据纪律：本图由 7 个只读子代理分块重查代码生成，每条节点/边/未接线结论均带 <span class="code">文件:行号</span> 证据；
+    找不到证据的一律标「未核实」，禁止猜。日期：2026-12-01。
+  </div>
+
+  <div class="legend">
+    <span><i class="dot" style="background:var(--l1)"></i>L1 交互与运行时</span>
+    <span><i class="dot" style="background:var(--l2)"></i>L2 编排</span>
+    <span><i class="dot" style="background:var(--l3)"></i>L3 工具与集成</span>
+    <span><i class="dot" style="background:var(--l4)"></i>L4 记忆与知识</span>
+    <span><i class="dot" style="background:var(--l5)"></i>L5 模型</span>
+    <span><i class="dot" style="background:var(--l6)"></i>L6 离线调优</span>
+    <span><i class="dot" style="background:var(--cross)"></i>横切 / 跨仓</span>
+    <span style="color:var(--unwired)"><i class="dot" style="background:var(--unwired)"></i>未接线（零调用/默认关）</span>
+  </div>
+
+  <!-- ============ SVG 总览图 ============ -->
+  <svg viewBox="0 0 980 760" role="img" aria-label="六层架构总览图">
+    <defs>
+      <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+        <path d="M0,0 L7,3 L0,6 Z" fill="#6b7280"/>
+      </marker>
+      <marker id="arrRed" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+        <path d="M0,0 L7,3 L0,6 Z" fill="#dc2626"/>
+      </marker>
+    </defs>
+
+    <!-- L1 -->
+    <rect x="10" y="10" width="960" height="96" rx="10" fill="#f3efff" stroke="#7c3aed"/>
+    <text x="28" y="38" font-size="16" font-weight="700" fill="#7c3aed">L1 交互与运行时</text>
+    <text x="28" y="58" font-size="12" fill="#6b7280">流式/会话/护栏/投影（同一判断→多形态输出）</text>
+    <g font-size="11.5" fill="#1f2937">
+      <rect x="180" y="22" width="120" height="30" rx="6" fill="#fff" stroke="#d8d4f5"/><text x="240" y="41" text-anchor="middle">api/（HTTP·WS·trigger）</text>
+      <rect x="310" y="22" width="130" height="30" rx="6" fill="#fff" stroke="#d8d4f5"/><text x="375" y="41" text-anchor="middle">consumers/（Stream 消费）</text>
+      <rect x="450" y="22" width="130" height="30" rx="6" fill="#fff" stroke="#d8d4f5"/><text x="515" y="41" text-anchor="middle">agents/general/（兜底）</text>
+      <rect x="590" y="22" width="140" height="30" rx="6" fill="#fff" stroke="#d8d4f5"/><text x="660" y="41" text-anchor="middle">projection/（多形态投影）</text>
+      <rect x="760" y="22" width="150" height="30" rx="6" fill="#fdeaea" stroke="#dc2626"/><text x="835" y="36" text-anchor="middle" fill="#dc2626">card / notification 投影器</text><text x="835" y="48" text-anchor="middle" fill="#dc2626">已注册·零调用</text>
+    </g>
+    <text x="180" y="90" font-size="10.5" fill="#dc2626">⚠ get_redis_client / _cleanup_for_test / LongFormProjector.render 零调用</text>
+
+    <!-- L2 -->
+    <rect x="10" y="118" width="960" height="150" rx="10" fill="#eef3ff" stroke="#4d7cfe"/>
+    <text x="28" y="146" font-size="16" font-weight="700" fill="#4d7cfe">L2 编排</text>
+    <text x="28" y="166" font-size="12" fill="#6b7280">意图路由/规划/选工具/竞争假设/回改/充分性/议事/单写者</text>
+    <g font-size="11.5" fill="#1f2937">
+      <rect x="180" y="128" width="150" height="30" rx="6" fill="#fff" stroke="#cfd8ff"/><text x="255" y="147" text-anchor="middle">graph/（supervisor + chat 子图）</text>
+      <rect x="340" y="128" width="190" height="30" rx="6" fill="#fff" stroke="#cfd8ff"/><text x="435" y="147" text-anchor="middle">agents/workers/（16 worker）</text>
+      <rect x="540" y="128" width="160" height="30" rx="6" fill="#fff" stroke="#cfd8ff"/><text x="620" y="147" text-anchor="middle">research/（研究内核）</text>
+      <rect x="710" y="128" width="200" height="30" rx="6" fill="#fff" stroke="#cfd8ff"/><text x="810" y="147" text-anchor="middle">domain/（attribution·event·prediction…）</text>
+      <rect x="180" y="168" width="140" height="28" rx="6" fill="#fff" stroke="#cfd8ff"/><text x="250" y="186" text-anchor="middle">skills/（17 手写 + 适配）</text>
+      <rect x="330" y="168" width="140" height="28" rx="6" fill="#fff" stroke="#cfd8ff"/><text x="400" y="186" text-anchor="middle">prompts/（提示词资产）</text>
+      <rect x="480" y="168" width="160" height="28" rx="6" fill="#fff" stroke="#cfd8ff"/><text x="560" y="186" text-anchor="middle">registry / task_runner</text>
+      <rect x="710" y="168" width="200" height="28" rx="6" fill="#fdeaea" stroke="#dc2626"/><text x="810" y="181" text-anchor="middle" fill="#dc2626">5 worker intents=() 不进图</text><text x="810" y="193" text-anchor="middle" fill="#dc2626">review/midday/rhythm/iterate…</text>
+    </g>
+    <text x="180" y="254" font-size="10.5" fill="#dc2626">⚠ problem_definer / stop_policy / deliberation 契约全家（14 类）零调用</text>
+    <text x="180" y="266" font-size="10.5" fill="#dc2626">⚠ review 是唯一 import research.* 的 worker</text>
+
+    <!-- L3 -->
+    <rect x="10" y="280" width="960" height="88" rx="10" fill="#e6f7fd" stroke="#0ea5e9"/>
+    <text x="28" y="308" font-size="16" font-weight="700" fill="#0ea5e9">L3 工具与集成</text>
+    <text x="28" y="328" font-size="12" fill="#6b7280">取数/搜索/计算/实体链接，返回带 provenance</text>
+    <g font-size="11.5" fill="#1f2937">
+      <rect x="180" y="294" width="240" height="30" rx="6" fill="#fff" stroke="#c3e8f5"/><text x="300" y="313" text-anchor="middle">tools/（13 模块 · 28 个 @tool）</text>
+      <rect x="430" y="294" width="250" height="30" rx="6" fill="#fff" stroke="#c3e8f5"/><text x="555" y="313" text-anchor="middle">tools/data/（data_client·tavily·k_band…）</text>
+      <rect x="690" y="294" width="220" height="30" rx="6" fill="#fff" stroke="#c3e8f5"/><text x="800" y="313" text-anchor="middle">policy / registry / data_guard</text>
+      <rect x="180" y="332" width="220" height="26" rx="6" fill="#fdeaea" stroke="#dc2626"/><text x="290" y="349" text-anchor="middle" fill="#dc2626">死 category general/alert/hot_burst</text>
+    </g>
+
+    <!-- L4 -->
+    <rect x="10" y="380" width="960" height="88" rx="10" fill="#e6fbf2" stroke="#10b981"/>
+    <text x="28" y="408" font-size="16" font-weight="700" fill="#10b981">L4 记忆与知识</text>
+    <text x="28" y="428" font-size="12" fill="#6b7280">短期 state + 长期六类记忆 + RAG + checkpoint</text>
+    <g font-size="11.5" fill="#1f2937">
+      <rect x="180" y="394" width="150" height="30" rx="6" fill="#fff" stroke="#c0ead9"/><text x="255" y="413" text-anchor="middle">memory/state/（AgentState）</text>
+      <rect x="340" y="394" width="160" height="30" rx="6" fill="#fff" stroke="#c0ead9"/><text x="420" y="413" text-anchor="middle">memory/cache/（4 缓存）</text>
+      <rect x="510" y="394" width="130" height="30" rx="6" fill="#fff" stroke="#c0ead9"/><text x="575" y="413" text-anchor="middle">facts.py（FACT 账本）</text>
+      <rect x="650" y="394" width="150" height="30" rx="6" fill="#fff" stroke="#c0ead9"/><text x="725" y="413" text-anchor="middle">checkpointer（3 后端）</text>
+      <rect x="810" y="394" width="150" height="30" rx="6" fill="#fdeaea" stroke="#dc2626"/><text x="885" y="407" text-anchor="middle" fill="#dc2626">session_store / preferences</text><text x="885" y="420" text-anchor="middle" fill="#dc2626">整模块零调用</text>
+    </g>
+
+    <!-- L5 -->
+    <rect x="10" y="480" width="960" height="78" rx="10" fill="#fdf3e4" stroke="#f59e0b"/>
+    <text x="28" y="508" font-size="16" font-weight="700" fill="#f59e0b">L5 模型</text>
+    <text x="28" y="528" font-size="12" fill="#6b7280">LLM quick/deep 路由 + 计费</text>
+    <g font-size="11.5" fill="#1f2937">
+      <rect x="180" y="496" width="220" height="30" rx="6" fill="#fff" stroke="#f3e2c3"/><text x="290" y="515" text-anchor="middle">model/llm.py（quick/deep 工厂）</text>
+      <rect x="410" y="496" width="220" height="30" rx="6" fill="#fff" stroke="#f3e2c3"/><text x="520" y="515" text-anchor="middle">model/token_usage.py（chat 计费）</text>
+      <rect x="640" y="496" width="200" height="30" rx="6" fill="#fff" stroke="#f3e2c3"/><text x="740" y="515" text-anchor="middle">research/token_meter.py（review 预算）</text>
+    </g>
+    <text x="180" y="548" font-size="10.5" fill="#6b7280">注：token_usage（chat 计费）与 token_meter（review 预算）是两套并列系统，非替代</text>
+
+    <!-- L6 -->
+    <rect x="10" y="570" width="960" height="88" rx="10" fill="#feecec" stroke="#ef4444"/>
+    <text x="28" y="598" font-size="16" font-weight="700" fill="#ef4444">L6 离线调优（不属运行时）</text>
+    <text x="28" y="618" font-size="12" fill="#6b7280">到期验证/错误分类/方法回放 A-B/方法晋级</text>
+    <g font-size="11.5" fill="#1f2937">
+      <rect x="180" y="584" width="220" height="30" rx="6" fill="#fff" stroke="#f5cbcb"/><text x="290" y="603" text-anchor="middle">iterate/（迭代闭环·22 模块）</text>
+      <rect x="410" y="584" width="200" height="30" rx="6" fill="#fff" stroke="#f5cbcb"/><text x="510" y="603" text-anchor="middle">verification/（到期验证）</text>
+      <rect x="620" y="584" width="240" height="30" rx="6" fill="#fff" stroke="#f5cbcb"/><text x="740" y="603" text-anchor="middle">research/verification + methods</text>
+      <rect x="180" y="622" width="680" height="26" rx="6" fill="#fdeaea" stroke="#dc2626"/><text x="520" y="639" text-anchor="middle" fill="#dc2626">iterate_enabled=False · method_learning_enabled=False · flag_gate 仅 CLI · verifier 零调用</text>
+    </g>
+
+    <!-- 横切 -->
+    <rect x="10" y="670" width="560" height="70" rx="10" fill="#f1f5f9" stroke="#64748b"/>
+    <text x="28" y="696" font-size="14" font-weight="700" fill="#64748b">横切 / 共享（非六层）</text>
+    <text x="28" y="716" font-size="11.5" fill="#6b7280">common / schemas / trace / utils / observability / errors / constants / data / prompts</text>
+
+    <!-- app-api 跨仓 -->
+    <rect x="590" y="670" width="380" height="70" rx="10" fill="#fdf6e3" stroke="#d97706"/>
+    <text x="608" y="696" font-size="14" font-weight="700" fill="#d97706">app-api（Node/TS · 跨仓）</text>
+    <text x="608" y="716" font-size="11.5" fill="#6b7280">brain-v4 影子归档 / 快照 / agent_analysis_reports / 权威数据</text>
+
+    <!-- 边 -->
+    <g stroke="#6b7280" stroke-width="1.4" fill="none">
+      <line x1="255" y1="106" x2="255" y2="118" marker-end="url(#arr)"/>          <!-- L1→L2 -->
+      <line x1="500" y1="268" x2="500" y2="280" marker-end="url(#arr)"/>          <!-- L2→L3 -->
+      <line x1="420" y1="268" x2="420" y2="380" marker-end="url(#arr)"/>          <!-- L2→L4 -->
+      <line x1="520" y1="268" x2="520" y2="480" marker-end="url(#arr)"/>          <!-- L2→L5 -->
+      <line x1="660" y1="570" x2="660" y2="558" marker-end="url(#arr)"/>          <!-- L6→L2(回放) -->
+      <line x1="800" y1="324" x2="780" y2="670" marker-end="url(#arr)"/>          <!-- L3→app-api -->
+    </g>
+    <g stroke="#dc2626" stroke-width="1.6" fill="none" stroke-dasharray="5,4">
+      <line x1="660" y1="52" x2="620" y2="128" marker-end="url(#arrRed)"/>        <!-- projection→research 反向 -->
+      <line x1="620" y1="238" x2="435" y2="238" marker-end="url(#arrRed)"/>       <!-- research→worker 反向 -->
+    </g>
+    <text x="700" y="84" font-size="10.5" fill="#dc2626">红线：projection.long_form → research.judgment_writer</text>
+    <text x="520" y="232" font-size="10.5" fill="#dc2626">红线：local_revision → review 校验</text>
+  </svg>
+
+  <!-- ============ 逐层详情 ============ -->
+  <h2>逐层详情（节点 · 边 · 未接线）</h2>
+
+  <details open>
+    <summary><span class="tag" style="background:var(--l1)">L1</span> 交互与运行时</summary>
+    <div class="body">
+      <div class="grid">
+        <div class="box">
+          <h4>节点</h4>
+          <ul>
+            <li><span class="code">api/routes.py</span> — HTTP 入口 + 各 worker 手动触发端点 + 健康探针</li>
+            <li><span class="code">api/ws.py:807</span> — WebSocket 流式对话 + 断点续传 + 两阶段确认</li>
+            <li><span class="code">api/chat_task_manager.py:57</span> — 后台任务管理器单例</li>
+            <li><span class="code">consumers/stock_trace_consumer.py:83</span> / <span class="code">insight_consumer.py:68</span> — Redis Stream 消费进程</li>
+            <li><span class="code">agents/general/chat.py:37/49</span> — 科普 / 缺口兜底双模式</li>
+            <li><span class="code">projection/long_form.py:31</span> / <span class="code">card.py:17</span> / <span class="code">notification.py:16</span> — 三形态投影</li>
+            <li><span class="code">projection/briefing.py:280</span> — 由持久化报告聚合 Brief</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h4>关键边</h4>
+          <ul>
+            <li><span class="code">api/routes.py:30-32</span> → graph builder / chat_builder（L2）</li>
+            <li><span class="code">api/ws.py:18</span> → graph nodes reasoning（L2）</li>
+            <li><span class="code">projection/long_form.py:13-17</span> → <span class="unwired">research.judgment_writer（L2 红线反向）</span></li>
+            <li><span class="code">projection/briefing.py:8</span> → tools.data_client（L3）</li>
+            <li>L2 → L1 反向：review/morning/event/midday 调 projection（预期方向）</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h4>未接线</h4>
+          <ul>
+            <li class="unwired"><span class="code">api/deps.py:125 get_redis_client</span> 零调用</li>
+            <li class="unwired"><span class="code">api/chat_task_manager.py:188 _cleanup_for_test</span> 测试辅助</li>
+            <li class="unwired"><span class="code">projection/card.py:17</span> / <span class="code">notification.py:16</span> 已注册零取用（review 只取 long_form）</li>
+            <li class="unwired"><span class="code">long_form.py:48 LongFormProjector.render</span> 零调用（只走 apply）</li>
+            <li class="unwired"><span class="code">registry.py:20 register_projector</span> 无外部调用</li>
+            <li class="unwired"><span class="code">consumers/insight_consumer.py:49 InsightWorkerOutcome</span> 契约漂移（真实返回 InsightOutcome）</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </details>
+
+  <details open>
+    <summary><span class="tag" style="background:var(--l2)">L2</span> 编排（graph + supervisor + workers + research + domain + skills）</summary>
+    <div class="body">
+      <div class="grid">
+        <div class="box">
+          <h4>图拓扑</h4>
+          <ul>
+            <li><span class="code">graph/builder.py:31</span> START→supervisor→条件路由→10 交互节点→END</li>
+            <li><span class="code">graph/chat_builder.py:75</span> 独立 Chat 子图（qa_router→escalate/skill_executor/general_fallback→synth_answer）</li>
+            <li>进图 10 个交互节点；<span class="unwired">review/midday/midday_broadcast/rhythm_master/iterate 5 个 intents=() 不进图</span>（仅调度器直调）</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h4>研究内核（review 唯一宿主）</h4>
+          <ul>
+            <li>主链：<span class="code">_ReviewResearchStage→run_research_loop</span> → 合成 → <span class="code">_ReviewSufficiencyStage→gap_loop</span></li>
+            <li>增强链：debate → local_revision → collaboration → <span class="code">judgment_writer</span>（单写者）→ stop_check → risk_override → validate</li>
+            <li><span class="unwired">problem_definer / controller.stop_policy.evaluate_stop 零调用</span></li>
+            <li><span class="unwired">contracts/deliberation.py 14 个议事契约类零消费</span>（纯设计规格）</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h4>domain 链路</h4>
+          <ul>
+            <li>事件链：抓取→传导→GI（<span class="code">event_scraper→event_conduction→global_importance</span>）</li>
+            <li>晚间事件驱动：review_quick/full→snapshot→iterate→broadcast</li>
+            <li>预见链：review_done→PredictionConsumer→<span class="code">predict_from_trace</span></li>
+            <li>板块级联：review_done→SectorTraceConsumer→<span class="code">assemble_attribution_chain</span></li>
+            <li>调度：<span class="code">domain/jobs.py:1100 register_all_jobs</span>（30+ cron）</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="tag" style="background:var(--l3)">L3</span> 工具与集成</summary>
+    <div class="body">
+      <div class="grid">
+        <div class="box">
+          <h4>节点（28 个 @tool + data/ 10 模块）</h4>
+          <ul>
+            <li><span class="code">tools/*.py</span>：stock/sector/news/search/market/trend/graph/performance/hot_burst/monitor/industry_vector/trace</li>
+            <li><span class="code">tools/data/data_client.py:84 NodeApiClient</span> → 单例 <span class="code">node_api</span>，HTTP 调 app-api /internal/*</li>
+            <li><span class="code">tools/policy.py</span> agent×工具白名单；<span class="code">registry.py</span> category/capability 注册</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h4>边</h4>
+          <ul>
+            <li>worker → <span class="code">get_tools(agent, caps)</span> → registry</li>
+            <li>review → <span class="code">get_tools("advisor")</span> 过滤研究工具</li>
+            <li>data_client → app-api：quote/flow/forecast/news/snapshot/kline/predictions/calendar/event-entities…</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h4>未接线</h4>
+          <ul>
+            <li class="unwired"><span class="code">get_stock_monitor / get_alert_history</span> 零调用</li>
+            <li class="unwired">死 category <span class="code">general / alert / hot_burst</span>（注册但无 get_tools 消费）</li>
+            <li class="unwired"><span class="code">entity_recall.recall_sectors</span> 别名零调用（只用 recall_nodes）</li>
+            <li class="unwired"><span class="code">data_client.get_insight / cleanup_expired_reports</span> 零调用</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="tag" style="background:var(--l4)">L4</span> 记忆与知识</summary>
+    <div class="body">
+      <div class="grid">
+        <div class="box">
+          <h4>节点</h4>
+          <ul>
+            <li><span class="code">memory/state/schema.py:130 AgentState</span>（22 字段 + 单写 reducer）</li>
+            <li><span class="code">memory/checkpointer.py:125</span>（memory/sqlite/redis 三后端）</li>
+            <li><span class="code">memory/facts.py:57 FactEntry</span> + <span class="code">derive_quality</span>（禁 LLM）</li>
+            <li><span class="code">memory/cache/*</span> 4 个缓存（cache/report_cache/search_cache/redis_pool）</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h4>边</h4>
+          <ul>
+            <li>checkpointer 已接 <span class="code">builder.py:91</span> / <span class="code">chat_builder.py:125</span></li>
+            <li>FACT 写：<span class="code">review.py:1023 facts_from_evidence_ledger</span> → 落盘 jsonl（flag 默认关）</li>
+            <li>cache 广泛接线（morning/event/review/hot_burst/alert）</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h4>未接线</h4>
+          <ul>
+            <li class="unwired"><span class="code">preferences.py</span> / <span class="code">session_store.py</span> 整模块零调用</li>
+            <li class="unwired"><span class="code">facts.list_facts / list_facts_by_source</span> 只读查询零调用</li>
+            <li class="unwired">研究层三层 state 字段 <span class="code">fact_layer/hypothesis_layer/judgment_layer</span> 零生产读写</li>
+            <li class="unwired"><span class="code">evidence_ledger/revision_events</span> 产出但未写回 AgentState</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="tag" style="background:var(--l5)">L5</span> 模型</summary>
+    <div class="body">
+      <ul>
+        <li><span class="code">model/llm.py:84/125</span> quick/deep 工厂（约 30+ 调用点）</li>
+        <li><span class="code">model/llm.py:162 with_chat_structured_output</span>（CHAT 专用 json_mode）</li>
+        <li><span class="code">model/token_usage.py</span> chat 计费（<span class="code">TokenUsageCallback.on_llm_end</span> 写累计）</li>
+        <li><span class="code">research/token_meter.py</span> review 专用 run 级预算账本 —— <b>两套并列，非替代</b></li>
+      </ul>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="tag" style="background:var(--l6)">L6</span> 离线调优</summary>
+    <div class="body">
+      <div class="grid">
+        <div class="box">
+          <h4>生产现役</h4>
+          <ul>
+            <li>16:00 <span class="code">prediction_validate</span> 到期验证（<span class="code">jobs.py:1218</span>）</li>
+            <li>16:05 <span class="code">prediction_stats</span> 命中率统计</li>
+            <li>16:10 <span class="code">attribution_feedback</span> 溯源弱反馈（observe）</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h4>默认关 / 未接线</h4>
+          <ul>
+            <li class="unwired"><span class="code">iterate_enabled=False</span> → 整个迭代闭环不注册</li>
+            <li class="unwired"><span class="code">method_learning_enabled=False</span> → 方法学习周任务不注册</li>
+            <li class="unwired"><span class="code">flag_gate.py / method_learning_cli.py</span> 仅 CLI</li>
+            <li class="unwired"><span class="code">verifier.verify_judgment / calibration.calibration_passed</span> 零调用</li>
+            <li class="unwired"><span class="code">scheduler_iterate_cron</span> 孤儿字段（config 有，jobs 无）</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h4>指向已删 services/ 的 stale 引用</h4>
+          <ul>
+            <li class="unwired"><span class="code">iterate/adapters.py:90/125/147</span> workflow_files 写旧 services/ 路径</li>
+            <li class="unwired"><span class="code">iterate/reporter.py:3</span> docstring 旧路径</li>
+            <li class="unwired"><span class="code">agents/workers/iterate.py:8/27</span> docstring 旧路径</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="tag" style="background:var(--cross)">跨仓</span> app-api（Node/TS）</summary>
+    <div class="body">
+      <div class="grid">
+        <div class="box">
+          <h4>节点</h4>
+          <ul>
+            <li><span class="code">modules/brain-v4/BrainV4ArchiveService.ts:140</span> 影子归档（is_shadow 恒 TRUE）</li>
+            <li><span class="code">modules/brain-v4/snapshotService.ts:68</span> 冻结快照（canonicalJson + SHA）</li>
+            <li><span class="code">core/routes/internal.ts</span> 报告读接口 + 快照接口</li>
+            <li>迁移 <span class="code">037_brain_v4_shadow.sql</span> 建 brain_v4_runs / brain_v4_comparisons</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h4>未接线（关键）</h4>
+          <ul>
+            <li class="unwired"><span class="code">registerSnapshotFetcher</span> 零调用 → 快照录制生产取数未接线（恒 502）</li>
+            <li class="unwired">V4 影子数据无正式读链开关（公开 briefing/report 只读 agent_analysis_reports）</li>
+            <li class="unwired"><span class="code">/internal/brain-v4/briefings</span> 无 app-api 内消费者</li>
+            <li class="unwired"><span class="code">get_review_analysis_report</span> app-api 侧不存在（应为 agent-py 侧函数）</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </details>
+
+  <!-- ============ 16 workers 表 ============ -->
+  <h2>16 个 worker：推理形态 + 是否接研究内核</h2>
+  <table>
+    <thead><tr><th>worker</th><th>run 入口</th><th>推理形态</th><th>接研究内核 research.*</th></tr></thead>
+    <tbody>
+      <tr><td class="code">review</td><td>review.py:2543</td><td>流水线（冻结快照→研究→合成→增强链→校验）</td><td><span class="badge b-wired">是（唯一）</span></td></tr>
+      <tr><td class="code">alert</td><td>alert.py:496</td><td>多步流水线（3 ReAct + Master）</td><td>否</td></tr>
+      <tr><td class="code">event</td><td>event.py:803</td><td>5 步流水线（understanding→transmission→history→[反证+单写]→investment→podcast）</td><td>否（自研反证+单写）</td></tr>
+      <tr><td class="code">morning</td><td>morning.py:523</td><td>单次 ReAct（deep）</td><td>间接（morning_briefing）</td></tr>
+      <tr><td class="code">midday</td><td>midday.py:222</td><td>单次 ReAct（quick）</td><td>否</td></tr>
+      <tr><td class="code">broadcast</td><td>broadcast.py:191</td><td>单次 LLM（无工具）</td><td>否</td></tr>
+      <tr><td class="code">midday_broadcast</td><td>midday_broadcast.py:110</td><td>单次 LLM（无工具）</td><td>否</td></tr>
+      <tr><td class="code">rhythm_master</td><td>rhythm_master.py:1745</td><td>确定性组卡 + LLM synthesis</td><td>否</td></tr>
+      <tr><td class="code">hot_burst</td><td>hot_burst.py:132</td><td>单次 ReAct</td><td>否</td></tr>
+      <tr><td class="code">stock</td><td>stock.py:23</td><td>单次 ReAct</td><td>否</td></tr>
+      <tr><td class="code">sector</td><td>sector.py:23</td><td>单次 ReAct</td><td>否</td></tr>
+      <tr><td class="code">trend_score</td><td>trend_score.py:39</td><td>单次 ReAct</td><td>否</td></tr>
+      <tr><td class="code">wind_leader</td><td>wind_leader.py:47</td><td>单次 ReAct</td><td>否</td></tr>
+      <tr><td class="code">stock_trace</td><td>stock_trace.py:237</td><td>单次 structured output + 纠错</td><td>否</td></tr>
+      <tr><td class="code">sector_trace</td><td>sector_trace.py:422</td><td>流水线（单次 deep）</td><td>否</td></tr>
+      <tr><td class="code">iterate</td><td>iterate.py:23</td><td>纯代码流水线</td><td>否</td></tr>
+    </tbody>
+  </table>
+  <p style="font-size:13px;color:var(--muted)">另有 <span class="code">prediction</span>（domain/prediction，独立 ReAct）与 <span class="code">morning_briefing</span>（确定性适配器，import research.contracts.briefing）。<span class="code">sector_trace</span>/<span class="code">stock_trace</span> 未注册进 registry，由事件消费者/迭代器直调。</p>
+
+  <!-- ============ 未接线汇总 ============ -->
+  <h2>未接线清单（全仓汇总 · 定义但生产零调用 / 默认关）</h2>
+  <table>
+    <thead><tr><th>层</th><th>符号</th><th>位置</th><th>性质</th></tr></thead>
+    <tbody>
+      <tr><td>L1</td><td class="code">get_redis_client</td><td>api/deps.py:125</td><td>零调用</td></tr>
+      <tr><td>L1</td><td class="code">CardProjector / NotificationProjector</td><td>projection/card.py:17 / notification.py:16</td><td>已注册零取用</td></tr>
+      <tr><td>L1</td><td class="code">LongFormProjector.render</td><td>projection/long_form.py:48</td><td>只走 apply</td></tr>
+      <tr><td>L2</td><td class="code">problem_definer.define_problem</td><td>research/problem_definer.py:27</td><td>零调用</td></tr>
+      <tr><td>L2</td><td class="code">controller.stop_policy.evaluate_stop</td><td>research/controller/stop_policy.py:50</td><td>零调用</td></tr>
+      <tr><td>L2</td><td class="code">contracts/deliberation.py 14 类</td><td>research/contracts/deliberation.py</td><td>纯设计规格零消费</td></tr>
+      <tr><td>L2</td><td class="code">contracts/events / research（部分）</td><td>research/contracts/</td><td>零消费</td></tr>
+      <tr><td>L2</td><td class="code">skills/insight_lookup.py</td><td>skills/</td><td>死代码（已由 stock_trace_lookup 取代）</td></tr>
+      <tr><td>L3</td><td class="code">get_stock_monitor / get_alert_history</td><td>tools/monitor_tools.py:19/33</td><td>零调用</td></tr>
+      <tr><td>L3</td><td class="code">死 category general/alert/hot_burst</td><td>tools/*.py</td><td>注册无消费</td></tr>
+      <tr><td>L3</td><td class="code">data_client.get_insight / cleanup_expired_reports</td><td>tools/data/data_client.py:926/1257</td><td>零调用</td></tr>
+      <tr><td>L4</td><td class="code">preferences.py / session_store.py</td><td>memory/</td><td>整模块零调用</td></tr>
+      <tr><td>L4</td><td class="code">facts.list_facts / list_facts_by_source</td><td>memory/facts.py:286/312</td><td>只读查询零调用</td></tr>
+      <tr><td>L4</td><td class="code">fact/hypothesis/judgment_layer</td><td>memory/state/schema.py:182-194</td><td>研究层三层字段零读写</td></tr>
+      <tr><td>L6</td><td class="code">iterate_enabled / method_learning_enabled</td><td>config.py:224/635</td><td>默认 False</td></tr>
+      <tr><td>L6</td><td class="code">verifier.verify_judgment / calibration_passed</td><td>verification/verifier.py:76 / iterate/calibration.py:69</td><td>零调用</td></tr>
+      <tr><td>L6</td><td class="code">services/ stale 引用</td><td>iterate/adapters.py:90/125/147 等</td><td>指向已删目录</td></tr>
+      <tr><td>跨仓</td><td class="code">registerSnapshotFetcher</td><td>app-api snapshotController.ts:36</td><td>零调用（录制 502）</td></tr>
+      <tr><td>跨仓</td><td class="code">V4 正式读链开关</td><td>app-api 公开 briefing/report</td><td>只读旧链，无切换</td></tr>
+    </tbody>
+  </table>
+
+  <!-- ============ 关键跨层依赖 ============ -->
+  <h2>关键跨层依赖（含两处红线反向）</h2>
+  <table>
+    <thead><tr><th>方向</th><th>载体</th><th>证据</th></tr></thead>
+    <tbody>
+      <tr><td>L1 → L2</td><td class="code">api/routes.py</td><td>routes.py:947/1814 → run_review / worker.run</td></tr>
+      <tr><td>L2 → L3</td><td class="code">worker get_tools</td><td>morning.py:88 / review.py:386</td></tr>
+      <tr><td>L2 → L4</td><td class="code">AgentState / cache / facts</td><td>schema.py:130 / review.py:1023</td></tr>
+      <tr><td>L2 → L5</td><td class="code">get_deep/quick_think</td><td>llm.py / review.py:39</td></tr>
+      <tr><td>L6 → L2/L3/L4/L5</td><td class="code">回放反向</td><td>iterate/adapters.py / replay_layer.py</td></tr>
+      <tr><td class="unwired">L1 → L2 红线</td><td class="code">projection/long_form.py → research.judgment_writer</td><td>long_form.py:13-17（注释自认「反向禁止」）</td></tr>
+      <tr><td class="unwired">L2 → L2 红线</td><td class="code">research/local_revision.py → agents.workers.review</td><td>local_revision.py:561（延迟 import）</td></tr>
+      <tr><td>L3 → 跨仓</td><td class="code">data_client.node_api</td><td>data_client.py:103-104 → app-api /internal/*</td></tr>
+    </tbody>
+  </table>
+
+  <p style="margin-top:18px;color:var(--muted);font-size:13px">
+    本图由 7 个子代理独立重查生成，覆盖 6 层全部目录 + app-api。每条结论带 file:行号证据；「未核实」项已在各层标注，未在图中当作事实。
+  </p>
+</div>
+</body>
+</html>

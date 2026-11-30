@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>项目工作台 · aistock</title>
+<style>
+  :root{
+    --bg:#f5f7fb; --card:#fff; --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb;
+    --brand:#4d7cfe; --ok:#16a34a; --warn:#d97706; --bad:#dc2626;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    font-size:16px;line-height:1.6}
+  .wrap{max-width:1100px;margin:0 auto;padding:24px 20px 70px}
+  header h1{font-size:24px;margin:0 0 4px;font-weight:700}
+  header .sub{color:var(--muted);font-size:14px;margin-bottom:20px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:22px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .stat .k{font-size:12px;color:var(--muted)}
+  .stat .v{font-size:26px;font-weight:700}
+  .stat .v small{font-size:13px;color:var(--muted);font-weight:400}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-bottom:24px}
+  a.card{display:block;background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:18px;text-decoration:none;color:var(--ink);transition:.15s}
+  a.card:hover{border-color:var(--brand);box-shadow:0 4px 14px rgba(77,124,254,.12)}
+  a.card .t{font-weight:700;font-size:17px;margin-bottom:4px;display:flex;align-items:center;gap:8px}
+  a.card .t .ico{width:22px;height:22px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:700}
+  a.card .d{color:var(--muted);font-size:13px}
+  a.card .go{color:var(--brand);font-size:13px;font-weight:600;margin-top:8px}
+  a.card.soon{opacity:.7;cursor:not-allowed}
+  h2{font-size:18px;margin:26px 0 12px;padding-bottom:6px;border-bottom:2px solid var(--line)}
+  table{border-collapse:collapse;width:100%;font-size:13px;background:var(--card)}
+  th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+  th{background:#f9fafb;font-weight:600}
+  .pill{display:inline-block;padding:1px 9px;border-radius:999px;font-size:11.5px;font-weight:600}
+  .on{background:#e9f9ef;color:var(--ok)}
+  .off{background:#fdeaea;color:var(--bad)}
+  .partial{background:#fdf3e4;color:var(--warn)}
+  .note{color:var(--muted);font-size:13px}
+  .code{font-family:ui-monospace,"SF Mono",Consolas,monospace;font-size:12.5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>项目工作台</h1>
+    <div class="sub">aistock 架构 / 功能 / 评测 / 成本 一站式入口 · 双链并跑期</div>
+  </header>
+
+  <div class="stats">
+    <div class="stat"><div class="k">架构层级</div><div class="v">6 <small>层 + 横切</small></div></div>
+    <div class="stat"><div class="k">Agent worker</div><div class="v">16 <small>+ prediction</small></div></div>
+    <div class="stat"><div class="k">接研究内核</div><div class="v">1 <small>/ 16（仅 review）</small></div></div>
+    <div class="stat"><div class="k">未接线项</div><div class="v" style="color:var(--bad)">18 <small>类（见架构图）</small></div></div>
+  </div>
+
+  <div class="cards">
+    <a class="card" href="智慧大脑-完整架构图.html">
+      <div class="t"><span class="ico" style="background:#4d7cfe">图</span> 完整架构图</div>
+      <div class="d">六层（L1–L6）+ 双仓，含节点 / 边 / 未接线负面清单，逐条带 file:行号证据</div>
+      <div class="go">打开 →</div>
+    </a>
+    <a class="card" href="统一报告对比评测台.html">
+      <div class="t"><span class="ico" style="background:#16a34a">比</span> 报告对比评测台</div>
+      <div class="d">所有出报告 Agent 的旧链 vs 新链单页并排对比（PAIRED/DATE_ONLY/…徽标）</div>
+      <div class="go">打开 →</div>
+    </a>
+    <a class="card" href="2026-12-01-架构可观测与开发规范规划.md">
+      <div class="t"><span class="ico" style="background:#d97706">规</span> 架构总纲 / 规范规划</div>
+      <div class="d">六问题→业界方案→落地顺序 + 开发智能体行为规范（spec-driven）</div>
+      <div class="go">打开 →</div>
+    </a>
+    <a class="card soon">
+      <div class="t"><span class="ico" style="background:#6b7280">费</span> Token / 成本看板</div>
+      <div class="d">自托管 Langfuse（待部署接入）。当前 token 数散在各 run 审计里，无归因看板</div>
+      <div class="go" style="color:var(--muted)">待部署</div>
+    </a>
+  </div>
+
+  <h2>功能 → Agent 映射（新链接入状态）</h2>
+  <table>
+    <thead><tr><th>产品功能</th><th>Agent</th><th>推理形态</th><th>接研究内核</th><th>新链状态</th></tr></thead>
+    <tbody>
+      <tr><td>收盘溯源 / 大盘归因</td><td class="code">review</td><td>流水线</td><td class="code">是</td><td><span class="pill on">唯一走内核</span></td></tr>
+      <tr><td>事件传导</td><td class="code">event</td><td>5 步流水线</td><td>自研反证+单写</td><td><span class="pill partial">自研同形</span></td></tr>
+      <tr><td>晨报 / 午报 / 晚报</td><td class="code">morning/midday/broadcast</td><td>ReAct / 单次 LLM</td><td>间接(morning_briefing)</td><td><span class="pill off">未接内核</span></td></tr>
+      <tr><td>异动归因</td><td class="code">alert</td><td>3 ReAct + Master</td><td>否</td><td><span class="pill off">未接内核</span></td></tr>
+      <tr><td>节奏大师</td><td class="code">rhythm_master</td><td>确定性 + LLM</td><td>否</td><td><span class="pill off">未接内核</span></td></tr>
+      <tr><td>风口龙头 / 趋势评分 / 机构调研</td><td class="code">wind_leader/trend_score/hot_burst</td><td>ReAct</td><td>否</td><td><span class="pill off">未接内核</span></td></tr>
+      <tr><td>个股 / 板块 / 个股溯源</td><td class="code">stock/sector/stock_trace/sector_trace</td><td>ReAct / structured</td><td>否</td><td><span class="pill off">未接内核</span></td></tr>
+      <tr><td>影响持续性 / 预见</td><td class="code">prediction</td><td>ReAct 或单次</td><td>独立实现</td><td><span class="pill off">未接内核</span></td></tr>
+    </tbody>
+  </table>
+
+  <h2>关键 feature flag 状态（默认）</h2>
+  <table>
+    <thead><tr><th>flag</th><th>默认</th><th>含义</th></tr></thead>
+    <tbody>
+      <tr><td class="code">review_v4_enhancement / review_on_demand_search / review_local_revision / review_collaboration_enabled</td><td><span class="pill off">False</span></td><td>研究内核增强链默认全关（A1/P3/C13 被 master 包住）</td></tr>
+      <tr><td class="code">review_research_shadow / review_shadow_full_report</td><td><span class="pill off">False</span></td><td>影子研究 / 影子完整报告默认关</td></tr>
+      <tr><td class="code">iterate_enabled / method_learning_enabled</td><td><span class="pill off">False</span></td><td>离线迭代闭环 / 方法学习默认关</td></tr>
+      <tr><td class="code">projection_layer_enabled / method_card_drive_enabled</td><td><span class="pill off">False</span></td><td>投影层开关 / 方法卡驱动默认关</td></tr>
+      <tr><td class="code">event_v4_enhancement / prediction_foresight_enabled</td><td><span class="pill off">False</span></td><td>事件反证+单写 / 预见 ReAct 默认关</td></tr>
+      <tr><td class="code">quick_snapshot_enabled</td><td><span class="pill on">True</span></td><td>晚间事件驱动链（生产由 pm2 置 true）</td></tr>
+      <tr><td class="code">iterate 到期验证（prediction_validate 16:00）</td><td><span class="pill on">现役</span></td><td>到期验证无条件注册</td></tr>
+    </tbody>
+  </table>
+
+  <p class="note" style="margin-top:16px">
+    本工作台为单文件聚合入口，真实架构细节见「完整架构图」，报告迭代见「报告对比评测台」。token 看板待 Langfuse 部署后接入。
+  </p>
+</div>
+</body>
+</html>
