@@ -1,6 +1,6 @@
 """A4 方法学习闭环单测：error_tags/轴 按周聚合 → draft 候选 → 离线 A/B → 晋级门禁。
 
-覆盖 spec（`docs/superpowers/specs/2026-11-28-a4-method-learning-loop-spec.md`）§4 验收：
+覆盖 spec（`docs/archive/2026-11/specs/2026-11-28-a4-method-learning-loop-spec.md`）§4 验收：
 
 1. flag 开启时按「方向轴 + 周窗口」聚合，某轴 ≥3 次才触发候选；
 2. 候选恒为 draft（``draft=True`` / 不写生产方法卡），change_summary 复用

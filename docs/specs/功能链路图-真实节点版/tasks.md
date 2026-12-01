@@ -2,7 +2,7 @@
 
 ## [x] T1 重写 HTML 骨架与阅读说明
 
-- 文件：`docs/智慧大脑-功能对照与链路说明.html`
+- 文件：`docs/archive/2026-11/architecture-legacy/智慧大脑-功能对照与链路说明.html`
 - 动作：
   - 重写页面头部：标题、v2、设计图 v1.3 / 契约 v0.5 / 代码核对 2026-11-22。
   - 新增 `01 怎么读`：统一骨架条、边颜色图例、可折叠节点字典（47 节点）、五功能矩阵表。
@@ -13,7 +13,7 @@
 
 ## [x] T2 实现 SVG 渲染器
 
-- 文件：`docs/智慧大脑-功能对照与链路说明.html`
+- 文件：`docs/archive/2026-11/architecture-legacy/智慧大脑-功能对照与链路说明.html`
 - 动作：
   - 内联 JS：`LANES`、`NODE`、`ORDER`、`SPECS`、`renderGraph()`。
   - 固定 7 条泳道 + GM 记忆带 + GX 工具带；`viewBox 0 0 1420 568`。
@@ -27,7 +27,7 @@
 
 ## [x] T3 写首页 · 早点听
 
-- 文件：`docs/智慧大脑-功能对照与链路说明.html`
+- 文件：`docs/archive/2026-11/architecture-legacy/智慧大脑-功能对照与链路说明.html`
 - 动作：
   - 代码核实框：`MorningContent.vue` 四宫格四接口 + `getBriefing(pre/mid/post)`。
   - 改前 / 改后手机 mockup：四宫格 + 今日专属播报；功能不变，只改为同源。
@@ -39,7 +39,7 @@
 
 ## [x] T4 写 AI 对话
 
-- 文件：`docs/智慧大脑-功能对照与链路说明.html`
+- 文件：`docs/archive/2026-11/architecture-legacy/智慧大脑-功能对照与链路说明.html`
 - 动作：
   - 代码核实框：`pages-sub-app/chat/index.vue` 原有问答 / 卡片 / 推理 / 深度分析 / 追问；当前 `supervisor→intent_router` 10 个可路由 worker，一次一问只走一个。
   - 改前 / 改后手机 mockup：保留对话形态，新增“引用 judgment / evidence + 失效条件”。
@@ -51,7 +51,7 @@
 
 ## [x] T5 写个股详情
 
-- 文件：`docs/智慧大脑-功能对照与链路说明.html`
+- 文件：`docs/archive/2026-11/architecture-legacy/智慧大脑-功能对照与链路说明.html`
 - 动作：
   - 代码核实框：`detail.vue` 多接口 + `overallDecision` / `decisionInsight` 前端 computed + `getStockAnalysis` + 事件展示。
   - 改前 / 改后手机 mockup：综合洞见从“前端规则拼接”变为“唯一 judgment + 证据附件”。
@@ -62,7 +62,7 @@
 
 ## [x] T6 写选股
 
-- 文件：`docs/智慧大脑-功能对照与链路说明.html`
+- 文件：`docs/archive/2026-11/architecture-legacy/智慧大脑-功能对照与链路说明.html`
 - 动作：
   - 代码核实框：四个 Tab 的真实 API / 排序 / 字段（AI 帮我选、趋势评分榜、热门爆发共振、盈利预测 + 业绩报告）。
   - 改前 / 改后手机 mockup：四个 Tab 保留，理由改为同一套 claim 口径。
@@ -74,7 +74,7 @@
 
 ## [x] T7 写提醒
 
-- 文件：`docs/智慧大脑-功能对照与链路说明.html`
+- 文件：`docs/archive/2026-11/architecture-legacy/智慧大脑-功能对照与链路说明.html`
 - 动作：
   - 代码核实框：`AlertContent.vue` 个股情报（`getFavoritesNews` / `getTrendEvents` + `ai_impact` 三档 + 过滤中性）+ 自选股洞察（`stockTraceApi.list` + 低置信过滤 + 同日同股聚合 + 主因三段式）。
   - 改前 / 改后手机 mockup：两个模块保留；情报加“是否改变结论”；洞察主因分层。
@@ -86,7 +86,7 @@
 
 ## [x] T8 一天传导与修正清单
 
-- 文件：`docs/智慧大脑-功能对照与链路说明.html`
+- 文件：`docs/archive/2026-11/architecture-legacy/智慧大脑-功能对照与链路说明.html`
 - 动作：
   - `07 一天传导`：T1 盘前 → T2 盘中 → T3 页面 / 对话 → T4 次日验证，全部引用真实节点。
   - `08 修正与缺口`：列 2.2 的 9 条修正 + 选股出口缺口 + 提醒列表 vs E3 推送。
@@ -97,7 +97,7 @@
 ## [x] T9 验证与记录
 
 - 文件：
-  - `docs/智慧大脑-功能对照与链路说明.html`
+  - `docs/archive/2026-11/architecture-legacy/智慧大脑-功能对照与链路说明.html`
   - `changelog-pending.md`
 - 动作：
   - 标签闭合检查：`section` / `svg` / `div` / `text` 配对。

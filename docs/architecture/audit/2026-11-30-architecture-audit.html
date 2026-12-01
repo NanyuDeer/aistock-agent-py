@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>aistock Python 推理层 · 六层架构现状图（2026-11-30）</title>
+<style>
+  :root{
+    --bg:#ffffff; --ink:#15181c; --muted:#5b6570; --line:#d9dee4; --soft:#f7f9fb;
+    --blue:#2f5d8a; --blue-soft:#eef4fa; --blue-line:#c8d9ea;
+    --green:#2f6f4f; --green-soft:#eef7f1; --green-line:#c9e2d3;
+    --amber:#94651c; --amber-soft:#fdf6e9; --amber-line:#ead9b8;
+    --red:#9d3b3b; --red-soft:#fbeeee; --red-line:#e8c9c9;
+    --gray-soft:#f1f3f5; --gray-line:#d5dae0;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",Arial,sans-serif;font-size:16px;line-height:1.65}
+  .wrap{max-width:1240px;margin:0 auto;padding:28px 24px 80px}
+  header.hero{border:1px solid var(--line);border-radius:14px;padding:28px 30px;background:var(--soft);margin-bottom:26px}
+  .eyebrow{font-size:14px;letter-spacing:.08em;color:var(--muted);text-transform:uppercase;margin-bottom:8px}
+  h1{font-size:30px;line-height:1.25;margin:0 0 10px}
+  .sub{color:var(--muted);font-size:16px;margin:0}
+  .meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+  .tag{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 12px;font-size:14px;color:var(--muted)}
+  .dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+  nav.toc{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.97);border-bottom:1px solid var(--line);margin:0 -24px 26px;padding:10px 24px}
+  nav.toc a{display:inline-block;font-size:14px;color:var(--muted);text-decoration:none;margin:4px 14px 4px 0;padding:3px 0;border-bottom:2px solid transparent}
+  nav.toc a:hover{color:var(--ink);border-bottom-color:var(--ink)}
+  section{border:1px solid var(--line);border-radius:14px;padding:24px 26px;margin:0 0 26px;background:#fff;scroll-margin-top:120px}
+  h2{font-size:23px;margin:0 0 6px;line-height:1.3}
+  h3{font-size:18px;margin:24px 0 10px}
+  p{margin:8px 0}
+  .lead{color:var(--muted);margin:0 0 18px}
+  .small{font-size:14px;color:var(--muted)}
+  code,.mono{font-family:"Cascadia Mono","SFMono-Regular",Consolas,"Liberation Mono",monospace;font-size:.9em;background:#f2f4f6;border:1px solid #e5e8eb;border-radius:4px;padding:.08em .32em;color:#28313a;overflow-wrap:anywhere}
+  .callout{border-left:4px solid var(--blue);background:var(--blue-soft);border-radius:0 10px 10px 0;padding:12px 16px;margin:16px 0}
+  .callout.warn{border-left-color:var(--amber);background:var(--amber-soft)}
+  .callout.bad{border-left-color:var(--red);background:var(--red-soft)}
+  .callout p{margin:4px 0;font-size:15px}
+
+  /* ---------- 六层堆栈 ---------- */
+  .stack{display:flex;flex-direction:column;gap:0;margin:18px 0 8px}
+  .layer{display:grid;grid-template-columns:180px 1fr;border:1px solid var(--line);border-radius:12px;background:#fff;overflow:hidden}
+  .layer .label{padding:14px 16px;border-right:1px solid var(--line);background:var(--soft)}
+  .layer .label .ln{font-size:13px;color:var(--muted);letter-spacing:.06em}
+  .layer .label b{display:block;font-size:17px;margin:2px 0 4px}
+  .layer .label small{display:block;font-size:13px;color:var(--muted);line-height:1.45}
+  .layer .body{padding:14px 16px}
+  .l1 .label{background:#eef4fa} .l1{border-color:var(--blue-line)}
+  .l2 .label{background:#fdf6e9} .l2{border-color:var(--amber-line)}
+  .l3 .label{background:#eef7f1} .l3{border-color:var(--green-line)}
+  .l4 .label{background:#f4f2fa} .l4{border-color:#ddd6ee}
+  .l5 .label{background:#f2f4f6} .l5{border-color:var(--gray-line)}
+  .l6 .label{background:#fbeeee} .l6{border-color:var(--red-line)}
+  .iface{display:flex;justify-content:center;align-items:center;gap:12px;padding:7px 0;color:var(--muted);font-size:13.5px;text-align:center}
+  .iface svg{width:20px;height:20px;flex:none}
+  .iface .down{color:var(--blue)} .iface .up{color:var(--amber)}
+  .mods{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .mods.three{grid-template-columns:repeat(3,1fr)}
+  .mods.two{grid-template-columns:repeat(2,1fr)}
+  @media(max-width:980px){.mods,.mods.three,.mods.two{grid-template-columns:1fr 1fr}}
+  @media(max-width:720px){.layer{grid-template-columns:1fr}.layer .label{border-right:0;border-bottom:1px solid var(--line)}.mods,.mods.three,.mods.two{grid-template-columns:1fr}}
+  .mod{border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:#fff}
+  .mod b{display:block;font-size:14px;line-height:1.35}
+  .mod span{display:block;font-size:12.5px;color:var(--muted);line-height:1.4;margin-top:2px}
+  .mod .st{display:inline-block;font-size:11.5px;border-radius:999px;padding:1px 7px;margin-top:5px;border:1px solid var(--line);color:var(--muted)}
+  .st-ok{background:var(--green-soft);border-color:var(--green-line);color:var(--green)}
+  .st-off{background:var(--red-soft);border-color:var(--red-line);color:var(--red)}
+  .st-half{background:var(--amber-soft);border-color:var(--amber-line);color:var(--amber)}
+  .st-dead{background:var(--gray-soft);border-color:var(--gray-line);color:var(--muted)}
+
+  /* ---------- 通用流程 ---------- */
+  .flow{display:flex;flex-direction:column;gap:0;margin:14px 0 4px}
+  .flow-row{display:flex;gap:12px;align-items:stretch;justify-content:center;flex-wrap:wrap}
+  .node{border:1px solid var(--line);border-radius:11px;background:#fff;padding:12px 14px;min-width:0;flex:1 1 160px;max-width:320px;overflow-wrap:anywhere}
+  .node .n-title{font-weight:700;font-size:15.5px;margin-bottom:3px}
+  .node .n-desc{font-size:13.5px;color:var(--muted);line-height:1.5}
+  .node .n-flag{font-size:12.5px;color:var(--amber);margin-top:5px}
+  .node.blue{border-color:var(--blue-line);background:var(--blue-soft)}
+  .node.green{border-color:var(--green-line);background:var(--green-soft)}
+  .node.amber{border-color:var(--amber-line);background:var(--amber-soft)}
+  .node.red{border-color:var(--red-line);background:var(--red-soft)}
+  .node.dark{border-style:dashed;background:var(--gray-soft);color:#6b747d}
+  .arrow{display:flex;justify-content:center;align-items:center;height:34px;color:var(--muted);gap:10px}
+  .arrow svg{width:22px;height:22px}
+  .arrow span{font-size:13px;color:var(--muted)}
+  .harrow{display:flex;align-items:center;justify-content:center;color:var(--muted);min-width:28px}
+  .harrow svg{width:26px;height:18px}
+  .pipeline{display:flex;align-items:stretch;gap:0;flex-wrap:wrap;margin:12px 0}
+  .step{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;flex:1 1 150px;min-width:0;overflow-wrap:anywhere}
+  .step b{display:block;font-size:14.5px;line-height:1.45}
+  .step span{display:block;font-size:13px;color:var(--muted);line-height:1.45;margin-top:3px}
+  .lane{border:1px solid var(--line);border-radius:11px;padding:14px 16px;background:#fff;margin:14px 0}
+  .lane-title{font-weight:700;font-size:15px;margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .pill{font-size:12.5px;border:1px solid var(--line);border-radius:999px;padding:2px 9px;color:var(--muted);background:#fff}
+  .legend{display:flex;flex-wrap:wrap;gap:16px;margin:10px 0 18px;font-size:14px;color:var(--muted)}
+  .legend span{display:inline-flex;align-items:center;gap:7px}
+  .swatch{width:14px;height:14px;border-radius:4px;border:1px solid var(--line);display:inline-block}
+  .sw-blue{background:var(--blue-soft);border-color:var(--blue-line)}
+  .sw-green{background:var(--green-soft);border-color:var(--green-line)}
+  .sw-amber{background:var(--amber-soft);border-color:var(--amber-line)}
+  .sw-red{background:var(--red-soft);border-color:var(--red-line)}
+  .sw-gray{background:var(--gray-soft);border-style:dashed}
+
+  /* ---------- 表格 ---------- */
+  .table-wrap{overflow-x:auto;margin:12px 0 4px}
+  table{width:100%;border-collapse:collapse;margin:0;font-size:14.5px}
+  th,td{border:1px solid var(--line);padding:8px 10px;vertical-align:top;text-align:left;overflow-wrap:anywhere;word-break:break-word}
+  th{background:var(--soft);font-size:14px;font-weight:700}
+  td code{white-space:normal;overflow-wrap:anywhere}
+  .flags-table th:nth-child(3),.flags-table td:nth-child(3){min-width:72px;white-space:nowrap}
+  .status{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;white-space:nowrap}
+  .s-on{color:var(--green)} .s-off{color:var(--red)} .s-half{color:var(--amber)} .s-dead{color:var(--muted)}
+
+  /* ---------- 优先级 ---------- */
+  .prio{display:grid;grid-template-columns:1fr;gap:12px;margin:14px 0}
+  .prio-card{border:1px solid var(--line);border-radius:11px;padding:14px 16px;background:#fff;display:grid;grid-template-columns:86px 1fr;gap:14px}
+  .prio-card .p{font-weight:800;font-size:20px;color:var(--blue);border-right:1px solid var(--line);padding-right:12px}
+  .prio-card.p0{border-color:var(--red-line);background:var(--red-soft)}
+  .prio-card.p0 .p{color:var(--red)}
+  .prio-card.p1{border-color:var(--amber-line);background:var(--amber-soft)}
+  .prio-card.p1 .p{color:var(--amber)}
+  .prio-card.p2{border-color:var(--blue-line);background:var(--blue-soft)}
+  .prio-card h4{margin:0 0 5px;font-size:16px}
+  .prio-card p{margin:3px 0;font-size:14.5px}
+  .prio-card ul{margin:6px 0 0 18px;padding:0;font-size:14.5px}
+  .prio-card li{margin:3px 0}
+  @media(max-width:720px){.prio-card{grid-template-columns:1fr}.prio-card .p{border-right:0;border-bottom:1px solid var(--line);padding:0 0 6px}}
+  .big-callout{border:1px solid var(--red-line);background:var(--red-soft);border-radius:12px;padding:18px 20px;margin:14px 0}
+  .big-callout .t{font-size:19px;font-weight:800;line-height:1.45;margin:0 0 6px}
+  .big-callout p{margin:4px 0;font-size:15px}
+  .steps5{display:flex;flex-wrap:wrap;gap:0;margin:12px 0}
+  footer{color:var(--muted);font-size:14px;border-top:1px solid var(--line);padding-top:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <div class="eyebrow">Architecture Audit · Read-only · Six-Layer View</div>
+  <h1>aistock Python 推理层 · 六层架构现状图</h1>
+  <p class="sub">按 L1 交互 / L2 编排 / L3 工具 / L4 记忆 / L5 模型 / L6 离线 六层重画；每层标出真实模块、入口、flag 与接线状态。结论以代码路径与行号为准。</p>
+  <div class="meta">
+    <span class="tag"><span class="dot" style="background:var(--blue)"></span>基线 4127b596</span>
+    <span class="tag"><span class="dot" style="background:var(--green)"></span>69,135 行 Python</span>
+    <span class="tag"><span class="dot" style="background:var(--amber)"></span>16 worker / 14 注册</span>
+    <span class="tag"><span class="dot" style="background:var(--red)"></span>研究 flag 默认全关</span>
+  </div>
+</header>
+
+<nav class="toc">
+  <a href="#stack">1 六层总图</a>
+  <a href="#layer-detail">2 逐层清单</a>
+  <a href="#review">3 跨层主链路</a>
+  <a href="#kernel">4 研究内核</a>
+  <a href="#foresight">5 预见 agent</a>
+  <a href="#projection">6 投影</a>
+  <a href="#offline">7 离线闭环</a>
+  <a href="#priority">8 最需要做什么</a>
+  <a href="#flags">9 Flag 状态板</a>
+  <a href="#findings">10 关键发现</a>
+</nav>
+
+<!-- ============================================================ -->
+<section id="stack">
+  <h2>1. 六层总图：调用方向、模块与真实接线</h2>
+  <p class="lead">向下是运行时调用；L6 离线层反向消费 L2–L5。红色虚线是跨层违例/反向依赖。</p>
+
+  <div class="legend">
+    <span><i class="swatch sw-blue"></i>已接线</span>
+    <span><i class="swatch sw-green"></i>生产默认开启</span>
+    <span><i class="swatch sw-amber"></i>flag 控制 / 半接通</span>
+    <span><i class="swatch sw-red"></i>断裂 / 默认关</span>
+    <span><i class="swatch sw-gray"></i>骨架 / 无调用</span>
+  </div>
+
+  <div class="stack">
+
+    <!-- L1 -->
+    <div class="layer l1">
+      <div class="label"><div class="ln">LAYER 1</div><b>交互与运行时</b><small>HTTP / WS / chat / consumers / projection</small></div>
+      <div class="body">
+        <div class="mods">
+          <div class="mod"><b>api/</b><span>routes / ws / deps / middleware / tasks</span><span class="st st-ok">已接线</span></div>
+          <div class="mod"><b>agents/general/</b><span>chat 双模式：科普单次 / 缺口 ReAct</span><span class="st st-ok">已接线</span></div>
+          <div class="mod"><b>consumers/</b><span>stock_trace / insight（Node Stream）</span><span class="st st-ok">生产 true</span></div>
+          <div class="mod"><b>projection/</b><span>long_form / card / notification / briefing / Judgment</span><span class="st st-half">仅 long_form 有生产调用</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="iface">
+      <svg class="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v16M6 13l6 6 6-6"/></svg>
+      <span>HTTP 意图 / trigger / event → L2；L2 的投影输出 → L1</span>
+      <svg class="up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21V5M6 11l6-6 6 6"/></svg>
+    </div>
+
+    <!-- L2 -->
+    <div class="layer l2">
+      <div class="label"><div class="ln">LAYER 2</div><b>编排</b><small>supervisor / 16 workers / research / domain</small></div>
+      <div class="body">
+        <div class="mods">
+          <div class="mod"><b>入口与路由</b><span>supervisor · graph/builder · chat_builder · intent_router · registry · task_runner</span><span class="st st-ok">交互 10 节点 + 调度 5 节点</span></div>
+          <div class="mod"><b>16 workers</b><span>review / morning / event / midday / alert / broadcast / hot_burst / stock / sector / wind_leader / rhythm_master / trend_score / iterate / sector_trace / stock_trace / midday_broadcast</span><span class="st st-half">仅 review 接研究内核</span></div>
+          <div class="mod"><b>research/</b><span>debate_gate · judgment_writer · risk_override · on_demand_search · local_revision · stop_check · problem_definer · collaboration · controller · methods · analyst_kernel</span><span class="st st-half">A1/P3/C13 被 master 包住</span></div>
+          <div class="mod"><b>domain/ + skills + prompts</b><span>attribution / briefing / event / prediction / rhythm / sector / stock / insight / market / jobs；24 skills；2 张方法卡</span><span class="st st-ok">业务主体</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="iface">
+      <svg class="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v16M6 13l6 6 6-6"/></svg>
+      <span>工具调用 → L3 ｜ 状态/缓存 → L4 ｜ LLM → L5</span>
+      <svg class="up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21V5M6 11l6-6 6 6"/></svg>
+    </div>
+
+    <!-- L3 -->
+    <div class="layer l3">
+      <div class="label"><div class="ln">LAYER 3</div><b>工具与集成</b><small>取数 / 搜索 / 计算 / provenance</small></div>
+      <div class="body">
+        <div class="mods">
+          <div class="mod"><b>行情与板块</b><span>stock_tools · sector_tools · market_tools · trend_tools</span><span class="st st-ok">已接线</span></div>
+          <div class="mod"><b>新闻与搜索</b><span>news_tools · search_tools · tools/data/tavily · search_service</span><span class="st st-ok">已接线</span></div>
+          <div class="mod"><b>关系与计算</b><span>graph_tools · industry_vector_search · performance_tools · hot_burst_tools · monitor_tools</span><span class="st st-ok">已接线</span></div>
+          <div class="mod"><b>接入与治理</b><span>data/data_client · data_guard · policy · registry · trace_tools（历史溯源，provider 注入）</span><span class="st st-ok">已接线</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="iface">
+      <svg class="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v16M6 13l6 6 6-6"/></svg>
+      <span>L3 返回带 provenance 的数据；L4 提供状态/缓存</span>
+    </div>
+
+    <!-- L4 -->
+    <div class="layer l4">
+      <div class="label"><div class="ln">LAYER 4</div><b>记忆与知识</b><small>短期状态 + 缓存 + FACT 账本</small></div>
+      <div class="body">
+        <div class="mods">
+          <div class="mod"><b>短期状态</b><span>memory/state/schema.py（AgentState）· chat_schema.py</span><span class="st st-half">研究三层字段无写入者</span></div>
+          <div class="mod"><b>缓存</b><span>cache.py · report_cache.py · search_cache.py · redis_pool.py</span><span class="st st-ok">广泛使用</span></div>
+          <div class="mod"><b>长期事实</b><span>memory/facts.py · common/archiver.py（docs/agent-outputs/facts）</span><span class="st st-half">只写不读</span></div>
+          <div class="mod"><b>会话/检查点</b><span>checkpointer.py（图用）· session_store.py / preferences.py（零生产调用）</span><span class="st st-half">checkpointer 已接</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="iface">
+      <svg class="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v16M6 13l6 6 6-6"/></svg>
+      <span>L4 之下是模型层；L2 通过 get_quick/deep_think 调用</span>
+    </div>
+
+    <!-- L5 -->
+    <div class="layer l5">
+      <div class="label"><div class="ln">LAYER 5</div><b>模型</b><small>quick / deep 双模型</small></div>
+      <div class="body">
+        <div class="mods two">
+          <div class="mod"><b>model/llm.py</b><span>get_quick_think / get_deep_think / with_chat_structured_output</span><span class="st st-ok">已接线</span></div>
+          <div class="mod"><b>model/token_usage.py</b><span>token 采集；与 research/token_meter.py 未统一</span><span class="st st-half">两套计量</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="iface">
+      <svg class="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v16M6 13l6 6 6-6"/></svg>
+      <span>L6 不参与在线运行时；它回放 L2 的 worker、读 L3 数据、用 L4 案例、调 L5 模型</span>
+      <svg class="up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21V5M6 11l6-6 6 6"/></svg>
+    </div>
+
+    <!-- L6 -->
+    <div class="layer l6">
+      <div class="label"><div class="ln">LAYER 6</div><b>离线调优</b><small>验证 / 错误轴 / 回放 A/B / 方法晋级</small></div>
+      <div class="body">
+        <div class="mods">
+          <div class="mod"><b>iterate/</b><span>case_builder · case_pipeline · replay_runner · evaluator · variant_engine · run_case · scheduler · method_learning · flag_gate</span><span class="st st-off">默认关</span></div>
+          <div class="mod"><b>verification/</b><span>prediction_validator（生产 16:00）· prediction_stats · condition_met_judge · iterate_analyzer · error_tags · verifier</span><span class="st st-ok">到期验证在跑</span></div>
+          <div class="mod"><b>research/verification/</b><span>error_tags（方向轴）· error_retrieval · verification_score · memory_kinds</span><span class="st st-half">部分零调用</span></div>
+          <div class="mod"><b>research/methods/evaluator</b><span>方法卡结构评测 + 配对 A/B（compare_method_ab / promote_after_ab）</span><span class="st st-ok">A/B 已写通</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="callout bad">
+    <p><b>跨层违例（红虚线）：</b>① <code>research/judgment_writer.py</code>（L2）→ <code>projection/long_form.py</code>（L1），单写者实体落到了 L1；② <code>projection/long_form.py</code> → <code>research.token_meter / parse_llm_json</code>（L1→L2），形成逻辑双向依赖；③ <code>research/local_revision.py</code> 函数内 import <code>agents.workers.review</code>；④ <code>domain/attribution/attribution_chain.py</code> → <code>sector_trace</code> worker；⑤ <code>iterate/adapters.py</code> 的 <code>workflow_files</code> 指向已删除的 <code>services/</code>。</p>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="layer-detail">
+  <h2>2. 逐层清单：每层到底有什么、谁在用</h2>
+  <p class="lead">只列真实存在的模块；状态以「生产是否有调用」判定，不以目录存在判定。</p>
+
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>层</th><th>模块 / 文件</th><th>职责</th><th>真实入口 / 证据</th><th>状态</th></tr></thead>
+    <tbody>
+      <tr><td rowspan="4"><b>L1</b><br>交互与运行时</td><td class="mono">api/routes.py, api/ws.py, api/deps.py, api/middleware.py</td><td>HTTP/WS/trigger/鉴权/CORS</td><td class="mono">routes.py:54-61、930-975、1814</td><td class="s-on">已接线</td></tr>
+      <tr><td class="mono">agents/general/{node,chat}.py</td><td>chat 科普 / 缺口 ReAct</td><td class="mono">chat.py:37-46、49-60</td><td class="s-on">已接线</td></tr>
+      <tr><td class="mono">consumers/{stock_trace,insight}_consumer.py</td><td>Node Stream 消费</td><td class="mono">main.py:124-175</td><td class="s-on">生产 true</td></tr>
+      <tr><td class="mono">projection/*</td><td>long_form / card / notification / briefing / Judgment</td><td class="mono">review.py:696-700；briefing.py:280-351</td><td class="s-half">仅 long_form 有生产调用</td></tr>
+
+      <tr><td rowspan="5"><b>L2</b><br>编排</td><td class="mono">agents/supervisor/node.py；graph/builder.py；graph/chat_builder.py；graph/routers/intent_router.py</td><td>意图路由 + 图拓扑</td><td class="mono">builder.py:41-63；supervisor:19-50</td><td class="s-on">已接线</td></tr>
+      <tr><td class="mono">agents/workers/*（16 个）</td><td>各业务分析</td><td class="mono">registry.py:84-139</td><td class="s-half">仅 review 接内核</td></tr>
+      <tr><td class="mono">research/*</td><td>反证 / 单写者 / 回改 / 研究循环 / 协作 / 方法</td><td class="mono">review.py:45-68、633-711</td><td class="s-half">A1/P3/C13 被 master 包住</td></tr>
+      <tr><td class="mono">domain/{attribution,briefing,event,prediction,rhythm,sector,stock,insight,market} + jobs.py</td><td>业务编排、调度任务、事件总线</td><td class="mono">jobs.py:1100-1438；event_consumers.py:927-949</td><td class="s-on">已接线</td></tr>
+      <tr><td class="mono">skills/*（24 个）；prompts/*；prompts/methods/*（2 张）</td><td>chat 技能、提示词、方法卡</td><td class="mono">skills/registry.py；method_selector.py:28-30</td><td class="s-half">方法卡只 2 张 / 1 条路由</td></tr>
+
+      <tr><td rowspan="3"><b>L3</b><br>工具与集成</td><td class="mono">tools/{stock,sector,news,search,market,trend,graph,performance,hot_burst,monitor,industry_vector}_tools.py</td><td>取数/搜索/计算</td><td class="mono">tools/registry.py:158-200</td><td class="s-on">已接线</td></tr>
+      <tr><td class="mono">tools/data/{data_client,tavily,search_service,search_providers,k_band_table,sector_resolver,stock_basic_index}.py</td><td>Node internal / 搜索 / 实体解析</td><td class="mono">main.py:78-85（provider 注入）</td><td class="s-on">已接线</td></tr>
+      <tr><td class="mono">tools/{policy,data_guard,trace_tools}.py</td><td>权限门禁 / 数据守卫 / 历史溯源工具</td><td class="mono">policy.py:147-166；trace_tools.py:106-137</td><td class="s-half">policy 默认关；trace 已接</td></tr>
+
+      <tr><td rowspan="3"><b>L4</b><br>记忆与知识</td><td class="mono">memory/state/schema.py, chat_schema.py</td><td>AgentState / chat state</td><td class="mono">schema.py:130-196</td><td class="s-half">研究字段无写入者</td></tr>
+      <tr><td class="mono">memory/cache/{cache,report_cache,search_cache,redis_pool}.py</td><td>报告/搜索/Redis 缓存</td><td class="mono">morning.py:502；review.py:1676；jobs.py:354</td><td class="s-on">已接线</td></tr>
+      <tr><td class="mono">memory/{facts,checkpointer,session_store,preferences}.py</td><td>FACT 账本 / 图检查点 / 会话 / 偏好</td><td class="mono">review.py:529-565；builder.py:91</td><td class="s-half">facts 只写；后两者零调用</td></tr>
+
+      <tr><td><b>L5</b><br>模型</td><td class="mono">model/llm.py, model/token_usage.py</td><td>双模型工厂 / token 采集</td><td class="mono">review.py:36；prediction_service.py:722</td><td class="s-half">token 计量两套</td></tr>
+
+      <tr><td rowspan="4"><b>L6</b><br>离线调优</td><td class="mono">iterate/{scheduler,case_builder,case_pipeline,replay_runner,replay_layer,evaluator,variant_engine,run_case,reporter}.py</td><td>产片 / 回放 / 评分 / 报告</td><td class="mono">iterate/scheduler.py:28-76、148-182</td><td class="s-off">iterate_enabled 默认关</td></tr>
+      <tr><td class="mono">iterate/{method_learning,method_learning_cli,candidates,flag_gate}.py</td><td>错误轴聚合 / 候选 / A/B / 灰度门控</td><td class="mono">method_learning.py:647-736；flag_gate.py:187</td><td class="s-off">默认关；flag_gate 仅 CLI</td></tr>
+      <tr><td class="mono">verification/{prediction_validator,prediction_stats,condition_met_judge,iterate_analyzer,error_tags,verifier}.py</td><td>到期验证 / 统计 / 错误标签</td><td class="mono">prediction_validator.py:1023；jobs.py:1219</td><td class="s-on">16:00 在跑；verifier 零调用</td></tr>
+      <tr><td class="mono">research/verification/*；research/methods/evaluator.py</td><td>方向轴 / RAG 检索 / 验证分 / 方法 A/B</td><td class="mono">evaluator.py:122-170；verification_score.py:142</td><td class="s-half">部分零调用</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="review">
+  <h2>3. 跨层主链路：review 是唯一贯穿 L1→L6 的业务链</h2>
+  <p class="lead">每一步标注所在层；默认路径只走实线部分，虚线是 flag 控制。</p>
+
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>#</th><th>动作</th><th>层</th><th>代码 / 说明</th><th>默认</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>15:30 / 18:30 发布 review_quick / review_full</td><td>L1 → L2</td><td class="mono">jobs.py:772-821 → event_bus</td><td class="s-on">开（quick snapshot）</td></tr>
+      <tr><td>2</td><td>消费者调 run_review(quick/full)</td><td>L1 → L2</td><td class="mono">event_consumers.py:177-290</td><td class="s-on">开</td></tr>
+      <tr><td>3</td><td>冻结快照 + 现象判定</td><td>L2 domain</td><td class="mono">review.py:1752-1799</td><td class="s-on">开</td></tr>
+      <tr><td>4</td><td>A2 研究循环（ReAct + 账本）</td><td>L2 research + L3 tools + L5</td><td class="mono">review.py:367-424；on_demand_search.py:801</td><td class="s-off">review_on_demand_search</td></tr>
+      <tr><td>5</td><td>汇总裁决（完整 JSON）</td><td>L2 + L5</td><td class="mono">review.py:504-519</td><td class="s-on">开（无 A2 时单次）</td></tr>
+      <tr><td>6</td><td>debate_gate 反证</td><td>L2 research + L5</td><td class="mono">review.py:660-666；debate_gate.py:71</td><td class="s-off">review_v4_enhancement</td></tr>
+      <tr><td>7</td><td>local_revision 局部回改</td><td>L2 research</td><td class="mono">review.py:667-693；local_revision.py:566</td><td class="s-off">master + A1</td></tr>
+      <tr><td>8</td><td>collaboration 分档位</td><td>L2 research + L5 + L4</td><td class="mono">review.py:694；executor.py:213</td><td class="s-off">master + P3</td></tr>
+      <tr><td>9</td><td>单写者 / long_form</td><td>L2 → L1</td><td class="mono">review.py:696-700；long_form.py:77-166</td><td class="s-off">master（默认走兼容入口）</td></tr>
+      <tr><td>10</td><td>stop_check / risk_override</td><td>L2 research</td><td class="mono">review.py:703-705</td><td class="s-off">master + card flag</td></tr>
+      <tr><td>11</td><td>渲染 / 归档 / 缓存 / DB</td><td>L2 → L4</td><td class="mono">review.py:1840-1876</td><td class="s-on">开</td></tr>
+      <tr><td>12</td><td>review_done → prediction</td><td>L1 → L2 → L3 → L5</td><td class="mono">event_consumers.py:476-522；prediction_service.py:1238</td><td class="s-half">flag 决定 ReAct / 单次</td></tr>
+      <tr><td>13</td><td>16:00 到期验证</td><td>L6</td><td class="mono">prediction_validator.py:1023；jobs.py:1219</td><td class="s-on">开</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="lane">
+    <div class="lane-title">默认路径（flags off）<span class="pill">实际生产</span></div>
+    <div class="pipeline">
+      <div class="step"><b>冻结快照</b><span>L2</span><span class="mono">review.py:1752</span></div>
+      <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+      <div class="step"><b>单次 LLM 产完整 JSON</b><span>L2+L5</span><span class="mono">review.py:483-485</span></div>
+      <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+      <div class="step"><b>确定性校验</b><span>L2</span><span class="mono">review.py:305-321</span></div>
+      <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+      <div class="step"><b>渲染/归档/缓存/DB</b><span>L2→L4</span><span class="mono">review.py:1840-1876</span></div>
+      <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+      <div class="step"><b>review_done → 单次预测</b><span>L1→L2</span><span class="mono">prediction_service.py:832</span></div>
+    </div>
+  </div>
+
+  <div class="lane">
+    <div class="lane-title">目标路径（flags on）<span class="pill">研究内核</span></div>
+    <div class="pipeline">
+      <div class="step"><b>A2 研究循环</b><span>研究小结 + 证据账本</span><span class="mono">on_demand_search.py:801</span></div>
+      <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+      <div class="step"><b>汇总裁决</b><span>候选/证据/六节点链</span><span class="mono">review.py:504-519</span></div>
+      <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+      <div class="step"><b>反证</b><span>counter_evidence_ids</span><span class="mono">debate_gate.py:71</span></div>
+      <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+      <div class="step"><b>局部回改</b><span>只改受影响候选</span><span class="mono">local_revision.py:566</span></div>
+      <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+      <div class="step"><b>单写者裁决</b><span>叙事（当前）</span><span class="mono">long_form.py:77</span></div>
+      <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+      <div class="step"><b>风险覆盖</b><span>high→medium</span><span class="mono">risk_override.py:17</span></div>
+    </div>
+    <p class="small">缺口：这条目标路径里没有「充分性门 → 定向补证」；单写者只写叙事、不裁决候选/主链。</p>
+  </div>
+
+  <div class="callout bad">
+    <p><b>两入口不一致：</b><code>run()</code> 调增强链传了 <code>extra_sources</code> / <code>revision_sink</code>（<span class="mono">review.py:1817-1823</span>），<code>run_review()</code> 没传（<span class="mono">review.py:2059-2060</span>）。事件驱动路径里 debate_gate 看不到 A2 检索证据。</p>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="kernel">
+  <h2>4. 研究内核：节点、flag 与真实接线</h2>
+  <div class="legend">
+    <span><i class="swatch sw-blue"></i>生产有调用</span>
+    <span><i class="swatch sw-amber"></i>接了但需额外 flag / 结果半消费</span>
+    <span><i class="swatch sw-gray"></i>零调用（骨架）</span>
+  </div>
+
+  <div class="flow">
+    <div class="flow-row">
+      <div class="node dark"><div class="n-title">problem_definer</div><div class="n-desc">worker → ProblemDefinition</div><div class="n-flag">define_problem 零调用</div></div>
+      <div class="node blue"><div class="n-title">method_selector</div><div class="n-desc">review → market_trace（唯一路由）</div><div class="n-flag">method_card_injection / drive</div></div>
+      <div class="node blue"><div class="n-title">on_demand_search</div><div class="n-desc">ReAct + EvidenceLedger + 严格 PIT</div><div class="n-flag">review_on_demand_search</div></div>
+      <div class="node blue"><div class="n-title">debate_gate</div><div class="n-desc">反证；只补 counter + 降置信</div><div class="n-flag">review_v4_enhancement</div></div>
+    </div>
+    <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v16M6 13l6 6 6-6"/></svg><span>目标链：定义 → 选方法 → 研究 → 反证 → 回改 → 议事 → 单写 → 风险</span></div>
+    <div class="flow-row">
+      <div class="node amber"><div class="n-title">local_revision</div><div class="n-desc">只改受影响候选；校验失败回滚</div><div class="n-flag">master + review_local_revision</div></div>
+      <div class="node amber"><div class="n-title">collaboration</div><div class="n-desc">tier 0–3；2/3 spawn analyst</div><div class="n-flag">master + review_collaboration</div></div>
+      <div class="node blue"><div class="n-title">judgment_writer</div><div class="n-desc">兼容入口 → projection.long_form</div><div class="n-flag">在 master 内</div></div>
+      <div class="node blue"><div class="n-title">risk_override</div><div class="n-desc">只降不升</div><div class="n-flag">在 master 内</div></div>
+    </div>
+    <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v16M6 13l6 6 6-6"/></svg></div>
+    <div class="flow-row">
+      <div class="node amber"><div class="n-title">stop_check</div><div class="n-desc">stop_conditions；返回值被丢弃</div><div class="n-flag">method_card_drive + master</div></div>
+      <div class="node dark"><div class="n-title">evaluate_sufficiency</div><div class="n-desc">充分性门</div><div class="n-flag">零生产调用</div></div>
+      <div class="node dark"><div class="n-title">evaluate_stop</div><div class="n-desc">确定性停止策略</div><div class="n-flag">零生产调用</div></div>
+      <div class="node blue"><div class="n-title">token_meter</div><div class="n-desc">阶段记账 + 1.2× 硬上限</div><div class="n-flag">review_token_budget=0</div></div>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>节点</th><th>输入 → 输出</th><th>接线点</th><th>flag</th><th>状态</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">debate_gate.py:71</td><td>trace + snapshot → trace</td><td class="mono">review.py:660-666</td><td class="mono">review_v4_enhancement</td><td class="s-on">已接</td></tr>
+      <tr><td class="mono">judgment_writer.py:20</td><td>trace + snapshot + llm → trace</td><td class="mono">review.py:700</td><td>在 master 内</td><td class="s-half">只写叙事字段</td></tr>
+      <tr><td class="mono">risk_override.py:17</td><td>trace → trace</td><td class="mono">review.py:705</td><td>在 master 内</td><td class="s-on">已接</td></tr>
+      <tr><td class="mono">on_demand_search.py:801</td><td>snapshot → (memo, ledger)</td><td class="mono">review.py:412-424</td><td class="mono">review_on_demand_search</td><td class="s-on">已接</td></tr>
+      <tr><td class="mono">local_revision.py:566</td><td>trace → LocalRevisionOutcome</td><td class="mono">review.py:669-682</td><td class="mono">review_local_revision</td><td class="s-half">需双 flag</td></tr>
+      <tr><td class="mono">collaboration/router.py:93</td><td>trace/snapshot → tier</td><td class="mono">review.py:583-592</td><td class="mono">review_collaboration_enabled</td><td class="s-half">需双 flag</td></tr>
+      <tr><td class="mono">collaboration/executor.py:213</td><td>tier 2/3 → 并行 analyst → 单写收敛</td><td class="mono">review.py:602</td><td>同上</td><td class="s-half">需双 flag</td></tr>
+      <tr><td class="mono">analyst_kernel.py:756</td><td>profile + task → AnalystResult</td><td class="mono">executor.py:123</td><td>—</td><td class="s-half">仅协作使用</td></tr>
+      <tr><td class="mono">stop_check.py:54</td><td>trace + card → report</td><td class="mono">review.py:704</td><td class="mono">method_card_drive_enabled</td><td class="s-half">返回值被丢弃</td></tr>
+      <tr><td class="mono">problem_definer.py:27</td><td>worker → ProblemDefinition</td><td>—</td><td>—</td><td class="s-dead">零调用</td></tr>
+      <tr><td class="mono">controller/sufficiency.py:86</td><td>假设/证据/边 → report</td><td>—</td><td>—</td><td class="s-dead">零调用</td></tr>
+      <tr><td class="mono">controller/stop_policy.py:50</td><td>ledger + budget → decision</td><td>—</td><td>—</td><td class="s-dead">零调用</td></tr>
+      <tr><td class="mono">profiles.py:39-163</td><td>profile 名 → RunProfile</td><td class="mono">executor.py:116</td><td>—</td><td class="s-half">仅 1 档被用</td></tr>
+      <tr><td class="mono">token_meter.py:96</td><td>payload → 阶段用量</td><td class="mono">review.py:432、617</td><td class="mono">review_token_budget</td><td class="s-on">已接 review</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="callout warn">
+    <p><b>flag 层级陷阱：</b><code>review_v4_enhancement</code> 是总闸；A1 回改、P3 协作、C13 投影、stop_check、risk_override 全写在 <code>_enhance_trace_v4_inner</code>（<span class="mono">review.py:633-711</span>），只在外层 flag 为真时调用（<span class="mono">review.py:1816 / 2059</span>）。单独打开子 flag 无效。</p>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="foresight">
+  <h2>5. 预见 agent：review_done → prediction → 跨期溯源</h2>
+  <div class="pipeline">
+    <div class="step"><b>review_done</b><span>仅 status=ok 且 DB 可回读</span><span class="mono">event_consumers.py:216 / 272</span></div>
+    <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+    <div class="step"><b>PredictionConsumer</b><span>独立组 prediction_chain</span><span class="mono">event_consumers.py:476-522</span></div>
+    <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+    <div class="step"><b>predict_from_trace</b><span>重建 trace/snapshot</span><span class="mono">prediction_service.py:1238</span></div>
+    <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+    <div class="step"><b>run_predict</b><span>gate + 分支</span><span class="mono">prediction_service.py:743-843</span></div>
+  </div>
+
+  <div class="flow">
+    <div class="flow-row">
+      <div class="node blue"><div class="n-title">ReAct 分支</div><div class="n-desc">create_react_agent + get_tools("advisor")；tavily / cls / 行情 / 资金 / 板块 / 全球 / 历史溯源</div><div class="n-flag">prediction_foresight_enabled + D15 门</div></div>
+      <div class="node"><div class="n-title">单次分支（默认）</div><div class="n-desc">deep_think 单次 ainvoke；flag 开时复用预见 prompt</div><div class="n-flag">生产默认</div></div>
+      <div class="node green"><div class="n-title">跨期溯源工具</div><div class="n-desc">read_historical_market_traces；窗口 1–20，默认 5；只读归档、缺口显式</div><div class="n-flag">advisor 组，expose=False</div></div>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>能力</th><th>实现</th><th>接线</th><th>缺口</th></tr></thead>
+    <tbody>
+      <tr><td>review_done 触发</td><td class="mono">PredictionConsumer</td><td class="mono">event_consumers.py:476-522</td><td>只在 quick_snapshot 开时启动</td></tr>
+      <tr><td>多轮 ReAct</td><td class="mono">prediction_service.py:712-740</td><td class="mono">:826-828</td><td>无 recursion/token 上限</td></tr>
+      <tr><td>跨期溯源</td><td class="mono">tools/trace_tools.py:106-137</td><td class="mono">main.py:78-85 注入</td><td>结果不进证据账本</td></tr>
+      <tr><td>趋势 vs 暂时</td><td class="mono">prompts/workers/prediction.py:109-162</td><td>PredictionResult 现有字段</td><td>默认 flag 关，实际不跑</td></tr>
+      <tr><td>到期验证</td><td class="mono">prediction_validator.py:1023</td><td class="mono">jobs.py:1219（16:00）</td><td>生产在跑</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="linkage">
+  <h2>5A. 跨功能联动：时间有序的判断 DAG（2026-11-30 设计）</h2>
+  <div class="callout">
+    <p><b>原则：</b>联动 = 引用 + 关系 + 反证，不是合并报告。每个 profile 一个单写者，产出带 <code>judgment_id / parent_judgment_ids / relation / evidence_ids</code> 的 artifact；下游只读 <code>as_of &lt;= data_cutoff</code> 的上游，父判断缺失时显式降级。</p>
+  </div>
+  <div class="callout">
+    <p><b>两条独立链（2026-11-30 修正）：</b></p>
+    <p class="mono">大盘链：review_full → 大盘 prediction<br>板块链：review_full → sector_trace → 板块 prediction</p>
+    <p>大盘预见只读大盘溯源，不读 <code>sector_trace</code>；板块预见只读板块溯源，不读大盘预见；两条链互不消费。</p>
+  </div>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>时间</th><th>产出</th><th>读谁</th><th>关系</th></tr></thead>
+    <tbody>
+      <tr><td>前晚 18:30 后</td><td>大盘链：review_full → 大盘 prediction；板块链：review_full → sector_trace → 板块 prediction</td><td>—</td><td>次日 morning 的父判断（两条链都读）</td></tr>
+      <tr><td>08:50</td><td>morning envelope</td><td>前晚 review_full + 大盘/板块 prediction、隔夜事件</td><td>盘前情景</td></tr>
+      <tr><td>09:00</td><td>broadcast morning</td><td>morning</td><td>只投影，不新增因果</td></tr>
+      <tr><td>12:05</td><td>midday judgment</td><td>morning（必须 parent ids）、盘中数据</td><td>confirm / weaken / revise / reverse</td></tr>
+      <tr><td>12:15</td><td>midday broadcast</td><td>midday</td><td>只投影</td></tr>
+      <tr><td>15:30</td><td>review_quick</td><td>morning + midday + 当日事件</td><td>初步验证/反驳盘前、盘中假设</td></tr>
+      <tr><td>18:30</td><td>review_full</td><td>review_quick + event/sector/stock trace</td><td>权威归因，写 parent ids</td></tr>
+      <tr><td>18:30 后（板块链）</td><td>sector_trace</td><td>review_full</td><td>板块级溯源</td></tr>
+      <tr><td>18:30 后（板块链）</td><td>板块 prediction</td><td>sector_trace（confidence 门）</td><td>板块预见只读板块溯源</td></tr>
+      <tr><td>18:30 后（大盘链）</td><td>大盘 prediction</td><td>review_full</td><td>大盘预见只读大盘溯源</td></tr>
+      <tr><td>晚间</td><td>broadcast evening</td><td><code>brief_evening</code>（review 的投影）</td><td>只投影</td></tr>
+      <tr><td>次日 08:50</td><td>morning</td><td>前晚 review_full + 两条 prediction</td><td>闭环</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="callout">
+    <p><b>当前代码：</b><code>PredictionConsumer</code>（大盘）与 <code>SectorTraceConsumer</code>（板块）本来就是两个独立消费组，链路方向正确（<code>event_consumers.py:476-546</code>）；缺的是 <code>SectorTraceConsumer</code> 内级联 <code>predict_sector</code> 没有 confidence 门。</p>
+    <p><b>统一 Confidence：</b>共享 <code>ConfidenceLevel = high | medium | low</code>；review 沿用 <code>MarketTraceResult.confidence</code>；<code>SectorChainResult</code> 新增确定性 <code>confidence</code>（high：sufficient + 无 missing_evidence + ≥2 来源 URL；medium：sufficient + 1 来源 URL；low：insufficient/missing_evidence）。板块 prediction 只在 high/medium 时级联，low 跳过并记 <code>sector_prediction_skipped_low_confidence</code>；门控 flag 默认 false。</p>
+    <p><b>最小落地：</b>L1 父子关系 + L2 relation + Confidence；facts 读取、prediction 父子、broadcast 改造暂缓。</p>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="projection">
+  <h2>6. 投影层：source/view 已分离，三形态只落地 long_form</h2>
+  <div class="flow">
+    <div class="flow-row">
+      <div class="node blue"><div class="n-title">ProjectionSource</div><div class="n-desc">trace + snapshot + extra_sources；派生只读属性</div><div class="n-flag">projection/contract.py:88-193</div></div>
+      <div class="node"><div class="n-title">JudgmentView Protocol</div><div class="n-desc">trade_date / primary_cause / counter_evidence / sources / next_steps</div><div class="n-flag">projection/base.py:19-48</div></div>
+      <div class="node"><div class="n-title">Judgment（midday/event）</div><div class="n-desc">同一契约的另一种实现</div><div class="n-flag">projection/judgment.py:43-77</div></div>
+    </div>
+    <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v16M6 13l6 6 6-6"/></svg><span>get_projector(form)</span></div>
+    <div class="flow-row">
+      <div class="node blue"><div class="n-title">long_form</div><div class="n-desc">LLM 叙事并回写 trace</div><div class="n-flag">review.py:697（唯一生产调用）</div></div>
+      <div class="node dark"><div class="n-title">card</div><div class="n-desc">模板，≤3 条</div><div class="n-flag">仅 tests</div></div>
+      <div class="node dark"><div class="n-title">notification</div><div class="n-desc">模板，≤5 行</div><div class="n-flag">仅 tests</div></div>
+    </div>
+  </div>
+  <div class="callout">
+    <p><b>结论：</b>card/notification 有实现、有注册、无生产调用；<code>projection_layer_enabled</code> 开/关最终都走 <code>render_long_form_narrative</code>（行为等价，C13 设计）。</p>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="offline">
+  <h2>7. 离线闭环：到期验证在跑，方法学习半通</h2>
+  <div class="pipeline">
+    <div class="step"><b>Prediction 落库</b><span>review_done → predict</span><span class="mono">prediction_service.py:1273-1308</span></div>
+    <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+    <div class="step"><b>到期验证</b><span>16:00 run_once</span><span class="mono">prediction_validator.py:1023</span></div>
+    <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+    <div class="step"><b>错误轴</b><span>确定性信号兜底</span><span class="mono">research/verification/error_tags.py:43</span></div>
+    <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+    <div class="step"><b>聚合 → 候选</b><span>7 天窗口 / 同轴 ≥3</span><span class="mono">method_learning.py:130、250</span></div>
+    <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+    <div class="step"><b>离线 A/B</b><span>固定案例集</span><span class="mono">method_learning.py:470-531</span></div>
+    <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+    <div class="step"><b>ab_passed</b><span>只落盘，人工改 YAML</span><span class="mono">method_learning.py:616-635</span></div>
+  </div>
+
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>环节</th><th>代码</th><th>真实调用</th><th>断点</th></tr></thead>
+    <tbody>
+      <tr><td>到期验证</td><td class="mono">verification/prediction_validator.py:1023</td><td class="s-on">jobs.py:1219（16:00）</td><td>source_type=judgment 被跳过</td></tr>
+      <tr><td>错误标签/轴</td><td class="mono">verification/error_tags.py:40；research/verification/error_tags.py:111</td><td class="s-on">iterate/evaluator.py:195-218</td><td>verifier 零调用</td></tr>
+      <tr><td>方法学习</td><td class="mono">iterate/method_learning.py:647</td><td class="s-off">仅 iterate_enabled + method_learning_enabled</td><td>A/B 案例集空则 no_ab_cases</td></tr>
+      <tr><td>灰度门控</td><td class="mono">iterate/flag_gate.py:187</td><td class="s-half">仅 CLI</td><td>无 CI/调度</td></tr>
+      <tr><td>可迭代 agent</td><td class="mono">iterate/adapters.py:49-158</td><td class="s-half">review/event/sector/prediction</td><td>静态路由只映射 review；prediction 不进方法学习</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="priority">
+  <h2>8. 最需要做什么：先让 review 闭环跑通，而不是接 16 个 worker</h2>
+
+  <div class="big-callout">
+    <p class="t">最需要做的一件事：把 review 这一条唯一已接全部节点的深度链补成真正的闭环，并按 shadow → gate → enable 的顺序让它跑起来。</p>
+    <p>理由：north-star §2.2 明确「不是全部功能都需要资深分析」；review 是市场追因的核心出口，也是唯一已经 import 全部研究节点的 worker。它没跑通之前，把内核复制到 morning/event 只会复制半成品。即使现在把所有 flag 打开，review 仍缺「充分性门 → 定向补证」与「真·单写者裁决」，只会更贵、不更深。</p>
+    <p class="small">执行包：<a href="../plans/2026-11-30-p0-review-research-loop-packets.md">docs/superpowers/plans/2026-11-30-p0-review-research-loop-packets.md</a>（P0-RK-01 ~ P0-RK-07，每个含失败测试、允许文件、验证命令、完成证据）。</p>
+  </div>
+
+  <div class="prio">
+    <div class="prio-card p0">
+      <div class="p">P0</div>
+      <div>
+        <h4>让 review 闭环可运行（必须先做）</h4>
+        <ul>
+          <li><b>修两入口不一致</b>：<span class="mono">run_review</span> 调增强链补 <span class="mono">extra_sources</span> / <span class="mono">revision_sink</span>（review.py:2059-2060）。</li>
+          <li><b>加充分性门</b>：用 <span class="mono">local_revision.py:87-163</span> 把 trace+ledger 转成 contracts，调 <span class="mono">evaluate_sufficiency</span>；有高 materiality 缺口且预算未尽 → 定向补证 ≤2 轮；否则降级 hypothesis/insufficient。</li>
+          <li><b>真·单写者</b>：把裁决逻辑移回 <span class="mono">research/judgment_writer.py</span>；输出 primary/alternative/status/confidence + 叙事；projection 只做纯渲染。</li>
+          <li><b>修 flag 门控</b>：任一子 flag 开就进增强链，节点各自检查自己的 flag；加组合测试，禁止静默无效。</li>
+          <li><b>灰度</b>：A2 shadow → A2 full → sufficiency → enhancement → local_revision → 单写者扩权 → collaboration 最后。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="prio-card p1">
+      <div class="p">P1</div>
+      <div>
+        <h4>按 profile 扩展深度，不搞全覆盖</h4>
+        <ul>
+          <li><b>morning</b>：接 A2 研究循环 + 账本，不做 debate（总览类不需要竞争假设）。</li>
+          <li><b>event</b>：保持 C+ 自研，标注 profile-local，不冒充共享内核；秒级入口不再加 LLM 步。</li>
+          <li><b>方法卡</b>：2 张 → 3–5 张，但每张必须带 eval_cases；没有评测的卡只是 prompt。</li>
+          <li><b>投影</b>：先定消费者（notification→推送，card→App），没有消费端就保持 library。</li>
+          <li><b>离线</b>：修 adapters 的 services 死路径；iterate 先 shadow 产片；方法学习等错误轴样本够了再开。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="prio-card p2">
+      <div class="p">P2</div>
+      <div>
+        <h4>分层与记忆收尾</h4>
+        <ul>
+          <li>单写者归位后，给分层测试加 <span class="mono">"L2": {"L1"}</span>，让 research→projection 可失败。</li>
+          <li><span class="mono">research/verification/</span> 迁到 <span class="mono">verification/</span> 或在 LAYER 里单独标 L6。</li>
+          <li>FACT 读路径接真实消费者（review/morning 的 read_facts）；否则只是磁盘日志。</li>
+          <li>统一 token 计量：<span class="mono">model/token_usage</span> 与 <span class="mono">research/token_meter</span> 二选一；预见 agent 补硬上限。</li>
+          <li>清理失效 flag / stale 注释 / stale 路径（chat_graph_enabled、services 注释等）。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <h3>8.1 六个问题 → 解法</h3>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>#</th><th>问题</th><th>判断</th><th>解法</th><th>验收</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>研究内核只接 review</td><td>一半是设计，一半是缺口</td><td>写 profile 矩阵：review 全链、morning 只加 A2、event 保持 C+、轻量不接。不要接 16 个</td><td>每个 profile 的 flag 与行为一致</td></tr>
+      <tr><td>2</td><td>supervisor 图不含 review</td><td>设计如此（批处理 vs 对话）</td><td>不改代码；文档明确「交互图 + 批处理链」两张拓扑；对话触发走 /trigger 或 escalate</td><td>架构图/监控不再暗示单一大图</td></tr>
+      <tr><td>3</td><td>研究 flag 全关</td><td>方向对，缺启用路径</td><td>shadow → flag_gate → enable；先 A2 只产账本不改输出，再开完整</td><td>每步都有回放证据，线上无退化</td></tr>
+      <tr><td>4</td><td>flag 层级陷阱</td><td>真实缺陷</td><td>任一子 flag 触发增强链，节点各查自己 flag；启动校验 + 组合测试</td><td>单开 A1/P3/C13 各自有效</td></tr>
+      <tr><td>5</td><td>缺充分性；单写者名不副实</td><td>最核心差距</td><td>充分性门 + 定向补证；单写者扩权到主因/状态/置信；projection 纯渲染</td><td>冻结案例出现「缺口→补证→改判」</td></tr>
+      <tr><td>6</td><td>投影只 long_form；离线半通</td><td>真实缺口，优先级低</td><td>先定消费端再接线；修 adapters；iterate shadow；方法学习后置</td><td>每种形态有真实消费端；离线不空跑</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>8.2 review 最小闭环（目标形态）</h3>
+  <div class="pipeline">
+    <div class="step"><b>冻结快照</b><span>L2 domain</span></div>
+    <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+    <div class="step"><b>A2 研究</b><span>ReAct + 账本</span></div>
+    <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+    <div class="step"><b>汇总裁决</b><span>候选/证据/链</span></div>
+    <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+    <div class="step"><b>充分性门</b><span>evaluate_sufficiency</span></div>
+    <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+    <div class="step"><b>定向补证</b><span>≤2 轮，只补缺口</span></div>
+    <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+    <div class="step"><b>反证 + 回改</b><span>debate / revision</span></div>
+    <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+    <div class="step"><b>真·单写者</b><span>主因/状态/置信 + 叙事</span></div>
+    <div class="harrow"><svg viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9h20M16 3l6 6-6 6"/></svg></div>
+    <div class="step"><b>风险覆盖 → 投影</b><span>只降不升</span></div>
+  </div>
+
+  <h3>8.3 明确不做什么</h3>
+  <div class="grid2">
+    <div class="card red"><h4>不接 16 个</h4><p>轻量 profile 跑研究内核是负收益；chat/alert/hot_burst/broadcast/rhythm 保持 evidence→判断→投影。</p></div>
+    <div class="card red"><h4>不一次全开 flag</h4><p>没有 shadow/gate 证据的开启等于线上赌博；A2 先影子观察，再 full。</p></div>
+    <div class="card red"><h4>不为「统一」硬塞 review 进图</h4><p>批处理链与对话图分开是正确架构；应该改文档与监控，而不是改代码。</p></div>
+    <div class="card red"><h4>不在无消费者时扩投影</h4><p>card/notification 目前是库不是产品；先定推送/App 消费端。</p></div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="flags">
+  <h2>9. Flag 状态板（33 个布尔 flag）</h2>
+  <p class="lead">默认值来自 config.py；仓库生产配置只显式开了调度、quick snapshot、两个 consumer。</p>
+  <div class="table-wrap">
+  <table class="flags-table">
+    <thead><tr><th>分组</th><th>flag</th><th>默认</th><th>控制</th><th>仓库生产</th></tr></thead>
+    <tbody>
+      <tr><td rowspan="6">运行时</td><td class="mono">scheduler_enabled</td><td>True</td><td>APScheduler</td><td class="s-on">显式 true</td></tr>
+      <tr><td class="mono">quick_snapshot_enabled</td><td>False</td><td>review 事件链</td><td class="s-on">pm2 true</td></tr>
+      <tr><td class="mono">stock_trace_consumer_enabled / insight_consumer_enabled</td><td>True</td><td>两个 Node Stream 消费者</td><td class="s-on">显式 true</td></tr>
+      <tr><td class="mono">scheduler_task_runner_enabled</td><td>False</td><td>调度执行记录 + 重试</td><td class="s-off">未设置 → 直调</td></tr>
+      <tr><td class="mono">tool_policy_gate_enabled</td><td>False</td><td>工具×agent 门禁</td><td class="s-off">未设置</td></tr>
+      <tr><td class="mono">chat_graph_enabled</td><td>False</td><td>旧 chat 图回滚</td><td class="s-dead">已失效</td></tr>
+
+      <tr><td rowspan="9">研究内核</td><td class="mono">review_v4_enhancement</td><td>False</td><td>增强链总闸</td><td class="s-off">未设置</td></tr>
+      <tr><td class="mono">review_on_demand_search</td><td>False</td><td>A2 研究循环 + 账本</td><td class="s-off">未设置</td></tr>
+      <tr><td class="mono">review_fact_ledger_enabled</td><td>False</td><td>FACT 落盘</td><td class="s-off">未设置</td></tr>
+      <tr><td class="mono">review_local_revision</td><td>False</td><td>A1 局部回改</td><td class="s-off">未设置 + 需总闸</td></tr>
+      <tr><td class="mono">review_collaboration_enabled</td><td>False</td><td>P3 协作</td><td class="s-off">未设置 + 需总闸</td></tr>
+      <tr><td class="mono">projection_layer_enabled</td><td>False</td><td>projector vs 兼容入口</td><td class="s-off">等价路径</td></tr>
+      <tr><td class="mono">method_card_injection_enabled / method_card_drive_enabled</td><td>False</td><td>方法卡进 prompt / 硬约束</td><td class="s-off">未设置</td></tr>
+      <tr><td class="mono">event_v4_enhancement</td><td>False</td><td>event 反证 + 单写者</td><td class="s-off">未设置</td></tr>
+      <tr><td class="mono">prediction_foresight_enabled / foresight_search_gate_enabled</td><td>False</td><td>预见 ReAct / 量级门</td><td class="s-off">未设置</td></tr>
+
+      <tr><td>离线</td><td class="mono">iterate_enabled / method_learning_enabled</td><td>False</td><td>产片/消费 / 方法学习周 job</td><td class="s-off">未设置</td></tr>
+      <tr><td>其他</td><td class="mono">rhythm_mainline / event_entity / impact_sectors / gi_admittance</td><td>True</td><td>节奏主线 / 事件实体 / 影响板块 / GI 准入</td><td class="s-on">默认</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="callout bad">
+    <p><b>结论：</b>研究内核 11 个 flag 在仓库配置里没有一个被打开；默认生产行为 = review 基础单次链 + prediction 单次推演 + 仅到期验证。服务器 pm2 是否有额外覆盖，未核实。</p>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="findings">
+  <h2>10. 关键发现与证据</h2>
+
+  <h3>10.1 总纲 vs 代码（Top 12）</h3>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>#</th><th>总纲说法</th><th>代码实际</th><th>证据</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>主链路 supervisor → 研究循环 → 议事 → 单写者 → 投影</td><td>supervisor 图不含研究节点；review 不在图；研究链在 review 函数内</td><td class="mono">graph/builder.py:41-63；registry.py:119-122</td></tr>
+      <tr><td>2</td><td>单写者属层 2 编排</td><td>实体在 projection/long_form（层 1）</td><td class="mono">long_form.py:77-166；judgment_writer.py:10-25</td></tr>
+      <tr><td>3</td><td>研究循环含充分性审查</td><td>evaluate_sufficiency 零调用</td><td class="mono">controller/sufficiency.py:86</td></tr>
+      <tr><td>4</td><td>研究循环第一环问题定义</td><td>define_problem 零调用</td><td class="mono">problem_definer.py:27</td></tr>
+      <tr><td>5</td><td>5 张方法卡 + morning→macro_overview</td><td>2 张卡；只有 review 路由</td><td class="mono">prompts/methods/；method_selector.py:27-30</td></tr>
+      <tr><td>6</td><td>morning 加 gap_search</td><td>只有 ReAct 自带 tavily，未接账本</td><td class="mono">morning.py:86-87</td></tr>
+      <tr><td>7</td><td>event 用 debate_gate 适配传导链</td><td>event 自研反证/单写者，不 import research</td><td class="mono">event.py:520-563、1005-1014</td></tr>
+      <tr><td>8</td><td>轻量 profile 只走 evidence→判断→投影</td><td>轻量 worker 仍是 ReAct；card/notification 无调用</td><td class="mono">alert.py:92；projection/card.py</td></tr>
+      <tr><td>9</td><td>research/ 整体是层 2</td><td>research/verification 是层 6 代码</td><td class="mono">目录 + layering inventory</td></tr>
+      <tr><td>10</td><td>review 不再使用 ReAct</td><td>A2 已加 run_research_loop（ReAct）</td><td class="mono">review.py:9-10 vs 412-424</td></tr>
+      <tr><td>11</td><td>run 与 run_review 同链</td><td>run_review 增强缺 extra_sources/revision_sink</td><td class="mono">review.py:1817-1823 vs 2059-2060</td></tr>
+      <tr><td>12</td><td>north-star §3.4 单写者产最终判断</td><td>只写叙事字段，不裁决候选/主链</td><td class="mono">long_form.py:120-156</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>10.2 有骨架没接线 / 有函数没人调</h3>
+  <div class="grid2">
+    <div class="card"><h4>状态字段</h4><p><code>fact_layer</code> / <code>hypothesis_layer</code> / <code>judgment_layer</code> 无写入者（<span class="mono">memory/state/schema.py:182-186</span>）；<code>evidence_ledger</code> / <code>revision_events</code> 写回但无下游读取（<span class="mono">review.py:1895-1897</span>）。</p></div>
+    <div class="card"><h4>契约 / 投影器</h4><p>deliberation 契约无消费者；V4Judgment 仅 verifier 引用，verifier 无生产调用；Card/Notification projector 仅测试。</p></div>
+    <div class="card"><h4>记忆读路径</h4><p><code>list_facts</code> / <code>list_facts_by_source</code> 零调用；<code>session_store</code> / <code>preferences</code> 零调用；<code>memory_kinds</code> 仅测试。</p></div>
+    <div class="card"><h4>离线符号</h4><p><code>retrieve_method_candidates</code> / <code>filter_applicable</code> / <code>verify_judgment</code> / <code>evaluate_method_card</code> / <code>candidate_from_error_tags</code> 零生产调用；<code>flag_gate</code> 仅 CLI。</p></div>
+  </div>
+
+  <h3>10.3 未核实</h3>
+  <ul class="small" style="margin:8px 0 0 20px">
+    <li>服务器 pm2/env 是否有仓库外的研究 flag 覆盖。</li>
+    <li>生产 review 的实际 token 用量（budget=0 只记账）。</li>
+    <li>review_done quick/full 双触发是否导致两次预判 LLM 调用。</li>
+    <li>event_v4_enhancement 的真实 P95 延迟。</li>
+    <li>adapters 失效 workflow_files 在 variant_engine 里的具体行为。</li>
+    <li>app-api 侧 trigger handler 是否已加 flag 双链（不在本次范围）。</li>
+  </ul>
+</section>
+
+<footer>
+  <p>报告正文：<span class="mono">docs/superpowers/specs/2026-11-30-architecture-audit.md</span> · 本图：<span class="mono">docs/superpowers/specs/2026-11-30-architecture-audit.html</span></p>
+  <p>只读探查，未修改任何代码；分层测试：3 passed in 7.78s。</p>
+</footer>
+
+</div>
+</body>
+</html>

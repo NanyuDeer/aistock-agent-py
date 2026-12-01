@@ -1,6 +1,6 @@
 """B6 阶段 3：方法卡硬约束字段驱动节点（打通）。
 
-对齐 `docs/superpowers/specs/2026-11-29-b6-s3-method-card-drive-node-spec.md`：
+对齐 `docs/archive/2026-11/specs/2026-11-29-b6-s3-method-card-drive-node-spec.md`：
 
 1. ``card_interpreter`` 把硬约束声明分派到 ``checks.py``，产出可审计报告；
 2. ``debate_gate`` 读 ``falsification_conditions``：声明检查失败 → 确定性降置信，

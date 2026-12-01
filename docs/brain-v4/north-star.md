@@ -2,7 +2,7 @@
 
 > 本文件记录用户对产品的最终目标，是所有架构与代码取舍的最高判据。
 > 当现有架构与目标冲突时，改架构；不得用「现有架构不允许」否定目标行为。
-> 最新总纲文档：`docs/superpowers/specs/2026-11-28-research-kernel-architecture-design.md`
+> 最新总纲文档：`docs/architecture/2026-11-28-research-kernel-architecture-design.md`
 
 ---
 
@@ -32,7 +32,7 @@
 >
 > 我希望在减少 token 的情况下，**也不牺牲任何深度**。确保分析深度的基础上去省 token。
 
-（对应 P12 执行包的教训，见 `docs/brain-v4/packets/2026-11-27-brain-v4-P12-token-budget.md`：
+（对应 P12 执行包的教训，见 `docs/archive/2026-11/brain-v4/packets/2026-11-27-brain-v4-P12-token-budget.md`：
 真实用量长期统计为 0 → 预算形同虚设；每次调用都带原始大 JSON → 单步输入约 1.5 万 token；
 7 倍超支到 22.8 万 token 才靠步数兜底停下。）
 
@@ -191,7 +191,7 @@
 > 本节是**方向记录**（讨论后得出的结论），**不是用户原话**。用户原话只在本文件 §1，
 > 有 `>` 引用块标记。引用时务必区分：「方向」可随讨论调整，「原话」是大方向判据。
 
-- 总纲文档：`docs/superpowers/specs/2026-11-28-research-kernel-architecture-design.md`
+- 总纲文档：`docs/architecture/2026-11-28-research-kernel-architecture-design.md`
 - 定位：虚拟投研部（共享研究内核 + 多窗口 Profile + 投影层）
 - 路径：在现有 worker 上加 feature flag 控制的增强层，研究内核落在 `research/`
 - **brain_v4 不再重建（2026-11-28 用户决定）**：`brain_v4` 原定位是「设计参考库」，
@@ -270,8 +270,8 @@
 
 ## 7. 相关文档
 
-- **总纲**：`docs/superpowers/specs/2026-11-28-research-kernel-architecture-design.md`
-- **方法论探索稿**：`docs/superpowers/specs/2026-11-28-expert-analysis-methodology-exploration.md`
-- **P0 执行 spec**：`docs/superpowers/specs/2026-11-28-p0-review-enhancement-spec.md`
+- **总纲**：`docs/architecture/2026-11-28-research-kernel-architecture-design.md`
+- **方法论探索稿**：`docs/archive/2026-11/specs/2026-11-28-expert-analysis-methodology-exploration.md`
+- **P0 执行 spec**：`docs/archive/2026-11/specs/2026-11-28-p0-review-enhancement-spec.md`
 - **brain-v4 状态**：`aistock-agent-py/docs/brain-v4/README.md`
-- **V4 完整设计（参考）**：`aistock-agent-py/docs/brain-v4/smart-brain-v4-design.md`
+- **V4 完整设计（参考）**：`aistock-agent-py/docs/archive/2026-11/brain-v4/smart-brain-v4-design.md`

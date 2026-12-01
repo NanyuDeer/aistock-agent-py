@@ -682,7 +682,7 @@ Python 服务通过以下接口获取 A 股数据（需携带 `X-Internal-Token`
 
 本项目使用 aistock-workflow rules 规范 AI 辅助开发流程。在 Trae IDE 中开发时，AI 自动执行 9 步流程：上下文加载→需求确认→编码→跨端同步检查→验证→文档维护→用户验收→技能缺口记录→修改记录。
 
-详见：[Vibecoding 工作流文档](../docs/vibecoding-workflow.md)
+详见：[aistock-workflow 规则](../.trae/rules/aistock-workflow.md)
 
 ## 部署
 
