@@ -228,3 +228,86 @@ def test_fallback_templates_pass_copy_guard(key, pos):
     text = fallback_text(delta)
     assert text.strip() != ""
     check_copy(text)
+
+
+def test_thermal_band_never_borrows_sentiment_vocabulary():
+    """体温只有 偏冷/适中/偏热；冰点/低迷/常温/活跃/亢奋 归打板温度。"""
+    from aistock_agent.domain.rhythm.rhythm_thermal import band_of
+
+    banned = {"冰点", "低迷", "常温", "活跃", "亢奋"}
+    for score in (0, 20, 39.9, 40, 60, 60.1, 80, 100):
+        assert band_of(score) not in banned
+
+
+def test_thermal_band_literal_rejects_sentiment_words():
+    """Band 是 Literal，打板词写进去必须抛 ValidationError（类型层防护）。"""
+    from pydantic import ValidationError
+
+    from aistock_agent.domain.rhythm.rhythm_thermal import ThermalFacts
+
+    for word in ("冰点", "低迷", "常温", "活跃", "亢奋"):
+        with pytest.raises(ValidationError):
+            ThermalFacts(score=56.2, band=word)  # type: ignore[arg-type]
+
+
+def test_market_thermal_and_force_notes_pass_copy_guard():
+    """卡面两条 note 会落库、进组会、下一批要上屏 → 现在就过文案门禁。
+
+    体温的跌停必须写**家数**：18 家跌停 → 分项分 40，「跌停项 40」会被读成 40 家跌停。
+    """
+    from aistock_agent.agents.workers import rhythm_master as wm
+
+    thermal = wm._derive_thermal_from_breadth(
+        {"advance_ratio": 0.275, "limit_down_count": 18},
+        amount_ratio=1.15,
+        index_pct=-0.58,
+    )
+    note = wm._market_thermal_note(thermal, 18)
+    assert note == "上涨占比 27.5%、跌停 18 家、量价配合 50"
+    check_copy(note)
+
+    force = wm._derive_force_from_payload(
+        {
+            "net_yuan": -557.0 * 1e8,
+            "history_yuan": [
+                v * 1e8
+                for v in (
+                    -38.0, -490.0, 8.0, 1077.0, 482.0, -83.0, -200.0, 150.0, -320.0,
+                    60.0, -410.0, 90.0, -150.0, 220.0, -70.0, -260.0, 310.0, -120.0,
+                    40.0, -90.0,
+                )
+            ],
+        },
+        thermal_now=thermal.score,
+        thermal_prev=None,
+        thermal_band=thermal.band,
+    )
+    force_note = wm._force_note(force)
+    assert force_note == "主力 -557 亿（20 日 z -1.7）"
+    check_copy(force_note)
+
+    # 负零归一：`f"{-0.5:+.0f}"` 是 -0、`f"{0.5:+.0f}"` 是 +0（half-even 抹成 0 但留符号），
+    # 用 abs<0.5 判会漏掉恰好 ±0.5，所以边界两点都要钉。
+    # history 必须也是**元**（接线层还会 /1e8）：写成亿会让 z 变成 1e8 量级，
+    # 靠 startswith 断言又看不出来，等于把这条用例弄成摆设。
+    for net_yi in (-0.5, 0.5, -0.4, -0.51):
+        tiny = wm._derive_force_from_payload(
+            {
+                "net_yuan": net_yi * 1e8,
+                "history_yuan": [-38.0e8] * 19 + [-90.0e8],
+            },
+            thermal_now=None,
+            thermal_prev=None,
+            thermal_band=None,
+        )
+        note_tiny = wm._force_note(tiny) or ""
+        assert "主力 -0" not in note_tiny, note_tiny
+        assert "主力 +0" not in note_tiny, note_tiny
+        expected = "主力 0 亿" if abs(net_yi) <= 0.5 else "主力 -1 亿"
+        assert note_tiny.startswith(expected), note_tiny
+        # z 落在正常人品范围（-10 ~ 10），保证上面的 history 口径没写错
+        assert tiny.z is not None and abs(tiny.z) < 10, tiny.z
+    # 体温算不出来时不写 note（不冒充中性）
+    assert wm._market_thermal_note(None, 18) is None
+    assert wm._market_thermal_note(thermal, None) is None
+

@@ -448,6 +448,9 @@ async def _compose_midday(
         patch.object(wm, "_load_intraday_snapshot", AsyncMock(return_value=snapshot)),
         patch.object(wm, "run_synthesis", AsyncMock(return_value=None)),
         patch.object(wm, "validate_synthesis", return_value=False),
+        # 影子体温落库与读前值：测试不得写真实仓库目录，也不得受上一次跑的残留影响
+        patch.object(wm.thermal_archive, "persist_thermal", lambda *a, **k: None),
+        patch.object(wm.thermal_archive, "load_previous_score", return_value=None),
     ]
     with ExitStack() as stack:
         for p in patches:
@@ -628,3 +631,35 @@ def test_intraday_signal_uses_elapsed_ratio():
     )
     assert without["kind"] == "none"
     assert with_ratio["kind"] == "reversal_window_open"
+
+
+# ============ 影子字段不改档（执行层） ============
+
+
+@pytest.mark.asyncio
+async def test_main_force_never_changes_position_index() -> None:
+    """同一 midday 场景，带 `main_force` 与删掉它，`position_index` 必须相同。
+
+    入参层的 `co_varnames` 断言抓不到「把 F 接进档位」这类回归（F 在卡片装配阶段才产生），
+    只有真跑 `_compose_card` 才测得到。副作用：这条同时覆盖「外力负分也不降档」——
+    net=-557 亿在 20 日窗口下是 z≈-1.7，若有人写 `if force.score < 0: index -= 1`，这里会红。
+    """
+    history_yuan = [
+        v * 1e8
+        for v in (
+            -38.0, -490.0, 8.0, 1077.0, 482.0, -83.0, -200.0, 150.0, -320.0, 60.0,
+            -410.0, 90.0, -150.0, 220.0, -70.0, -260.0, 310.0, -120.0, 40.0, -90.0,
+        )
+    ]
+    with_force = _snapshot(close=3300.0, pct=-0.3, ratio=0.55)
+    with_force["main_force"] = {
+        "net_yuan": -557.0 * 1e8,
+        "history_yuan": history_yuan,
+    }
+    without_force = _snapshot(close=3300.0, pct=-0.3, ratio=0.55)
+
+    card_with, _ = await _compose_midday(with_force)
+    card_without, _ = await _compose_midday(without_force)
+
+    assert card_with["position_index"] == card_without["position_index"]
+    assert card_with["position_source"] == card_without["position_source"]

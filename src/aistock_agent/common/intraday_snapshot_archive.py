@@ -39,6 +39,9 @@ SNAPSHOT_SUFFIX_TAIL = "1430"
 # 向后兼容：历史调用方仍按 _SNAPSHOT_SUFFIX 读 midday 口径
 _SNAPSHOT_SUFFIX = SNAPSHOT_SUFFIX_MIDDAY
 
+# 同时点量能均值的样本天数（spec §3.1：不足 5 天视为无基线，量价项按中性处理）
+SAME_SLOT_AVG_DAYS = 5
+
 
 def _number(value: object) -> float | None:
     """数值化（bool 不是价位/比例，按缺失处理）。"""
@@ -153,3 +156,44 @@ async def archive_intraday_snapshot(
         data_available=raw is not None,
     )
     return payload
+
+
+def load_same_slot_amount_avg(
+    before_date: str,
+    suffix: str = SNAPSHOT_SUFFIX_MIDDAY,
+    days: int = SAME_SLOT_AVG_DAYS,
+) -> float | None:
+    """过去 N 个交易日**同一时点**的全市场成交额均值（元）。
+
+    用于同时点量能比 V：拿 11:30 的半日成交额去比全日均值会系统性低估，是伪信号
+    （spec §3.1）。样本不足 `days` 天返回 None，由调用方把量价项按中性处理。
+    当日文件必须排除——用自己的值污染自己的分母会恒等于 1.0。
+
+    `days <= 0` 直接返回 None（无样本的合法表达），不落到后面的除零。
+    """
+    if days <= 0:
+        return None
+    base = archive_dir
+    if not base.exists():
+        return None
+    values: list[float] = []
+    for path in sorted(base.glob(f"*-{suffix}.json"), reverse=True):
+        if path.name[:10] >= before_date:
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        # 合法 JSON 但不是对象（如 []）：与坏 JSON 同等降级，不能让一条脏文件炸掉整条链
+        if not isinstance(payload, dict):
+            continue
+        raw = payload.get("raw")
+        breadth = raw.get("breadth") if isinstance(raw, dict) else None
+        amount = breadth.get("total_amount_yuan") if isinstance(breadth, dict) else None
+        if isinstance(amount, int | float) and not isinstance(amount, bool) and amount > 0:
+            values.append(float(amount))
+        if len(values) >= days:
+            break
+    if len(values) < days:
+        return None
+    return sum(values) / len(values)

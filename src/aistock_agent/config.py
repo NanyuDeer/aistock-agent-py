@@ -539,6 +539,10 @@ class Settings(BaseSettings):
     # 节奏分支验证归档目录（沿用 docs/agent-outputs 惯例）。
     rhythm_output_dir: str = "docs/agent-outputs/rhythm"
 
+    # 市场体温归档目录（spec §5.4.2）：文件名为 `{date}-{scope}.json`，scope 进文件名，
+    # 午间与尾盘两套口径不得混入同一序列。与盘中快照目录是两套，不要混用。
+    thermal_output_dir: str = "docs/agent-outputs/thermal"
+
     # 节奏卡「沿用前阶段」的时效窗口（交易日）：前卡基准日距今超过该值则不再沿用，
     # 防止一张错卡沿链无限传播（2026-11-03 D2）。
     rhythm_prev_phase_max_gap_days: int = 3

@@ -17,11 +17,13 @@ import json
 import logging
 from datetime import date as date_cls
 from datetime import timedelta
+from pathlib import Path
 from typing import Any, cast, get_args
 
 from pydantic import ValidationError
 
 from aistock_agent.common import intraday_snapshot_archive as intraday_archive
+from aistock_agent.common import thermal_archive
 from aistock_agent.config import settings
 from aistock_agent.domain.event.event_calendar import (
     EventWindow,
@@ -46,6 +48,7 @@ from aistock_agent.domain.rhythm import rhythm_delta_narrative as delta_narrativ
 from aistock_agent.domain.rhythm import rhythm_engine as engine
 from aistock_agent.domain.rhythm import rhythm_rebuilt_evidence as ev
 from aistock_agent.domain.rhythm.rhythm_dense_band import dense_band
+from aistock_agent.domain.rhythm.rhythm_force import ForceFacts, derive_force
 from aistock_agent.domain.rhythm.rhythm_intraday import (
     IntradayFactors,
     apply_intraday_rules,
@@ -61,6 +64,7 @@ from aistock_agent.domain.rhythm.rhythm_position_ledger import (
 from aistock_agent.domain.rhythm.rhythm_rebuilt_synthesis import run_synthesis
 from aistock_agent.domain.rhythm.rhythm_rebuilt_validate import validate_synthesis
 from aistock_agent.domain.rhythm.rhythm_reversal import detect_reversal_confirmation
+from aistock_agent.domain.rhythm.rhythm_thermal import Band, ThermalFacts, derive_thermal
 from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.schemas.rhythm_master import (
     CandidateOutlook,
@@ -89,6 +93,21 @@ from aistock_agent.utils.paths import project_root
 logger = logging.getLogger(__name__)
 
 REFRESH_SLOTS = ("after_close", "morning", "midday", "tail")
+
+# `_compose_card` 的第 6 项：随批次增长的可选事实包（键集不固定，取用一律 cast）。
+# 单独起别名是为了让这串联合只写一次——上一批往 extra 加键时漏改返回注解，mypy 于是
+# 常驻两条「返回 6 项 / 注解 5 项」，而错误信息本身长到没人愿意读，两条真错就被淹了。
+ComposeExtra = dict[
+    str,
+    ReversalFacts
+    | PolicyCatalyst
+    | dict[str, Any]
+    | ThermalFacts
+    | ForceFacts
+    | str
+    | int
+    | None,
+]
 
 # sentiment 归档目录（settings 值 + 仓库根解析，不依赖 CWD；测试可覆写）
 sentiment_archive_dir = project_root() / settings.sentiment_output_dir
@@ -693,6 +712,118 @@ def _temperature_note(series: list[dict[str, Any]]) -> str | None:
     return f"情绪温度 {scores[-1]:.1f}（近 {len(scores)} 日 {delta:+.1f}）"
 
 
+def _num_or_none(value: object) -> float | None:
+    """数值化；bool / 字符串 / None 一律视为缺失（不准让 str 进算术）。
+
+    比 ``cast`` 多一层：Node 侧字段类型漂移（如把 0.275 吐成 "0.275"）时，cast 只是
+    骗过类型检查器，字符串会一路进到 `derive_thermal` 的比较与乘加里抛 TypeError，
+    整张 midday 卡降级；这里降级为「缺这一项」，按 §3.5 的口径出 None。
+    """
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value)
+
+
+def _derive_thermal_from_breadth(
+    breadth: dict[str, Any],
+    *,
+    amount_ratio: float | None,
+    index_pct: float | None,
+) -> ThermalFacts:
+    """由快照的 breadth 块合成体温（spec §3.6）。
+
+    宽度与跌停先过 `_num_or_none`：这两项任一缺失都会让体温整体为 None（25%+ 的实质
+    分项不能用中性值顶替），所以类型漂移只会降级、不会抛。
+
+    **不传 threshold_version**：版本号必须跟着体温自己那张阈值表走（模块缺省
+    `rhythm_thermal.THRESHOLD_VERSION`）。此前传的是 `settings.rhythm_intraday_thresholds_version`，
+    等于把「盘中修正」那条轴的版本记到体温样本上——改盘中阈值会给体温换版本号，
+    真改体温权重反而不换，影子期就分不出新旧样本了。
+    """
+    limit_down = _num_or_none(breadth.get("limit_down_count"))
+    return derive_thermal(
+        breadth_ratio=_num_or_none(breadth.get("advance_ratio")),
+        limit_down=int(limit_down) if limit_down is not None else None,
+        amount_ratio=amount_ratio,
+        index_pct=index_pct,
+    )
+
+
+def _derive_force_from_payload(
+    main_force: dict[str, Any],
+    *,
+    thermal_now: float | None,
+    thermal_prev: float | None,
+    thermal_band: Band | None,
+) -> ForceFacts:
+    """由 Node 的 `main_force` 块合成外力 F（spec §3.4），**元→亿只在这层换算**。
+
+    这道除法只能靠 evidence 断言来守：z 对量纲不变（mean 与 sd 同时缩放），漏掉
+    `/1e8` 时 score / direction / attribution 一分不差、单测全绿，唯一被污染的是
+    `evidence["main_force_net_yi"]`——它会以「亿」的标签存下「元」的数值，差 1e8。
+
+    history 逐项元→亿后**原样透传**：不 append 当日值、不补零、不补均值。`zscore` 的
+    契约是「窗口内任一缺失即样本不足」，短序列返回 None + `missing=["main_force_history"]`
+    留痕（spec §3.5 fail-safe），比凑数得到一条假的 z 强。
+
+    同上，`threshold_version` 不传，走 `rhythm_force.THRESHOLD_VERSION`。
+    """
+    net_yuan = _num_or_none(main_force.get("net_yuan"))
+    history_yuan = main_force.get("history_yuan")
+    history_yi: list[float] = []
+    if isinstance(history_yuan, list):
+        for value in history_yuan:
+            numeric = _num_or_none(value)
+            if numeric is not None:
+                # 元 → 亿：与当日值同一把尺子，避免「当日按亿、历史按元」
+                history_yi.append(numeric / 1e8)
+    return derive_force(
+        main_force_net_yi=net_yuan / 1e8 if net_yuan is not None else None,
+        main_force_history_yi=history_yi,
+        thermal_now=thermal_now,
+        thermal_prev=thermal_prev,
+        thermal_band=thermal_band,
+    )
+
+
+def _market_thermal_note(
+    facts: ThermalFacts | None, limit_down: int | None
+) -> str | None:
+    """卡面市场体温一行（spec §5.4.3 / §5.4.5）：只给数字与事实，不出现工程词。
+
+    跌停写**原始家数**，不写 `parts["limit_down"]` 的分项分：18 家跌停 → 40 分，
+    「跌停项 40」会被读成「40 家跌停」，把恐慌程度讲重了一倍（这批数据要进组会）。
+    体温算不出来（宽度/跌停缺失 → score 为 None）时返回 None，不写「中性」冒充。
+    """
+    if facts is None or facts.score is None or limit_down is None:
+        return None
+    parts = facts.parts
+    return (
+        f"上涨占比 {parts.get('breadth', 0.0):.1f}%、"
+        f"跌停 {limit_down} 家、"
+        f"量价配合 {parts.get('volume_price', 0.0):.0f}"
+    )
+
+
+def _force_note(facts: ForceFacts | None) -> str | None:
+    """卡面外力一行（spec §5.4.3）：主力净额（亿）+ 20 日 z，只陈述数值。
+
+    不写「流入/流出」结论，也不上颜色——资金方向不用红涨绿跌，避免被读成涨跌。
+    负零按**格式化结果**归一：`f"{-0.5:+.0f}"` 是 `-0`、`f"{0.5:+.0f}"` 是 `+0`
+    （half-even 把 0.5 抹成 0 但保留符号），看着像笔误。用阈值判 `abs(net) < 0.5`
+    会漏掉恰好 ±0.5，所以判的是 `net_text` 本身，与 formatter 天然同源。
+    """
+    if facts is None or facts.score is None or facts.z is None:
+        return None
+    net = facts.evidence.get("main_force_net_yi")
+    if net is None:
+        return None
+    net_text = f"{net:+.0f}"
+    if net_text in {"+0", "-0"}:
+        net_text = "0"
+    return f"主力 {net_text} 亿（20 日 z {facts.z:+.1f}）"
+
+
 def _volume_confirm(amounts: list[float], stage: str | None) -> str | None:
     """按量能三档 + 阶段给量价确认方向（确定性，不靠 LLM）。"""
     if len(amounts) < 20 or stage is None:
@@ -748,8 +879,9 @@ async def _compose_card(
     EventWindow,
     str | None,
     IntradayFactors | None,
+    ComposeExtra,
 ]:
-    """三时点证据流水线：返回 (MasterRhythmCard, rows, win, position_source, 盘中因子)。
+    """三时点证据流水线：返回 (MasterRhythmCard, rows, win, position_source, 盘中因子, 可选事实包)。
 
     `run_date` 为运行时日期（scheduler 传入的 shanghai_today）；卡片 `basis_date`
     对外表示**证据日**（K 线末日），`target_date` 按 slot 由运行日推导（P1-6/G9）。
@@ -769,6 +901,8 @@ async def _compose_card(
         if slot == "after_close"
         else run_date
     )
+    # 体温归档目录（settings 值 + 仓库根解析，不依赖 CWD；与 sentiment/intraday 归档同款）
+    thermal_root: Path = project_root() / settings.thermal_output_dir
     basis_inherit_note: str | None = None
     stage_inherit_note: str | None = None
     run_ymd = date_cls.fromisoformat(run_date).strftime("%Y%m%d")
@@ -1110,6 +1244,13 @@ async def _compose_card(
     intraday_factors: IntradayFactors | None = None
     intraday_signal: dict[str, Any] | None = None
     midday_adjust_note: str | None = None
+    # 市场体温 / 外力（spec §3.6 / §3.4）：影子期只落库 + 上卡，**不参与档位**。
+    # 必须在 midday/tail 分支之外先声明——after_close 整段跳过，`_build_rhythm_card`
+    # 仍会读这两个变量。
+    thermal_facts: ThermalFacts | None = None
+    force_facts: ForceFacts | None = None
+    # 跌停家数原值（元数据）：note 要写「跌停 18 家」，不能用 parts 里的分项分反推
+    thermal_limit_down: int | None = None
     if slot in {"midday", "tail"}:
         snapshot_payload = await _load_intraday_snapshot(
             target_date,
@@ -1123,6 +1264,60 @@ async def _compose_card(
             mainline_name=cast("str | None", mainline.get("name")),
             version=settings.rhythm_intraday_thresholds_version,
         )
+        # 市场体温与外力（spec §3.6 / §3.4）：影子期只落库、不上屏、不改档。
+        if isinstance(snapshot_payload, dict):
+            # 归档 payload 在 `raw` 下，实时取数的返回就是自身（与 `_snapshot_amount`
+            # 和 rhythm_intraday._raw_payload 同口径，否则实时路径会整段取不到数）
+            raw = snapshot_payload.get("raw")
+            raw = raw if isinstance(raw, dict) else snapshot_payload
+            breadth_raw = raw.get("breadth")
+            breadth_raw = breadth_raw if isinstance(breadth_raw, dict) else {}
+            current_amount = _num_or_none(breadth_raw.get("total_amount_yuan"))
+            avg_amount = intraday_archive.load_same_slot_amount_avg(
+                target_date,
+                intraday_archive.SNAPSHOT_SUFFIX_TAIL
+                if slot == "tail"
+                else intraday_archive.SNAPSHOT_SUFFIX_MIDDAY,
+            )
+            # 量能比必须比「同时点」（11:30 的半日额不能除全日均值，spec §3.1）
+            amount_ratio: float | None = None
+            if current_amount is not None and avg_amount:
+                amount_ratio = current_amount / avg_amount
+            thermal_facts = _derive_thermal_from_breadth(
+                breadth_raw,
+                amount_ratio=amount_ratio,
+                index_pct=intraday_factors.intr_pct,
+            )
+            # 家数原值单独留一份给卡面 note（分项分会被读成家数）
+            limit_down_raw = _num_or_none(breadth_raw.get("limit_down_count"))
+            thermal_limit_down = (
+                int(limit_down_raw) if limit_down_raw is not None else None
+            )
+            try:
+                thermal_archive.persist_thermal(
+                    thermal_root, target_date, thermal_facts, scope=slot
+                )
+            except OSError:
+                # 影子落库失败不得拖垮整卡（更要紧的是：它在外力计算**之前**，
+                # 磁盘问题会把两条轴一起带走）。缺一天样本远好过卡生成失败。
+                logger.warning(
+                    "thermal_persist_failed date=%s slot=%s",
+                    target_date,
+                    slot,
+                    exc_info=True,
+                )
+            main_force_payload = raw.get("main_force")
+            main_force_payload = (
+                main_force_payload if isinstance(main_force_payload, dict) else {}
+            )
+            force_facts = _derive_force_from_payload(
+                main_force_payload,
+                thermal_now=thermal_facts.score,
+                thermal_prev=thermal_archive.load_previous_score(
+                    thermal_root, target_date, scope=slot
+                ),
+                thermal_band=thermal_facts.band,
+            )
         # 盘中反转窗口信号（spec §5.4）：只出提示、不改档位。
         intraday_signal = derive_intraday_signal(
             intraday_factors,
@@ -1298,6 +1493,10 @@ async def _compose_card(
             "reversal": reversal,
             "policy_catalyst": policy_catalyst,
             "intraday_signal": intraday_signal,
+            # 影子事实（spec §5.4）：只供卡字段透出，不进档位判定
+            "thermal_facts": thermal_facts,
+            "force_facts": force_facts,
+            "thermal_limit_down": thermal_limit_down,
             "position_kind": (
                 "reversal_probe"
                 if position_ledger is not None
@@ -1473,6 +1672,9 @@ def _build_rhythm_card(
     reversal_facts: ReversalFacts | None = None,
     policy_catalyst: PolicyCatalyst | None = None,
     intraday_signal: dict[str, Any] | None = None,
+    thermal_facts: ThermalFacts | None = None,
+    force_facts: ForceFacts | None = None,
+    thermal_limit_down: int | None = None,
 ) -> dict[str, object]:
     """按前端 RhythmCard 契约构造 rhythm_card（2026-09-05 裁决 + 本批主线/仓位接线）。
 
@@ -1487,6 +1689,8 @@ def _build_rhythm_card(
       None = 按 stage_source 归类（旧调用点行为不变）；
     - `intraday_factors`：盘中因子（spec §4.4），仅 midday 非 None；其余时点写 None，
       保证键结构稳定、历史样本可回测；
+    - `market_thermal` / `force`：市场体温与外力的**影子**字段（spec §5.4.3），恒带
+      `wired_to_position=False`，本批前端不读；after_close 不采集 → 两者均为 None；
     - `delta_payload` / `delta_narrative`：跨日变更归因（spec §10），开关关闭时均为 None；
     - `mainline_snapshot`：本卡主线事实快照，落库供下一张卡算 delta；
     - `phase_evidence.technical` / `event_high_hint` 为既有契约槽的确定性生产者；
@@ -1699,6 +1903,32 @@ def _build_rhythm_card(
         ),
         # 盘中窗口信号（spec §5.4.4）：仅 midday / tail 有值，不改档位
         "intraday_signal": intraday_signal,
+        # 市场体温 / 外力（spec §5.4.3）：影子期只透出，前端不读、不上屏。
+        # `wired_to_position: false` 必须显式写：将来接进档位时改 true，审计据此区分
+        # 「已接入」与「影子」。after_close 不采集 → 两个字段均为 null（不伪造）。
+        "market_thermal": (
+            {
+                "score": thermal_facts.score,
+                "band": thermal_facts.band,
+                "note": _market_thermal_note(thermal_facts, thermal_limit_down),
+                "wired_to_position": False,
+                "threshold_version": thermal_facts.threshold_version,
+            }
+            if thermal_facts is not None
+            else None
+        ),
+        "force": (
+            {
+                "score": force_facts.score,
+                "attribution": force_facts.attribution,
+                "note": _force_note(force_facts),
+                "thermal_validated": force_facts.thermal_validated,
+                "wired_to_position": False,
+                "threshold_version": force_facts.threshold_version,
+            }
+            if force_facts is not None
+            else None
+        ),
         # 仓位来源（与 stage_source 独立）：描述本卡档位从哪来，null = 无法归类
         "position_source": position_source,
         # 溯源主区文案（Python 侧确定性生成）：{lead, lines}；无账本 → null
@@ -1806,10 +2036,13 @@ async def run(state: AgentState) -> dict[str, object]:
                 delta_payload=delta_payload,
                 delta_narrative=narrative_text,
                 basis_status=basis_status,
-                position_kind=extra.get("position_kind"),
-                reversal_facts=extra.get("reversal"),
-                policy_catalyst=extra.get("policy_catalyst"),
-                intraday_signal=extra.get("intraday_signal"),
+                position_kind=cast("str | None", extra.get("position_kind")),
+                reversal_facts=cast("ReversalFacts | None", extra.get("reversal")),
+                policy_catalyst=cast("PolicyCatalyst | None", extra.get("policy_catalyst")),
+                intraday_signal=cast("dict[str, Any] | None", extra.get("intraday_signal")),
+                thermal_facts=cast("ThermalFacts | None", extra.get("thermal_facts")),
+                force_facts=cast("ForceFacts | None", extra.get("force_facts")),
+                thermal_limit_down=cast("int | None", extra.get("thermal_limit_down")),
             ),
         }
         await node_api.save_analysis_report(

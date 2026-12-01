@@ -534,3 +534,65 @@ def test_near_window_end_date_cross_year_null():
     from aistock_agent.agents.workers.rhythm_master import _near_window_end_date
 
     assert _near_window_end_date("2026-12-28") is None
+
+
+@pytest.mark.asyncio
+async def test_midday_card_notes_are_not_null(
+    temp_sentiment: Path, mock_api: AsyncMock, mock_llm: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """run() 全链：影子的两条 note 必须非空。
+
+    变异验证：把 `run()` 里 `thermal_limit_down` 改成传 None，本条会红、其余全绿——
+    因为 `_market_thermal_note` 对 limit_down 为 None 时返回 None，卡上只剩
+    score/band、note 静默消失，不报错也无告警。这是本批唯一给人看的字段。
+    """
+    monkeypatch.setattr(worker_mod.thermal_archive, "persist_thermal", lambda *a, **k: None)
+    monkeypatch.setattr(
+        worker_mod.thermal_archive, "load_previous_score", lambda *a, **k: None
+    )
+    mock_api.get_rhythm_report.return_value = {
+        "content": {
+            "target_date": "2026-09-01",
+            "basis_date": "2026-08-31",
+            "refresh_slot": "after_close",
+            "evidence": {"stage": "rally", "stage_reason": "收盘基准：主升"},
+            "rhythm_card": {
+                "score": 60.0, "level": "active",
+                "position_band": {"text": "建议仓位：七成~八成"},
+                "branches": [], "event_window": [],
+            },
+        }
+    }
+    mock_api.get_intraday_sectors.return_value = {
+        "indexes": [
+            {"code": "000300", "name": "沪深300", "pct_chg": 0.1, "close": 4000.0},
+            {"code": "000001", "name": "上证指数", "close": 3300.0, "pct_chg": -0.3},
+        ],
+        "breadth": {
+            "advance_ratio": 0.55,
+            "total_count": 100,
+            "advance_count": 55,
+            "limit_down_count": 18,
+        },
+        "main_force": {
+            "net_yuan": -557.0 * 1e8,
+            "history_yuan": [-38.0e8] * 19 + [-90.0e8],
+        },
+        "availability": {"state": "available"},
+    }
+
+    await run(
+        {"trigger_source": "scheduler", "refresh_slot": "midday", "report_date": "2026-09-01"}
+    )
+    content = mock_api.save_analysis_report.call_args.kwargs["content"]
+    card = content["rhythm_card"]
+
+    thermal = card["market_thermal"]
+    assert thermal is not None
+    assert thermal["note"] == "上涨占比 55.0%、跌停 18 家、量价配合 50"
+    assert thermal["wired_to_position"] is False
+    force = card["force"]
+    assert force is not None and force["note"] is not None
+    assert "主力 -557 亿" in force["note"]
+    assert force["wired_to_position"] is False
