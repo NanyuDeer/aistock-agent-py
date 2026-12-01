@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel
 
 THRESHOLD_VERSION = "c1-20261201"
@@ -17,7 +19,8 @@ W_BREADTH, W_LIMIT_DOWN, W_VOLUME_PRICE = 0.50, 0.25, 0.25
 BAND_COLD, BAND_HOT = 40.0, 60.0
 VOL_UP, VOL_DOWN = 1.2, 0.8
 
-Band = str  # "偏冷" | "适中" | "偏热"
+# 与打板温度（冰点/低迷/常温/活跃/亢奋）严格分离，类型层锁死词表
+Band = Literal["偏冷", "适中", "偏热"]
 
 
 class ThermalFacts(BaseModel):
