@@ -3,9 +3,8 @@
 > 本文件只记录状态；**规范见 [team-integration-spec.md](./team-integration-spec.md)**。
 > 状态变化时更新本文件，不改规范正文。
 >
-> 分支提示：平台能力按 P0→P3 推进；P0（manifest loader / capability resolver）、P1（RankingArtifact /
-> DualLayerScript 契约）已并入 `main`，P2（D2 门控适配器）在本分支完成后合入。下文描述合入后的状态，
-> 未合入部分会单独标注。
+> 平台前置 P0–P3 已完成并合入 `main`：P0 manifest loader / capability resolver、P1 RankingArtifact /
+> DualLayerScript 契约、P2 D2 门控适配器、P3 relation selector。下文描述当前 `main` 状态。
 
 ## 1. worker 档位与接线状态
 
@@ -46,6 +45,7 @@
 | `ShadowComparisonEnvelope` | 契约已接 | morning T1 仍用旧 `baseline.output/candidate.output`，缺 `content_type` |
 | Langfuse | 代码 + compose 已接，默认关 | 生产开关与数据未核实 |
 | `flag_gate` | CLI 已接；支持 capability 枚举（off/shadow/active）与 ranking/briefing/dual-layer 确定性评分（P2） | 未进调度；`wind_leader`/`midday`/`broadcast_evening` 仍需 worker 冻结案例 |
+| relation selector | 已实现（`research/relation_selector.py`，P3）：按 §5.7 规则 10 确定性推导 relation | 待 worker 在产出 artifact 时调用；当前多数 worker 仍写固定 relation / 未写 |
 | insight deep lane | 未接线 | 只有 fast lane |
 | alert / stock / sector / wind / trend / hot_burst 契约/provenance | 未接线 | 1 档 Packet |
 | midday / broadcast 研究内核 | 未接线 | 2 档 Packet |

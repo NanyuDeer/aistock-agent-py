@@ -24,7 +24,7 @@
 |---|---|
 | 档位（0 / 1 / 1B / 2 / 3 / 4） | §11.0 |
 | 输出契约（`BriefingEnvelope` / `RankingArtifact` / `ScoreCard` / ...） | §5.6 |
-| `judgment_id` / parent / relation | §5.7 |
+| `judgment_id` / parent / relation | §5.7；relation 用 `research/relation_selector.py:select_relation`，不要自己挑 |
 | flag（用 capability 枚举，不新增 worker 布尔） | §6.3 |
 | manifest（tier / capabilities / rollout / triggers / contracts） | §7.2 |
 
