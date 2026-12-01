@@ -243,3 +243,32 @@ def test_write_run_archive_refresh_failure_does_not_block(
         payload={"feature_id": "review", "baseline": {}, "candidate": {}},
     )
     assert path.exists()
+
+
+# ---------- CLI ----------
+
+def test_cli_main_writes_html(tmp_path: Path) -> None:
+    """CLI 传 --runs-dir/--out 可生成页面，返回 0。"""
+    from scripts.render_shadow_console import main
+
+    runs = tmp_path / "runs"
+    _write(
+        runs,
+        "2026-11-30",
+        "morning",
+        "morning_x",
+        {
+            "feature_id": "morning",
+            "profile": "morning",
+            "report_date": "2026-11-30",
+            "slot": "pre",
+            "run_id": "morning:x",
+            "baseline": {"variant": "legacy_morning", "output": {}},
+            "candidate": {"variant": "morning_contract_v1", "output": {}},
+        },
+    )
+    out = tmp_path / "console.html"
+    code = main(["--runs-dir", str(runs), "--out", str(out)])
+    assert code == 0
+    assert out.exists()
+    assert "统一报告对比评测台" in out.read_text(encoding="utf-8")

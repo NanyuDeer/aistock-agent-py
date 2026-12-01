@@ -14,6 +14,8 @@
 
 - `common/run_archive.py`：`write_run_archive` 新增 `refresh_console` 参数（默认 True）；生产路径（`base_dir is None`）写成功后延迟 import 调 `refresh_shadow_console()`，实现「报告落库即自动刷新评测台」；失败只告警不阻断；测试传 `base_dir` 时自动跳过。
 - `agents/workers/review.py`、`agents/workers/morning.py`：影子归档 payload 最小加性补 `feature_id` / `slot` 字段（review→slot=None、morning→slot="pre"），旧字段保留。后续 agent 接入只需声明 `content_type` 即可进评测台，渲染逻辑零改动。
+- 新增 `scripts/render_shadow_console.py` CLI（服务器首次回填/手动刷新；日常落库自动刷新，无需手动跑）。
+- `docs/统一报告对比评测台.html` 改为**生成物不再入库**（`.gitignore` + `git rm --cached`）：生产每次落库都会重写该文件，若被 git 跟踪会让服务器工作区变脏、导致后续 `git pull` 冲突。
 
 ### 文档
 
