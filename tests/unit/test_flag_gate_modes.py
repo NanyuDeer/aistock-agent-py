@@ -94,42 +94,31 @@ def test_default_arm_values_for_bool_unchanged() -> None:
 
 
 @pytest.mark.asyncio
-async def test_gate_uses_enum_arms_for_briefing(tmp_path: Path) -> None:
-    """midday 的 briefing_contract_mode：两臂环境变量为 off/shadow。"""
+async def test_gate_uses_enum_arms_for_wind_leader(tmp_path: Path) -> None:
+    """wind_leader 的 interactive_analysis_mode：两臂环境变量为 off/shadow。"""
     _write_case(
         tmp_path,
-        agent_id="midday",
-        case_id="case_m",
-        ground_truth={
-            "headline": "AI芯片反弹",
-            "scenario_labels": ["修复"],
-            "invalidators": ["缩量"],
-        },
+        agent_id="wind_leader",
+        case_id="case_w",
+        ground_truth={"items": [{"symbol": "600000"}]},
     )
     envs: list[dict[str, str]] = []
 
     run = await run_flag_gate(
-        agent_id="midday",
-        flag="briefing_contract_mode",
-        case_ids=["case_m"],
+        agent_id="wind_leader",
+        flag="interactive_analysis_mode",
+        case_ids=["case_w"],
         data_dir=tmp_path,
-        replay=_replay_structured(
-            {
-                "headline": "AI芯片反弹",
-                "scenario_labels": ["修复"],
-                "invalidators": ["缩量"],
-            },
-            envs,
-        ),
+        replay=_replay_structured({"items": [{"symbol": "600000"}]}, envs),
     )
 
     assert run.skipped_reason == ""
     assert run.safe_to_enable is True
-    assert run.off_scores == {"case_m": 1.0}
-    assert run.on_scores == {"case_m": 1.0}
+    assert run.off_scores == {"case_w": 1.0}
+    assert run.on_scores == {"case_w": 1.0}
     assert envs == [
-        {"BRIEFING_CONTRACT_MODE": "off"},
-        {"BRIEFING_CONTRACT_MODE": "shadow"},
+        {"INTERACTIVE_ANALYSIS_MODE": "off"},
+        {"INTERACTIVE_ANALYSIS_MODE": "shadow"},
     ]
 
 
@@ -183,29 +172,27 @@ async def test_default_score_ranking_for_wind_leader(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_default_score_dual_layer_for_broadcast_evening(tmp_path: Path) -> None:
-    """晚报走 dual-layer 评分：两层文本都在且关键词命中。"""
-    _write_case(
-        tmp_path,
-        agent_id="broadcast_evening",
-        case_id="case_e",
-        ground_truth={"keywords": ["缩量", "修复"]},
-    )
+async def test_default_score_dual_layer_for_broadcast_evening() -> None:
+    """晚报走 dual-layer 评分：两层文本都在且关键词命中。
 
-    run = await run_flag_gate(
-        agent_id="broadcast_evening",
-        flag="briefing_contract_mode",
-        case_ids=["case_e"],
-        data_dir=tmp_path,
-        replay=_replay_structured(
-            {
+    broadcast_evening 回放尚未接线，因此这里只测评分分派（run_flag_gate 会
+    fail-closed 到 replay_unsupported）。
+    """
+    from aistock_agent.iterate import flag_gate
+
+    score = await flag_gate._default_score(
+        flag_gate.GateCase(
+            case_id="case_e",
+            case={"case_id": "case_e"},
+            ground_truth={"keywords": ["缩量", "修复"]},
+        ),
+        {
+            "structured": {
                 "display_report": "缩量修复，指数窄幅震荡。",
                 "podcast_brief": "今晚聊缩量修复。",
-            },
-            [],
-        ),
+            }
+        },
+        agent_id="broadcast_evening",
     )
 
-    assert run.skipped_reason == ""
-    assert run.safe_to_enable is True
-    assert run.on_scores == {"case_e": 1.0}
+    assert score == 1.0
