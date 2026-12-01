@@ -14,7 +14,7 @@
    - §9.1 分档验收
    - §11.0 改造档位矩阵
    - §14.5 Execution Packet 模板
-   - §16 通用接入模式 + 禁止事项
+   - §18 通用接入模式 + 禁止事项 + 平台前置 Packet
 3. `docs/architecture/integration-status.md` 中该 worker 对应行。
 4. `src/aistock_agent/agents/workers/<name>.py`；如有 `manifest.yaml` 也读。
 
@@ -48,6 +48,7 @@
 - 影子归档必须用 `ShadowComparisonEnvelope` + `content_type`。
 - 至少 3 个 D2 冻结案例；案例为空时 `flag_gate` fail-closed。
 - 规范未定义处标 `UNSPECIFIED`，给最小补充建议；**不要猜**。
+- 平台前置 Packet 未完成时（capability resolver / manifest loader / 契约 / D2 适配器），Worker Packet 标 `BLOCKED-ON-PLATFORM`，不要伪造 gate 证据。
 
 ## 5. 交付格式
 

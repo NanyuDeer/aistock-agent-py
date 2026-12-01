@@ -97,9 +97,11 @@ projection/     投影层：只读 JudgmentArtifact / BriefingEnvelope，只渲�
 
 必读文档：
 
-- `docs/architecture/2026-11-30-team-integration-spec.md`：接入规范、红黄绿、flag、D1–D4。
+- `docs/architecture/worker-integration-entry.md`：开发 agent 的最小接入阅读路径与 Packet 清单。
+- `docs/architecture/2026-11-30-team-integration-spec.md`：接入规范、红黄绿、flag、档位、契约/ID、D1–D4。
+- `docs/architecture/integration-status.md`：各 worker 当前档位、接线状态与未跑通清单。
 - `docs/architecture/2026-11-30-worker-ownership.md`：worker / 功能负责人表与统一作业包。
-- `docs/superpowers/specs/2026-11-30-architecture-audit.md`：架构审计与优先路线。
+- `docs/architecture/audit/2026-11-30-architecture-audit.md`：架构审计与优先路线。
 
 > 以下「服务边界 / Graph 拓扑 / 播报链路 / 复盘流水线」保留为**历史交互拓扑与业务链路说明**；其中 `services/*` 路径已迁移（如数据客户端 `tools/data/data_client.py`、事件抓取 `domain/event/event_scraper.py`、节奏 `domain/rhythm/rhythm_engine.py`、洞察报告 `domain/insight/insight_report.py`）。**架构事实以本节和代码为准。**
 

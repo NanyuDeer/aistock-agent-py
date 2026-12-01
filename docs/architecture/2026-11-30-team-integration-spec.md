@@ -225,6 +225,9 @@ async def run_research_profile(
 3. 投影层只读契约，不新增 claim；同一契约可投多形态（长文/卡片/播报）。
 4. 旧 worker 先用 adapter 包装现有输出（参考 `morning_briefing.py`），不改主逻辑。
 5. 外部 `report_id`（app-api `agent_analysis_reports.id`）不等于 `artifact_id`；两者都要保留。
+6. `DualLayerScript` 最小字段：`artifact_id`、`report_date`、`display_report`、`podcast_brief`、`audio_path`、`parent_judgment_ids`、`status`；投影型不新增 judgment。
+7. `RankingArtifact` 最小字段：`items[].rank/symbol/name/score/change/reason/source/as_of`、`method`、`match_source`；`judgment_id` 按 §5.7 产出。
+8. `BriefingEnvelope` 的 `profile` 值固定为 `briefing_morning | briefing_midday | briefing_evening`；血缘聚合用 `judgment_profile`（`morning | midday | evening`）。
 
 ### 5.7 parent / judgment ID 方案
 
@@ -239,8 +242,14 @@ async def run_research_profile(
 | prediction（大盘） | `prediction:<date>:market` | — | `review:<date>` | `confirm / weaken / revise / reverse` |
 | prediction（板块） | `prediction:<date>:sector:<code>` | — | `sector_trace:<date>:<code>` | `confirm / weaken / revise` |
 | sector_trace | `sector_trace:<date>:<sector>` | — | `review:<date>` | `explain` |
+| wind_leader | `wind_leader:<date>` | `ranking_wind_leader:<date>` | 可选 sector/event | `explain / carry_forward` |
+| hot_burst | `hot_burst:<date>` | `ranking_hot_burst:<date>` | 可选 sector/event | `explain` |
+| trend_score | `trend_score:<date>` | `scorecard_trend:<date>` | 可选 sector/review | `explain / verify` |
+| stock | `stock:<date>:<symbol>` | `report_stock:<date>:<symbol>` | 可选 sector_trace | `explain` |
+| sector | `sector:<date>:<sector_code>` | `report_sector:<date>:<code>` | 可选 review | `explain` |
 | insight（fast/deep） | `insight:<event_id>:<analysis_version>` | — | 可选 `event:<id>` / `sector_trace:<...>` | fast 先 `provisional`；deep 用 `revise` / `confirm` |
 | alert | `alert:<event_id>:<analysis_version>` | — | 可选 `event:<id>` | `explain` |
+| broadcast / midday_broadcast | 不新增 judgment（投影） | `DualLayerScript:<date>:<slot>` | `evening:<date>` / `midday:<date>` | `explain` |
 
 **规则**：
 1. **确定性**：定时 profile 用 `<profile>:<date>`；同一 date 重跑覆盖同一 ID。手工重跑用 `<profile>:<date>:manual:<seq>`。
@@ -251,6 +260,17 @@ async def run_research_profile(
 6. **review 兼容**：现有 `trace_id="review:<date>"` 直接提升为 `judgment_id`，加性字段，不破坏旧缓存。
 7. **morning 兼容**：`briefing_id` 目前只在影子 adapter，必须新增正式 `judgment_id="morning:<date>"` 并落库；midday 引用 `morning:<date>`，不引用影子 ID。
 8. **insight 两阶段**：fast 与 deep 共享同一个 `judgment_id`，deep 写 `revision_of` 或 `parent_judgment_ids`，不新增第二份并列结论。
+9. **parent_missing 表示**：不要往 `parent_judgment_ids` 里写 `"parent_missing"` 字符串；写 `parent_status: parent_missing` + 空列表，并在 `status` 下降级。
+10. **relation 选择（确定性，禁止 LLM）**：
+    - 上游不存在 → `parent_status=parent_missing`；
+    - 方向一致、无数值修正 → `confirm`；
+    - 置信度下降/条件增加 → `weaken`；
+    - 主因或幅度修正 → `revise`；
+    - 方向反转 → `reverse`；
+    - 只解释上游 → `explain`；
+    - 只做验证 → `verify`；
+    - 跨期继承 → `carry_forward`。
+11. **ID 产出方**：morning/midday 由 briefing writer 产出；evening 由 `build_and_persist_brief` 的 evening writer 产出；review 由 review worker 产出；prediction 由 prediction service 产出；sector_trace/stock_trace 由 trace writer 产出；wind_leader/stock/sector/trend/hot_burst 由各自 adapter 产出。broadcast 只投影，不新增 judgment。
 
 ---
 
@@ -326,10 +346,15 @@ triggers:
 contracts:
   input: morning_snapshot   # 现有快照，后续契约化
   output: BriefingEnvelope.v1
-flags:
-  enabled: morning_judgment_enabled
-  shadow: morning_judgment_shadow
-research_kernel: none      # morning 只回顾隔夜大盘/亚太，不接研究内核
+  profile: briefing_morning  # 可选；与 judgment_profile 不同名时显式声明
+capabilities:
+  briefing_contract: BRIEFING_CONTRACT_MODE
+  research_kernel: RESEARCH_KERNEL_MODE
+rollout:
+  mode_flag: BRIEFING_CONTRACT_MODE
+  override_key: morning
+flags: {}                  # 仅例外；禁止 worker 级布尔（见 §6.3）
+research_kernel: t1        # none | t1 | a2 | full
 depends_on:
   - research.contracts
   - projection.briefing
@@ -344,10 +369,12 @@ degradation:
 
 ### 7.3 校验规则
 
-- `id/owner/entry/status/triggers/contracts/flags` 必填。
+- `id/owner/entry/status/triggers/contracts/capabilities` 必填；`flags` 可选，默认空。
 - `entry` 必须指向真实可调用对象。
-- `flags.enabled` 与 `flags.shadow` 默认 false。
-- `research_kernel` 只能是 `none | a2 | full`。
+- `flags` 只允许例外；若出现 worker 级布尔，必须在 `depends_on` 或注释里说明为什么 capability 枚举不够。
+- `capabilities` 的值必须是 §6.3 的枚举名，不允许写 `true/false`。
+- `research_kernel` 只能是 `none | t1 | a2 | full`。
+- `contracts.profile` 与 `judgment_profile` 可不同名；下游按 `judgment_profile` 聚合血缘。
 - `status=active` 时旧链必须只读；`status=retired` 时旧链文件必须可删除。
 - 同一输出出口最多一个 active owner，最多一个 shadow owner。
 
@@ -429,6 +456,18 @@ docs/agent-outputs/runs/<date>/<profile>/<run_id>.json
 | 2 档 | 1 档 + 账本/歧义/1 轮补搜/充分性/超时测试 | ≥3 案例 + 影子归档 + 双栏 + gate | 灰度 + 旧链只读 | 删除旧链 |
 | 3 档 | 2 档 + 多轮/门禁/回改/协作/风险测试 | 双栏全文 + gate + 回放 | 灰度 + 回滚 | 删除旧链 |
 | 4 档 | fast 回归 + deep 影子 + 两阶段写一致性 + parent/relation 测试 | fast 生产观察 + deep 双栏 + gate | fast 100% + deep 灰度 | 删除旧 fast/deep 分支 |
+
+**D2 门控适配器（平台前置）**：`flag_gate` 需要按输出类型提供评分器，否则 Worker Packet 只能标 `BLOCKED-ON-PLATFORM`，不得伪造 `exit 0`。
+
+| 输出类型 | 评分器 | 无适配器时 |
+|---|---|---|
+| `RankingArtifact` | top-k 命中率 / NDCG@k（确定性） | archive-only 对比 top-k 变化，仍不够则 BLOCKED |
+| `BriefingEnvelope` | 关键字段 diff（headline/scenarios/invalidators/parent） | 固定 fixture 字段 diff |
+| `DualLayerScript` | display_report/podcast_brief 字段 diff | 固定 fixture 字段 diff |
+| `AttributionArtifact` | primary_cause / confidence / source 一致性 | 固定 fixture 断言 |
+| `MarketTraceResult` | 现有 review 评分器 | 已有 |
+
+**1 档-A 的 timeout 语义**：不接硬截止；`timeout` 指上游数据/LLM 异常 → 回退旧链输出 + candidate `status=insufficient`。硬截止只属于 1 档-B / 2 档以上。
 
 ---
 
@@ -903,3 +942,14 @@ P2 不再新增 `parent_prediction_ids` 等重复字段，避免两套父子口�
 - 禁止伪造 `parent_judgment_ids` / `market_trace_judgment_id`；
 - 禁止影子证据进入 baseline artifact / 正式页面；
 - 禁止“先上图/先接图”再补契约和 ID。
+
+### 18.4 平台前置 Packet（worker 接入前必须完成）
+
+| 前置 | 内容 | 未完成时 |
+|---|---|---|
+| P0 capability resolver + manifest loader | `Settings.*_mode` 枚举、`AGENT_OVERRIDES_JSON`、`ALL_AGENT_ROLLOUT`、manifest 加载与校验 | Worker Packet 标 `BLOCKED-ON-PLATFORM` |
+| P1 契约补齐 | `RankingArtifact`、`DualLayerScript` 最小字段；`BriefingEnvelope` 外层 `artifact_id/judgment_id` | 对应 worker 只能先做 adapter，不能算 D1 |
+| P2 D2 门控适配 | ranking / briefing / dual-layer / attribution 评分器与 fixture 加载 | D2 标 `BLOCKED-ON-PLATFORM`，不得伪造 gate 证据 |
+| P3 关系选择器 | 按 §5.7 规则从父判断与当前结论确定性推导 `relation` | Packet 可写 `relation=UNSPECIFIED`，但不得自行挑值 |
+
+新 worker 的 Packet 必须显式写出依赖的前置 Packet；前置未合并时，只允许做只读调研或 adapter 草稿。
