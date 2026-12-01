@@ -75,3 +75,61 @@ def test_string_typed_breadth_degrades_instead_of_raising():
     assert wm._num_or_none(None) is None
     assert wm._num_or_none("123") is None
 
+
+HISTORY_YI = [
+    -38.0, -490.0, 8.0, 1077.0, 482.0, -83.0, -200.0, 150.0, -320.0, 60.0,
+    -410.0, 90.0, -150.0, 220.0, -70.0, -260.0, 310.0, -120.0, 40.0, -90.0,
+]
+
+
+def test_main_force_evidence_is_in_yi_not_yuan():
+    """行为级守单位：z 对量纲不变，漏了 /1e8 时 F 一分不差，只有 evidence 会错 1e8 倍。
+
+    文本断言（`"/ 1e8" in text`）靠不住——本文件别处（`_snapshot_amount`）也有 `/ 1e8`，
+    删掉这里的那道除法也不会变红。所以必须对落库的数值本身做量级断言。
+    """
+    facts = wm._derive_force_from_payload(
+        {"net_yuan": -557.0 * 1e8, "history_yuan": [v * 1e8 for v in HISTORY_YI]},
+        thermal_now=36.3,
+        thermal_prev=None,
+        thermal_band="偏冷",
+        threshold_version="t",
+    )
+    net_yi = facts.evidence["main_force_net_yi"]
+    assert net_yi == -557.0
+    # 两市主力净额历史极值约 ±2000 亿；到 1e5 说明存的是「元」（1e10 量级）
+    assert abs(net_yi) < 1e5
+    assert facts.score is not None and facts.attribution is not None
+
+    # 元/亿两套输入得到同一个 z（z 对量纲不变，这正是漏换算抓不到的原因）
+    same = wm._derive_force_from_payload(
+        {"net_yuan": -557.0, "history_yuan": HISTORY_YI},
+        thermal_now=36.3,
+        thermal_prev=None,
+        thermal_band="偏冷",
+        threshold_version="t",
+    )
+    assert same.z == facts.z and same.score == facts.score
+
+    # history 不足 20 日：透传短序列 → 显式缺失，不补零、不凑数
+    short = wm._derive_force_from_payload(
+        {"net_yuan": -557.0 * 1e8, "history_yuan": [v * 1e8 for v in HISTORY_YI[:19]]},
+        thermal_now=36.3,
+        thermal_prev=None,
+        thermal_band="偏冷",
+        threshold_version="t",
+    )
+    assert short.score is None
+    assert "main_force_history" in short.missing
+
+    # main_force 整块缺失（Node 侧 include_breadth=false）→ 缺失留痕，不伪造 0
+    empty = wm._derive_force_from_payload(
+        {},
+        thermal_now=None,
+        thermal_prev=None,
+        thermal_band=None,
+        threshold_version="t",
+    )
+    assert empty.score is None and "main_force" in empty.missing
+
+

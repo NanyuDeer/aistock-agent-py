@@ -63,7 +63,7 @@ from aistock_agent.domain.rhythm.rhythm_position_ledger import (
 from aistock_agent.domain.rhythm.rhythm_rebuilt_synthesis import run_synthesis
 from aistock_agent.domain.rhythm.rhythm_rebuilt_validate import validate_synthesis
 from aistock_agent.domain.rhythm.rhythm_reversal import detect_reversal_confirmation
-from aistock_agent.domain.rhythm.rhythm_thermal import ThermalFacts, derive_thermal
+from aistock_agent.domain.rhythm.rhythm_thermal import Band, ThermalFacts, derive_thermal
 from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.schemas.rhythm_master import (
     CandidateOutlook,
@@ -730,6 +730,43 @@ def _derive_thermal_from_breadth(
     )
 
 
+def _derive_force_from_payload(
+    main_force: dict[str, Any],
+    *,
+    thermal_now: float | None,
+    thermal_prev: float | None,
+    thermal_band: Band | None,
+    threshold_version: str,
+) -> ForceFacts:
+    """由 Node 的 `main_force` 块合成外力 F（spec §3.4），**元→亿只在这层换算**。
+
+    这道除法只能靠 evidence 断言来守：z 对量纲不变（mean 与 sd 同时缩放），漏掉
+    `/1e8` 时 score / direction / attribution 一分不差、单测全绿，唯一被污染的是
+    `evidence["main_force_net_yi"]`——它会以「亿」的标签存下「元」的数值，差 1e8。
+
+    history 直接透传，**不 append 当日值、不补零、不补均值**：`zscore` 的契约是
+    「窗口内任一缺失即样本不足」，短序列返回 None + `missing=["main_force_history"]`
+    留痕（spec §3.5 fail-safe），比凑数得到一条假的 z 强。
+    """
+    net_yuan = _num_or_none(main_force.get("net_yuan"))
+    history_yuan = main_force.get("history_yuan")
+    history_yi: list[float] = []
+    if isinstance(history_yuan, list):
+        for value in history_yuan:
+            numeric = _num_or_none(value)
+            if numeric is not None:
+                # 元 → 亿：与当日值同一把尺子，避免「当日按亿、历史按元」
+                history_yi.append(numeric / 1e8)
+    return derive_force(
+        main_force_net_yi=net_yuan / 1e8 if net_yuan is not None else None,
+        main_force_history_yi=history_yi,
+        thermal_now=thermal_now,
+        thermal_prev=thermal_prev,
+        thermal_band=thermal_band,
+        threshold_version=threshold_version,
+    )
+
+
 def _thermal_note(facts: ThermalFacts | None) -> str | None:
     """卡面市场体温一行（spec §5.4.3 / §5.4.5）：只给数字与事实，不出现工程词。
 
@@ -1228,22 +1265,8 @@ async def _compose_card(
             main_force_payload = (
                 main_force_payload if isinstance(main_force_payload, dict) else {}
             )
-            net_yuan = main_force_payload.get("net_yuan")
-            history_yuan = main_force_payload.get("history_yuan")
-            # 单位：Node 给「元」，本模块入参一律「亿」，必须在此换算（z 对量纲不变，
-            # 漏了不会让任何断言变红，只会让 evidence 以亿的标签存下元的数值）。
-            force_facts = derive_force(
-                main_force_net_yi=(
-                    float(net_yuan) / 1e8
-                    if isinstance(net_yuan, int | float)
-                    and not isinstance(net_yuan, bool)
-                    else None
-                ),
-                main_force_history_yi=[
-                    float(v) / 1e8
-                    for v in (history_yuan or [])
-                    if isinstance(v, int | float) and not isinstance(v, bool)
-                ],
+            force_facts = _derive_force_from_payload(
+                main_force_payload,
                 thermal_now=thermal_facts.score,
                 thermal_prev=thermal_archive.load_previous_score(
                     thermal_root, target_date, scope=slot
