@@ -117,3 +117,43 @@ def test_missing_index_pct_only_degrades_volume_part():
     assert facts.parts["volume_price"] == 50.0
     assert facts.score is not None
     assert "index_pct" in facts.missing
+
+
+def test_two_primary_inputs_missing_both_recorded():
+    """宽度与跌停同时缺 → 两个缺项都要留痕（14fdcfc 的「先收集再返回」需要回归保护）。"""
+    facts = derive_thermal(
+        breadth_ratio=None, limit_down=None, amount_ratio=1.15, index_pct=-0.58
+    )
+    assert facts.score is None
+    assert facts.missing == ["breadth_ratio", "limit_down"]
+
+
+def test_two_optional_inputs_missing_both_recorded():
+    """量能与指数同时缺 → 两项都记 missing，体温仍可算。"""
+    facts = derive_thermal(
+        breadth_ratio=0.275, limit_down=18, amount_ratio=None, index_pct=None
+    )
+    assert facts.score is not None
+    assert facts.missing == ["amount_ratio", "index_pct"]
+
+
+def test_breadth_clamp_upper_snapshot():
+    """越界宽度被 clamp 到 100（展示护栏）：1.5 → 90.0 偏热。"""
+    facts = derive_thermal(
+        breadth_ratio=1.5, limit_down=0, amount_ratio=1.3, index_pct=1.0
+    )
+    assert facts.score == 90.0
+    assert facts.band == "偏热"
+
+
+def test_breadth_clamp_lower_snapshot():
+    """越界宽度被 clamp 到 0：-0.2 → 40.0 适中。
+
+    这条刻意把「越界 → 钳位 → 落中性档」钉在测试里。若将来改成
+    「越界视为缺失」，本用例应随之改为断言 score is None。
+    """
+    facts = derive_thermal(
+        breadth_ratio=-0.2, limit_down=0, amount_ratio=1.3, index_pct=1.0
+    )
+    assert facts.score == 40.0
+    assert facts.band == "适中"
