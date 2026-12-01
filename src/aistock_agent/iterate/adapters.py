@@ -155,6 +155,41 @@ ITERABLE_AGENTS: dict[str, IterableAgentAdapter] = {
             "验证驱动迭代；回放已接线（_build_state 分支 + predict_stock REPLAY 转调）。"
         ),
     ),
+    # P2：1 档-A 的 D2 门控适配。案例由 worker 自己的冻结 fixture 提供，
+    # 不绑定新的产片源；评分器见 iterate/artifact_scorers.py。
+    "wind_leader": IterableAgentAdapter(
+        agent_id="wind_leader",
+        module_path="aistock_agent.agents.workers.wind_leader",
+        run_entry="run",
+        workflow_files=("src/aistock_agent/agents/workers/wind_leader.py",),
+        tool_categories=("wind_leader",),
+        data_deps={"market": "market_snapshot"},
+        ground_truth_kind="ranking",
+        case_sources=(),
+        description="风口龙头榜单：RankingArtifact，top-k 命中率评分",
+    ),
+    "midday": IterableAgentAdapter(
+        agent_id="midday",
+        module_path="aistock_agent.agents.workers.midday",
+        run_entry="run",
+        workflow_files=("src/aistock_agent/agents/workers/midday.py",),
+        tool_categories=("midday",),
+        data_deps={"market": "market_snapshot"},
+        ground_truth_kind="briefing",
+        case_sources=(),
+        description="午报：BriefingEnvelope，关键字段 diff 评分",
+    ),
+    "broadcast_evening": IterableAgentAdapter(
+        agent_id="broadcast_evening",
+        module_path="aistock_agent.agents.workers.broadcast",
+        run_entry="run",
+        workflow_files=("src/aistock_agent/agents/workers/broadcast.py",),
+        tool_categories=("broadcast",),
+        data_deps={},
+        ground_truth_kind="dual_layer",
+        case_sources=(),
+        description="晚报播报：DualLayerScript，display/podcast 字段 diff 评分",
+    ),
 }
 
 

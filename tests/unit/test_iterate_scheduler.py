@@ -187,7 +187,7 @@ async def test_build_failure_sends_alert_mail(iterate_data_dir: object) -> None:
 async def test_produce_cases_loops_all_agents_and_isolates_failure(monkeypatch) -> None:
     """二期：产片 job 循环 iterable_agent_ids；单 agent 异常不阻断后续。"""
     from aistock_agent.iterate import scheduler
-    from aistock_agent.iterate.adapters import iterable_agent_ids
+    from aistock_agent.iterate.adapters import ITERABLE_AGENTS
 
     calls: list[str] = []
     notified: list[object] = []
@@ -205,7 +205,13 @@ async def test_produce_cases_loops_all_agents_and_isolates_failure(monkeypatch) 
     )
     monkeypatch.setattr(scheduler, "build_cases_for_adapter", fake_build)
     results = await scheduler.produce_cases_daily()
-    assert calls == iterable_agent_ids()  # 全部 agent 都被尝试
+    # 声明了产片源的 agent 全部被尝试；gate-only adapter（P2）不参与产片
+    produce_ids = [
+        agent_id
+        for agent_id, adapter in ITERABLE_AGENTS.items()
+        if adapter.case_sources
+    ]
+    assert calls == produce_ids
     assert "review" in results  # 失败 agent 仍记录（失败经告警通道，不抛出）
     assert results["review"] == {"error": "review 产片失败"}
     assert len(notified) == 1  # 仅失败 agent 触发告警
