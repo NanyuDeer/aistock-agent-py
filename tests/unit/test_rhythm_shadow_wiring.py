@@ -1,9 +1,11 @@
 """影子接线（spec §2 非目标）：体温/F 落库与上卡，但 position_index 必须不变。"""
 
+import inspect
 from pathlib import Path
 
 from aistock_agent.agents.workers import rhythm_master as wm
 from aistock_agent.domain.rhythm import rhythm_engine as engine
+from aistock_agent.tools.data.data_client import NodeApiClient
 
 
 def test_shadow_fields_do_not_change_position_index():
@@ -131,5 +133,24 @@ def test_main_force_evidence_is_in_yi_not_yuan():
         threshold_version="t",
     )
     assert empty.score is None and "main_force" in empty.missing
+
+
+def test_force_source_always_requests_breadth():
+    """外力与体温同源：关掉宽度 → 体温缺失 → F **恒 ≤0**（正向要体温验证），
+    影子期会静默统计成「外力从来没正过」，没有任何报错，只有一行 missing=['thermal']。
+
+    所以取外力那次请求必须保留宽度，且客户端的缺省值不能被改成 False。
+    """
+    params = inspect.signature(NodeApiClient.get_intraday_sectors).parameters
+    assert params["include_breadth"].default is True
+
+    for rel in (
+        "src/aistock_agent/agents/workers/rhythm_master.py",
+        "src/aistock_agent/common/intraday_snapshot_archive.py",
+    ):
+        # 去掉空白再比，防止 `include_breadth = False` 这种写法绕过
+        text = Path(rel).read_text(encoding="utf-8").replace(" ", "")
+        assert "include_breadth=False" not in text, f"{rel} 关掉了宽度，外力会恒偏空"
+
 
 
