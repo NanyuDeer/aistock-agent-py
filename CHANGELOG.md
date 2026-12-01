@@ -1,5 +1,26 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/morning-lineage-unify] 2026-12-01 — morning 父判断接入统一 lineage resolver + 契约影子统一信封
+
+**开发者**: Aria
+
+### 修复
+
+- `morning` 两个影子归档不再硬编码 `review:<prev>` / `prediction:<prev>:market`：review 走 `research/lineage.resolve_persisted_parents`；prediction 先经 `get_analysis_report_quiet` 核实可读（当前无写入方 → 不引用并标 `parent_status=parent_missing`，读取异常记 UNVERIFIED）。
+- `relation` 改由 `research/relation_selector.select_relation(intent="carry_forward")` 确定性推导；无父不写 relation。
+- `morning_judgment_shadow` 从裸 `baseline.output/candidate.output` 改为 `ShadowComparisonEnvelope`（baseline=`dual_layer` / candidate=`briefing_v1`），诊断量收进 `comparison`。
+- T1 信封的父 ID 改由 `MorningT1State` 注入，writer 不再自行拼 `review/prediction`。
+
+### 新增
+
+- `tests/unit/test_morning_parents.py`：父存在 / 父缺失 / prediction 读取异常三分支 + T1 父注入透传。
+
+### 验证
+
+- morning 定向 **270 passed**；`ruff` clean；`mypy --no-incremental` 三个 morning 文件无新增错误（18 errors 为 main 存量，pristine worktree 同数）。
+
+---
+
 ## [main] 2026-12-01 — morning T1 影子修复：双 flag 独立 + 统一影子信封 + manifest 登记
 
 **开发者**: Aria

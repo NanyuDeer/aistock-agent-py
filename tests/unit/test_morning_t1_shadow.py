@@ -25,10 +25,26 @@ from aistock_agent.agents.workers.morning_t1 import (
 from aistock_agent.config import settings
 from aistock_agent.memory.facts import FactEntry
 from aistock_agent.research.contracts import ShadowComparisonEnvelope
+from aistock_agent.research.lineage import ParentResolution
 from aistock_agent.utils.date import prev_trading_day
 
 REPORT_DATE = "2026-11-28"
 AS_OF = datetime.fromisoformat(f"{REPORT_DATE}T08:30:00+08:00")
+
+
+@pytest.fixture(autouse=True)
+def _default_parents(monkeypatch: pytest.MonkeyPatch) -> None:
+    """父判断默认走「无上游」：避免单测触网，分支细节见 test_morning_parents.py。"""
+    monkeypatch.setattr(
+        morning,
+        "resolve_persisted_parents",
+        AsyncMock(return_value=ParentResolution((), None)),
+    )
+    monkeypatch.setattr(
+        morning.node_api,
+        "get_analysis_report_quiet",
+        AsyncMock(return_value=None),
+    )
 
 
 def _normal_report() -> dict[str, object]:
@@ -455,11 +471,11 @@ async def test_both_shadow_flags_write_independent_archives(
     assert writer.call_count == 2
     run_ids = [call.kwargs["run_id"] for call in writer.call_args_list]
     assert len(set(run_ids)) == 2
-    # 一份是契约影子（裸 output），一份是 T1 信封（带 content_type）
+    # 两份都必须走统一影子信封（fail-closed：裸 output 不再允许）
     envelope_count = sum(
         1
         for call in writer.call_args_list
         if "content_type" in call.kwargs["payload"]["baseline"]
     )
-    assert envelope_count == 1
+    assert envelope_count == 2
     assert json.loads(str(result["final_response"])) == _normal_report()

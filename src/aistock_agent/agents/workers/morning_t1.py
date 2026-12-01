@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 import structlog
 
+from aistock_agent.research.contracts.artifact import ArtifactRelation
 from aistock_agent.research.contracts.briefing import (
     BriefingEnvelope,
     MorningBody,
@@ -35,7 +36,6 @@ from aistock_agent.research.token_meter import (
     current_meter,
     deactivate,
 )
-from aistock_agent.utils.date import prev_trading_day
 
 logger = structlog.get_logger()
 
@@ -93,6 +93,10 @@ class MorningT1State:
     fact_records: list[dict[str, object]] = field(default_factory=list)
     overnight_text: str = ""
     previous_review_summary: str = ""
+    # 父判断由调用方（morning.run）经 research/lineage 解析后注入（§5.7）
+    parent_judgment_ids: list[str] = field(default_factory=list)
+    parent_status: Literal["ok", "parent_missing"] | None = None
+    relation: ArtifactRelation | None = None
     evidence: EvidenceLedger | None = None
     ambiguities: list[Ambiguity] = field(default_factory=list)
     sufficiency: list[SufficiencyResult] = field(default_factory=list)
@@ -849,7 +853,6 @@ def build_morning_t1_envelope(
     scenario_ids = [eid for scenario in scenarios for eid in scenario.evidence_ids]
     evidence_ids = _dedupe_strings(scenario_ids + key_event_ids)
 
-    prev = prev_trading_day(date.fromisoformat(state.report_date)).isoformat()
     as_of = datetime.fromisoformat(f"{state.report_date}T08:30:00+08:00")
 
     return BriefingEnvelope(
@@ -859,8 +862,9 @@ def build_morning_t1_envelope(
         as_of=as_of,
         data_cutoff=as_of,
         run_id=f"morning:{state.report_date}",
-        parent_judgment_ids=[f"review:{prev}", f"prediction:{prev}:market"],
-        relation="carry_forward",
+        parent_judgment_ids=list(state.parent_judgment_ids),
+        parent_status=state.parent_status,
+        relation=state.relation,
         headline=headline,
         summary=summary,
         evidence_ids=evidence_ids,
@@ -923,6 +927,9 @@ async def run_morning_t1(
     writer: Writer,
     overnight_text: str = "",
     previous_review_summary: str = "",
+    parent_judgment_ids: list[str] | None = None,
+    parent_status: Literal["ok", "parent_missing"] | None = None,
+    relation: ArtifactRelation | None = None,
     deadline: datetime | None = None,
     token_budget: int = 0,
     max_searches: int = 5,
@@ -944,6 +951,9 @@ async def run_morning_t1(
         fact_records=list(fact_records or []),
         overnight_text=overnight_text,
         previous_review_summary=previous_review_summary,
+        parent_judgment_ids=list(parent_judgment_ids or []),
+        parent_status=parent_status,
+        relation=relation,
     )
 
     # 截止已过：不跑任何 stage，直接超时返回（tokens 为空账本）
