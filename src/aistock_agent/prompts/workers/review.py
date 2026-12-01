@@ -327,6 +327,11 @@ REVIEW_SYNTHESIS_MEMO_TEMPLATE = """【研究阶段记录】
 【检索证据登记表】（这些 SEARCH_* ID 已登记，可作为 evidence_ids 引用）
 {search_sources}
 
+注意：登记表每条 ID 后已标注「境内 / 外围」。标记为「外围」的 SEARCH_* 只能支撑
+global_risk_liquidity / market_positioning_liquidity / industry_technology_supply，
+不得作为 domestic_macro_policy 的 supporting_evidence_ids 或链节点证据；它仍可放进
+counter_evidence_ids 作反证。
+
 【汇总裁决要求】
 现在基于「冻结快照 + 上述研究记录」输出完整 MarketTraceResult JSON（schema 与
 前面所有要求完全一致）。特别注意：

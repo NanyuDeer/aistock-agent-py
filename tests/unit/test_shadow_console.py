@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -96,11 +97,64 @@ def test_extract_side_markdown_gets_rendered_html() -> None:
     assert "<li>要点</li>" in side["html"]
 
 
-def test_extract_side_non_markdown_has_no_html() -> None:
+def test_extract_side_plain_json_has_no_html() -> None:
     side = shadow_console._extract_side(
-        {"variant": "morning_contract_v1", "output": {"summary": "晨报"}}
+        {"variant": "unknown", "content": {"a": 1}}
     )
+    assert side["content_type"] == "json"
     assert side["html"] is None
+
+
+def test_extract_side_legacy_morning_renders_readable_html() -> None:
+    """旧晨报 output 的 display_report 要渲染成可读 HTML，而不是 JSON 原文。"""
+    side = shadow_console._extract_side(
+        {
+            "variant": "legacy_morning",
+            "output": {
+                "display_report": {
+                    "summary": "外盘科技领涨",
+                    "details": "## 一、隔夜外盘\n\n- 纳指上涨",
+                }
+            },
+        }
+    )
+    html = side["html"]
+    assert "外盘科技领涨" in html
+    assert "<h5>一、隔夜外盘</h5>" in html
+    assert "<li>纳指上涨</li>" in html
+
+
+def test_extract_side_morning_envelope_renders_fields() -> None:
+    """契约信封要展示 headline / 情景 / 风险 / 证据不足，而不是一坨 JSON。"""
+    side = shadow_console._extract_side(
+        {
+            "variant": "morning_contract_v1",
+            "output": {
+                "headline": "盘前标题",
+                "summary": "盘前摘要",
+                "risk_flags": ["风险甲"],
+                "body": {
+                    "scenarios": [
+                        {
+                            "label": "情景一",
+                            "trigger_conditions": ["条件A"],
+                            "expected_path": "路径X",
+                            "invalidator": "失效Y",
+                        }
+                    ],
+                    "insufficient_evidence": ["盘前数据不足"],
+                    "key_event_ids": ["e1", "e2"],
+                },
+            },
+        }
+    )
+    html = side["html"]
+    assert "盘前标题" in html
+    assert "情景一" in html
+    assert "条件A" in html
+    assert "风险甲" in html
+    assert "盘前数据不足" in html
+    assert "关键事件：2 条" in html
 
 
 def test_extract_side_morning_output() -> None:
@@ -201,6 +255,37 @@ def test_refresh_aggregates_review_and_morning(tmp_path: Path) -> None:
     # markdown 已预渲染成 HTML 并内嵌（评测台用 .md 样式渲染，而非 <pre> 原样输出）
     assert "<h4>旧复盘</h4>" in html
     assert '<div class="md">' in html
+
+
+def test_scan_runs_sorts_by_date_then_archive_mtime(tmp_path: Path) -> None:
+    """同日同 profile 按归档 mtime 倒序：最新归档排第一。
+
+    run_id 不含时间，若按文件名排会把旧失败卡排到最前，容易被误读成
+    「今天没报告」，所以排序必须以文件 mtime 为准。
+    """
+    runs = tmp_path / "runs"
+
+    def _review(day: str, tag: str) -> dict:
+        return {
+            "feature_id": "review",
+            "profile": "review",
+            "report_date": day,
+            "run_id": f"review:{tag}",
+            "baseline": {"variant": "legacy_review", "markdown": "旧"},
+            "candidate": {"variant": "review_shadow_full", "markdown": "新", "status": "valid"},
+        }
+
+    # 文件名故意 aaa 在前、zzz 在后，用 mtime 证明排序不看文件名
+    _write(runs, "2026-12-01", "review", "review_aaa_old", _review("2026-12-01", "old"))
+    _write(runs, "2026-12-01", "review", "review_zzz_new", _review("2026-12-01", "new"))
+    _write(runs, "2026-11-30", "review", "review_zzz_prev", _review("2026-11-30", "prev"))
+    old = runs / "2026-12-01" / "review" / "review_aaa_old.json"
+    new = runs / "2026-12-01" / "review" / "review_zzz_new.json"
+    os.utime(old, (1_700_000_000, 1_700_000_000))
+    os.utime(new, (1_800_000_000, 1_800_000_000))
+
+    envs = shadow_console._scan_runs(runs)
+    assert [e["run_id"] for e in envs] == ["review:new", "review:old", "review:prev"]
 
 
 # ---------- write_run_archive 挂刷新 ----------
