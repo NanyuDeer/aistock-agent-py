@@ -17,6 +17,20 @@ from aistock_agent.iterate.replay_layer import apply_replay_patches
 
 logger = structlog.get_logger()
 
+#: D2 门控可回放的 agent（adapter + _build_state + 切片读取三件套齐备）。
+#: 未登记 = flag_gate fail-closed（replay_unsupported），绝不假通过。
+REPLAY_READY_AGENTS: frozenset[str] = frozenset(
+    {
+        "review",
+        "event_analyst",
+        "prediction",
+        "sector_trace",
+        "sector_prediction",
+        "stock_prediction",
+        "wind_leader",
+    }
+)
+
 
 async def run_once(agent_id: str, case_id: str, variant_hash: str) -> dict[str, object]:
     """构造最小 state → 应用回放 patch → 调用 agent run → 返回结果。
@@ -187,6 +201,13 @@ def _build_state(agent_id: str, case: dict[str, object]) -> dict[str, object]:
             "REPLAY": True,
             "trade_date": str(meta.get("trade_date") or ""),
             "target": str(meta.get("target") or ""),
+        }
+    if agent_id == "wind_leader":
+        # 风口龙头回放态：manual 触发跳过预检/落库；榜单数据由 replay_layer
+        # 的 /internal/wind-leaders 切片读取提供，绝不触网。
+        return {
+            "report_date": _report_date_from_case(case),
+            "trigger_source": "manual",
         }
     return {
         "messages": [{"role": "user", "content": str(case.get("event_title", ""))}]

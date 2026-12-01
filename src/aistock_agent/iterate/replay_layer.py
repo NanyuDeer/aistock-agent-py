@@ -533,6 +533,13 @@ _NEWS_PATH_PREFIXES: tuple[str, ...] = (
 )
 _SEARCH_SYMBOL_PREFIX = "/internal/news/search/"
 _FULLTEXT_PREFIX = "/internal/news/fulltext/"
+#: 风口龙头榜单（P2.1）：精确路径，读取切片 window_before.wind_leaders
+_WIND_LEADERS_PATH = "/internal/wind-leaders"
+
+
+def _is_wind_leaders_path(path: str) -> bool:
+    """是否风口龙头榜单端点（忽略 query，精确匹配）。"""
+    return path.split("?")[0] == _WIND_LEADERS_PATH
 
 
 def _is_news_service_path(path: str) -> bool:
@@ -580,6 +587,10 @@ def _make_service_node_reader(
         else:
             path = ""
         logger.debug("iterate_replay_service_node_read_isolated", path=path)
+        if _is_wind_leaders_path(path):
+            # wind_leader 的榜单只来自切片；缺失时 fail-closed（不返回空榜单）
+            payload = snapshot.get("wind_leaders")
+            return dict(payload) if isinstance(payload, dict) else None
         if not _is_news_service_path(path):
             return None
         raw = snapshot.get("cls_telegraph")

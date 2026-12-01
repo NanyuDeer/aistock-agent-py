@@ -41,6 +41,7 @@ from aistock_agent.iterate.artifact_scorers import (
 from aistock_agent.iterate.case_builder import get_data_dir, load_case
 from aistock_agent.iterate.evaluator import evaluate_attribution
 from aistock_agent.iterate.ground_truth import load_ground_truth
+from aistock_agent.iterate.replay_runner import REPLAY_READY_AGENTS
 from aistock_agent.research.methods.evaluator import ABComparison, compare_method_ab
 from aistock_agent.research.verification.verification_score import (
     evaluate_verification,
@@ -269,6 +270,17 @@ async def run_flag_gate(
             eps=eps,
         )
 
+    if agent_id not in REPLAY_READY_AGENTS:
+        # adapter 已登记但回放三件套未齐（_build_state/切片读取缺失）：
+        # 直接 fail-closed，绝不拿真实调用或 0==0 当门控证据。
+        return FlagGateRun(
+            flag=flag,
+            agent_id=agent_id,
+            case_ids=tuple(case_ids),
+            skipped_reason=f"replay_unsupported:{agent_id}",
+            eps=eps,
+        )
+
     case_list = [c for c in case_ids if c]
     if not case_list:
         return FlagGateRun(
@@ -334,6 +346,25 @@ async def run_flag_gate(
                     eps=eps,
                 )
             bucket[case_id] = await score_fn(gate_case, output)
+
+    # 退化证据保护：两臂对每个案例都是 0 分（典型原因：回放切片未接通 /
+    # 输出全 insufficient）→ 没有可比信号，必须 fail-closed，不能因 0==0 放行。
+    degenerate = [
+        case_id
+        for case_id in case_list
+        if off_scores.get(case_id, 0.0) <= 0 and on_scores.get(case_id, 0.0) <= 0
+    ]
+    if len(degenerate) == len(case_list):
+        logger.warning("flag_gate_degenerate_evidence", flag=flag, agent_id=agent_id)
+        return FlagGateRun(
+            flag=flag,
+            agent_id=agent_id,
+            case_ids=tuple(case_list),
+            off_scores=off_scores,
+            on_scores=on_scores,
+            skipped_reason="degenerate_evidence",
+            eps=eps,
+        )
 
     comparison = compare_method_ab(
         case_ids=case_list, old_scores=off_scores, new_scores=on_scores, eps=eps
