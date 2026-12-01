@@ -53,6 +53,7 @@ from aistock_agent.domain.prediction.prediction_service import (
 )
 from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.projection.briefing import build_and_persist_brief
+from aistock_agent.schemas.lineage import ConfidenceLevel
 from aistock_agent.tools.data.data_client import NodeApiClient, node_api
 from aistock_agent.utils.brief_contract import (
     build_iterate_brief_summary,
@@ -93,6 +94,27 @@ def _fallback_level(source: str) -> str:
     if source == SOURCE_SNAPSHOT:
         return "T3"
     return source
+
+
+def should_run_sector_prediction(
+    confidence: ConfidenceLevel, *, gate_enabled: bool
+) -> bool:
+    """板块预见 confidence 门：gate 关 → 全跑；gate 开 → 只跑 high/medium。"""
+    return (not gate_enabled) or confidence in {"high", "medium"}
+
+
+def _sector_result_confidence(result: object) -> ConfidenceLevel:
+    """取板块溯源结果的确定性归因置信度（缺省 low）。
+
+    ``SectorTraceRunResult`` 本身不携带 confidence；confidence 由
+    ``SectorChainResult.confidence``（Task 2 派生）随 ``trace_result`` 序列化，
+    这里只做取值 + 合法性兜底，供板块预见 confidence 门使用。
+    """
+    trace = getattr(result, "trace_result", None)
+    raw = trace.get("confidence") if isinstance(trace, dict) else None
+    if raw not in ("high", "medium", "low"):
+        raw = getattr(result, "confidence", None)
+    return cast(ConfidenceLevel, raw) if raw in ("high", "medium", "low") else "low"
 
 
 class PredictionRetryExhaustedError(Exception):
@@ -562,8 +584,8 @@ class SectorTraceConsumer(BaseConsumer):
             "index_pct": index_pct,
         }
 
-        # 级联预判入参（板块名 + 溯源快照 + 提取来源/弱标记），链保存后再消费（P0' 时序）
-        cascades: list[tuple[str, dict[str, object], str, bool]] = []
+        # 级联预判入参（板块名 + 溯源快照 + 提取来源/弱标记 + 归因置信度），链保存后再消费（P0' 时序）
+        cascades: list[tuple[str, dict[str, object], str, bool, ConfidenceLevel]] = []
 
         async def _one(hit: SectorHit, *, fallback_level: str = "") -> SectorTraceRunResult | None:
             # 兜底命中（T2/T3）必须真跑一遍板块溯源（不是只点名入链）：fallback_level
@@ -595,7 +617,15 @@ class SectorTraceConsumer(BaseConsumer):
                 # R14：命中的快照行随结果携带（链组装 children[].ts_code/sector_std 消费，
                 # 供前端按权威名/代码桥接角色徽）
                 result.sector_row = dict(hit.row)
-                cascades.append((hit.name, result.snapshot, hit.source, hit.weak))
+                cascades.append(
+                    (
+                        hit.name,
+                        result.snapshot,
+                        hit.source,
+                        hit.weak,
+                        _sector_result_confidence(result),
+                    )
+                )
                 logger.info(
                     "sector_trace_done",
                     report_date=report_date,
@@ -734,6 +764,7 @@ class SectorTraceConsumer(BaseConsumer):
             sector_snapshot: dict[str, object],
             extraction_source: str,
             attribution_weak: bool,
+            confidence: ConfidenceLevel,
         ) -> None:
             try:
                 await _cascade_sector_prediction(
@@ -742,6 +773,7 @@ class SectorTraceConsumer(BaseConsumer):
                     sector_snapshot=sector_snapshot,
                     extraction_source=extraction_source,
                     attribution_weak=attribution_weak,
+                    confidence=confidence,
                 )
             except Exception as exc:  # noqa: BLE001 — 级联失败不得阻断/回滚溯源与链
                 logger.warning(
@@ -782,6 +814,7 @@ async def _cascade_sector_prediction(
     sector_snapshot: dict[str, object],
     extraction_source: str = "",
     attribution_weak: bool = False,
+    confidence: ConfidenceLevel = "low",
 ) -> None:
     """板块溯源后的级联预判（Spec D · 预判环生产触发，输入组装非事件驱动）。
 
@@ -790,7 +823,21 @@ async def _cascade_sector_prediction(
 
     Task 9.1：`extraction_source`/`attribution_weak` 为板块提取的（弱）依据标记，
     透传 predict_sector 写入预判留痕（弱归因日兜底命中时点亮），不影响预判触发本身。
+
+    LINEAGE-01：`confidence` 为板块归因置信度；`sector_prediction_confidence_gate_enabled`
+    开启时仅 high/medium 触发，low 跳过并留痕（默认关闭 = 全跑，零回归）。
     """
+    if not should_run_sector_prediction(
+        confidence,
+        gate_enabled=settings.sector_prediction_confidence_gate_enabled,
+    ):
+        logger.info(
+            "sector_prediction_skipped_low_confidence",
+            report_date=report_date,
+            sector=sector_name,
+            confidence=confidence,
+        )
+        return
     try:
         prediction = await predict_sector(
             report_date=report_date,

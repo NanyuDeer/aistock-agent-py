@@ -16,13 +16,20 @@ import asyncio
 import hashlib
 import json
 import re
-from datetime import date
+from dataclasses import asdict
+from datetime import date, datetime
 
 import structlog
-from langchain_core.messages import SystemMessage
+from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.prebuilt import create_react_agent
 
 from aistock_agent.agents.workers.morning_briefing import build_morning_envelope
+from aistock_agent.agents.workers.morning_t1 import (
+    Searcher,
+    Writer,
+    parse_writer_json,
+    run_morning_t1,
+)
 from aistock_agent.common.archiver import archive_morning
 from aistock_agent.common.run_archive import write_run_archive
 from aistock_agent.config import settings
@@ -50,10 +57,19 @@ from aistock_agent.prompts.workers.morning import (
     MORNING_PROMPT,
     SENTIMENT_ICE_CONTEXT_PLACEHOLDER,
 )
+from aistock_agent.prompts.workers.morning_t1 import T1_WRITER_SYSTEM_PROMPT
+from aistock_agent.research.on_demand_search import as_of_date
+from aistock_agent.research.token_meter import meter_kwargs
 from aistock_agent.tools.data.data_client import node_api
+from aistock_agent.tools.market_tools import get_global_markets
 from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.tools.registry import get_tools
-from aistock_agent.utils.date import is_trading_day, resolve_report_date
+from aistock_agent.tools.search_tools import search_finance_news
+from aistock_agent.utils.date import (
+    is_trading_day,
+    prev_trading_day,
+    resolve_report_date,
+)
 from aistock_agent.utils.message import extract_final_ai_response
 from aistock_agent.utils.output_parser import extract_major_events, parse_event_output
 
@@ -484,10 +500,18 @@ def _maybe_archive_morning_shadow(
     if is_degraded_report(report):
         return
     try:
+        # 晨报承接前一交易日的复盘与预测：lineage 只记录父判断 id 与关系，
+        # 不改变 display_report / podcast_brief 等用户可见输出。
+        prev_date = prev_trading_day(date.fromisoformat(report_date)).isoformat()
         envelope = build_morning_envelope(
             report=report,
             report_date=report_date,
             major_events=major_events,
+            parent_judgment_ids=[
+                f"review:{prev_date}",
+                f"prediction:{prev_date}:market",
+            ],
+            relation="carry_forward",
         )
         # 内容摘要进 run_id：同日重跑/不同报告不互相覆盖档案。
         digest = hashlib.sha1(
@@ -515,6 +539,233 @@ def _maybe_archive_morning_shadow(
     except Exception:  # noqa: BLE001
         logger.warning(
             "morning_judgment_shadow_failed",
+            report_date=report_date,
+            exc_info=True,
+        )
+
+
+# ─── T1 研究影子生产依赖（模块级，便于测试 patch）─────────────────
+
+_MORNING_T1_DEFAULT_DEADLINE = "08:58"
+# L3 事实账本单次最多注入的条目数：T1 证据阶段只做参考，不追求全量回放。
+_MORNING_T1_FACTS_LIMIT = 30
+# 隔夜快照预取上限：预取发生在 T1 wait_for 之外，必须有独立超时，
+# 否则网络挂起会无限拖延晨报返回（影子链不得影响用户可见输出）。
+_MORNING_T1_OVERNIGHT_TIMEOUT_SECONDS = 15.0
+# 工具体降级文本：这些不是证据，不能当隔夜行情写进账本。
+_MORNING_T1_DEGRADED_MARKERS = (
+    "实时连接受限",
+    "全球市场数据获取失败",
+    "全球市场数据暂不可用",
+    "工具调用被拒绝",
+)
+
+
+async def _load_morning_t1_overnight_text() -> str:
+    """T1 影子用的隔夜快照文本；失败、超时或降级文本返回空串，不阻断晨报。"""
+    try:
+        with tool_policy_scope("morning_agent"):
+            raw = await asyncio.wait_for(
+                get_global_markets.ainvoke({}),
+                timeout=_MORNING_T1_OVERNIGHT_TIMEOUT_SECONDS,
+            )
+    except TimeoutError:
+        logger.warning(
+            "morning_t1_overnight_timeout",
+            timeout_seconds=_MORNING_T1_OVERNIGHT_TIMEOUT_SECONDS,
+        )
+        return ""
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("morning_t1_overnight_failed", error=str(exc))
+        return ""
+    if not isinstance(raw, str):
+        return ""
+    text = raw.strip()
+    if text and any(marker in text for marker in _MORNING_T1_DEGRADED_MARKERS):
+        logger.warning("morning_t1_overnight_degraded", text=text[:80])
+        return ""
+    return text
+
+
+async def _load_morning_t1_facts(report_date: str) -> list[dict[str, object]]:
+    """读取前一交易日 L3 FACT 账本并转成 dict；flag 关闭/异常返回空列表。
+
+    与隔夜快照一样属于影子链依赖：任何失败只告警，绝不阻断用户可见晨报。
+    """
+    if not settings.morning_t1_facts_enabled:
+        return []
+    try:
+        # 函数内 import：避免模块加载期把 memory 账本依赖拉进 agents 层。
+        from aistock_agent.memory.facts import list_facts  # noqa: PLC0415
+
+        prev = prev_trading_day(date.fromisoformat(report_date)).isoformat()
+        facts = list_facts(prev)
+        return [
+            fact.model_dump(mode="json")
+            for fact in facts[:_MORNING_T1_FACTS_LIMIT]
+        ]
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("morning_t1_facts_failed", report_date=report_date, error=str(exc))
+        return []
+
+
+def _morning_t1_searcher(as_of: datetime) -> Searcher:
+    """构造 T1 定向补搜依赖：把 as_of 上界下推，严格 PIT 只收已发布时间。"""
+    end_date = as_of_date(as_of).isoformat()
+
+    async def searcher(query: str) -> list[dict[str, object]]:
+        try:
+            response = await search_finance_news(
+                query,
+                end_date=end_date,
+                filter_by_published_date=True,
+                max_results=5,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("morning_t1_search_failed", query=query, error=str(exc))
+            return []
+        results = response.get("results") if isinstance(response, dict) else None
+        if not isinstance(results, list):
+            return []
+        return [item for item in results if isinstance(item, dict)]
+
+    return searcher
+
+
+def _morning_t1_writer() -> Writer:
+    """构造 T1 单写者依赖：真 LLM 调用 + 严格 JSON 解析。"""
+
+    async def writer(payload: dict[str, object]) -> dict[str, object]:
+        llm = get_deep_think()
+        message = await llm.ainvoke(
+            [
+                SystemMessage(content=T1_WRITER_SYSTEM_PROMPT),
+                HumanMessage(content=json.dumps(payload, ensure_ascii=False)),
+            ],
+            **meter_kwargs(),  # type: ignore[arg-type]
+        )
+        content = getattr(message, "content", "")
+        text = content if isinstance(content, str) else str(content)
+        return parse_writer_json(text)
+
+    return writer
+
+
+def _morning_t1_deadline(report_date: str) -> datetime:
+    """解析配置的 HH:MM 硬截止（Asia/Shanghai）；非法值告警并回退 08:58。"""
+    raw = settings.morning_t1_deadline
+    text = raw.strip() if isinstance(raw, str) else ""
+    hour_text, _sep, minute_text = text.partition(":")
+    try:
+        hour = int(hour_text)
+        minute = int(minute_text)
+        if not (0 <= hour <= 23 and 0 <= minute <= 59):
+            raise ValueError
+    except ValueError:
+        logger.warning("morning_t1_deadline_invalid", value=raw)
+        fallback_hour, fallback_minute = _MORNING_T1_DEFAULT_DEADLINE.split(":")
+        hour, minute = int(fallback_hour), int(fallback_minute)
+    return datetime.fromisoformat(f"{report_date}T{hour:02d}:{minute:02d}:00+08:00")
+
+
+async def _maybe_archive_morning_t1_shadow(
+    report: dict[str, object],
+    report_date: str,
+    major_events: list[dict[str, object]],
+    event_records: list[dict[str, object]],
+) -> None:
+    """P1 T1 影子归档：flag 关闭或降级报告直接返回；任何异常只告警。
+
+    旧链产出用户可见晨报逐字不变；本函数只额外把 T1 候选写入 RunArchive：
+    成功 → ``morning_t1`` 信封；超时/失败 → 回退 ``morning_contract_v1`` 确定性
+    适配器信封，并记录 ``shadow_status`` / ``shadow_error``。
+    """
+    if not settings.morning_t1_shadow:
+        return
+    if is_degraded_report(report):
+        return
+    try:
+        as_of = datetime.fromisoformat(f"{report_date}T08:30:00+08:00")
+        overnight_text = await _load_morning_t1_overnight_text()
+        fact_records = await _load_morning_t1_facts(report_date)
+        result = await run_morning_t1(
+            report_date=report_date,
+            as_of=as_of,
+            event_records=event_records,
+            fact_records=fact_records,
+            searcher=_morning_t1_searcher(as_of),
+            writer=_morning_t1_writer(),
+            overnight_text=overnight_text,
+            deadline=_morning_t1_deadline(report_date),
+            token_budget=settings.morning_t1_token_budget,
+            max_searches=settings.morning_t1_max_searches,
+        )
+
+        if result.status == "ok" and result.envelope is not None:
+            candidate: dict[str, object] = {
+                "variant": "morning_t1",
+                "output": result.envelope.model_dump(mode="json"),
+            }
+        else:
+            prev_date = prev_trading_day(date.fromisoformat(report_date)).isoformat()
+            envelope = build_morning_envelope(
+                report=report,
+                report_date=report_date,
+                major_events=major_events,
+                parent_judgment_ids=[
+                    f"review:{prev_date}",
+                    f"prediction:{prev_date}:market",
+                ],
+                relation="carry_forward",
+            )
+            candidate = {
+                "variant": "morning_contract_v1",
+                "output": envelope.model_dump(mode="json"),
+            }
+
+        digest = hashlib.sha1(
+            json.dumps(report, ensure_ascii=False, sort_keys=True).encode()
+        ).hexdigest()[:8]
+        run_id = f"morning:{report_date}:{digest}"
+        t1_state = result.state
+        payload: dict[str, object] = {
+            "run_id": run_id,
+            "profile": "morning",
+            "role": "shadow",
+            "report_date": report_date,
+            "flags": {
+                "morning_t1_shadow": True,
+                "morning_t1_token_budget": settings.morning_t1_token_budget,
+                "morning_t1_facts_enabled": settings.morning_t1_facts_enabled,
+            },
+            "baseline": {"variant": "legacy_morning", "output": report},
+            "candidate": candidate,
+            "shadow_status": result.status,
+            "shadow_error": result.error,
+            "evidence": (
+                t1_state.evidence.model_dump(mode="json")
+                if t1_state.evidence is not None
+                else None
+            ),
+            "ambiguities": [asdict(item) for item in t1_state.ambiguities],
+            "sufficiency": [asdict(item) for item in t1_state.sufficiency],
+            "tokens": result.tokens,
+        }
+        path = write_run_archive(
+            profile="morning",
+            run_id=run_id,
+            report_date=report_date,
+            payload=payload,
+        )
+        logger.info(
+            "morning_t1_shadow",
+            path=str(path),
+            report_date=report_date,
+            status=result.status,
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning(
+            "morning_t1_shadow_failed",
             report_date=report_date,
             exc_info=True,
         )
@@ -576,7 +827,12 @@ async def run(state: AgentState) -> dict[str, object]:
             # 幂等补写：缓存命中不假设已持久化，执行真实落库并用结果返回状态
             morning_persisted = await persist_morning_report(report, report_date)
 
-            _maybe_archive_morning_shadow(report, state, report_date, major_events)
+            if settings.morning_t1_shadow:
+                await _maybe_archive_morning_t1_shadow(
+                    report, report_date, major_events, event_store_events
+                )
+            else:
+                _maybe_archive_morning_shadow(report, state, report_date, major_events)
 
             return {
                 "final_response": json.dumps(report, ensure_ascii=False),
@@ -675,7 +931,12 @@ async def run(state: AgentState) -> dict[str, object]:
         # 市场事件推送（不阻塞主链路，超时/失败均不抛异常）
         await _safe_process_market_push(details)
 
-        _maybe_archive_morning_shadow(report, state, report_date, major_events)
+        if settings.morning_t1_shadow:
+            await _maybe_archive_morning_t1_shadow(
+                report, report_date, major_events, event_store_events
+            )
+        else:
+            _maybe_archive_morning_shadow(report, state, report_date, major_events)
 
         return {
             "final_response": report_json,

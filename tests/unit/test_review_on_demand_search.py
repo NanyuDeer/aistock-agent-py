@@ -75,9 +75,15 @@ def test_ledger_is_append_only():
     """账本只追加：后一次检索不修改前一条记录。"""
     ledger = EvidenceLedger(_AS_OF)
 
-    first = ledger.record(query="降准", tool="tavily_finance_search", raw_text=_tavily_text(_entry_text("2026-07-17")))
+    first = ledger.record(
+        query="降准", tool="tavily_finance_search", raw_text=_tavily_text(_entry_text("2026-07-17"))
+    )
     snapshot_of_first = first.to_dict()
-    second = ledger.record(query="半导体", tool="tavily_finance_search", raw_text=_tavily_text(_entry_text("2026-07-17")))
+    second = ledger.record(
+        query="半导体",
+        tool="tavily_finance_search",
+        raw_text=_tavily_text(_entry_text("2026-07-17")),
+    )
 
     assert [e.seq for e in ledger.entries] == [1, 2]
     assert ledger.entries[0].to_dict() == snapshot_of_first
@@ -104,7 +110,11 @@ def test_ledger_records_auditable_fields():
 def test_ledger_dedupes_normalized_query():
     """同 query（忽略空白/大小写）视为已检索。"""
     ledger = EvidenceLedger(_AS_OF)
-    ledger.record(query="央行  降准", tool="tavily_finance_search", raw_text=_tavily_text(_entry_text("2026-07-17")))
+    ledger.record(
+        query="央行  降准",
+        tool="tavily_finance_search",
+        raw_text=_tavily_text(_entry_text("2026-07-17")),
+    )
 
     assert ledger.find("央行 降准") is not None
     assert ledger.find("  央行 降准  ") is not None
@@ -190,7 +200,9 @@ def test_ledger_truncates_items_and_text():
 def test_ledger_state_is_json_serializable():
     """账本可写入 AgentState（JSON 可序列化、append-only 顺序保留）。"""
     ledger = EvidenceLedger(_AS_OF)
-    ledger.record(query="降准", tool="tavily_finance_search", raw_text=_tavily_text(_entry_text("2026-07-16")))
+    ledger.record(
+        query="降准", tool="tavily_finance_search", raw_text=_tavily_text(_entry_text("2026-07-16"))
+    )
 
     state = ledger.to_state()
 
@@ -256,6 +268,33 @@ async def test_wrapped_tool_stops_after_budget():
 
 
 @pytest.mark.asyncio
+async def test_wrapped_tool_returns_error_text_instead_of_raising():
+    """检索通道整体失败时返回可读错误文本，不抛异常炸掉整轮研究。
+
+    2026-11-30 生产事故：Tavily PIT 请求 400 → 工具抛 RuntimeError →
+    ``agent.astream`` 整体失败 → 研究阶段被标记 failed 并降级 baseline，
+    已花掉的 ~12 万 token 全部白费。工具层失败必须能被模型看见并继续。
+    """
+    ledger = EvidenceLedger(_AS_OF)
+    budget = SearchBudget()
+
+    @tool
+    async def broken_search(query: str) -> str:
+        """必然失败的检索（测试桩）"""
+        raise RuntimeError("all search providers failed: [('tavily', 'HTTPError')]")
+
+    wrapped = wrap_evidence_tool(broken_search, ledger, budget)
+
+    out = await wrapped.ainvoke({"query": "央行降准"})
+
+    assert "检索失败" in out
+    assert "HTTPError" in out
+    assert not ledger.entries
+    # 失败也算消耗一次预算：否则 provider 全挂时模型可无限重试
+    assert budget.searches == 1
+
+
+@pytest.mark.asyncio
 async def test_wrapped_tool_dedupes_same_query():
     """同 query 不重复搜：第二次直接复用前次结果，不再消耗预算。"""
     calls: list[str] = []
@@ -313,14 +352,14 @@ async def test_wrapped_tool_uses_structured_search_with_exact_timestamps():
     )
     out = await wrapped.ainvoke({"query": "央行降准"})
 
-    assert seen == ["央行降准"]          # 走结构化通道，不调底层文本工具
+    assert seen == ["央行降准"]  # 走结构化通道，不调底层文本工具
     assert calls == []
     entry = ledger.entries[0]
     assert [s["url"] for s in entry.sources] == ["https://example.com/pre"]
     assert entry.excluded_future == 1
     assert entry.excluded_undated == 1
     assert "收盘后追加解读" not in out
-    assert "2026-07-17" in out          # 入账文本带发布时间，供裁决与审计
+    assert "2026-07-17" in out  # 入账文本带发布时间，供裁决与审计
 
 
 def test_cls_news_time_prefix_is_parsed():
@@ -361,9 +400,7 @@ class _FakeAgent:
 @pytest.mark.asyncio
 async def test_run_research_loop_uses_recursion_limit_for_rounds(monkeypatch):
     """recursion_limit 仍作最后保险：2*max_rounds+1。"""
-    agent = _FakeAgent(
-        [{"messages": [HumanMessage(content="q"), AIMessage(content="研究小结")]}]
-    )
+    agent = _FakeAgent([{"messages": [HumanMessage(content="q"), AIMessage(content="研究小结")]}])
     monkeypatch.setattr("langchain.agents.create_agent", lambda *a, **kw: agent)  # noqa: ARG005
 
     memo, ledger = await run_research_loop(
@@ -433,9 +470,7 @@ async def test_run_research_loop_wires_model_call_limit(monkeypatch):
 
     monkeypatch.setattr("langchain.agents.create_agent", fake_create_agent)
 
-    await run_research_loop(
-        object(), tools=[], system_prompt="s", human_content="h", as_of=_AS_OF
-    )
+    await run_research_loop(object(), tools=[], system_prompt="s", human_content="h", as_of=_AS_OF)
 
     middleware = captured["middleware"]
     kinds = [type(m).__name__ for m in middleware]  # type: ignore[union-attr]
@@ -463,16 +498,13 @@ async def test_run_research_loop_falls_back_to_extra_memo_call(monkeypatch):
     async def fake_fallback(llm, ledger):  # noqa: ARG001
         return "兜底小结"
 
-    monkeypatch.setattr(
-        "aistock_agent.research.on_demand_search._fallback_memo", fake_fallback
-    )
+    monkeypatch.setattr("aistock_agent.research.on_demand_search._fallback_memo", fake_fallback)
 
     memo, _ = await run_research_loop(
         object(), tools=[], system_prompt="s", human_content="h", as_of=_AS_OF
     )
 
     assert memo == "兜底小结"
-
 
 
 class _ToolCallingFakeLLM(GenericFakeChatModel):
@@ -536,7 +568,10 @@ class _AlwaysToolCallLLM(BaseChatModel):
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):  # noqa: ARG002
         _AlwaysToolCallLLM.seen_nudge.append(
-            any(isinstance(m, HumanMessage) and "【预算提示·收尾】" in str(m.content) for m in messages)
+            any(
+                isinstance(m, HumanMessage) and "【预算提示·收尾】" in str(m.content)
+                for m in messages
+            )
         )
         return ChatResult(
             generations=[
@@ -544,7 +579,11 @@ class _AlwaysToolCallLLM(BaseChatModel):
                     message=AIMessage(
                         content="",
                         tool_calls=[
-                            {"name": "fake_finance_search", "args": {"query": f"q{len(messages)}"}, "id": f"c{len(messages)}"}
+                            {
+                                "name": "fake_finance_search",
+                                "args": {"query": f"q{len(messages)}"},
+                                "id": f"c{len(messages)}",
+                            }
                         ],
                     )
                 )
@@ -569,13 +608,12 @@ async def test_stop_contract_nudge_then_hard_stop_in_real_graph():
         budget=SearchBudget(max_searches=1, max_rounds=3),
     )
 
-    assert any(_AlwaysToolCallLLM.seen_nudge)          # 循环内模型确实看到了收尾提示
+    assert any(_AlwaysToolCallLLM.seen_nudge)  # 循环内模型确实看到了收尾提示
     # 3 轮循环 + 1 次兜底调用：证明不是被 recursion_limit 提前掐断的
     assert len(_AlwaysToolCallLLM.seen_nudge) == 4
-    assert len(calls) == 1                             # 搜索预算生效
+    assert len(calls) == 1  # 搜索预算生效
     assert len(ledger.entries) == 1
-    assert memo == ""                                  # 模型没写文字 → 兜底调用也拿不到（假模型）
-
+    assert memo == ""  # 模型没写文字 → 兜底调用也拿不到（假模型）
 
 
 # ============================================================================
@@ -751,16 +789,21 @@ async def test_run_review_research_wires_structured_channels(monkeypatch):
     tavily_call: dict[str, object] = {}
 
     async def fake_search_finance_news(
-        query: str, *, end_date: str | None = None, filter_by_published_date: bool = False
+        query: str,
+        *,
+        end_date: str | None = None,
+        filter_by_published_date: bool = False,
+        scope: str | None = None,
     ) -> dict[str, object]:
         tavily_call.update(
             query=query, end_date=end_date, filter_by_published_date=filter_by_published_date
         )
         return {"results": []}
 
-    async def fake_loop(llm, *, tools, system_prompt, human_content, as_of, **_kwargs):  # noqa: ARG001
+    async def fake_loop(llm, *, tools, system_prompt, human_content, as_of, budget=None, **_kwargs):  # noqa: ARG001
         captured["structured"] = _kwargs.get("structured_searches") or {}
         captured["as_of"] = as_of
+        captured["budget"] = budget
         return "", EvidenceLedger(as_of)
 
     # 先打桩再调用：_run_review_research 内部是函数内 import，闭包会绑定当时对象
@@ -770,6 +813,10 @@ async def test_run_review_research_wires_structured_channels(monkeypatch):
     monkeypatch.setattr(review_module, "run_research_loop", fake_loop)
 
     await review_module._run_review_research(object(), snapshot)
+
+    budget = captured["budget"]
+    assert isinstance(budget, SearchBudget)
+    assert budget.max_rounds == 6  # 3 搜索 + 2 轮批量读 + 1 小结
 
     structured = captured["structured"]
     assert set(structured) == {"tavily_finance_search", "search_cls_news", "get_cls_news"}  # type: ignore[arg-type]
@@ -810,16 +857,16 @@ def test_source_records_have_stable_ids_and_pit_origin():
     """登记表：ID 稳定可回放；origin 复用 event_origin 单一真源且失败关闭。"""
     ledger = _ledger_with(
         [
-            ("央行降准落地", "人民银行宣布降准 0.5 个百分点"),   # 境内强标记 → domestic
-            ("美联储暗示降息", "美联储官员讲话，纳指上涨"),      # 海外宏观 → peripheral
+            ("央行降准落地", "人民银行宣布降准 0.5 个百分点"),  # 境内强标记 → domestic
+            ("美联储暗示降息", "美联储官员讲话，纳指上涨"),  # 海外宏观 → peripheral
         ]
     )
 
     records = ledger.to_source_records()
 
     assert list(records) == ["SEARCH_01_01", "SEARCH_02_01"]
-    assert records["SEARCH_01_01"].origin == "domestic"      # type: ignore[union-attr]
-    assert records["SEARCH_02_01"].origin == "peripheral"    # type: ignore[union-attr]
+    assert records["SEARCH_01_01"].origin == "domestic"  # type: ignore[union-attr]
+    assert records["SEARCH_02_01"].origin == "peripheral"  # type: ignore[union-attr]
     assert records["SEARCH_01_01"].kind == "event_evidence"  # type: ignore[union-attr,attr-defined]
     assert records["SEARCH_01_01"].provider == "search:tavily_finance_search"  # type: ignore[union-attr,attr-defined]
 
@@ -835,11 +882,7 @@ def test_validate_accepts_registered_search_source():
 
     trace = _make_valid_trace()
     candidates = [
-        c.model_copy(
-            update={
-                "supporting_evidence_ids": [*c.supporting_evidence_ids, source_id]
-            }
-        )
+        c.model_copy(update={"supporting_evidence_ids": [*c.supporting_evidence_ids, source_id]})
         if c.id == "global_risk_liquidity"
         else c
         for c in trace.candidates
@@ -865,11 +908,7 @@ def test_peripheral_search_source_cannot_support_domestic_policy():
 
     trace = _make_valid_trace()
     candidates = [
-        c.model_copy(
-            update={
-                "supporting_evidence_ids": [*c.supporting_evidence_ids, source_id]
-            }
-        )
+        c.model_copy(update={"supporting_evidence_ids": [*c.supporting_evidence_ids, source_id]})
         if c.id == "domestic_macro_policy"
         else c
         for c in trace.candidates
@@ -889,18 +928,14 @@ def test_render_resolves_search_source_in_evidence_list():
 
     trace = _make_valid_trace()
     candidates = [
-        c.model_copy(
-            update={"supporting_evidence_ids": [*c.supporting_evidence_ids, source_id]}
-        )
+        c.model_copy(update={"supporting_evidence_ids": [*c.supporting_evidence_ids, source_id]})
         if c.id == "global_risk_liquidity"
         else c
         for c in trace.candidates
     ]
     trace = trace.model_copy(update={"candidates": candidates})
 
-    markdown = review_module.render_market_trace_markdown(
-        trace, snapshot, extra_sources=registry
-    )
+    markdown = review_module.render_market_trace_markdown(trace, snapshot, extra_sources=registry)
 
     assert f"[{source_id}]" in markdown
     assert "全球风险事件" in markdown
@@ -924,9 +959,7 @@ async def test_cache_hit_keeps_resolvable_search_sources(monkeypatch):
         for c in trace.candidates
     ]
     trace = trace.model_copy(update={"candidates": candidates})
-    markdown = review_module.render_market_trace_markdown(
-        trace, snapshot, extra_sources=registry
-    )
+    markdown = review_module.render_market_trace_markdown(trace, snapshot, extra_sources=registry)
     artifact = ReviewArtifact(
         schema_version="1.1",
         snapshot=snapshot,
@@ -946,3 +979,11 @@ async def test_cache_hit_keeps_resolvable_search_sources(monkeypatch):
     result = await review_module.run({"report_date": "2026-07-17", "trigger_source": "user"})
 
     assert f"[{source_id}]" in result["final_response"]  # 缓存命中且证据可解析
+
+
+def test_describe_query_prefers_query_field_over_scope():
+    """工具新增 scope 参数后，账本 query 仍取 query 字段而不是 'global'。"""
+    from aistock_agent.research.on_demand_search import describe_query
+
+    got = describe_query("tavily_finance_search", {"scope": "global", "query": "央行降准"})
+    assert got == "央行降准"

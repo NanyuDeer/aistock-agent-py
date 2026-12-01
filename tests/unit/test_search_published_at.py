@@ -79,6 +79,10 @@ async def test_tavily_forwards_time_window_and_parses_published_date(tavily_key)
         include_published_date=True,
         end_date="2026-07-17",
         filter_by_published_date=True,
+        # Tavily API 硬约束：days 与 end_date 互斥（同时给 → 400
+        # "When days is set, start_date or end_date cannot be set"）。
+        # SDK 默认 days=3 且总会写进请求体，故 PIT 通道必须显式清空。
+        days=None,
     )
     items = result["results"]  # type: ignore[index]
     # 服务层对外是 JSON 安全的 ISO 字符串（研究层解析回 datetime 做精确判定）
@@ -98,9 +102,7 @@ async def test_tavily_default_call_has_no_time_params(tavily_key):
     with patch("aistock_agent.tools.data.tavily.TavilyClient", return_value=mock_instance):
         import asyncio
 
-        await asyncio.to_thread(
-            TavilyService.search, query="q", topic="news", max_results=5
-        )
+        await asyncio.to_thread(TavilyService.search, query="q", topic="news", max_results=5)
 
     mock_instance.search.assert_called_once_with(query="q", topic="news", max_results=5)
 
@@ -140,6 +142,40 @@ async def test_search_finance_news_passes_pit_params(tavily_key):
     assert captured["end_date"] == "2026-07-17"
     assert captured["filter_by_published_date"] is True
     assert out["results"][0]["published_at"] is None  # type: ignore[index]
+
+
+@pytest.mark.asyncio
+async def test_search_finance_news_passes_scope(tavily_key):
+    """scope 透传到服务层（研究链按国内/海外选择 provider 顺序）。"""
+    from aistock_agent.tools import search_tools
+
+    captured: dict[str, object] = {}
+
+    def fake_search(**kwargs: object) -> dict[str, object]:
+        captured.update(kwargs)
+        return {"results": []}
+
+    with patch.object(search_tools.TavilyService, "search", staticmethod(fake_search)):
+        await search_tools.search_finance_news("美联储利率", scope="global")
+
+    assert captured["scope"] == "global"
+
+
+@pytest.mark.asyncio
+async def test_tool_scope_auto_maps_to_none(tavily_key):
+    """工具参数 scope="auto" → 不指定范围（保持配置链序）。"""
+    from aistock_agent.tools.search_tools import tavily_finance_search
+
+    captured: dict[str, object] = {}
+
+    async def fake_search(query: str, *, scope: str | None = None, **kwargs: object):
+        captured["scope"] = scope
+        return {"results": []}
+
+    with patch("aistock_agent.tools.search_tools.search_finance_news", side_effect=fake_search):
+        await tavily_finance_search.ainvoke({"query": "央行降准", "scope": "auto"})
+
+    assert captured["scope"] is None
 
 
 @pytest.mark.asyncio
@@ -203,7 +239,7 @@ def test_search_query_skips_provider_without_publish_time_capability():
         filter_by_published_date=True,
     )
 
-    assert no_pit.calls == []          # 未被调用（不浪费一次调用换不可用证据）
+    assert no_pit.calls == []  # 未被调用（不浪费一次调用换不可用证据）
     assert pit.calls == ["政策"]
     assert result.provider == "tavily"
     assert ("doubao", "skipped_no_publish_time_capability") in result.provider_errors
@@ -223,3 +259,53 @@ def test_search_query_without_window_keeps_original_order():
     assert no_pit.calls == ["政策"]
     assert pit.calls == []
     assert result.provider == "doubao"
+
+
+@pytest.mark.asyncio
+async def test_tavily_pit_falls_back_to_anysearch_with_publish_time(tavily_key, monkeypatch):
+    """Tavily 失败时，PIT 检索必须落到 anysearch 并带回可入账的 published_at。
+
+    2026-12-01：实测 anysearch 结果 content 末尾带 ``date: ...`` 元数据；provider
+    解析后声明 PIT 能力——研究循环不再因 Tavily 单点故障而 0 检索。
+    """
+    import asyncio
+
+    from aistock_agent.tools.data.tavily import TavilyService
+
+    monkeypatch.setattr(settings, "anysearch_api_key", "as-key")
+    monkeypatch.setattr(settings, "anysearch_api_keys", "")
+    monkeypatch.setattr(settings, "search_enabled_providers", "tavily,anysearch")
+
+    tavily_client = MagicMock()
+    tavily_client.search.side_effect = RuntimeError("tavily down")
+    with (
+        patch("aistock_agent.tools.data.tavily.TavilyClient", return_value=tavily_client),
+        patch("aistock_agent.tools.data.search_providers.httpx.Client") as as_client,
+    ):
+        resp = MagicMock()
+        resp.status_code = 200
+        resp.json.return_value = {
+            "data": {
+                "results": [
+                    {
+                        "title": "央行降准",
+                        "snippet": "央行宣布降准 0.5 个百分点",
+                        "content": "央行宣布降准 0.5 个百分点 date: Nov 30, 2026",
+                        "url": "https://example.com/1",
+                    }
+                ]
+            }
+        }
+        as_client.return_value.__enter__.return_value.post.return_value = resp
+        result = await asyncio.to_thread(
+            TavilyService.search,
+            query="央行降准",
+            topic="news",
+            max_results=5,
+            end_date="2026-11-30",
+            filter_by_published_date=True,
+        )
+
+    assert result["provider"] == "anysearch"
+    items = result["results"]  # type: ignore[index]
+    assert items[0]["published_at"] == "2026-11-30T23:59:59+08:00"

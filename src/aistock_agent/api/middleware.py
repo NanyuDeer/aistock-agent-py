@@ -34,7 +34,13 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.responses import Response
 
 from aistock_agent.config import settings
+from aistock_agent.observability.langfuse_tracing import (
+    feature_from_path,
+    is_enabled,
+    run_scope,
+)
 from aistock_agent.observability.logging import get_logger
+from aistock_agent.utils.date import shanghai_today
 
 #: 请求/响应中传递 request ID 的 HTTP header 名称
 REQUEST_ID_HEADER = "X-Request-ID"
@@ -154,6 +160,34 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
     return JSONResponse(status_code=500, content={"detail": "Internal Server Error"})
 
 
+async def langfuse_trace_middleware(
+    request: Request,
+    call_next: RequestResponseEndpoint,
+) -> Response:
+    """给「直接跑 agent 的 HTTP 入口」打 trace 归因（默认关闭 = 纯透传）。
+
+    为什么放在中间件：手动触发入口（/admin/trigger/review_quick 等）绕过调度器，
+    若只在 jobs 里打点会漏掉这些最常用的验证/补跑路径。按路径映射到业务 feature，
+    未命中的路径（健康检查、普通查询）直接透传，不产生噪声 trace。
+
+    run_id 复用 request_id：同一次请求内所有 LLM 调用归到同一 Langfuse session。
+    """
+    path = request.url.path
+    feature = feature_from_path(path) if is_enabled() else None
+    if feature is None:
+        return await call_next(request)
+
+    request_id = structlog.contextvars.get_contextvars().get("request_id")
+    run_id = str(request_id) if request_id else uuid.uuid4().hex
+    with run_scope(
+        feature_id=feature,
+        run_id=run_id,
+        profile="http",
+        as_of=shanghai_today().isoformat(),
+    ):
+        return await call_next(request)
+
+
 def setup_middleware(app: FastAPI) -> None:
     """注册所有 HTTP 中间件 + 全局异常处理器。
 
@@ -181,9 +215,11 @@ def setup_middleware(app: FastAPI) -> None:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    # 2. 访问日志
+    # 2. Langfuse 归因（仅在命中 agent 入口时生效，默认关闭纯透传）
+    app.add_middleware(BaseHTTPMiddleware, dispatch=langfuse_trace_middleware)
+    # 3. 访问日志
     app.add_middleware(BaseHTTPMiddleware, dispatch=access_log_middleware)
-    # 3. 请求 ID（最后注册 = 最外层）
+    # 4. 请求 ID（最后注册 = 最外层）
     app.add_middleware(BaseHTTPMiddleware, dispatch=request_id_middleware)
     # 防御性全局异常处理器：注册到 ServerErrorMiddleware，确保异常穿透
     # request_id_middleware 的 try/except 时仍返回 JSON（边缘场景兜底）。

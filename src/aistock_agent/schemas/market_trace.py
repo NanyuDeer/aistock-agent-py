@@ -9,6 +9,7 @@ from typing import Literal, TypeAlias
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from aistock_agent.schemas.lineage import JudgmentLineage
 from aistock_agent.schemas.prediction import PredictionResult
 from aistock_agent.trace.chain import CausalChain, PredictionConfirmation
 from aistock_agent.trace.chain import CausalNode as CausalNode
@@ -226,6 +227,8 @@ class MarketTraceResult(BaseModel):
     scenarios: list[str] = Field(default_factory=list)
     invalidation_conditions: list[str] = Field(default_factory=list)
     observation_items: list[str] = Field(default_factory=list)
+    # 判断血缘：加性可选字段，旧缓存缺省 None 兼容。
+    lineage: JudgmentLineage | None = None
 
 
 class MarketTraceSnapshot(BaseModel):

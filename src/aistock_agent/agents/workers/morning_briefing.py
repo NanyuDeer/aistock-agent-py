@@ -13,11 +13,15 @@ from aistock_agent.research.contracts.briefing import (
     MorningBody,
     Scenario,
 )
+from aistock_agent.schemas.lineage import JudgmentRelation
 
 _HEADLINE_MAX_CHARS = 80
 _HEADLINE_FALLBACK = "盘前数据不足"
 _DEFAULT_INVALIDATOR = "盘前数据不足或出现新事件"
 _DEFAULT_SCENARIO_ID = "morning_no_signal"
+# 走「无有效情景」兜底时，同一原因必须写进 insufficient_evidence：
+# 否则契约会同时出现「数据不足无法判断」和「证据无缺口」的自相矛盾。
+_DEFAULT_INSUFFICIENT_EVIDENCE = "盘前数据不足，无法形成可证伪判断"
 # major_events 里可能承载事件 id 的键（按优先级取第一个非空值）
 _EVENT_ID_KEYS = ("event_id", "id", "source_id")
 
@@ -144,16 +148,21 @@ def build_morning_envelope(
     report: dict[str, object],
     report_date: str,
     major_events: list[dict[str, object]] | None = None,
+    parent_judgment_ids: list[str] | None = None,
+    relation: JudgmentRelation | None = None,
 ) -> BriefingEnvelope:
     """把既有晨报 dict 确定性映射为 BriefingEnvelope。
 
     不调用 LLM、不补造事实：缺失字段使用显式 fallback，保证返回合法信封。
+    ``parent_judgment_ids`` / ``relation`` 表达晨报承接了哪些前序判断，
+    由调用方确定性传入；未提供时为空血缘，行为与旧版一致。
     """
     display = _display_report(report)
     summary = _text(display.get("summary"))
     risks = _string_items(display.get("risks"))
     event_ids = _event_ids(major_events)
-    scenarios = _structured_scenarios(report, display) or [_default_scenario()]
+    structured_scenarios = _structured_scenarios(report, display)
+    scenarios = structured_scenarios or [_default_scenario()]
     # invalidators 是「判断被推翻的条件」，只能来自情景失效条件；
     # risks 是风险提示，混用会让可证伪性失真（review 反馈 P1-3a）。
     invalidators = _dedupe_non_empty([s.invalidator for s in scenarios]) or [
@@ -168,6 +177,8 @@ def build_morning_envelope(
         as_of=as_of,
         data_cutoff=as_of,
         run_id=f"morning:{report_date}",
+        parent_judgment_ids=parent_judgment_ids or [],
+        relation=relation,
         headline=_headline(summary),
         summary=summary,
         evidence_ids=event_ids,
@@ -179,6 +190,9 @@ def build_morning_envelope(
             style_sector_hypotheses=_stock_names(display.get("stocks")),
             scenarios=scenarios,
             invalidators=invalidators,
+            insufficient_evidence=(
+                [] if structured_scenarios else [_DEFAULT_INSUFFICIENT_EVIDENCE]
+            ),
         ),
         render_targets=["app", "web", "podcast"],
         schema_version="briefing.v1",

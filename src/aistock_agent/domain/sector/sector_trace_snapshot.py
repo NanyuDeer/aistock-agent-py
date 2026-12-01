@@ -47,7 +47,11 @@ async def _run_directed_searches(
     for q in _sector_evidence_queries(sector_name, report_date):
         try:
             search_result = await asyncio.to_thread(
-                TavilyService.search, query=q, topic="news", max_results=5
+                TavilyService.search,
+                query=q,
+                topic="news",
+                max_results=5,
+                scope="domestic",
             )
             if isinstance(search_result, dict):
                 raw_items = search_result.get("results")

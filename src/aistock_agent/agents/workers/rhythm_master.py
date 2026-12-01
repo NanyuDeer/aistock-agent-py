@@ -253,6 +253,8 @@ def _snapshot_amount(snapshot: object) -> float | None:
     breadth = raw.get("breadth")
     if not isinstance(breadth, dict):
         return None
+    # app-api `/market/sectors` 透出的是 `breadth.total_amount_yuan`（单位：元），
+    # 转亿元与 `amounts`（index_daily 千元→亿元）同口径。
     amount = breadth.get("total_amount_yuan")
     if isinstance(amount, int | float) and not isinstance(amount, bool):
         return float(amount) / 1e8

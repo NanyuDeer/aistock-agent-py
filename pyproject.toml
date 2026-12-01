@@ -42,6 +42,9 @@ dependencies = [
     "pydantic-settings==2.8.1",
     "python-dotenv==1.1.0",
     "structlog==25.3.0",
+    # 观测（2026-12-01）：Langfuse SDK，只做 trace/成本归因，默认关闭。
+    # 不参与 TokenMeter 预算与 chat 计费；enabled=false 时零 import 副作用。
+    "langfuse>=5.2,<6",
 
     # 时区数据库（显式声明，**勿删**）：utils/date 的 shanghai_today()/shanghai_now()
     # 依赖 zoneinfo.ZoneInfo("Asia/Shanghai")。Linux 上 zoneinfo 读系统时区库

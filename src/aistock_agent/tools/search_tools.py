@@ -19,6 +19,7 @@ async def search_finance_news(
     end_date: str | None = None,
     filter_by_published_date: bool = False,
     max_results: int = 5,
+    scope: str | None = None,
 ) -> dict[str, object]:
     """结构化财经新闻检索（工具层能力，``@tool`` 只是它的 LLM 外壳）。
 
@@ -32,6 +33,8 @@ async def search_finance_news(
         end_date: as-of 上界（YYYY-MM-DD），下推给 provider 做服务端截断
         filter_by_published_date: 是否连「无发布时间」的结果一起丢弃（严格 PIT）
         max_results: 最大结果数
+        scope: 检索范围（``domestic`` 国内 → anysearch 优先；``global`` 海外 →
+            Tavily 优先）；None 保持配置链序。
 
     Returns:
         TavilyService.search 的返回 dict（results 每条含 published_at）
@@ -42,6 +45,8 @@ async def search_finance_news(
     if end_date is not None or filter_by_published_date:
         extra["end_date"] = end_date
         extra["filter_by_published_date"] = filter_by_published_date
+    if scope is not None:
+        extra["scope"] = scope
     return await asyncio.to_thread(
         TavilyService.search,
         query=query,
@@ -53,14 +58,20 @@ async def search_finance_news(
 
 @tool
 @safe_tool_call
-async def tavily_finance_search(query: str) -> str:
-    """全网财经新闻搜索（Tavily），用于宏观事件/政策/经济数据搜索
+async def tavily_finance_search(query: str, scope: str = "auto") -> str:
+    """全网财经新闻搜索（多源自动路由：anysearch / doubao / Tavily）
+
+    按内容类型选源能拿到更全的结果：
+    - 国内政策/产业/板块/公告/A 股公司 → scope="domestic"（anysearch 优先，中文财经源更全）
+    - 海外市场/美联储/汇率/大宗商品/地缘 → scope="global"（Tavily 优先，国际资讯更全）
+    - 不确定或国内外混合 → scope="auto"（保持配置链序）
 
     Args:
         query: 搜索关键词，如"美联储利率决议"、"中国PMI数据"
+        scope: 检索范围，"domestic" / "global" / "auto"
     """
     try:
-        result = await search_finance_news(query)
+        result = await search_finance_news(query, scope=None if scope == "auto" else scope)
 
         if not result.get("results"):
             return f"未找到关于「{query}」的相关新闻"

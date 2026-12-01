@@ -42,6 +42,12 @@ from aistock_agent.prompts.workers.prediction import (
     PREDICTION_FORESIGHT_PROMPT,
     PREDICTION_PROMPT,
 )
+from aistock_agent.schemas.lineage import (
+    ConfidenceLevel,
+    JudgmentLineage,
+    JudgmentRelation,
+    make_judgment_id,
+)
 from aistock_agent.schemas.market_trace import (
     DataReadiness,
     MarketTraceResult,
@@ -1235,6 +1241,27 @@ async def _replay_predict_from_case(
     return await run_predict(trace, snapshot, replay_context=replay_context)
 
 
+def attach_prediction_lineage(
+    prediction: PredictionResult,
+    *,
+    profile: str,
+    report_date: str,
+    parent_judgment_ids: list[str],
+    relation: JudgmentRelation,
+    scope: str = "market",
+    confidence: ConfidenceLevel | None = None,
+) -> None:
+    """写入预测判断血缘：judgment id 由 profile/date/scope 确定性生成。"""
+    prediction.lineage = JudgmentLineage(
+        judgment_id=make_judgment_id("prediction", report_date, scope),
+        profile=profile,
+        trade_date=report_date,
+        parent_judgment_ids=parent_judgment_ids,
+        relation=relation,
+        confidence=confidence,
+    )
+
+
 async def predict_from_trace(
     trace_id: str, trade_date: str
 ) -> tuple[PredictionRunResult, dict[str, object] | None]:
@@ -1272,6 +1299,13 @@ async def predict_from_trace(
     result = await run_predict(trace, snapshot)
     if result.status == "ok":
         assert result.prediction is not None
+        attach_prediction_lineage(
+            result.prediction,
+            profile="prediction_market",
+            report_date=trade_date,
+            parent_judgment_ids=[f"review:{trade_date}"],
+            relation="carry_forward",
+        )
         payload: dict[str, object] = {
             "source_type": "market_trace",
             "source_id": f"review:{trade_date}",
@@ -2028,6 +2062,14 @@ async def predict_sector(
         # 到期日确定性计算（越年近似档显式标记，P2 裁决语义）
         due_dates, approximate_horizons = _compute_due_dates(
             report_date, prediction.horizons,
+        )
+        attach_prediction_lineage(
+            prediction,
+            profile="prediction_sector",
+            report_date=report_date,
+            parent_judgment_ids=[f"sector_trace:{report_date}:{sector_name}"],
+            relation="explain",
+            scope=f"sector:{sector_name}",
         )
         payload: dict[str, object] = {
             "source_type": "sector_prediction",

@@ -55,7 +55,7 @@ class Settings(BaseSettings):
     deep_think_max_tokens: int = 4000
     # LLM 客户端重试次数（OpenAI SDK 对 5xx/429 做指数退避重试）。
     # 2026-11-27 起上游 relay 的 deepseek-v4-flash 通道反复瞬时 503
-    #（"No available channel"），SDK 默认 2 次（约 1.5s 窗口）不足以跨过抖动，
+    # （"No available channel"），SDK 默认 2 次（约 1.5s 窗口）不足以跨过抖动，
     # 导致事件理解/传导成批失败且事件被永久丢弃。5 次 ≈ 7.5s 窗口。
     llm_max_retries: int = 5
 
@@ -99,9 +99,9 @@ class Settings(BaseSettings):
     # Consumer 集成模式开关：true=在主进程 lifespan 内启动（同 stock_trace）
     insight_consumer_enabled: bool = True
     # 归因 LLM 受约束选择用 json_mode 结构化输出（PRD 第 9 节）
-    insight_structured_output_method: Literal[
-        "function_calling", "json_mode", "json_schema"
-    ] = "json_mode"
+    insight_structured_output_method: Literal["function_calling", "json_mode", "json_schema"] = (
+        "json_mode"
+    )
     # 主因 label 主题概括关键词长度上限（PRD：建议 ≤12 字）
     insight_label_max_chars: int = 12
     # 归因任务轻，默认 quick_think
@@ -174,6 +174,15 @@ class Settings(BaseSettings):
     langsmith_api_key: str | None = None
     langsmith_project: str = "aistock-agent"
 
+    # ===== Langfuse 观测（2026-12-01，默认关闭）=====
+    # 第三套计量：只做 trace/成本归因观测，不参与 TokenMeter 预算与 chat 计费。
+    # 服务器自托管，只绑内网端口；看板经 SSH 隧道访问。
+    # 关闭时 observability/langfuse_tracing 是严格 no-op（零回归）。
+    langfuse_enabled: bool = False
+    langfuse_host: str = "http://127.0.0.1:3020"
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+
     # LangGraph checkpointer 后端（memory / sqlite / redis）
     # memory=MemorySaver（开发默认，已可用）；sqlite/redis 需安装对应
     # langgraph-checkpoint 子包，未安装时 get_checkpointer 优雅降级到 MemorySaver
@@ -201,20 +210,31 @@ class Settings(BaseSettings):
     #    标准 crontab 0=Sunday。from_crontab 直接按 APScheduler 语义解释数字，
     #    "1-5" 实为周二~周六（周一=0 被跳过）。必须用 "0-4"（周一~周五）！
     scheduler_enabled: bool = True
-    scheduler_morning_cron: str = "50 8 * * 0-4"       # 晨报：工作日 08:50
+    scheduler_morning_cron: str = "50 8 * * 0-4"  # 晨报：工作日 08:50
     # ===== P1-3a：晨报研判契约影子模式（默认关，零回归）=====
     # 开启后在既有晨报产出后，用确定性适配器构建 BriefingEnvelope 并落 RunArchive
     # （baseline=旧报告 / candidate=契约信封），仅审计观测，不改变用户可见输出。
     morning_judgment_shadow: bool = False
-    scheduler_midday_cron: str = "5 12 * * 0-4"        # 盘中报：工作日 12:05（错开 12:00 抓取,H3）
+    # ===== P1：晨报 T1 研究影子（默认关，零回归）=====
+    # 开启后旧链照常产出用户可见晨报；T1 在后台跑 5 阶段并把候选写入 RunArchive。
+    morning_t1_shadow: bool = False
+    # T1 影子预算：0 = 只观测不设硬限（影子对比后再定）
+    morning_t1_token_budget: int = 0
+    # T1 硬截止（Asia/Shanghai，HH:MM）；超时回退旧确定性适配器
+    morning_t1_deadline: str = "08:58"
+    # 定向补搜最多覆盖的歧义事件数
+    morning_t1_max_searches: int = 5
+    # T1 证据阶段是否读取前一交易日 FACT 账本（L3）；默认关。
+    morning_t1_facts_enabled: bool = False
+    scheduler_midday_cron: str = "5 12 * * 0-4"  # 盘中报：工作日 12:05（错开 12:00 抓取,H3）
     # 午报播报（音频/双人）：工作日 12:15，错峰于 12:05 midday 落库之后
     scheduler_midday_broadcast_cron: str = "15 12 * * 0-4"
-    scheduler_review_cron: str = "30 15 * * 0-4"       # 复盘：工作日 15:30
-    scheduler_snapshot_cron: str = "35 15 * * 0-4"     # 快照：工作日 15:35
+    scheduler_review_cron: str = "30 15 * * 0-4"  # 复盘：工作日 15:30
+    scheduler_snapshot_cron: str = "35 15 * * 0-4"  # 快照：工作日 15:35
     # 短线情绪温度：收盘后 15:45（紧随快照 15:35）。
     # 17:00（2026-11-03）：原 15:45 早于 Tushare 日线就绪，任务每日空跑导致归档恒空
     scheduler_sentiment_cron: str = "0 17 * * 0-4"
-    scheduler_iterate_cron: str = "40 15 * * 0-4"      # 迭代：工作日 15:40
+    scheduler_iterate_cron: str = "40 15 * * 0-4"  # 迭代：工作日 15:40
     # 播报链路：工作日 09:00（morning→wind_leader→hot_burst→broadcast）
     scheduler_broadcast_cron: str = "0 9 * * 0-4"
     scheduler_timezone: str = "Asia/Shanghai"
@@ -228,9 +248,9 @@ class Settings(BaseSettings):
     iterate_cron: str = "0 17 * * 0-4"
     # 产片：工作日 16:30（收盘快照 15:35 之后；错开 16:00 prediction_validate）
     iterate_case_build_cron: str = "30 16 * * 0-4"
-    iterate_max_rounds: int = 5            # 每案例变体轮数上限
-    iterate_target_score: float = 0.8      # 归因相似度达标值
-    iterate_max_daily_cases: int = 3       # 每日消费历史案例上限
+    iterate_max_rounds: int = 5  # 每案例变体轮数上限
+    iterate_target_score: float = 0.8  # 归因相似度达标值
+    iterate_max_daily_cases: int = 3  # 每日消费历史案例上限
     iterate_round_timeout_seconds: int = 600  # 每轮实验子进程超时
     # C-3（2026-08-14）：禁止作为迭代仓库根的路径黑名单（fail-closed），
     # 防止对非 git 目录恢复基线失败后静默污染
@@ -296,6 +316,10 @@ class Settings(BaseSettings):
     # （2026-09-03 组长裁决：review_full 20:30→18:30、板块批量 21:30→19:30，整体前移。）
     # ⚠️ APScheduler day_of_week 0=周一，crontab 必须用 0-4 表示周一~周五，禁止写 1-5。
     scheduler_sector_wind_prediction_cron: str = "30 19 * * 0-4"
+    # 板块预见 confidence 门（LINEAGE-01，默认关闭）：False=全部板块照常级联预判（零回归）；
+    # True=仅对归因置信度 high/medium 的板块触发 predict_sector，low（证据不足）跳过并留痕
+    # sector_prediction_skipped_low_confidence。开启前需灰度观察，回滚只需置 false。
+    sector_prediction_confidence_gate_enabled: bool = False
     # 节奏大师三时点（spec §8/D13）：17:30 收盘定档 + 次日 9:00 盘前 + 12:30 午间
     # 17:30 收盘定档（周一至周五；周五收盘生成下周一预告）
     # ⚠️ 2026-11-13 由 16:05 推后至 17:30：情绪归档 `scheduler_sentiment_cron` 在 17:00
@@ -346,7 +370,7 @@ class Settings(BaseSettings):
     scheduler_event_scrape_early_cron: str = (
         "45 8 * * 0-4"  # 早间刷新：08:45（晨报 08:50 前最后一刷，与盘前档合并）
     )
-    scheduler_event_scrape_close_cron: str = "5 15 * * 0-4"   # 收盘汇总：15:05（复盘/播报消费）
+    scheduler_event_scrape_close_cron: str = "5 15 * * 0-4"  # 收盘汇总：15:05（复盘/播报消费）
     # ── 非交易日事件抓取（2026-10-14）：周末/节假日仍有政策、公告等重大消息 ──
     # 交易日 Job 受 cron 0-4（周一到周五）+ 函数内 is_trading_day 双重守卫，
     # 非交易日不抓取 → 事件时间轴断档。此 cron 每日 08:30/12:00/18:00/22:00 触发，
@@ -360,25 +384,25 @@ class Settings(BaseSettings):
     jin10_app_id: str = "bVBF4FyRTn5NJF5n"
     jin10_version: str = "1.0.0"
     # ── 节奏大师·事件前瞻（spec §5.11/裁决 C7）──
-    scheduler_calendar_seed_cron: str = "30 7 * * 0-4"       # 种子导入+候选晋升（盘前）
-    scheduler_calendar_scrape_cron: str = "40 7 * * 0-4"     # 韭研+L3 搜索兜底（盘前）
-    scheduler_expectation_diff_cron: str = "0 8 * * 0-4"     # 预期差首判（隔夜 US_OVERNIGHT）
+    scheduler_calendar_seed_cron: str = "30 7 * * 0-4"  # 种子导入+候选晋升（盘前）
+    scheduler_calendar_scrape_cron: str = "40 7 * * 0-4"  # 韭研+L3 搜索兜底（盘前）
+    scheduler_expectation_diff_cron: str = "0 8 * * 0-4"  # 预期差首判（隔夜 US_OVERNIGHT）
     scheduler_expectation_diff_intraday_cron: str = "30 11,13 * * 0-4"  # 预期差补判（A股上午/午后）
     # ── 事件抓取中台 LLM 评分（Phase-2，2026-08-13） ──
-    event_scoring_llm_enabled: bool = False          # 总开关（默认关闭灰度开启）
-    event_scoring_candidate_threshold: int = 3       # 规则评分候选门槛（>=3 送 LLM）
-    event_scoring_quick_batch_size: int = 20         # quick_think 批量粗筛每批条数
-    event_scoring_cache_ttl: int = 86400             # 评分缓存 TTL（秒，24h）
+    event_scoring_llm_enabled: bool = False  # 总开关（默认关闭灰度开启）
+    event_scoring_candidate_threshold: int = 3  # 规则评分候选门槛（>=3 送 LLM）
+    event_scoring_quick_batch_size: int = 20  # quick_think 批量粗筛每批条数
+    event_scoring_cache_ttl: int = 86400  # 评分缓存 TTL（秒，24h）
     # ── GI 盘中纯增量更新（2026-08-14） ──
-    gi_incremental_enabled: bool = False             # 总开关（默认关闭灰度开启）
+    gi_incremental_enabled: bool = False  # 总开关（默认关闭灰度开启）
     gi_max_llm_calls_per_day: int = 10  # 每日 quick_think 比较次数上限（达上限仅规则判断）
-    gi_compare_epsilon: float = 0.1                  # 代理分接近阈值（|Δ|<=ε 触发 LLM 决胜）
-    gi_top_k: int = 3                                # 每方向 Top-K 候选池大小
-    gi_state_ttl: int = 86400                        # gi_state:{date} Redis TTL（当日过期）
+    gi_compare_epsilon: float = 0.1  # 代理分接近阈值（|Δ|<=ε 触发 LLM 决胜）
+    gi_top_k: int = 3  # 每方向 Top-K 候选池大小
+    gi_state_ttl: int = 86400  # gi_state:{date} Redis TTL（当日过期）
     # ── GI 准入过滤（2026-09-02，盘面/行情类事件不进 GI 候选） ──
-    gi_admittance_enabled: bool = True               # GI 准入过滤总开关（只影响 GI，不涉事件传导）
-    gi_admittance_llm_enabled: bool = True           # GI 外部催化 LLM 开关（关=保守 KEEP）
-    gi_consistency_ratio: float = 1.5                # 主导方向阈值（bullish ≥ bearish × ratio）
+    gi_admittance_enabled: bool = True  # GI 准入过滤总开关（只影响 GI，不涉事件传导）
+    gi_admittance_llm_enabled: bool = True  # GI 外部催化 LLM 开关（关=保守 KEEP）
+    gi_consistency_ratio: float = 1.5  # 主导方向阈值（bullish ≥ bearish × ratio）
     # EventBus 配置
     event_bus_max_retries: int = 3
     event_bus_deadletter_prefix: str = "dlq:"
@@ -407,9 +431,9 @@ class Settings(BaseSettings):
 
     # 市场事件推送阈值（晨报生成后自动识别重大涨跌并推送）
     # 对称阈值：上涨 >= 阈值 或 下跌 <= -阈值 才视为"重磅"
-    market_event_up_threshold: float = 1.5      # 指数涨幅 ≥ 1.5%
-    market_event_down_threshold: float = -1.5   # 指数跌幅 ≤ -1.5%
-    market_event_max_pushes: int = 2            # 每次晨报最多推送条数
+    market_event_up_threshold: float = 1.5  # 指数涨幅 ≥ 1.5%
+    market_event_down_threshold: float = -1.5  # 指数跌幅 ≤ -1.5%
+    market_event_max_pushes: int = 2  # 每次晨报最多推送条数
 
     # 事件分析流水线（event_analysis_pipeline）整体超时（秒）。
     # 覆盖 Event Conduction → Global Importance 全链路，超时记录日志但不中断 broadcast。
@@ -500,21 +524,21 @@ class Settings(BaseSettings):
     # version 随每张卡落库（phase_evidence.intraday_factors.threshold_version），
     # 换阈值前后可分桶回测——版本号不变而改数值会让历史样本不可区分。
     rhythm_intraday_thresholds_version: str = "v1-20261104"
-    rhythm_intraday_drop_pct: float = -1.0        # 规则 B 上证当日跌幅阈值
-    rhythm_intraday_breadth_ratio: float = 0.35   # 规则 B 实时上涨占比阈值
+    rhythm_intraday_drop_pct: float = -1.0  # 规则 B 上证当日跌幅阈值
+    rhythm_intraday_breadth_ratio: float = 0.35  # 规则 B 实时上涨占比阈值
     # 规则 B1（2026-11-13 拆分）：宽度**单独**达标即降档，不要求指数跌幅同步达标。
     # 背景：11-12 指数只跌 0.67%，但上涨占比 16%、炸板率 54.76%、涨停 86→38 ——
     # 典型的「指数抗跌、个股普跌」。原判据要求「宽度 ≤35% 且 跌幅 ≤-1%」两条件同时
     # 成立，这种日子一条都不触发，仓位停在默认半仓。
     rhythm_intraday_breadth_ratio_strict: float = 0.25
-    rhythm_intraday_mainline_pct: float = -2.5    # 规则 C 主线板块当日跌幅阈值
+    rhythm_intraday_mainline_pct: float = -2.5  # 规则 C 主线板块当日跌幅阈值
 
     # 反转试探通道（2026-11-30 spec §4.2 / §4.4）。阈值来自 11-27 / 11-30 真实样本
     # 反推，不是经验值：11-27 成交额倍数 1.34、11-30 为 1.48，设 1.5 两个样本全漏。
     # 版本号随每张卡落库（reversal_confirm.threshold_version / policy_catalyst），
     # 供后续按版本分桶回测。
-    rhythm_reversal_amount_ratio: float = 1.3     # R2 放量倍数下限
-    rhythm_reversal_breadth_ratio: float = 0.75   # R3 上涨占比下限
+    rhythm_reversal_amount_ratio: float = 1.3  # R2 放量倍数下限
+    rhythm_reversal_breadth_ratio: float = 0.75  # R3 上涨占比下限
     rhythm_reversal_threshold_version: str = "rv1-20261130"
     # 强度线：不靠政策也能证明资金持续进场时的 2 档判据（spec §5.1.1）
     rhythm_reversal_strong_amount_ratio: float = 1.8
@@ -548,6 +572,8 @@ class Settings(BaseSettings):
     review_shadow_full_report: bool = False
     # 充分性门 + 定向补证（P0-RK-04）：默认 False，A2 先影子/灰度观察后再开。
     review_sufficiency_gate_enabled: bool = False
+    # review 研究阶段是否注入前一交易日 FACT 账本（L3）；默认关。
+    review_facts_context_enabled: bool = False
 
     # ===== C7/C9：长期事实账本（FACT）=====
     # 默认 False：review run 结束不落长期账本，主链路与改造前逐字节一致（零回归）。
@@ -571,6 +597,17 @@ class Settings(BaseSettings):
     # 0 = 只记账不设限（先观测真实分布）；>0 时按 1.2 倍硬上限，超限结构化降级。
     # 取不到用量时记 unknown（不虚报 0）——这是 P12 踩过的坑。
     review_token_budget: int = 0
+    # 影子链独立预算（研究 meter ``review_shadow`` + 完整候选 meter
+    # ``review_shadow_full_report`` 共用）。为什么必须独立：``REVIEW_TOKEN_BUDGET``
+    # 只约束 baseline 的 ``review_generate``/``review_enhance``；影子链若硬编码
+    # budget=0，双链同跑时总成本 = baseline + 2×影子且完全不可控（2026-11-30
+    # 实测影子研究单 run ≈12 万 token）。0 = 只记账（观察期默认）；>0 时每个影子
+    # meter 各自按 1.2 倍硬上限降级（研究阶段保留已得证据收尾，候选合成标 invalid）。
+    review_shadow_token_budget: int = 0
+    # 研究循环轮次上限（review）：3 次搜索 + 2 轮批量读全文（每轮最多 3 条）+ 1 轮写小结
+    # = 6。每轮 ≈ 4 万 input token（2026-11-30 实测 3 轮 ≈ 12 万），调大直接线性增加成本；
+    # 4 轮（3 搜索 + 1 小结）没有给读全文留空间，会把资料读到一半就被强制收尾。
+    review_research_max_rounds: int = 6
 
     # ===== 研究内核 P2：prediction 改造为「预见 agent」（长远眼光分析）=====
     # 默认 False 走旧链路（单次 LLM 推理、禁止工具、影响持续性推演）；灰度切 True 后，
