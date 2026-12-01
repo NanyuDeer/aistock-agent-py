@@ -57,5 +57,5 @@ class TargetProfile(BaseModel):
     case_sourcer: str                     # 产片源函数名
     # 触发迭代的命中率阈值：float 全局默认；或 dict 按 horizon×场景 分层，
     # 形如 {"<horizon>": {"<scenario>": float, "_default": float}, "_default": float}，
-    # 统一取值走 get_iterate_threshold（services/target_profile.py，见 §2.3 注释）。
+    # 统一取值走 get_iterate_threshold（domain/target_profile.py，见 §2.3 注释）。
     score_threshold: float | dict[str, object] = 0.5

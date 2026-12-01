@@ -6,8 +6,8 @@ from aistock_agent.consumers.insight_consumer import (
     DLQ_STREAM,
     STREAM,
     InsightConsumer,
-    InsightWorkerOutcome,
 )
+from aistock_agent.consumers.insight_worker import InsightOutcome
 
 GROUP = "watchlist-insight-workers"
 
@@ -69,8 +69,8 @@ class CompletedWorker:
         self.statuses.append((job_id, status, error))
         return self._report_response
 
-    async def analyze(self, event_id: str, analysis_version: str) -> InsightWorkerOutcome:
-        return InsightWorkerOutcome(
+    async def analyze(self, event_id: str, analysis_version: str) -> InsightOutcome:
+        return InsightOutcome(
             result={"label": "行业题材", "category": "industry_theme"}
         )
 
@@ -81,7 +81,7 @@ class CompletedWorker:
 
 
 class FailingWorker(CompletedWorker):
-    async def analyze(self, event_id: str, analysis_version: str) -> InsightWorkerOutcome:
+    async def analyze(self, event_id: str, analysis_version: str) -> InsightOutcome:
         raise ValueError("LLM 不可用")
 
 
@@ -207,8 +207,8 @@ async def test_consume_once_retries_when_snapshot_not_ready() -> None:
     )
 
     class RetryWorker(CompletedWorker):
-        async def analyze(self, event_id: str, analysis_version: str) -> InsightWorkerOutcome:
-            return InsightWorkerOutcome(retryable_snapshot_not_ready=True)
+        async def analyze(self, event_id: str, analysis_version: str) -> InsightOutcome:
+            return InsightOutcome({}, retryable_snapshot_not_ready=True)
 
     worker = RetryWorker()
     consumer = InsightConsumer(redis_client, worker)  # type: ignore[arg-type]

@@ -9,7 +9,7 @@
 
 ## 开发智能体行为规范（跨工具通用，最高优先）
 
-> 本规范约束所有开发智能体（Trae Work / WorkBuddy / Codex 等），工具配置各异，但以本文件为唯一事实源。完整规划见本仓库 `docs/2026-12-01-架构可观测与开发规范规划.md`。
+> 本规范约束所有开发智能体（Trae Work / WorkBuddy / Codex 等），工具配置各异，但以本文件为唯一事实源。完整规划见本仓库 `docs/planning/2026-12-01-架构可观测与开发规范规划.md`。
 
 ### 流程铁律（spec-driven：先画图再动手）
 
@@ -101,7 +101,7 @@ AiStock Agent 推理服务，基于 Python FastAPI + LangGraph，负责多 Agent
 
 > **命名澄清（2026-08-02 大盘溯源改进）**：`review_agent` 实际承担大盘溯源归因职责（输出 `MarketTraceResult` 4 候选 × 6 阶段链），前端"大盘溯源"页面读它的报告。晚报用的是 `broadcast_agent`，不要混淆。
 >
-> 各功能的历史演进（节奏大师三时点/仓位封顶/Event Entity/事件去重/链式溯源/条件点亮等批次记录）已下沉到 `docs/agent-py-历史变更记录.md`。
+> 各功能的历史演进（节奏大师三时点/仓位封顶/Event Entity/事件去重/链式溯源/条件点亮等批次记录）已下沉到 `docs/history/agent-py-历史变更记录.md`。
 
 ## 核心架构
 
@@ -192,11 +192,11 @@ START → supervisor(quick_think, 意图路由)
 
 ### CHAT QA 历史迭代（已下沉）
 
-> CHAT QA（chat 子图）2026-08-01 ~ 2026-08-15 的 20+ 次迭代（追问面板契约、market_snapshot 降级、qa_router 增强、深度升级 P1、落库多轮 P2、P3-fix / P3-fix-2、P4、P5、P7+P8、P9 纠错否定、P5-fix、P10/P11、douyin、断点续传、打断停止、Phase 3、问题 18、Phase 4-1/4-2/4-3、Phase 5、批次 1/2、问题 20）已下沉到 `docs/agent-py-CHAT-QA-历史迭代.md` 供追溯。现行 CHAT QA 行为以本文件「核心架构」与「开发规范」为准。
+> CHAT QA（chat 子图）2026-08-01 ~ 2026-08-15 的 20+ 次迭代（追问面板契约、market_snapshot 降级、qa_router 增强、深度升级 P1、落库多轮 P2、P3-fix / P3-fix-2、P4、P5、P7+P8、P9 纠错否定、P5-fix、P10/P11、douyin、断点续传、打断停止、Phase 3、问题 18、Phase 4-1/4-2/4-3、Phase 5、批次 1/2、问题 20）已下沉到 `docs/history/agent-py-CHAT-QA-历史迭代.md` 供追溯。现行 CHAT QA 行为以本文件「核心架构」与「开发规范」为准。
 
 ### AI 异动解读（已下沉）
 
-> alert「思考过程流式 + 速览/详情并行」的 2026-09-30 迭代细节已下沉到 `docs/agent-py-历史变更记录.md`。alert 现状概述见「产品功能 → Agent 映射」。
+> alert「思考过程流式 + 速览/详情并行」的 2026-09-30 迭代细节已下沉到 `docs/history/agent-py-历史变更记录.md`。alert 现状概述见「产品功能 → Agent 映射」。
 
 ## 目录结构
 
@@ -231,8 +231,7 @@ src/aistock_agent/            # 六层组织
 │   ├── state/                #   AgentState / QuestionState
 │   ├── cache/                #   cache / report_cache / search_cache / redis_pool
 │   ├── facts.py              #   FACT 长期事实账本
-│   ├── checkpointer.py       #   LangGraph 检查点（memory/sqlite/redis）
-│   └── session_store.py / preferences.py   #   会话/偏好（Redis）
+│   └── checkpointer.py       #   LangGraph 检查点（memory/sqlite/redis）
 │
 ├── model/                    # L5：llm.py（quick/deep 工厂）+ token_usage.py（chat 计费）
 │
@@ -249,6 +248,19 @@ src/aistock_agent/            # 六层组织
 └── data/                     # 横切：种子数据（json）
 ```
 ## 开发规范
+
+### 文档存放与归档（2026-12-01）
+- **唯一入口**：写任何说明/方案/审计前，先看 `docs/00-文档地图.md`；新增主题必须登记，禁止在 `docs/` 根目录新建散文件。
+- **目录约定**：
+  - 架构/规范/审计 → `docs/architecture/`（审计进 `audit/`）
+  - 产品 PRD/设计/体验 → `docs/product/`
+  - 部署/发版 → `docs/ops/`
+  - 规划/本地笔记 → `docs/planning/`
+  - 历史记录 → `docs/history/`
+  - 过期归档 → `docs/archive/YYYY-MM/`
+  - 执行包 → `docs/superpowers/plans/`（红区 packet 仍放 `docs/brain-v4/packets/`）
+- **生成物不手改**：`docs/架构清单/*`、`docs/统一报告对比评测台.html`、`docs/architecture/batch-flows.md` 由脚本生成；改 cron/channel/trigger 后运行 `python scripts/batch_flows.py validate`。
+- **交付说明**：AI 产出文档时必须说明落位；若目标目录不存在，先在文档地图登记再建，不得直接丢到 `docs/` 根目录。
 
 ### Langfuse 观测（2026-12-01，默认关闭）
 - **定位**：第三套计量，只做 trace / token / 时段归因；**不替代** `research/token_meter`（review 预算）与 `model/token_usage`（chat 计费），二者逻辑零改动。
@@ -568,7 +580,7 @@ content = {
 
 ### 自选股洞察阶段 2（已移除）
 
-> light_predict（轻量预判）已于 2026-09-13 彻底下线，相关 cron / services / prompts / schema / data_client 方法已删除；详情见 `docs/agent-py-历史变更记录.md`。
+> light_predict（轻量预判）已于 2026-09-13 彻底下线，相关 cron / services / prompts / schema / data_client 方法已删除；详情见 `docs/history/agent-py-历史变更记录.md`。
 
 ### 播报/简报解析契约
 - 报告 schema_version 判定必须兼容全部 2.x（现网 midday=2.1），禁止精确等于 2.0，否则 podcast_brief 解析为空、午间播报因素材缺失不生成（`utils/report_parser.py`）。

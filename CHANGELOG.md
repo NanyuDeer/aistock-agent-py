@@ -1,5 +1,53 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/review-batch-read-rounds] 2026-12-01 — 删除批次：废弃架构残留 + 重复实现 + 死代码（保留 AgentState 研究层字段）
+
+**开发者**: Aria
+
+### 删除（第 1、2、4、5 组；第 3 组 AgentState 研究层 5 字段按组长决定保留）
+
+**第 1 组 · 废弃架构残留**
+- `research/contracts/deliberation.py`（V4 13 类案卷制议会契约，生产零引用；现役协作走 `collaboration/` 分档）+ `contracts/__init__.py` re-export + `test_verification.py` 相关用例。
+- `domain/jobs.py` 的 `_run_review_task`（零调用，review 实际走事件链 `run_review`）+ `test_scheduler.py` 两用例。
+- `graph/routers/intent_router.py` 的 `VALID_INTENTS`（零调用）。
+- `skills/insight_lookup.py`（未注册死 skill，qa_router 明示路由已移除）+ `test_skills.py` 相关用例。
+
+**第 2 组 · 重复实现**
+- `memory/session_store.py`（会话历史已由 LangGraph checkpointer `add_messages` 覆盖，且支持 `CHECKPOINTER_BACKEND=redis`）。
+- `memory/preferences.py`（自选股真源在 app-api `user_stocks`，画像接口已提供）。
+- 同步 `memory/__init__.py` docstring、`AGENTS.md` 提及、`test_memory.py` 用例。
+
+**第 4 组 · 死代码/被替代（13 项）**
+- `tools/monitor_tools.py` 整文件（`get_stock_monitor`/`get_alert_history`）+ 测试 + `tools/__init__.py` 导入 + `constants.py` 文案 + registry/能力标签断言。
+- 删 `alert`（stock/news）/`hot_burst` 注册（`hot_burst` 的 indicator 标签迁至 advisor，防能力丢失）；`general` 保留。
+- `tools/base.py` 的 `BaseToolMixin`（零子类，且 `safe_call` 绕过 C11 权限门禁）。
+- `research/methods/evaluator.py` 的 `candidate_from_error_tags` + `_ERROR_TAG_CHANGE_HINTS`（旧标签链，新链走 `candidate_from_error_axes`）。
+- `verification/error_tags.py` 的 `ordered_tags`（`classify_error` 已保证有序）+ 桥接导出。
+- `iterate/calibration.py` 的 `calibration_passed`/`run_calibration_static`（误实现的静态校准闸门；保留 `CALIBRATION_SET`）。
+- `prompts/workers/prediction_validation.py` 整文件（零 import）。
+- `memory/cache/cache.py` 的 `set_cached_market_push_sent`（空转 wrapper）、`memory/cache/search_cache.py` 的 `SearchCache.cleanup`。
+- `tools/data/data_client.py` 的 `get_insight`/`cleanup_expired_reports`、`entity_recall.recall_sectors`、`stock_basic_index.ensure_loaded`。
+- `consumers/insight_consumer.py` 的 `InsightWorkerOutcome`（改为 `InsightOutcome`）。
+
+**第 5 组 · 过时注释**
+- 修正 10 处指向已删 `services/` 的 docstring（`model/llm.py`、`domain/target_profile.py`、`domain/prediction/prediction_service.py` 等）；保留 3 处正确的历史描述（`task_runner`/`jobs`/`variant_engine`）。
+
+**保留（第 3 组，按组长决定）**：`AgentState.fact_layer`/`hypothesis_layer`/`judgment_layer`/`evidence_ledger`/`revision_events` 等研究层字段暂不删。
+**暂缓**：`verify_judgment`/`Verifier`（方案文档判为 C 设计预留，需组长决策）。
+
+### 测试与验证
+
+- 定向测试：203 passed（第 4 组）；memory 5 passed（第 2 组）；scheduler/constraints/verification 67 passed（第 1 组）。
+- 全量 `tests/unit + tests/integration`：**5809 passed, 5 skipped, 5 failed**。
+- **5 个失败均为既有问题**（在干净 HEAD `bdd59288` 的 worktree 中同样失败）：`test_score_detail_carries_error_axes`、`test_qa_router_prompt_renders_dynamic_list`（`8de1dfdc` 改 tavily 文案未同步断言）、`test_rhythm_master_rebuilt`×2 与 `test_rhythm_master_worker`（`49871edc` 引入 `extra` 未同步测试 mock）。
+- ruff：全部改动文件 `All checks passed!`。
+
+### 说明
+
+- 本次提交用临时 index（`GIT_INDEX_FILE`）精确分离，未带入工作区中他人的 Langfuse WIP 与文档重命名。
+
+---
+
 ## [feat/review-batch-read-rounds] 2026-12-01 — 接线批次（不删除）：稠密带/异动闸门/FACT召回/失效扫描/方法学习门禁
 
 **开发者**: Aria

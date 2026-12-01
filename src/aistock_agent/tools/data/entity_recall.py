@@ -174,7 +174,3 @@ def recall_nodes(text: str) -> list[EntityHit]:
             deduped[hit.node_key] = hit
 
     return sorted(deduped.values(), key=lambda h: h.confidence, reverse=True)
-
-
-# 兼容旧名：调用方尚未全部改名时不留坑。
-recall_sectors = recall_nodes

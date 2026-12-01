@@ -4,8 +4,8 @@
 避免单个工具异常中断整个 graph 执行（落实 A11）。
 
 设计要点：
-- 现有 4 个 tool 文件均为 ``@tool`` 函数式（langchain），故以 ``safe_tool_call``
-  装饰器为主；``BaseToolMixin`` 作为可选的类式基类供未来类式工具复用。
+- 现有 tool 文件均为 ``@tool`` 函数式（langchain），统一以 ``safe_tool_call``
+  装饰器包装。
 - ``safe_tool_call`` 必须放在 ``@tool`` **下方**：先包装原函数（保留 docstring/
   signature），再由 ``@tool`` 据内省结果生成 schema。顺序反了会让 langchain 拿到
   装饰器 wrapper 的签名而非业务签名。
@@ -72,29 +72,3 @@ def safe_tool_call(func: Callable[P, Awaitable[str]]) -> Callable[P, Awaitable[s
             return DEGRADED_MESSAGE
 
     return wrapper
-
-
-class BaseToolMixin:
-    """类式工具的可选基类（供未来类式工具复用统一降级逻辑）。
-
-    现有 4 个 tool 文件均为 ``@tool`` 函数式，直接使用 :func:`safe_tool_call`
-    装饰器即可。本 Mixin 预留类式工具入口，Task 9+ 若引入类式工具可继承并复用
-    :meth:`safe_call`，避免重复实现 try-catch/日志/降级逻辑。
-    """
-
-    @staticmethod
-    async def safe_call(coro: Awaitable[str], *, tool_name: str) -> str:
-        """对已有 coroutine 统一捕获异常并降级（类式工具的等价入口）。
-
-        与 :func:`safe_tool_call` 共用同一套降级文本与日志格式。
-        """
-        try:
-            return await coro
-        except Exception as e:
-            logger.error(
-                "tool_call_failed",
-                tool=tool_name,
-                error=str(e),
-                exc_info=True,
-            )
-            return DEGRADED_MESSAGE

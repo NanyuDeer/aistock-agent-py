@@ -99,7 +99,7 @@ ITERABLE_AGENTS: dict[str, IterableAgentAdapter] = {
     # - sector_prediction：板块预判（conditions[] 条件化输出）→ 验证驱动（verification，
     #   evaluate_verification）——绝不混用评分器。
     # 产片源 sector_close_snapshot 名与 TARGET_PROFILES["sector"].case_sourcer 一致
-    # （services/target_profile.py:48 已预留），避免 profile 引用悬空。
+    # （domain/target_profile.py:48 已预留），避免 profile 引用悬空。
     # 回放接线（2026-09-02）：replay_runner._build_state 已建两 adapter 的 state 分支
     # （sector_trace 取切片快照 trade_date + meta.sector_row；sector_prediction 取
     # meta.trade_date/target + REPLAY 标记）；sector_trace.run() 返回 final_response

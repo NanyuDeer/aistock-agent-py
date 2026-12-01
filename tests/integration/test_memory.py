@@ -1,23 +1,19 @@
-"""memory/ 持久化记忆模块集成测试
+"""memory/ checkpointer 集成测试
 
-覆盖三类能力（对应 Task 5 验收标准）：
-1. checkpointer：默认 MemorySaver、单例缓存、sqlite/redis 优雅降级、多轮对话恢复
-2. session_store：save_session / load_session 数据一致、空 key 返回空 list
-3. preferences：set_user_favorites / get_user_favorites 数据一致、空 key 返回空 list
+覆盖 checkpointer（对应 Task 5 验收标准）：默认 MemorySaver、单例缓存、
+sqlite/redis 优雅降级、多轮对话恢复。
 
 不依赖真实 Redis / LLM：checkpointer 用 MemorySaver（降级用例通过 sys.modules 置
-None 模拟子包未安装），session_store/preferences 通过 patch 模块级 ``aioredis``
-返回 AsyncMock（与 conftest.mock_redis 风格一致）。
+None 模拟子包未安装）。
 """
 import sys
 import uuid
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
 
 from aistock_agent.config import settings
 from aistock_agent.memory import checkpointer as cp_module
-from aistock_agent.memory import preferences, session_store
 from aistock_agent.memory.checkpointer import get_checkpointer
 
 # ── 公共 fixture ───────────────────────────────────────────────────
@@ -178,84 +174,3 @@ async def test_checkpointer_multi_turn_recovery():
     ]
     assert "第一轮问题" in contents
     assert "第二轮问题" in contents
-
-
-# ── session_store：读写一致性 ─────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_session_store_save_and_load():
-    """save_session → load_session 数据一致，key 格式 session:{id}:messages。"""
-    mock_client = AsyncMock()
-    mock_client.set = AsyncMock()
-    mock_client.get = AsyncMock(
-        return_value=b'[{"role":"user","content":"hi"}]'
-    )
-    mock_client.aclose = AsyncMock()
-
-    with patch("aistock_agent.memory.session_store.aioredis") as mock_aioredis:
-        mock_aioredis.from_url.return_value = mock_client
-
-        messages = [{"role": "user", "content": "hi"}]
-        await session_store.save_session("s1", messages)
-
-        # 验证 set 调用 key 格式
-        mock_client.set.assert_awaited_once()
-        set_args = mock_client.set.await_args.args
-        assert set_args[0] == "session:s1:messages"
-
-        loaded = await session_store.load_session("s1")
-        assert loaded == messages
-        mock_client.get.assert_awaited_with("session:s1:messages")
-
-
-@pytest.mark.asyncio
-async def test_session_store_load_empty_returns_empty_list():
-    """load_session 不存在的 key 返回空 list。"""
-    mock_client = AsyncMock()
-    mock_client.get = AsyncMock(return_value=None)
-    mock_client.aclose = AsyncMock()
-
-    with patch("aistock_agent.memory.session_store.aioredis") as mock_aioredis:
-        mock_aioredis.from_url.return_value = mock_client
-        result = await session_store.load_session("nonexistent")
-    assert result == []
-
-
-# ── preferences：读写一致性 ───────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_preferences_get_and_set():
-    """set_user_favorites → get_user_favorites 数据一致，key 格式 user:{id}:favorites。"""
-    mock_client = AsyncMock()
-    mock_client.set = AsyncMock()
-    mock_client.get = AsyncMock(return_value=b'["600000","000001"]')
-    mock_client.aclose = AsyncMock()
-
-    with patch("aistock_agent.memory.preferences.aioredis") as mock_aioredis:
-        mock_aioredis.from_url.return_value = mock_client
-
-        symbols = ["600000", "000001"]
-        await preferences.set_user_favorites("u1", symbols)
-
-        mock_client.set.assert_awaited_once()
-        set_args = mock_client.set.await_args.args
-        assert set_args[0] == "user:u1:favorites"
-
-        loaded = await preferences.get_user_favorites("u1")
-        assert loaded == symbols
-        mock_client.get.assert_awaited_with("user:u1:favorites")
-
-
-@pytest.mark.asyncio
-async def test_preferences_get_empty_returns_empty_list():
-    """get_user_favorites 不存在的 key 返回空 list。"""
-    mock_client = AsyncMock()
-    mock_client.get = AsyncMock(return_value=None)
-    mock_client.aclose = AsyncMock()
-
-    with patch("aistock_agent.memory.preferences.aioredis") as mock_aioredis:
-        mock_aioredis.from_url.return_value = mock_client
-        result = await preferences.get_user_favorites("nobody")
-    assert result == []

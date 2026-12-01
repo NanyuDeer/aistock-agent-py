@@ -57,18 +57,6 @@ class SearchCache:
             if len(self._store) > self.max_entries:
                 self._evict_oldest()
 
-    def cleanup(self) -> None:
-        """惰性过期清扫（按需调用，周期可 30min）。"""
-        now = time.time()
-        with self._lock:
-            expired = [
-                key
-                for key, (state, ts) in self._store.items()
-                if now - ts > (self.empty_ttl_seconds if state == "empty" else self.day_ttl_seconds)
-            ]
-            for key in expired:
-                self._store.pop(key, None)
-
     def _evict_oldest(self) -> None:
         if not self._store:
             return

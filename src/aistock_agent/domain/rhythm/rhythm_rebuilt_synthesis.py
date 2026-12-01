@@ -1,6 +1,6 @@
 """研研判层结构化输出：用确定性证据生成主线/启动节点展望，失败返回 None（永不 500）。
 
-对齐既有结构化输出契约（services/prediction_service.py 的 with_chat_structured_output），
+对齐既有结构化输出契约（domain/prediction/prediction_service.py 的 with_chat_structured_output），
 DeepSeek thinking 不支持 tool_choice，必须走 json_mode 绕开（llm.py L156 既有说明）。
 """
 from __future__ import annotations

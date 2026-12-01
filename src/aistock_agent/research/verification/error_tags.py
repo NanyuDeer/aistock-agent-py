@@ -22,7 +22,6 @@ from typing import Literal
 from aistock_agent.verification.error_tags import (
     ErrorTag,
     classify_error,
-    ordered_tags,
 )
 
 #: GT 置信度（"high"/"medium"/"low"）→ classify_error 所需数值置信度。
@@ -142,7 +141,6 @@ def classify_error_axes(
 __all__ = [
     "ErrorTag",
     "classify_error",
-    "ordered_tags",
     "classify_attribution_errors",
     "ErrorAxis",
     "classify_error_axes",

@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     embedding_api_key: str = ""
     embedding_base_url: str = ""
     embedding_model: str = "text-embedding-3-small"
-    # 双模型参数 — 从配置读取，避免硬编码（services/llm.py 引用）
+    # 双模型参数 — 从配置读取，避免硬编码（model/llm.py 引用）
     quick_think_temperature: float = 0.1
     quick_think_max_tokens: int = 2000
     deep_think_temperature: float = 0.3
