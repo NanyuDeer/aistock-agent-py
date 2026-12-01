@@ -1,5 +1,25 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [main] 2026-12-01 — morning T1 影子修复：双 flag 独立 + 统一影子信封 + manifest 登记
+
+**开发者**: Aria
+
+### 修复
+
+- `morning.py`：两个影子 flag 改为各自独立（`morning_judgment_shadow` 不再被 `morning_t1_shadow` 静默关闭），T1 影子 `run_id` 加 `:t1` 后缀避免同名覆盖（规范 §12.6 #8）。
+- `morning.py`：T1 影子归档由裸 `baseline.output/candidate.output` 改为 `ShadowComparisonEnvelope`（baseline `content_type=dual_layer`、candidate `briefing_v1`；`shadow_status/shadow_error/ambiguities/sufficiency/flags` 收进 `comparison`），对齐规范 §16.1 #4。
+
+### 新增
+
+- `agents/workers/morning.manifest.yaml`：`research_kernel: t1`，声明两个影子 flag、capability 枚举与 rollout。
+- `tests/unit/test_morning_manifest.py`（3 例）；`tests/unit/test_morning_t1_shadow.py` 新增「影子信封」「双 flag 独立」两例，旧 payload 断言同步到信封口径。
+
+### 验证
+
+- targeted 141 passed；`mypy --no-incremental` clean；`ruff` clean；全量 unit 5593 passed / 1 skipped，2 个失败（`test_review_anomaly_gate_fact_recall`、`test_skill_registry`）已在 pristine `37953502` worktree 复现，属 main 存量。
+
+---
+
 ## [main] 2026-12-01 — MIDDAY-01 / BROADCAST-EVENING-01 1 档-A 契约影子接入（D1）
 
 **开发者**: Aria

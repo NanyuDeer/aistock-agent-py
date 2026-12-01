@@ -58,6 +58,10 @@ from aistock_agent.prompts.workers.morning import (
     SENTIMENT_ICE_CONTEXT_PLACEHOLDER,
 )
 from aistock_agent.prompts.workers.morning_t1 import T1_WRITER_SYSTEM_PROMPT
+from aistock_agent.research.contracts.shadow import (
+    ShadowComparisonEnvelope,
+    ShadowSide,
+)
 from aistock_agent.research.on_demand_search import as_of_date
 from aistock_agent.research.token_meter import meter_kwargs
 from aistock_agent.tools.data.data_client import node_api
@@ -704,13 +708,11 @@ async def _maybe_archive_morning_t1_shadow(
         )
 
         if result.status == "ok" and result.envelope is not None:
-            candidate: dict[str, object] = {
-                "variant": "morning_t1",
-                "output": result.envelope.model_dump(mode="json"),
-            }
+            variant = "morning_t1"
+            candidate_envelope = result.envelope
         else:
             prev_date = prev_trading_day(date.fromisoformat(report_date)).isoformat()
-            envelope = build_morning_envelope(
+            candidate_envelope = build_morning_envelope(
                 report=report,
                 report_date=report_date,
                 major_events=major_events,
@@ -720,39 +722,51 @@ async def _maybe_archive_morning_t1_shadow(
                 ],
                 relation="carry_forward",
             )
-            candidate = {
-                "variant": "morning_contract_v1",
-                "output": envelope.model_dump(mode="json"),
-            }
+            variant = "morning_contract_v1"
 
         digest = hashlib.sha1(
             json.dumps(report, ensure_ascii=False, sort_keys=True).encode()
         ).hexdigest()[:8]
-        run_id = f"morning:{report_date}:{digest}"
+        # 与契约影子（无后缀）分开：两个 flag 同时开启时不得同名覆盖（§12.6 #8）
+        run_id = f"morning:{report_date}:{digest}:t1"
         t1_state = result.state
-        payload: dict[str, object] = {
-            "run_id": run_id,
-            "profile": "morning",
-            "role": "shadow",
-            "report_date": report_date,
-            "flags": {
-                "morning_t1_shadow": True,
-                "morning_t1_token_budget": settings.morning_t1_token_budget,
-                "morning_t1_facts_enabled": settings.morning_t1_facts_enabled,
-            },
-            "baseline": {"variant": "legacy_morning", "output": report},
-            "candidate": candidate,
-            "shadow_status": result.status,
-            "shadow_error": result.error,
-            "evidence": (
-                t1_state.evidence.model_dump(mode="json")
-                if t1_state.evidence is not None
-                else None
+        evidence = t1_state.evidence
+        # 统一影子外层（§16.1 #4）：诊断字段只能进 comparison，不得平铺
+        container = ShadowComparisonEnvelope(
+            feature_id="morning",
+            report_date=report_date,
+            slot="pre",
+            run_id=run_id,
+            profile="morning",
+            as_of=as_of.isoformat(),
+            baseline=ShadowSide(
+                variant="legacy_morning",
+                content_type="dual_layer",
+                content=report,
+                status="valid",
             ),
-            "ambiguities": [asdict(item) for item in t1_state.ambiguities],
-            "sufficiency": [asdict(item) for item in t1_state.sufficiency],
-            "tokens": result.tokens,
-        }
+            candidate=ShadowSide(
+                variant=variant,
+                content_type="briefing_v1",
+                content=candidate_envelope.model_dump(mode="json"),
+                status="valid",
+            ),
+            token=result.tokens,
+            timings=None,
+            evidence_count=len(evidence.items) if evidence is not None else None,
+            comparison={
+                "shadow_status": result.status,
+                "shadow_error": result.error,
+                "ambiguities": [asdict(item) for item in t1_state.ambiguities],
+                "sufficiency": [asdict(item) for item in t1_state.sufficiency],
+                "flags": {
+                    "morning_t1_shadow": True,
+                    "morning_t1_token_budget": settings.morning_t1_token_budget,
+                    "morning_t1_facts_enabled": settings.morning_t1_facts_enabled,
+                },
+            },
+        )
+        payload = container.model_dump(mode="json")
         path = write_run_archive(
             profile="morning",
             run_id=run_id,
@@ -829,12 +843,12 @@ async def run(state: AgentState) -> dict[str, object]:
             # 幂等补写：缓存命中不假设已持久化，执行真实落库并用结果返回状态
             morning_persisted = await persist_morning_report(report, report_date)
 
+            # 两个影子 flag 各自独立：关 T1 不得静默关掉契约影子（§12.6 #8）
+            _maybe_archive_morning_shadow(report, state, report_date, major_events)
             if settings.morning_t1_shadow:
                 await _maybe_archive_morning_t1_shadow(
                     report, report_date, major_events, event_store_events
                 )
-            else:
-                _maybe_archive_morning_shadow(report, state, report_date, major_events)
 
             return {
                 "final_response": json.dumps(report, ensure_ascii=False),
@@ -933,12 +947,12 @@ async def run(state: AgentState) -> dict[str, object]:
         # 市场事件推送（不阻塞主链路，超时/失败均不抛异常）
         await _safe_process_market_push(details)
 
+        # 两个影子 flag 各自独立：关 T1 不得静默关掉契约影子（§12.6 #8）
+        _maybe_archive_morning_shadow(report, state, report_date, major_events)
         if settings.morning_t1_shadow:
             await _maybe_archive_morning_t1_shadow(
                 report, report_date, major_events, event_store_events
             )
-        else:
-            _maybe_archive_morning_shadow(report, state, report_date, major_events)
 
         return {
             "final_response": report_json,

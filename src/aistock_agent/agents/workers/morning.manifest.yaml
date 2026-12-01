@@ -1,0 +1,40 @@
+id: morning
+owner: 尹辰
+entry: aistock_agent.agents.workers.morning:run
+status: legacy
+triggers:
+  - type: cron
+    job: morning_briefing
+  - type: interactive
+    intent: morning
+  - type: manual
+contracts:
+  input: morning_snapshot
+  output: BriefingEnvelope.v1
+  profile: briefing_morning
+  judgment_profile: morning
+capabilities:
+  briefing_contract: BRIEFING_CONTRACT_MODE
+  research_kernel: RESEARCH_KERNEL_MODE
+  shadow_archive: SHADOW_ARCHIVE_MODE
+rollout:
+  mode_flag: BRIEFING_CONTRACT_MODE
+  override_key: morning
+flags:
+  shadow: morning_judgment_shadow
+  research_shadow: morning_t1_shadow
+research_kernel: t1
+depends_on:
+  - research.contracts
+  - research.kernel
+  - projection.briefing
+legacy:
+  adapter: legacy_morning
+  callers:
+    - domain.jobs.morning_briefing
+    - api.routes.trigger_morning
+    - api.routes.pre_market_pipeline
+  delete_when: D4
+degradation:
+  research_failure: legacy
+  contract_invalid: insufficient
