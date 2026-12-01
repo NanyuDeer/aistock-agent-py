@@ -2,7 +2,6 @@
 
 数据来源：Node 内部接口 `GET /internal/stocks/basic`（stocks 表：symbol/name/industry）。
 加载策略：
-- `ensure_loaded()`（async）：显式加载，测试/后续阶段接入使用；缓存已就绪则跳过。
 - 同步调用 `match_stock_names()` 时，若索引未就绪且处于事件循环内，触发后台任务预取
   （不阻塞当前调用）；未就绪/接口失败时索引为空，返回 []。
 降级原则：索引不可用只影响 company_event_rule 的召回率，不抛异常、不影响事件抓取，
@@ -61,13 +60,6 @@ async def _load_from_api() -> None:
         )
     finally:
         _loaded = True
-
-
-async def ensure_loaded() -> None:
-    """显式加载（测试 / 后续阶段接入）：索引已就绪则直接返回，否则等待加载完成。"""
-    if _loaded:
-        return
-    await _load_from_api()
 
 
 def _ensure_loaded_sync() -> None:

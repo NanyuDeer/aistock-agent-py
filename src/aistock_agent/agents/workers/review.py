@@ -32,6 +32,7 @@ from aistock_agent.common.run_archive import write_run_archive
 from aistock_agent.config import settings
 from aistock_agent.domain.attribution.market_trace_snapshot import build_market_trace_snapshot
 from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
+from aistock_agent.domain.market.anomaly_detection import AnomalyAssessment, assess_anomaly
 from aistock_agent.domain.target_profile import make_target
 from aistock_agent.memory.cache.cache import get_cached_review, set_cached_review
 from aistock_agent.memory.facts import (
@@ -1026,6 +1027,11 @@ async def _generate_trace_entry_inner(
         HumanMessage(content=snapshot_json),
     ]
     card = _drive_method_card()
+    # 异动闸门放行「未分类异动」时，把确定性诊断显式交给模型：现象分类虽然判
+    # no_phenomenon，但当日确有异常，模型必须归因而非只复述涨跌幅（11-05 事故）。
+    anomaly = _anomaly_gate_assessment(snapshot)
+    if anomaly is not None:
+        messages.append(HumanMessage(content=_unclassified_anomaly_instruction(anomaly)))
 
     async def _generate(
         messages_: Sequence[object],
@@ -1069,6 +1075,12 @@ async def _generate_trace_entry_inner(
     context = await run_profile(stages, context)
     final_state = _stage_research_state(context)
     assert final_state.trace is not None
+    if anomaly is not None:
+        # 诊断同时写进 unresolved_questions：即使模型未自觉提及，报告也能留下
+        # 「这是未分类异动」的确定性痕迹（不依赖 LLM 是否照做）。
+        question = _unclassified_anomaly_question(anomaly)
+        if question not in final_state.trace.unresolved_questions:
+            final_state.trace.unresolved_questions.append(question)
     return _ReviewGenerationResult(
         trace=final_state.trace,
         ledger=final_state.ledger,
@@ -1986,6 +1998,50 @@ def validate_snapshot_discovery(snapshot: MarketTraceSnapshot) -> None:
             raise ValueError(f"discovery fact_id is not a market_fact: {fact_id}")
 
 
+#: 「未分类异动」诊断标签：模型提示与未解问题共用同一前缀，便于检索与断言。
+_UNCLASSIFIED_ANOMALY_LABEL = "未分类异动"
+
+
+def _unclassified_anomaly_instruction(assessment: AnomalyAssessment) -> str:
+    return (
+        f"【{_UNCLASSIFIED_ANOMALY_LABEL}】冻结快照的现象分类未命中任何已知形态"
+        f"（no_phenomenon），但确定性异动检测判定今日确有异常："
+        f"kind={assessment.anomaly_kind}，magnitude={assessment.magnitude}"
+        "（实际值/阈值的倍数，>=1 表示越过阈值）。"
+        "请把它当作需要归因的异动继续分析：不得因为现象为 no_phenomenon 就只复述涨跌幅，"
+        "也不得判定为无需归因；确实找不到原因时按未证实原则说明缺口。"
+    )
+
+
+def _unclassified_anomaly_question(assessment: AnomalyAssessment) -> str:
+    return (
+        f"{_UNCLASSIFIED_ANOMALY_LABEL}：{assessment.anomaly_kind}"
+        f"（magnitude={assessment.magnitude}），现象分类未覆盖，需按异动归因"
+    )
+
+
+def _anomaly_gate_assessment(snapshot: MarketTraceSnapshot) -> AnomalyAssessment | None:
+    """异动闸门：flag 开启时对 no_phenomenon 做三态复核。
+
+    为什么需要：``phenomenon_discovery`` 只认识五个已知桶，桶都不匹配时
+    「今天确实动了、只是不认识」会被误判成「今天没事」（11-05 事故）。
+    这里用与现象分类解耦的 ``assess_anomaly`` 兜底：
+
+    - 返回 None → 维持短路（flag 关闭 / 非 no_phenomenon / 闸门判 no_anomaly）；
+    - 返回评估结果 → 继续走 LLM 归因（unclassified_anomaly / attributable）。
+
+    只在 no_phenomenon 上介入：insufficient_data 是数据不足，不该被异动闸门放行。
+    """
+    if not settings.review_anomaly_gate_enabled:
+        return None
+    if snapshot.phenomenon_discovery.status != "no_phenomenon":
+        return None
+    assessment = assess_anomaly(snapshot.a_share, matched_phenomenon=False)
+    if assessment.gate == "no_anomaly":
+        return None
+    return assessment
+
+
 def _readiness_questions(
     discovery: PhenomenonDiscoveryResult,
     missing_fields: list[str],
@@ -2022,7 +2078,10 @@ def validate_trace_against_snapshot(
     """
     validate_snapshot_discovery(snapshot)
     discovery = snapshot.phenomenon_discovery
-    if discovery.status in {"no_phenomenon", "insufficient_data"}:
+    # 异动闸门放行「未分类异动」时，no_phenomenon 不再等价「无需归因」：
+    # 必须允许完整归因 trace 通过校验，否则闸门放行 → 校验拒绝 → 整份降级。
+    gate_override = _anomaly_gate_assessment(snapshot) is not None
+    if discovery.status in {"no_phenomenon", "insufficient_data"} and not gate_override:
         expected = "not_applicable" if discovery.status == "no_phenomenon" else "insufficient"
         if (
             trace.attribution_status != expected
@@ -2101,32 +2160,35 @@ def validate_trace_against_snapshot(
     validate_chain_stages(trace)
 
     primary_phenomenon = discovery.primary
-    if primary_phenomenon is None:
+    if primary_phenomenon is None and not gate_override:
         raise ValueError("detected discovery has no primary phenomenon")
-    primary_fact_ids = set(primary_phenomenon.fact_ids)
-    for label, candidate in chains_to_check:
-        chain = candidate.chain
-        if chain is None:
-            continue
-        trigger = next(node for node in chain.nodes if node.stage == "trigger")
-        if label == "primary" and trace.attribution_status == "confirmed":
-            valid_trigger = any(
-                (source := all_sources[source_id]).kind == "event_evidence"
-                and bool(source.url and source.url.strip())
-                and source.occurred_at is not None
-                and source.occurred_at <= snapshot.captured_at
-                for source_id in trigger.evidence_ids
-            )
-            if not valid_trigger:
-                raise ValueError("confirmed trigger requires traceable event evidence")
-        observable = next(node for node in chain.nodes if node.stage == "observable_result")
-        if not any(
-            source_id in primary_fact_ids and snapshot.sources[source_id].kind == "market_fact"
-            for source_id in observable.evidence_ids
-        ):
-            raise ValueError(
-                f"{label} observable_result must reference primary phenomenon fact_ids"
-            )
+    # 异动闸门放行时没有现象 primary（未分类异动），跳过依赖现象 fact_ids 的对齐检查；
+    # 证据合法性、链阶段、选链等其余确定性校验照常执行。
+    if primary_phenomenon is not None:
+        primary_fact_ids = set(primary_phenomenon.fact_ids)
+        for label, candidate in chains_to_check:
+            chain = candidate.chain
+            if chain is None:
+                continue
+            trigger = next(node for node in chain.nodes if node.stage == "trigger")
+            if label == "primary" and trace.attribution_status == "confirmed":
+                valid_trigger = any(
+                    (source := all_sources[source_id]).kind == "event_evidence"
+                    and bool(source.url and source.url.strip())
+                    and source.occurred_at is not None
+                    and source.occurred_at <= snapshot.captured_at
+                    for source_id in trigger.evidence_ids
+                )
+                if not valid_trigger:
+                    raise ValueError("confirmed trigger requires traceable event evidence")
+            observable = next(node for node in chain.nodes if node.stage == "observable_result")
+            if not any(
+                source_id in primary_fact_ids and snapshot.sources[source_id].kind == "market_fact"
+                for source_id in observable.evidence_ids
+            ):
+                raise ValueError(
+                    f"{label} observable_result must reference primary phenomenon fact_ids"
+                )
 
     # ── prediction_validation 校验 ──
     morning_forecast = snapshot.morning_forecast
@@ -2748,7 +2810,10 @@ async def run(state: AgentState) -> dict[str, object]:
         return {"final_response": DEGRADED_RESPONSE}
 
     discovery_status = snapshot.phenomenon_discovery.status
-    if discovery_status in {"no_phenomenon", "insufficient_data"}:
+    # 异动闸门（flag 默认关，零回归）：no_phenomenon 只说明「五个桶都不认识」，
+    # 不等于「今天没事」。闸门判出未分类异动时继续归因，只有 no_anomaly 才短路。
+    anomaly_assessment = _anomaly_gate_assessment(snapshot)
+    if discovery_status in {"no_phenomenon", "insufficient_data"} and anomaly_assessment is None:
         trace = MarketTraceResult(
             schema_version="1.1",
             attribution_status=(
@@ -3010,9 +3075,10 @@ async def run_review(
             markdown=DEGRADED_RESPONSE,
         )
 
-    # discovery 为空时构造空 trace
+    # discovery 为空时构造空 trace；异动闸门放行未分类异动时继续走 LLM 归因。
     discovery_status = snapshot.phenomenon_discovery.status
-    if discovery_status in {"no_phenomenon", "insufficient_data"}:
+    anomaly_assessment = _anomaly_gate_assessment(snapshot)
+    if discovery_status in {"no_phenomenon", "insufficient_data"} and anomaly_assessment is None:
         trace = MarketTraceResult(
             schema_version="1.1",
             attribution_status=(

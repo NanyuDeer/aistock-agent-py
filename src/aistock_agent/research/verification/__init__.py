@@ -20,7 +20,6 @@ from aistock_agent.research.verification.error_tags import (
     classify_attribution_errors,
     classify_error,
     classify_error_axes,
-    ordered_tags,
 )
 
 # P4 到期验证桥接（import 不复制）：brain_v4 的 verify_judgment / Verifier /
@@ -38,7 +37,6 @@ __all__ = [
     "ErrorTag",
     "ErrorAxis",
     "classify_error",
-    "ordered_tags",
     "classify_attribution_errors",
     "classify_error_axes",
     "ObservedOutcome",

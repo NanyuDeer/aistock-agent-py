@@ -1,0 +1,450 @@
+{
+ "layer": "L2b",
+ "title": "L2 编排下半部分：research + domain + skills + prompts",
+ "scope": ["research/", "domain/", "skills/", "prompts/"],
+ "root": "aistock-agent-py/src/aistock_agent",
+ "scan": {"python_files": 177, "classes": 129, "module_functions": 347, "public_methods": 91, "ast_symbols": 567, "enumerated_symbols_incl_prompt_constants": 638},
+ "legend": {
+  "wired": "是否有生产调用方（tests/ 不算生产）",
+  "kind": "call=函数调用 / import=仅被 import 或类型引用 / schedule=调度注册",
+  "evidence": "文件:行号，均为 grep/read 实测"
+ },
+ "modules": [
+  {
+   "id": "research.loop",
+   "name": "研究内核·循环节点（检索/补证/反证/回改/裁决/停止）",
+   "files": [
+    {"p":"research/__init__.py","n":41,"s":["parse_llm_json(18)"],"w":true,"k":"call","e":"research/debate_gate.py:23; research/judgment_writer.py:27; research/local_revision.py:328","note":"研究层 JSON 解析共享件"},
+    {"p":"research/on_demand_search.py","n":938,"s":["SearchItem(165)","EvidenceEntry(264)","EvidenceItem.to_dict(294)","EvidenceLedger(354)","EvidenceLedger.entries(366)","EvidenceLedger.window_end(370)","EvidenceLedger.normalize_query(375)","EvidenceLedger.find(379)","EvidenceLedger.record(383)","EvidenceLedger.to_state(457)","EvidenceLedger.to_source_records(461)","EvidenceLedger.to_prompt_registry(502)","EvidenceLedger.to_prompt_text(517)","SearchBudget(545)","SearchBudget.can_search(556)","SearchBudget.consume(559)","SearchBudget.recursion_limit(563)","WrapUpNudgeMiddleware(758)","WrapUpNudgeMiddleware.before_model(772)","extract_published_at(107)","extract_published_date(146)","as_of_date(152)","describe_query(585)","wrap_evidence_tool(604)","build_read_source_tool(677)","run_research_loop(842)"],"w":true,"k":"call","e":"agents/workers/review.py:490,444","note":"flag review_on_demand_search / review_research_shadow 默认 False（config.py:550,553）"},
+    {"p":"research/gap_loop.py","n":104,"s":["GapLoopOutcome(52)","run_gap_search_loop(61)","MAX_GAPS_PER_ROUND(39)","MAX_GAP_ROUNDS(41)"],"w":true,"k":"call","e":"agents/workers/review.py:876","note":"充分性门后定向补证；随 review 研究链 flag 生效"},
+    {"p":"research/debate_gate.py","n":172,"s":["debate_gate(71)"],"w":true,"k":"call","e":"agents/workers/review.py:1323","note":"flag review_v4_enhancement 默认 False（config.py:542）"},
+    {"p":"research/local_revision.py","n":762,"s":["LocalRevisionOutcome(484)","candidate_to_hypothesis(87)","chain_to_edges(120)","build_contradiction(165)","draft_revision(302)","apply_local_revision(566)"],"w":true,"k":"call","e":"agents/workers/review.py:1354; research/review_sufficiency.py:29","note":"flag review_local_revision 默认 False（config.py:575）"},
+    {"p":"research/judgment_writer.py","n":357,"s":["generate_adjudication_fields(216)","apply_adjudication_fields(282)","render_long_form_narrative(322)","judgment_writer(337)"],"w":true,"k":"call","e":"agents/workers/review.py:1426; projection/long_form.py:13","note":"单写者；flag master/projection 默认 False"},
+    {"p":"research/risk_override.py","n":36,"s":["risk_override(17)"],"w":true,"k":"call","e":"agents/workers/review.py:1469","note":"flag review_v4_enhancement 默认 False"},
+    {"p":"research/stop_check.py","n":91,"s":["StopCheckReport(36)","StopCheckReport.passed(45)","StopCheckReport.downgrade_hint(50)","stop_check(54)"],"w":true,"k":"call","e":"agents/workers/review.py:1448","note":"flag method_card_drive_enabled 默认 False（config.py:669）"},
+    {"p":"research/review_sufficiency.py","n":208,"s":["ReviewContractBundle(52)","build_review_contracts(112)","evaluate_review_sufficiency(163)","high_materiality_gaps(195)","render_gap_query_block(202)"],"w":true,"k":"call","e":"agents/workers/review.py:839; research/gap_loop.py:30","note":"确定性充分性门"},
+    {"p":"research/profiles.py","n":180,"s":["RunProfile(15)","get_profile(166)","ledger_namespace(174)"],"w":true,"k":"import","e":"research/analyst_kernel.py:39","note":"8 档 profile 仅被 analyst_kernel 使用"},
+    {"p":"research/analyst_kernel.py","n":906,"s":["StepLimitExceededError(69)","TokenBudgetExceededError(73)","AnalystResult(144)","run_analyst(581)","run_analyst_async(756)"],"w":true,"k":"call","e":"research/collaboration/executor.py:123","note":"run_analyst_async 经协作链路；run_analyst(同步) 零调用"},
+    {"p":"research/token_meter.py","n":241,"s":["TokenBudgetExceededError(33)","PhaseUsage(38)","PhaseUsage.to_dict(47)","TokenMeter(99)","TokenMeter.total_tokens(113)","TokenMeter.unknown_calls(119)","TokenMeter.usage(122)","TokenMeter.phase(127)","TokenMeter.record(136)","TokenMeter.check_budget(150)","TokenMeter.summary(161)","extract_usage(57)","activate(176)","deactivate(181)","current_meter(185)","meter_config(189)","phase_scope(224)","meter_kwargs(234)"],"w":true,"k":"call","e":"agents/workers/review.py:70,914,1505","note":"review 两链路无条件启用的计量壳"}
+   ]
+  },
+  {
+   "id": "research.kernel",
+   "name": "研究内核·Stage 骨架与问题定义",
+   "files": [
+    {"p":"research/kernel/__init__.py","n":10,"s":["Stage","StageContext","run_profile"],"w":true,"k":"import","e":"agents/workers/review.py:56","note":"包门面，导出 3 符号"},
+    {"p":"research/kernel/runner.py","n":70,"s":["run_profile(22)"],"w":true,"k":"call","e":"agents/workers/review.py:997,1597","note":"review 是唯一宿主（研究链 + 增强链各一次）"},
+    {"p":"research/kernel/stages.py","n":51,"s":["StageContext(24)","Stage(40)","Stage.enabled(45)","Stage.run(49)"],"w":true,"k":"import","e":"research/kernel/runner.py:17; agents/workers/review.py:56","note":"Stage 协议；ledger 仅 TYPE_CHECKING 导入"},
+    {"p":"research/problem_definer.py","n":42,"s":["ProblemDefinition(19)","define_problem(27)"],"w":false,"k":"call","e":"仅 tests/unit/test_research_kernel_p1.py:13,33 引用；src 无 import","note":"P1 未接线"}
+   ]
+  },
+  {
+   "id": "research.collaboration",
+   "name": "研究内核·分档协作",
+   "files": [
+    {"p":"research/collaboration/__init__.py","n":19,"s":["LIGHT_PROFILES","spawn_analysts","converge_with_analysts","run_collaboration","compute_conflict_score","compute_impact","route_collaboration"],"w":true,"k":"import","e":"research/collaboration/router.py:7; executor.py","note":"包门面"},
+    {"p":"research/collaboration/executor.py","n":242,"s":["spawn_analysts(101)","converge_with_analysts(141)","run_collaboration(213)"],"w":true,"k":"call","e":"agents/workers/review.py:1232","note":"flag review_collaboration_enabled 默认 False（config.py:629）"},
+    {"p":"research/collaboration/router.py","n":119,"s":["LIGHT_PROFILES(22)","compute_conflict_score(39)","compute_impact(84)","route_collaboration(93)"],"w":true,"k":"call","e":"agents/workers/review.py:1215","note":"纯函数路由；仅 tier>=2 才 spawn"}
+   ]
+  },
+  {
+   "id": "research.controller",
+   "name": "研究内核·控制器（影响面/修订/停止/充分性）",
+   "files": [
+    {"p":"research/controller/__init__.py","n":55,"s":["ImpactResult","impacted_refs","Contradiction","RevisionDecision","revise","build_revision_event","BudgetState","StopDecision","evaluate_stop","SufficiencyScores","SufficiencyReport","evaluate_sufficiency"],"w":false,"k":"import","e":"src 无模块 import 该包门面（review 直接 import controller.sufficiency:827）","note":"仅门面 re-export，零外部 import"},
+    {"p":"research/controller/impact.py","n":79,"s":["ImpactResult(20)","impacted_refs(43)"],"w":true,"k":"call","e":"research/local_revision.py:43","note":"供 A1 局部回改定位受影响引用"},
+    {"p":"research/controller/revision.py","n":216,"s":["Contradiction(51)","RevisionDecision(68)","revise(118)","build_revision_event(189)"],"w":true,"k":"call","e":"research/local_revision.py:44","note":"回改决策/事件"},
+    {"p":"research/controller/stop_policy.py","n":60,"s":["BudgetState(21)","BudgetState.exhausted(33)","StopDecision(41)","evaluate_stop(50)"],"w":false,"k":"call","e":"仅 tests/unit/research/test_stop_policy.py:8,34；src 无 import","note":"确定性停止策略未接入任何 run"},
+    {"p":"research/controller/sufficiency.py","n":238,"s":["SufficiencyScores(26)","SufficiencyReport(37)","evaluate_sufficiency(86)"],"w":true,"k":"call","e":"research/review_sufficiency.py:28; research/gap_loop.py:28; agents/workers/review.py:827","note":"被 review 充分性门使用"}
+   ]
+  },
+  {
+   "id": "research.methods",
+   "name": "研究内核·方法卡（选择/声明/校验/评估）",
+   "files": [
+    {"p":"research/methods/__init__.py","n":1,"s":[],"w":false,"k":"import","e":"空文件","note":""},
+    {"p":"research/methods/card_interpreter.py","n":114,"s":["DeclarationReport(37)","interpret_declarations(48)","failed_declarations(90)","downgrade_confidence(95)","summarize_failures(101)"],"w":true,"k":"call","e":"agents/workers/review.py:58; research/debate_gate.py:24","note":"方法卡声明解释"},
+    {"p":"research/methods/card_schema.py","n":64,"s":["CheckDecl(25)","MethodCard(37)"],"w":true,"k":"import","e":"research/methods/method_selector.py:20","note":"方法卡 schema"},
+    {"p":"research/methods/checks.py","n":307,"s":["CheckResult(45)","CheckFn(55)","check_evidence_traceable(100)","check_time_order(149)","check_evidence_weight(196)","check_evidence_sufficiency(223)","supported_check_types(264)","run_check(269)"],"w":true,"k":"call","e":"research/methods/card_interpreter.py:23; research/stop_check.py:22","note":"确定性检查器"},
+    {"p":"research/methods/evaluator.py","n":322,"s":["MethodCardEvaluation(59)","ABComparison(105)","evaluate_method_card(75)","compare_method_ab(122)","candidate_from_error_tags(210)","candidate_from_error_axes(243)","promote_after_ab(289)"],"w":true,"k":"import","e":"iterate/flag_gate.py:39; iterate/method_learning.py:44","note":"文件经 L6 离线 iterate 接线（iterate_enabled 默认 False）；evaluate_method_card 单独零调用"},
+    {"p":"research/methods/method_prompt.py","n":192,"s":["render_method_section(103)","method_card_injection_enabled(159)","method_section_for(168)"],"w":true,"k":"call","e":"agents/workers/review.py:343","note":"方法卡注入提示词"},
+    {"p":"research/methods/method_selector.py","n":153,"s":["select_method(45)","list_method_ids(50)","load_method_card(62)","read_method_feedback(96)","read_method_version(127)","next_promoted_version(140)"],"w":true,"k":"call","e":"agents/workers/review.py:359; iterate/method_learning.py:50; research/problem_definer.py:12","note":"选择器；read_feedback 读 attribution_feedback"}
+   ]
+  },
+  {
+   "id": "research.verification",
+   "name": "研究内核·验证学习（错误标签/RAG 召回/评分）",
+   "files": [
+    {"p":"research/verification/__init__.py","n":56,"s":["ErrorTag","ErrorAxis","classify_error","ordered_tags","classify_attribution_errors","classify_error_axes","ObservedOutcome","VerificationRecord","VerificationVerdict","Verifier","verify_judgment","ErrorDiagnosis","MethodCardHit","axis_match_score","filter_applicable","generate_diagnosis","retrieve_method_candidates","text_match_score"],"w":false,"k":"import","e":"src 无 `research.verification import`（iterate 直接 import 子模块）","note":"门面未接线；子模块被 iterate 使用"},
+    {"p":"research/verification/error_retrieval.py","n":323,"s":["ErrorDiagnosis(61)","MethodCardHit(75)","axis_match_score(128)","text_match_score(145)","retrieve_method_candidates(169)","generate_diagnosis(226)","filter_applicable(261)"],"w":true,"k":"call","e":"iterate/method_learning.py:278","note":"L6 离线迭代调用（iterate_enabled 默认 False）"},
+    {"p":"research/verification/error_tags.py","n":149,"s":["classify_attribution_errors(43)","classify_error_axes(111)"],"w":true,"k":"call","e":"iterate/evaluator.py:29; iterate/method_learning.py:55","note":"错误标签分类"},
+    {"p":"research/verification/memory_kinds.py","n":57,"s":["memory_status(37)","landed_memory_kinds(42)","planned_memory_kinds(47)"],"w":false,"k":"import","e":"src 无 import（grep memory_kinds 仅本文件）","note":"未接线"},
+    {"p":"research/verification/verification_score.py","n":283,"s":["VerificationScore(26)","evaluate_verification(142)","verification_gt_from_case(254)"],"w":true,"k":"call","e":"iterate/evaluator.py:36,39,42; iterate/flag_gate.py:40","note":"L6 离线评分"}
+   ]
+  },
+  {
+   "id": "research.contracts",
+   "name": "研究内核·契约（V4 pydantic）",
+   "files": [
+    {"p":"research/contracts/__init__.py","n":111,"s":["V4Contract(16)"],"w":true,"k":"import","e":"research/analyst_kernel.py:38; research/controller/sufficiency.py:17; verification/verifier.py:18","note":"冻结基类，被广泛继承"},
+    {"p":"research/contracts/briefing.py","n":85,"s":["Scenario(20)","MorningBody(30)","MiddayBody(41)","EveningBody(51)","BriefingEnvelope(61)"],"w":true,"k":"import","e":"agents/workers/morning_briefing.py:11","note":"morning 简报信封"},
+    {"p":"research/contracts/deliberation.py","n":245,"s":["CaseFile(20)","AgendaItem(42)","PositionPaper(58)","Objection(76)","Rebuttal(94)","RevisionProposal(106)","CouncilDecision(120)","ProgressLedger(139)","CollaborationDecision(157)","PeerBrief(171)","BeliefUpdate(188)","InfluenceEdge(208)","DeliberationRoundLedger(229)"],"w":false,"k":"import","e":"仅 research/contracts/__init__.py:30 re-export；tests/unit/research/test_verification.py:31 使用 BeliefUpdate","note":"13 类，生产零消费"},
+    {"p":"research/contracts/events.py","n":56,"s":["EventObservation(19)","CanonicalEventRecord(37)"],"w":false,"k":"import","e":"仅 contracts/__init__.py:45 re-export；tests/unit/research/test_contracts.py:11","note":"生产零消费"},
+    {"p":"research/contracts/evidence.py","n":48,"s":["EvidenceItem(18)","EvidenceLedger(41)"],"w":true,"k":"import","e":"EvidenceItem: research/review_sufficiency.py:26,92; research/controller/sufficiency.py:18。EvidenceLedger(pydantic): 仅 contracts/__init__.py:52 re-export","note":"EvidenceItem 有生产消费；pydantic EvidenceLedger 零生产消费"},
+    {"p":"research/contracts/judgment.py","n":48,"s":["V4Judgment(15)"],"w":false,"k":"import","e":"仅 contracts/__init__.py:55 re-export + verification/verifier.py:19 类型注解；verifier 无生产调用方","note":"运行时零实例化/零消费"},
+    {"p":"research/contracts/research.py","n":136,"s":["ResearchRequest(27)","Hypothesis(53)","Hypothesis.ref(71)","CausalEdge(76)","ResearchGap(92)","RevisionEvent(106)","RoundLedger(121)"],"w":true,"k":"import","e":"research/review_sufficiency.py:27; research/local_revision.py:37; research/controller/sufficiency.py:19","note":"研究假设/缺口/轮次账本"}
+   ]
+  },
+  {
+   "id": "domain.schedule",
+   "name": "领域编排·调度与标的画像",
+   "files": [
+    {"p":"domain/__init__.py","n":6,"s":[],"w":false,"k":"import","e":"空包声明","note":""},
+    {"p":"domain/jobs.py","n":1448,"s":["register_all_jobs(1109)"],"w":true,"k":"schedule","e":"main.py:19,91 start_scheduler(register_all_jobs)；api/routes.py:788,1918,1962 复用任务函数","note":"27 个 add_job（含 evening_chain 与 review_quick/review_full 互斥），另 iterate_enabled 时挂 3 个 iterate job"},
+    {"p":"domain/target_profile.py","n":151,"s":["get_profile(71)","resolve_raw_threshold(76)","get_iterate_threshold(102)","canonical_ts_code(107)","make_target(123)"],"w":true,"k":"call","e":"agents/workers/review.py:35; domain/prediction/prediction_service.py:33; iterate/case_sourcers.py:20","note":"目标对象与阈值画像"}
+   ]
+  },
+  {
+   "id": "domain.attribution",
+   "name": "领域业务·溯源链（归因/全球重要性/快照）",
+   "files": [
+    {"p":"domain/attribution/__init__.py","n":5,"s":[],"w":false,"k":"import","e":"空包声明","note":""},
+    {"p":"domain/attribution/attribution_chain.py","n":1129,"s":["AttributionChainStore(1100)","AttributionChainStore.save(1104)","index_pct_from_snapshot(78)","normalize_sector_std(217)","is_page_noise_url(479)","event_summary_reason(506)","is_driving_event(551)","load_chain_warehouse_events(837)","load_chain_peripheral_events(858)","assemble_attribution_chain(972)"],"w":true,"k":"call","e":"domain/event/event_consumers.py:701; domain/prediction/prediction_service.py:1003","note":"板块/个股溯源链组装与存储"},
+    {"p":"domain/attribution/attribution_feedback.py","n":692,"s":["FeedbackSignal(88)","FeedbackSignal.payload(101)","FeedbackRunStats(117)","AttributionFeedbackStore(588)","AttributionFeedbackStore.save(601)","unit_needs_driver_type(158)","unit_key_for(163)","window_dates(188)","suggest(223)","build_signal(247)","divergence_entries(282)","aggregate_attribution_feedback(450)","list_feedback_signals(553)","run_attribution_feedback(633)","signal_as_json(690)"],"w":true,"k":"schedule","e":"domain/jobs.py:1072,1252（16:10 attribution_feedback，observe 模式）; research/methods/method_selector.py:111","note":"弱反馈观测层"},
+    {"p":"domain/attribution/candidate_generation.py","n":155,"s":["Trigger(56)","Candidate(74)","Candidate.observables(86)","generate_candidates(106)"],"w":false,"k":"call","e":"src 无 import（grep attribution.candidate_generation 仅本文件）","note":"仅 docstring 提到 macro_shock，未接线"},
+    {"p":"domain/attribution/causal_graph.py","n":232,"s":["CausalNode(46)","CausalEdge(53)","CausalEdge.weight(64)","CausalGraph(69)","CausalGraph.nodes(80)","CausalGraph.edges(84)","CausalGraph.node(87)","CausalGraph.outgoing(90)","CausalGraph.reachable(93)","CausalGraph.path_exists(125)","load_market_graph(225)"],"w":false,"k":"import","e":"唯一消费者 event_node_mapping.py:23 与 candidate_generation.py:45 均未接线","note":"传递性未接线"},
+    {"p":"domain/attribution/gi_admittance.py","n":273,"s":["GiCatalystOutput(73)","has_market_signal(111)","has_panel_column(125)","has_policy_anchor(131)","has_company_anchor(146)","classify_catalyst(156)","filter_gi_eligible_events(198)"],"w":true,"k":"call","e":"domain/event/event_analysis_pipeline.py:149,153","note":"GI 准入过滤"},
+    {"p":"domain/attribution/global_importance_evaluation.py","n":1320,"s":["GiCompareOutput(841)","chain_dominant_direction(195)","build_global_importance_input(398)","run_global_importance_evaluation(445)","eval_global_importance_from_events(635)","save_global_importance_report(674)","persist_global_importance_evaluation(729)","candidate_importance_score(862)","load_gi_state(1084)","incremental_gi(1192)"],"w":true,"k":"call","e":"domain/event/event_analysis_pipeline.py:160,182","note":"gi_incremental_enabled 默认 False（config.py:382），否则走 persist 全量"},
+    {"p":"domain/attribution/historical_trace_summary.py","n":187,"s":["DailyTraceSummary(60)","TraceHistory(136)","load_trace_history(149)"],"w":true,"k":"call","e":"main.py:79-83 组合根注入 set_historical_trace_provider","note":"跨期溯源摘要"},
+    {"p":"domain/attribution/impact_sectors_precompute.py","n":162,"s":["run_impact_sectors_precompute(88)"],"w":true,"k":"schedule","e":"domain/jobs.py:29,1207（07:00 impact_sectors_precompute）","note":"未来事件板块预计算"},
+    {"p":"domain/attribution/market_trace_snapshot.py","n":1679,"s":["MarketTraceSnapshotUnavailable(67)","annotate_source_quality(43)","normalize_a_share(320)","build_market_trace_snapshot(1095)","phenomenon_rarity_from_close(1419)","build_quick_snapshot(1452)"],"w":true,"k":"call","e":"agents/workers/review.py:33,2873,2879; iterate/case_sourcers.py:18","note":"review 冻结快照来源"},
+    {"p":"domain/attribution/phenomenon_discovery.py","n":387,"s":["classify_causal_evidence(49)","discover_market_phenomenon(294)"],"w":true,"k":"call","e":"agents/workers/review.py:34; domain/attribution/market_trace_snapshot.py:26","note":"现象分类"},
+    {"p":"domain/attribution/snapshot_builder.py","n":743,"s":["match_sectors_code_level(144)","calculate_ma(207)","update_manifest(237)","update_rolling_stats(257)","llm_evaluate_dimensions(339)","build_snapshot(496)"],"w":true,"k":"call","e":"domain/event/event_consumers.py:39,347; domain/jobs.py:652,893","note":"晚报四维快照"}
+   ]
+  },
+  {
+   "id": "domain.briefing",
+   "name": "领域业务·简报持久化",
+   "files": [
+    {"p":"domain/briefing/__init__.py","n":1,"s":[],"w":false,"k":"import","e":"空文件","note":""},
+    {"p":"domain/briefing/midday_persister.py","n":85,"s":["persist_midday_report(45)"],"w":true,"k":"call","e":"agents/workers/midday.py:19","note":"午报落库"},
+    {"p":"domain/briefing/midday_sectors.py","n":116,"s":["classify_regime(45)","select_opportunities(83)","select_risks(106)"],"w":true,"k":"call","e":"agents/workers/midday.py:23","note":"午报板块机会/风险"},
+    {"p":"domain/briefing/morning_forecast_extractor.py","n":191,"s":["extract_morning_forecast(107)"],"w":true,"k":"call","e":"domain/attribution/market_trace_snapshot.py:27","note":"晨报预判提取"},
+    {"p":"domain/briefing/morning_persister.py","n":65,"s":["persist_morning_report(19)"],"w":true,"k":"call","e":"agents/workers/morning.py:29","note":"晨报落库"}
+   ]
+  },
+  {
+   "id": "domain.event",
+   "name": "领域业务·事件链（采集/评分/传导/GI 输入/事件总线）",
+   "files": [
+    {"p":"domain/event/__init__.py","n":1,"s":[],"w":false,"k":"import","e":"空文件","note":""},
+    {"p":"domain/event/event_analysis_pipeline.py","n":243,"s":["run_event_analysis_pipeline(79)"],"w":true,"k":"call","e":"domain/event/event_scraper.py:155,185; domain/jobs.py:493,498","note":"传导批 → GI 的编排"},
+    {"p":"domain/event/event_bus.py","n":396,"s":["Event(26)","ReviewPayload(41)","SnapshotPayload(48)","ReportPayload(61)","ReviewDonePayload(67)","EventBus(78)","EventBus.publish(96)","EventBus.consume(133)","EventBus.reclaim_pending(161)","EventBus.ack(305)","EventBus.retry(311)","EventBus.mark_deadletter(336)","EventBus.is_processed(355)","EventBus.mark_processed(361)","set_default_bus(388)","get_default_bus(394)"],"w":true,"k":"call","e":"main.py:98-115,207; agents/workers/review.py:2523; api/routes.py:1724","note":"Redis Stream 事件总线；quick_snapshot_enabled 默认 False（config.py:410）"},
+    {"p":"domain/event/event_calendar.py","n":135,"s":["EventWindow(43)","load_event_window(54)","split_analysis_window(101)","load_earnings_density(127)"],"w":true,"k":"call","e":"agents/workers/rhythm_master.py:26,815; domain/event/event_timeline.py:13","note":"load_earnings_density 零调用（仅本文件）；其余已接线"},
+    {"p":"domain/event/event_conduction.py","n":533,"s":["AnalysisReportPayload(32)","EventConductionResult(51)","EventConductionOutput(70)","run_single_event_conduction(116)","run_event_conduction_batch(337)"],"w":true,"k":"call","e":"domain/event/event_analysis_pipeline.py:27,125; api/routes.py:629","note":"内部 L237 调 event worker（event_v4_enhancement 默认 False，config.py:622）"},
+    {"p":"domain/event/event_consumers.py","n":962,"s":["PredictionRetryExhaustedError(98)","ConsumerContext(102)","BaseConsumer(112)","BaseConsumer.channel(123)","BaseConsumer.handle(127)","publish_review_done(156)","ReviewQuickConsumer(170)","ReviewQuickConsumer.handle(177)","ReviewFullConsumer(237)","ReviewFullConsumer.handle(244)","SnapshotConsumer(328)","SnapshotConsumer.handle(335)","IterateConsumer(407)","IterateConsumer.handle(414)","BroadcastConsumer(456)","BroadcastConsumer.handle(463)","PredictionConsumer(476)","PredictionConsumer.handle(492)","SectorTraceConsumer(525)","SectorTraceConsumer.handle(548)","start_all_consumers(927)","stop_all_consumers(952)"],"w":true,"k":"call","e":"main.py:99-115,208; agents/workers/review.py:2524","note":"7 消费者；quick_snapshot_enabled 默认 False 时 main 不启动"},
+    {"p":"domain/event/event_graph_resolver.py","n":193,"s":["normalize_industry_name(32)","resolve_industry_graph_evidence(143)"],"w":true,"k":"call","e":"agents/workers/event.py:23,982","note":"IndustryKG 事实"},
+    {"p":"domain/event/event_node_mapping.py","n":288,"s":["NodeMapping(48)","MappingIO(57)","MappingIO.read_cache(60)","MappingIO.write_cache(63)","MappingIO.recall(66)","DataClientMappingIO(258)","DataClientMappingIO.read_cache(265)","DataClientMappingIO.write_cache(275)","DataClientMappingIO.recall(285)","resolve_node_id(87)","confirm_mapping(106)","get_event_node_mappings(144)"],"w":false,"k":"import","e":"src 无 import（grep event_node_mapping 仅本文件）","note":"整模块未接线，连带 causal_graph 未接线"},
+    {"p":"domain/event/event_origin.py","n":115,"s":["is_mixed_source(71)","derive_event_origin(76)","is_peripheral(103)"],"w":true,"k":"call","e":"domain/event/event_store.py:21; domain/event/event_scrape_sources.py:23; research/on_demand_search.py:473","note":"事件来源判定"},
+    {"p":"domain/event/event_persister.py","n":80,"s":["persist_event_report(24)"],"w":true,"k":"call","e":"agents/workers/event.py:24","note":"事件报告落库"},
+    {"p":"domain/event/event_scope_resolver.py","n":37,"s":["classify_event_scope(19)","resolve_event_scope(29)"],"w":true,"k":"call","e":"domain/event/event_store.py:22","note":"STOCK/板块/宏观范围"},
+    {"p":"domain/event/event_scoring.py","n":104,"s":["apply_rule_score(30)","apply_source_score(79)"],"w":true,"k":"call","e":"domain/event/event_scrape_sources.py:24","note":"规则打分"},
+    {"p":"domain/event/event_scoring_llm.py","n":193,"s":["QuickFilterItem(27)","QuickFilterOutput(34)","DeepScoreOutput(38)","apply_llm_scores(46)","score_events_llm(141)"],"w":true,"k":"call","e":"domain/event/event_scraper.py:230-231","note":"event_scoring_llm_enabled 默认 False（config.py:377）"},
+    {"p":"domain/event/event_scrape_sources.py","n":642,"s":["collect_cls_telegraph(95)","collect_eastmoney_judgements(142)","collect_ths_original(191)","collect_tavily(242)","collect_global_markets(284)","collect_jin10(349)"],"w":true,"k":"call","e":"domain/event/event_scraper.py:210-218","note":"6 路抓取源"},
+    {"p":"domain/event/event_scraper.py","n":371,"s":["scrape_full_daily(208)","scrape_intraday(264)","scrape_event_triggered(301)","run_event_scrape(337)"],"w":true,"k":"schedule","e":"domain/jobs.py:504,530（event_scrape_* 4 个 job）; api/routes.py:718","note":"抓取→落库→fire-and-forget 传导"},
+    {"p":"domain/event/event_store.py","n":644,"s":["EventRecord(42)","event_content_hash(97)","dedupe_batch_events(191)","normalize_event(254)","is_major_event(349)","save_event_scrape(354)","load_event_scrape(528)","load_event_scrape_by_symbol(595)"],"w":true,"k":"call","e":"agents/workers/morning.py:422,541; domain/attribution/attribution_chain.py:849; api/routes.py:881,905","note":"事件持久化与读取"},
+    {"p":"domain/event/event_timeline.py","n":148,"s":["shanghai_start_date(39)","grade_importance(57)","to_timeline_event(71)","load_event_timeline(106)"],"w":true,"k":"call","e":"agents/workers/rhythm_master.py:30","note":"重大事件时间线"},
+    {"p":"domain/event/forward_event_llm.py","n":55,"s":["judge_expectation_diff(36)"],"w":true,"k":"call","e":"domain/event/forward_events.py:297","note":"预期差判定"},
+    {"p":"domain/event/forward_event_sources.py","n":145,"s":["collect_l3_forward(93)","collect_jiuyan(134)"],"w":true,"k":"schedule","e":"domain/jobs.py:362,369（calendar_scrape）","note":"前瞻事件源"},
+    {"p":"domain/event/forward_events.py","n":355,"s":["import_seed_events(95)","process_candidate_promotions(126)","run_calendar_import(211)","run_expectation_diff(290)"],"w":true,"k":"schedule","e":"domain/jobs.py:348,379（calendar_seed_import / expectation_diff_*）","note":"日历种子/预期差"}
+   ]
+  },
+  {
+   "id": "domain.insight",
+   "name": "领域业务·自选股洞见",
+   "files": [
+    {"p":"domain/insight/__init__.py","n":1,"s":[],"w":false,"k":"import","e":"空文件","note":""},
+    {"p":"domain/insight/insight_candidate.py","n":311,"s":["CandidateFactor(97)","classify_title_keyword(92)","extract_candidates(141)","extract_candidates_from_evidence(266)"],"w":true,"k":"call","e":"consumers/insight_worker.py:24; domain/insight/insight_validator.py:22","note":"候选因子提取"},
+    {"p":"domain/insight/insight_client.py","n":79,"s":["InsightNodeClient(17)","InsightNodeClient.get_event_context(23)","InsightNodeClient.report_job(27)","InsightNodeClient.post_result(77)"],"w":true,"k":"call","e":"consumers/insight_worker.py:29","note":"Node 接口客户端"},
+    {"p":"domain/insight/insight_report.py","n":372,"s":["build_report_header(200)","build_report_blocks(281)","build_report_response(360)"],"w":true,"k":"call","e":"api/routes.py:2289","note":"洞见报告组装"},
+    {"p":"domain/insight/insight_validator.py","n":266,"s":["validate_attribution(29)","rule_fallback_select(78)","confidence_cap_for_evidence(167)","validate_attribution_from_evidence(241)"],"w":true,"k":"call","e":"consumers/insight_worker.py:30","note":"归因校验/降置信"}
+   ]
+  },
+  {
+   "id": "domain.market",
+   "name": "领域业务·市场情绪与主线",
+   "files": [
+    {"p":"domain/market/__init__.py","n":5,"s":[],"w":false,"k":"import","e":"仅 docstring","note":""},
+    {"p":"domain/market/anomaly_detection.py","n":208,"s":["AnomalyAssessment(45)","AnomalyAssessment.gate(59)","assess_anomaly(97)"],"w":false,"k":"call","e":"仅 tests/unit/test_anomaly_detection.py:5,29；src 无 import","note":"零生产调用"},
+    {"p":"domain/market/macro_shock.py","n":115,"s":["MacroShock(47)","compute_macro_shock(60)","compute_macro_shocks(98)"],"w":false,"k":"call","e":"src 无 import（grep macro_shock 仅本文件与 candidate_generation docstring）","note":"零生产调用"},
+    {"p":"domain/market/mainline_engine.py","n":296,"s":["normalize_board_name(43)","candidate_name_matches(48)","build_mainline_notes(62)","load_mainline_candidates(102)","nav_from_pct(140)","detect_sector_breakdown(152)","detect_breakdown(167)","judge_mainline(230)","rank_candidates(272)"],"w":true,"k":"call","e":"agents/workers/rhythm_master.py:35,38,41,893,908,910; domain/rhythm/rhythm_position_ledger.py:17; domain/sector/sector_scope.py:14","note":"主线判定"},
+    {"p":"domain/market/sentiment_temp.py","n":448,"s":["compute_sentiment_score(99)","sentiment_level(106)","judge_ice(119)","generate_ice_prediction(153)","build_sentiment_payload(186)","persist_sentiment(212)","load_latest_sentiment(221)","load_previous_archive(251)","build_morning_sentiment_context(283)","compute_and_persist_sentiment_temp(322)"],"w":true,"k":"schedule","e":"domain/jobs.py:229,237（sentiment_temp 15:45）; agents/workers/morning.py:30","note":"短线情绪温度"},
+    {"p":"domain/market/trend_reversal.py","n":99,"s":["detect_trend_reversal(40)"],"w":true,"k":"call","e":"agents/workers/rhythm_master.py:43","note":"趋势反转"}
+   ]
+  },
+  {
+   "id": "domain.prediction",
+   "name": "领域业务·预见链（大盘/板块/个股预判与验证）",
+   "files": [
+    {"p":"domain/prediction/__init__.py","n":1,"s":[],"w":false,"k":"import","e":"空文件","note":""},
+    {"p":"domain/prediction/prediction_horizon_policy.py","n":61,"s":["HorizonPolicy(14)","infer_horizon_policy(19)","classify_driver(36)"],"w":true,"k":"call","e":"domain/prediction/prediction_service.py:532,562,628,678","note":"周期策略"},
+    {"p":"domain/prediction/prediction_invalidation.py","n":147,"s":["update_trigger_state(16)","scan_active_pending(85)"],"w":false,"k":"call","e":"src 无 import（grep prediction_invalidation 仅本文件）","note":"零生产调用，无 cron"},
+    {"p":"domain/prediction/prediction_service.py","n":2291,"s":["TraceUnavailableError(88)","PredictionRunResult(93)","corroborate_evidence(358)","infer_prediction_direction(416)","apply_horizon_policy(545)","run_predict(743)","predict_from_trace(1238)","save_skipped_prediction(1311)","run_chat_prediction(1595)","predict_sector(1929)","predict_stock(2190)","render_prediction_markdown(2256)"],"w":true,"k":"call","e":"event_consumers.py:48,498; sector_wind_prediction.py:23,261; skills/prediction.py:241; main.py:20,71; api/routes.py:2042,2070; iterate/adapters.py:145(字符串派发 predict_stock)","note":"predict_stock 仅经 iterate 字符串派发（iterate_enabled 默认 False，config.py:233）"},
+    {"p":"domain/prediction/prediction_targets.py","n":93,"s":["classify_target(27)","resolve_sector_target(42)","resolve_index_or_stock_code(70)"],"w":true,"k":"call","e":"domain/prediction/prediction_service.py:28; verification/prediction_validator.py:41,46","note":"预判标的解析"}
+   ]
+  },
+  {
+   "id": "domain.rhythm",
+   "name": "领域业务·节奏引擎（四时点/盘中修正/变奏/验证）",
+   "files": [
+    {"p":"domain/rhythm/__init__.py","n":1,"s":[],"w":false,"k":"import","e":"仅 docstring","note":""},
+    {"p":"domain/rhythm/rhythm_delta.py","n":209,"s":["resolve_prev(38)","build_delta(113)"],"w":true,"k":"call","e":"agents/workers/rhythm_master.py:44","note":"节奏变奏"},
+    {"p":"domain/rhythm/rhythm_delta_narrative.py","n":206,"s":["fallback_text(45)","validate_narrative(135)","run(160)"],"w":true,"k":"call","e":"agents/workers/rhythm_master.py:45","note":"变奏叙事"},
+    {"p":"domain/rhythm/rhythm_dense_band.py","n":125,"s":["dense_band(9)"],"w":false,"k":"call","e":"src 无 import（rhythm_engine.py:1049 仅注释提及）","note":"零生产调用"},
+    {"p":"domain/rhythm/rhythm_engine.py","n":1413,"s":["map_bipolar(73)","sentiment_coefficient(78)","fear_greed_anchor(82)","trend_anchor(92)","compose_score(120)","level_from_score(157)","position_band_to_action(164)","event_adjustment(270)","event_applied_kind(316)","event_ledger_item(341)","derive_position_index(401)","position_action(600)","derive_position_text(927)","detect_phase(946)","build_technical_branches(1018)","build_event_branch(1246)","build_next_event_anchor(1313)","project_event_window(1366)","build_event_hint(1403)"],"w":true,"k":"call","e":"agents/workers/rhythm_master.py:46; domain/market/sentiment_temp.py:391; domain/rhythm/rhythm_delta_narrative.py:14","note":"节奏合成核心"},
+    {"p":"domain/rhythm/rhythm_intraday.py","n":393,"s":["IntradayFactors(49)","derive_intraday_factors(150)","intraday_available(214)","is_intraday_usable(227)","apply_intraday_rules(242)","derive_intraday_signal(312)"],"w":true,"k":"call","e":"agents/workers/rhythm_master.py:48","note":"盘中修正"},
+    {"p":"domain/rhythm/rhythm_policy.py","n":103,"s":["detect_policy_catalyst(65)"],"w":true,"k":"call","e":"agents/workers/rhythm_master.py:55","note":"政策催化"},
+    {"p":"domain/rhythm/rhythm_position_ledger.py","n":337,"s":["build_watch_points(224)","render_causality(316)"],"w":true,"k":"call","e":"agents/workers/rhythm_master.py:56","note":"仓位/观察点台账"},
+    {"p":"domain/rhythm/rhythm_rebuilt_evidence.py","n":207,"s":["resolve_prev_phase(85)","detect_stage(132)","detect_certainty(170)","build_event_anchors(191)"],"w":true,"k":"call","e":"agents/workers/rhythm_master.py:47","note":"重建证据"},
+    {"p":"domain/rhythm/rhythm_rebuilt_synthesis.py","n":33,"s":["run_synthesis(19)"],"w":true,"k":"call","e":"agents/workers/rhythm_master.py:60","note":"重建合成"},
+    {"p":"domain/rhythm/rhythm_rebuilt_validate.py","n":28,"s":["validate_synthesis(9)","prune_invalid(21)"],"w":true,"k":"call","e":"agents/workers/rhythm_master.py:61; rhythm_rebuilt_synthesis.py:11","note":"合成校验"},
+    {"p":"domain/rhythm/rhythm_reversal.py","n":195,"s":["detect_reversal_confirmation(35)","settle_probe(128)"],"w":true,"k":"call","e":"agents/workers/rhythm_master.py:62; domain/rhythm/rhythm_engine.py:15","note":"反转确认"},
+    {"p":"domain/rhythm/rhythm_verification.py","n":241,"s":["evaluate_branch(72)","hit_rate_summary(142)","run_once(156)"],"w":false,"k":"call","e":"src 无 import；rhythm_verification_enabled 默认 False（config.py:328），无 cron","note":"未接线（v1 手动/测试驱动）"}
+   ]
+  },
+  {
+   "id": "domain.sector",
+   "name": "领域业务·行业与板块",
+   "files": [
+    {"p":"domain/sector/__init__.py","n":1,"s":[],"w":false,"k":"import","e":"空文件","note":""},
+    {"p":"domain/sector/sector_scope.py","n":110,"s":["validate_concept_industry_map(27)","load_concept_industry_map(71)","resolve_industry(97)"],"w":false,"k":"import","e":"src 无 import（grep sector_scope 仅本文件）","note":"概念→行业映射未接线"},
+    {"p":"domain/sector/sector_tagging.py","n":147,"s":["is_broad_sector_name(50)","tag_sectors(112)","expand_sector_names(126)"],"w":true,"k":"call","e":"domain/event/event_store.py:23","note":"板块标签"},
+    {"p":"domain/sector/sector_target.py","n":25,"s":["sector_target_strategy(10)","sector_target_from_resolved(15)"],"w":true,"k":"call","e":"domain/prediction/prediction_service.py:32","note":"板块目标构造"},
+    {"p":"domain/sector/sector_trace_snapshot.py","n":115,"s":["build_sector_snapshot(78)"],"w":true,"k":"call","e":"agents/workers/sector_trace.py:12","note":"板块溯源快照"},
+    {"p":"domain/sector/sector_wind_prediction.py","n":292,"s":["run_sector_wind_prediction(167)"],"w":true,"k":"schedule","e":"domain/jobs.py:1098,1266（19:30 sector_wind_prediction）","note":"长线风口板块批量预判"}
+   ]
+  },
+  {
+   "id": "domain.stock",
+   "name": "领域业务·个股",
+   "files": [
+    {"p":"domain/stock/__init__.py","n":1,"s":[],"w":false,"k":"import","e":"空文件","note":""},
+    {"p":"domain/stock/stock_event_detector.py","n":114,"s":["StockEventDetection(27)","detect_stock_event(76)"],"w":true,"k":"call","e":"domain/event/event_scope_resolver.py:8,33","note":"个股事件识别"},
+    {"p":"domain/stock/stock_info_prediction.py","n":270,"s":["StockInfoPredictionRequest(255)","stock_info_source_id(85)","meets_entry_threshold(94)","build_stock_info_prediction_with_reason(110)","build_stock_info_prediction(218)"],"w":true,"k":"call","e":"api/routes.py:29,2117","note":"个股资讯预判"},
+    {"p":"domain/stock/stock_trace_client.py","n":68,"s":["NodeReader(10)","NodeReader.get(11)","NodeReader.post(12)","NodeReader.patch(13)","StockTraceNodeClient(28)","StockTraceNodeClient.get_event(34)","StockTraceNodeClient.get_analysis_context(37)","StockTraceNodeClient.write_result(49)","StockTraceNodeClient.report_job(55)"],"w":true,"k":"call","e":"agents/workers/stock_trace.py:18; consumers/stock_trace_consumer.py:16","note":"个股溯源 Node 客户端"},
+    {"p":"domain/stock/stock_trace_validator.py","n":119,"s":["StockTraceValidationError(19)","validate_stock_trace_result(36)"],"w":true,"k":"call","e":"agents/workers/stock_trace.py:19","note":"个股溯源校验"}
+   ]
+  },
+  {
+   "id": "skills",
+   "name": "技能层（CHAT QA skills + 工具适配）",
+   "files": [
+    {"p":"skills/__init__.py","n":19,"s":["evidence_resolver","market_snapshot","sector_snapshot"],"w":true,"k":"import","e":"skills/__init__.py:13 adapters.register_tool_skills；graph/nodes/skill_executor.py:17 触发包导入","note":"包导入即完成 skill 注册"},
+    {"p":"skills/adapters.py","n":155,"s":["build_skill_adapter(75)","register_tool_skills(131)"],"w":true,"k":"call","e":"skills/__init__.py:13; skills/registry.py:69","note":"六类工具→skill"},
+    {"p":"skills/base.py","n":76,"s":["SkillProtocol(23)","skill(33)"],"w":true,"k":"import","e":"graph/nodes/skill_executor.py:16; 各 skill 模块","note":"@skill 装饰器"},
+    {"p":"skills/capital_flow.py","n":93,"s":["capital_flow(48)"],"w":true,"k":"import","e":"skills/registry.py:17","note":"资金流"},
+    {"p":"skills/compare_stocks.py","n":100,"s":["compare_stocks(28)"],"w":true,"k":"import","e":"skills/registry.py:18","note":"个股对比"},
+    {"p":"skills/douyin_client.py","n":295,"s":["DouyinClient(128)","DouyinClient.parse_share_url(147)","DouyinClient.download_video(192)","DouyinClient.extract_audio(216)","DouyinClient.transcribe_audio(230)","DouyinClient.extract_text(251)","run_doctor(89)"],"w":true,"k":"call","e":"skills/douyin_video.py:19,79","note":"抖音抓取/转写"},
+    {"p":"skills/douyin_video.py","n":85,"s":["douyin_video(28)"],"w":true,"k":"import","e":"skills/registry.py:19","note":"抖音视频 skill"},
+    {"p":"skills/evidence_resolver.py","n":175,"s":["resolve_trace_evidence(92)","evidence_resolver(163)"],"w":true,"k":"import","e":"skills/registry.py:20; skills/trace_lookup.py:13","note":"只读复盘证据"},
+    {"p":"skills/index_snapshot.py","n":75,"s":["index_snapshot(20)"],"w":true,"k":"import","e":"skills/registry.py:21","note":"指数快照"},
+    {"p":"skills/industry_relation.py","n":46,"s":["industry_relation(16)"],"w":true,"k":"import","e":"skills/registry.py:22","note":"行业关系"},
+    {"p":"skills/insight_lookup.py","n":102,"s":["insight_lookup(42)"],"w":false,"k":"call","e":"skills/registry.py 未 import 本模块；graph/nodes/qa_router.py:426,735 明示 insight_lookup 已移除路由（改由 stock_trace_lookup）","note":"死 skill：未注册、未路由"},
+    {"p":"skills/market_snapshot.py","n":384,"s":["market_snapshot(233)"],"w":true,"k":"import","e":"skills/registry.py:23; skills/__init__.py:9","note":"大盘快照"},
+    {"p":"skills/prediction.py","n":274,"s":["prediction(152)"],"w":true,"k":"import","e":"skills/registry.py:24; graph/nodes/synth_answer.py:38","note":"对话预判；DISCLAIMER 被合成节点使用"},
+    {"p":"skills/prediction_validation.py","n":428,"s":["ValidationExplanation(227)","read_validation_profile(197)","enrich_prediction_input(312)","explain_verification(391)"],"w":true,"k":"call","e":"domain/prediction/prediction_service.py:1424,1459; domain/briefing/morning_forecast_extractor.py:78; iterate/case_sourcers.py:28","note":"验证画像读取"},
+    {"p":"skills/registry.py","n":185,"s":["register_skill(46)","skill_descriptions(62)","register_tool_skills(67)"],"w":true,"k":"import","e":"graph/nodes/skill_executor.py:17; graph/nodes/qa_router.py:100","note":"SKILL_REGISTRY 单例"},
+    {"p":"skills/report_lookup.py","n":201,"s":["report_lookup(51)"],"w":true,"k":"import","e":"skills/registry.py:25","note":"报告读取"},
+    {"p":"skills/scene_probe.py","n":151,"s":["match_scenarios(51)","probe_scene_confirmation(101)"],"w":true,"k":"call","e":"agents/workers/review.py:202","note":"场景确认探针"},
+    {"p":"skills/sector_snapshot.py","n":172,"s":["sector_snapshot(43)"],"w":true,"k":"import","e":"skills/registry.py:26; skills/__init__.py:10","note":"板块快照"},
+    {"p":"skills/stock_history.py","n":93,"s":["stock_history(30)"],"w":true,"k":"import","e":"skills/registry.py:27","note":"个股历史"},
+    {"p":"skills/stock_news.py","n":46,"s":["stock_news(16)"],"w":true,"k":"import","e":"skills/registry.py:28","note":"个股新闻"},
+    {"p":"skills/stock_snapshot.py","n":100,"s":["stock_snapshot(49)"],"w":true,"k":"import","e":"skills/registry.py:29","note":"个股快照"},
+    {"p":"skills/stock_trace_lookup.py","n":96,"s":["stock_trace_lookup(36)"],"w":true,"k":"import","e":"skills/registry.py:30","note":"个股溯源查询"},
+    {"p":"skills/trace_lookup.py","n":22,"s":["trace_lookup(18)"],"w":true,"k":"import","e":"skills/registry.py:31","note":"市场溯源查询"},
+    {"p":"skills/trend_ranking.py","n":62,"s":["trend_ranking(15)"],"w":true,"k":"import","e":"skills/registry.py:32","note":"趋势排行"}
+   ]
+  },
+  {
+   "id": "prompts",
+   "name": "提示词层（chat/general/supervisor/workers）",
+   "files": [
+    {"p":"prompts/__init__.py","n":1,"s":[],"w":false,"k":"import","e":"空文件","note":""},
+    {"p":"prompts/chat/__init__.py","n":0,"s":[],"w":false,"k":"import","e":"空文件","note":""},
+    {"p":"prompts/chat/reasoning.py","n":76,"s":["render_reasoning_prompt(54)"],"w":true,"k":"call","e":"graph/nodes/_reasoning.py:12","note":"对话推理提示词"},
+    {"p":"prompts/general/__init__.py","n":1,"s":[],"w":false,"k":"import","e":"空文件","note":""},
+    {"p":"prompts/general/system.py","n":58,"s":["SYSTEM_PROMPT(7)","GENERAL_PROMPT(16)","RISK_DISCLAIMER(27)","RISK_DISCLAIMER_STRONG(29)","RISK_DISCLAIMER_CONSERVATIVE(31)","COMPLIANCE_REPLY(37)","CAPABILITY_REPLY(43)","EDUCATION_REPLY(52)","PREDICT_DEGRADED_HINT(58)"],"w":true,"k":"import","e":"agents/general/node.py:13; graph/nodes/qa_router.py:19; graph/nodes/synth_answer.py:23","note":"系统提示与合规话术"},
+    {"p":"prompts/supervisor/__init__.py","n":1,"s":[],"w":false,"k":"import","e":"空文件","note":""},
+    {"p":"prompts/supervisor/routing.py","n":18,"s":["ROUTING_PROMPT(3)"],"w":true,"k":"import","e":"agents/supervisor/node.py:12","note":"路由提示"},
+    {"p":"prompts/workers/__init__.py","n":1,"s":[],"w":false,"k":"import","e":"空文件","note":""},
+    {"p":"prompts/workers/alert.py","n":185,"s":["NEWS_INTEL_PROMPT(16)","RISK_DIAG_PROMPT(43)","GRAPH_DIVERGE_PROMPT(71)","MASTER_PREVIEW_PROMPT(107)","MASTER_DETAIL_PROMPT(129)"],"w":true,"k":"import","e":"agents/workers/alert.py:31","note":""},
+    {"p":"prompts/workers/alert_reasoning.py","n":85,"s":["heartbeat_fallback(55)","render_alert_reasoning_prompt(60)"],"w":true,"k":"call","e":"agents/workers/alert.py:38","note":""},
+    {"p":"prompts/workers/broadcast.py","n":58,"s":["BROADCAST_ANALYST_PROMPT(5)","EVENING_BROADCAST_ANALYST_PROMPT(33)"],"w":true,"k":"import","e":"agents/workers/broadcast.py:17","note":""},
+    {"p":"prompts/workers/event.py","n":386,"s":["EVENT_UNDERSTANDING_PROMPT(10)","EVENT_TRANSMISSION_PROMPT(76)","EVENT_HISTORY_PROMPT(289)","EVENT_INVESTMENT_PROMPT(320)","EVENT_PODCAST_PROMPT(373)"],"w":true,"k":"import","e":"agents/workers/event.py:30","note":""},
+    {"p":"prompts/workers/global_importance.py","n":259,"s":["GLOBAL_IMPORTANCE_PROMPT(11)"],"w":true,"k":"import","e":"domain/attribution/global_importance_evaluation.py:32","note":""},
+    {"p":"prompts/workers/hot_burst.py","n":88,"s":["HOT_BURST_ANALYST_PROMPT(5)"],"w":true,"k":"import","e":"agents/workers/hot_burst.py:12","note":""},
+    {"p":"prompts/workers/insight.py","n":22,"s":["INSIGHT_ATTRIBUTION_PROMPT(7)"],"w":true,"k":"import","e":"consumers/insight_worker.py:38","note":""},
+    {"p":"prompts/workers/iterate.py","n":84,"s":["ITERATE_PROMPT(12)"],"w":true,"k":"import","e":"verification/iterate_analyzer.py:20","note":""},
+    {"p":"prompts/workers/midday.py","n":74,"s":["MIDDAY_PROMPT(9)"],"w":true,"k":"import","e":"agents/workers/midday.py:32","note":""},
+    {"p":"prompts/workers/midday_broadcast.py","n":35,"s":["MIDDAY_BROADCAST_ANALYST_PROMPT(12)"],"w":true,"k":"import","e":"agents/workers/midday_broadcast.py:21","note":""},
+    {"p":"prompts/workers/morning.py","n":366,"s":["MAJOR_EVENTS_CONTEXT_PLACEHOLDER(8)","SENTIMENT_ICE_CONTEXT_PLACEHOLDER(11)","MORNING_PROMPT(13)"],"w":true,"k":"import","e":"agents/workers/morning.py:48","note":""},
+    {"p":"prompts/workers/prediction.py","n":164,"s":["PREDICTION_PROMPT(7)","PREDICTION_CHAT_PROMPT(58)","PREDICTION_FORESIGHT_PROMPT(109)"],"w":true,"k":"import","e":"domain/prediction/prediction_service.py:40","note":""},
+    {"p":"prompts/workers/prediction_validation.py","n":38,"s":["PREDICTION_VALIDATION_PROMPT(7)"],"w":false,"k":"import","e":"src 无 import（grep PREDICTION_VALIDATION_PROMPT 仅定义处）","note":"提示词零消费"},
+    {"p":"prompts/workers/review.py","n":337,"s":["REVIEW_PROMPT(9)","REVIEW_RESEARCH_PROMPT(274)","REVIEW_SYNTHESIS_MEMO_TEMPLATE(314)"],"w":true,"k":"import","e":"agents/workers/review.py:43","note":""},
+    {"p":"prompts/workers/rhythm_delta.py","n":27,"s":["build_delta_prompt(12)"],"w":true,"k":"call","e":"domain/rhythm/rhythm_delta_narrative.py:16","note":""},
+    {"p":"prompts/workers/rhythm_master.py","n":65,"s":["build_synthesis_prompt(13)"],"w":true,"k":"call","e":"domain/rhythm/rhythm_rebuilt_synthesis.py:13","note":""},
+    {"p":"prompts/workers/sector.py","n":17,"s":["SECTOR_ANALYST_PROMPT(5)"],"w":true,"k":"import","e":"agents/workers/sector.py:12","note":""},
+    {"p":"prompts/workers/sector_trace.py","n":36,"s":["_GENERATE_SECTOR_PROMPT(11)"],"w":true,"k":"import","e":"agents/workers/sector_trace.py:14","note":""},
+    {"p":"prompts/workers/stock.py","n":17,"s":["STOCK_ANALYST_PROMPT(5)"],"w":true,"k":"import","e":"agents/workers/stock.py:12","note":""},
+    {"p":"prompts/workers/stock_trace.py","n":62,"s":["STOCK_TRACE_PROMPT(3)"],"w":true,"k":"import","e":"agents/workers/stock_trace.py:25","note":""},
+    {"p":"prompts/workers/trend_score.py","n":106,"s":["TREND_SCORE_ANALYST_PROMPT(5)"],"w":true,"k":"import","e":"agents/workers/trend_score.py:17","note":""},
+    {"p":"prompts/workers/wind_leader.py","n":75,"s":["WIND_LEADER_ANALYST_PROMPT(5)"],"w":true,"k":"import","e":"agents/workers/wind_leader.py:17","note":""}
+   ]
+  }
+ ],
+ "edges": [
+  {"from":"agents/workers/review.py","to":"research/kernel/runner.py","kind":"call","evidence":"review.py:997（研究链 4 Stage）","note":"review 是 Stage 骨架唯一宿主"},
+  {"from":"agents/workers/review.py","to":"research/kernel/runner.py","kind":"call","evidence":"review.py:1597（增强链 7 Stage）","note":"第二次 run_profile"},
+  {"from":"agents/workers/review.py","to":"research/on_demand_search.py","kind":"call","evidence":"review.py:490 run_research_loop; 444 build_read_source_tool","note":"flag review_on_demand_search/review_research_shadow 默认 False"},
+  {"from":"agents/workers/review.py","to":"research/review_sufficiency.py","kind":"call","evidence":"review.py:829,839","note":"充分性门"},
+  {"from":"agents/workers/review.py","to":"research/gap_loop.py","kind":"call","evidence":"review.py:828,876","note":"定向补证 ≤MAX_GAP_ROUNDS"},
+  {"from":"agents/workers/review.py","to":"research/debate_gate.py","kind":"call","evidence":"review.py:1323,1325,1327","note":"flag review_v4_enhancement 默认 False"},
+  {"from":"agents/workers/review.py","to":"research/local_revision.py","kind":"call","evidence":"review.py:1354","note":"flag review_local_revision 默认 False"},
+  {"from":"agents/workers/review.py","to":"research/collaboration/router.py","kind":"call","evidence":"review.py:1215 route_collaboration","note":"确定性档位"},
+  {"from":"agents/workers/review.py","to":"research/collaboration/executor.py","kind":"call","evidence":"review.py:1232 run_collaboration","note":"tier>=2 才触发"},
+  {"from":"agents/workers/review.py","to":"research/judgment_writer.py","kind":"call","evidence":"review.py:1426","note":"单写者（projection 关闭时）"},
+  {"from":"agents/workers/review.py","to":"research/stop_check.py","kind":"call","evidence":"review.py:1448","note":"flag method_card_drive_enabled 默认 False"},
+  {"from":"agents/workers/review.py","to":"research/risk_override.py","kind":"call","evidence":"review.py:1469","note":"只降置信"},
+  {"from":"agents/workers/review.py","to":"projection/long_form.py","kind":"call","evidence":"review.py:1422 get_projector('long_form',adjudicate=master)","note":"projection_layer_enabled 默认 False"},
+  {"from":"research/local_revision.py","to":"research/controller/impact.py+revision.py","kind":"call","evidence":"local_revision.py:43,44","note":"控制器实际接线点"},
+  {"from":"research/review_sufficiency.py","to":"research/controller/sufficiency.py","kind":"call","evidence":"review_sufficiency.py:28,136,170","note":"确定性充分性评分"},
+  {"from":"research/gap_loop.py","to":"research/review_sufficiency.py","kind":"call","evidence":"gap_loop.py:30 high_materiality_gaps/render_gap_query_block","note":""},
+  {"from":"domain/event/event_consumers.py","to":"agents/workers/review.py","kind":"call","evidence":"event_consumers.py:187,249 run_review","note":"review_quick/review_full 消费"},
+  {"from":"api/routes.py","to":"agents/workers/review.py","kind":"call","evidence":"routes.py:1817,1874 run_review","note":"手动触发入口"},
+  {"from":"domain/jobs.py","to":"domain/event/event_bus.py","kind":"schedule","evidence":"jobs.py:1276-1297 _publish_review_quick/full_event → event_bus.publish","note":"quick_snapshot_enabled 默认 False"},
+  {"from":"domain/jobs.py","to":"domain/event/event_scraper.py","kind":"schedule","evidence":"jobs.py:151,163,176,1192 → _run_event_scrape_job / _run_non_trading_event_scrape_job","note":"event_scrape_daily/intraday/close/non_trading 4 job"},
+  {"from":"domain/event/event_scraper.py","to":"domain/event/event_analysis_pipeline.py","kind":"call","evidence":"event_scraper.py:155,185","note":"落库后 fire-and-forget 传导"},
+  {"from":"domain/event/event_analysis_pipeline.py","to":"domain/event/event_conduction.py","kind":"call","evidence":"pipeline.py:27,125","note":"传导批"},
+  {"from":"domain/event/event_analysis_pipeline.py","to":"domain/attribution/gi_admittance.py","kind":"call","evidence":"pipeline.py:149,153","note":"GI 准入"},
+  {"from":"domain/event/event_analysis_pipeline.py","to":"domain/attribution/global_importance_evaluation.py","kind":"call","evidence":"pipeline.py:160 incremental_gi / 182 persist_global_importance_evaluation","note":"gi_incremental_enabled 默认 False"},
+  {"from":"domain/event/event_conduction.py","to":"agents/workers/event.py","kind":"call","evidence":"event_conduction.py:237 from agents.workers import event","note":"event_v4_enhancement 默认 False"},
+  {"from":"domain/jobs.py","to":"domain/event/event_analysis_pipeline.py","kind":"call","evidence":"jobs.py:209 I4 fallback 分支","note":"晨报兜底触发"},
+  {"from":"domain/jobs.py","to":"agents/workers/morning.py","kind":"schedule","evidence":"jobs.py:158 _run_agent('morning_briefing','morning')","note":"08:50"},
+  {"from":"domain/jobs.py","to":"agents/workers/midday.py","kind":"schedule","evidence":"jobs.py:412 _run_agent('midday_briefing','midday')","note":"午报"},
+  {"from":"domain/jobs.py","to":"agents/workers/midday_broadcast.py","kind":"schedule","evidence":"jobs.py:458 _run_agent('midday_broadcast')","note":"12:15"},
+  {"from":"domain/jobs.py","to":"agents/workers/broadcast.py+hot_burst.py+morning.py+trend_score.py+wind_leader.py","kind":"schedule","evidence":"jobs.py:958-1025 _run_broadcast_task","note":"broadcast_chain"},
+  {"from":"domain/jobs.py","to":"agents/workers/review.py+iterate.py+broadcast.py","kind":"schedule","evidence":"jobs.py:649-760 _run_evening_chain_task","note":"quick_snapshot_enabled=False 时的旧串行链路"},
+  {"from":"domain/jobs.py","to":"agents/workers/rhythm_master.py","kind":"schedule","evidence":"jobs.py:288-344 _dispatch_rhythm_master → _run_agent('rhythm_master')","note":"4 时点 job"},
+  {"from":"domain/jobs.py","to":"domain/prediction/prediction_service.py","kind":"schedule","evidence":"jobs.py:1049（stats 经 prediction_validator）; 1103 → sector_wind_prediction → predict_sector","note":"16:00/16:05 与 19:30"},
+  {"from":"domain/jobs.py","to":"domain/sector/sector_wind_prediction.py","kind":"schedule","evidence":"jobs.py:1098,1266","note":"sector_wind_prediction"},
+  {"from":"domain/jobs.py","to":"domain/event/forward_events.py","kind":"schedule","evidence":"jobs.py:348,379","note":"calendar_seed_import / expectation_diff_morning+intraday"},
+  {"from":"domain/jobs.py","to":"domain/event/forward_event_sources.py","kind":"schedule","evidence":"jobs.py:362,369","note":"calendar_scrape"},
+  {"from":"domain/jobs.py","to":"domain/attribution/impact_sectors_precompute.py","kind":"schedule","evidence":"jobs.py:29,1207","note":"07:00 板块预计算"},
+  {"from":"domain/jobs.py","to":"domain/market/sentiment_temp.py","kind":"schedule","evidence":"jobs.py:229,237,1314","note":"15:45 情绪温度"},
+  {"from":"domain/jobs.py","to":"iterate/scheduler.py","kind":"schedule","evidence":"jobs.py:1444-1447 iterate_enabled 时 register_iterate_jobs","note":"iterate_enabled 默认 False，3 job"},
+  {"from":"main.py","to":"domain/jobs.py","kind":"call","evidence":"main.py:19,91 start_scheduler(register_all_jobs)","note":"组合根"},
+  {"from":"main.py","to":"domain/event/event_consumers.py","kind":"call","evidence":"main.py:99-115 start_all_consumers; 208 stop_all_consumers","note":"quick_snapshot_enabled 默认 False"},
+  {"from":"main.py","to":"domain/attribution/historical_trace_summary.py","kind":"call","evidence":"main.py:79-83 set_historical_trace_provider(load_trace_history)","note":"组合根注入"},
+  {"from":"domain/event/event_consumers.py","to":"domain/prediction/prediction_service.py","kind":"call","evidence":"consumers.py:48,498,513 predict_from_trace; 795 predict_sector","note":"Prediction/SectorTrace 两消费组"},
+  {"from":"domain/event/event_consumers.py","to":"domain/attribution/attribution_chain.py","kind":"call","evidence":"consumers.py:701 assemble_attribution_chain/AttributionChainStore","note":"SectorTraceConsumer"},
+  {"from":"domain/event/event_consumers.py","to":"domain/attribution/snapshot_builder.py","kind":"call","evidence":"consumers.py:39,347 build_snapshot","note":"SnapshotConsumer"},
+  {"from":"domain/sector/sector_wind_prediction.py","to":"domain/prediction/prediction_service.py","kind":"call","evidence":"sector_wind_prediction.py:23,261 predict_sector","note":""},
+  {"from":"skills/prediction.py","to":"domain/prediction/prediction_service.py","kind":"call","evidence":"skills/prediction.py:17,241 run_chat_prediction","note":"对话预判"},
+  {"from":"domain/prediction/prediction_service.py","to":"skills/prediction_validation.py","kind":"call","evidence":"prediction_service.py:1424,1459 enrich_prediction_input/read_validation_profile","note":"验证画像反哺"},
+  {"from":"agents/workers/rhythm_master.py","to":"domain/rhythm/*+domain/market/*+domain/event/*","kind":"call","evidence":"rhythm_master.py:26-62 导入 rhythm_delta/engine/intraday/policy/position_ledger/rebuilt_*/reversal + mainline_engine + trend_reversal + event_calendar/timeline/store","note":"节奏引擎聚合点"},
+  {"from":"agents/workers/morning.py","to":"domain/market/sentiment_temp.py+domain/briefing/morning_persister.py+domain/event/event_store.py","kind":"call","evidence":"morning.py:29,30,422,541","note":""},
+  {"from":"agents/workers/midday.py","to":"domain/briefing/midday_persister.py+midday_sectors.py","kind":"call","evidence":"midday.py:19,23","note":""},
+  {"from":"agents/workers/sector_trace.py","to":"domain/sector/sector_trace_snapshot.py","kind":"call","evidence":"sector_trace.py:12 build_sector_snapshot","note":""},
+  {"from":"agents/workers/stock_trace.py","to":"domain/stock/stock_trace_client.py+stock_trace_validator.py","kind":"call","evidence":"stock_trace.py:18,19","note":""},
+  {"from":"consumers/stock_trace_consumer.py","to":"domain/stock/stock_trace_client.py","kind":"call","evidence":"consumers/stock_trace_consumer.py:16","note":"stock_trace_consumer_enabled 默认 True（config.py:76）"},
+  {"from":"consumers/insight_worker.py","to":"domain/insight/*","kind":"call","evidence":"insight_worker.py:24,29,30,38","note":"insight_consumer_enabled 默认 True（config.py:100）"},
+  {"from":"iterate/*","to":"research/verification/*+research/methods/evaluator.py","kind":"call","evidence":"iterate/evaluator.py:29,36-42; method_learning.py:44,55,278; flag_gate.py:39,40","note":"L6 离线调优反向依赖 L2b（iterate_enabled 默认 False）"},
+  {"from":"graph/nodes/skill_executor.py","to":"skills/registry.py","kind":"import","evidence":"skill_executor.py:17 SKILL_REGISTRY","note":"skill 运行时入口"},
+  {"from":"skills/__init__.py","to":"skills/adapters.py","kind":"call","evidence":"skills/__init__.py:13 register_tool_skills(*ADAPTER_TOOL_NAMES)","note":"包导入自动注册"}
+ ],
+ "schedule_jobs": {
+  "register_all_jobs": [
+   {"id":"morning_briefing","cron":"scheduler_morning_cron","target":"agents/workers/morning.py","line":1121},
+   {"id":"midday_briefing","cron":"scheduler_midday_cron","target":"agents/workers/midday.py","line":1131},
+   {"id":"midday_broadcast","cron":"scheduler_midday_broadcast_cron","target":"agents/workers/midday_broadcast.py","line":1142},
+   {"id":"event_scrape_daily","cron":"scheduler_event_scrape_cron","target":"domain/event/event_scraper.py","line":1158},
+   {"id":"event_scrape_intraday","cron":"scheduler_event_scrape_intraday_cron","target":"domain/event/event_scraper.py","line":1170},
+   {"id":"event_scrape_close","cron":"scheduler_event_scrape_close_cron","target":"domain/event/event_scraper.py","line":1183},
+   {"id":"event_scrape_non_trading","cron":"scheduler_event_scrape_non_trading_cron","target":"domain/event/event_scraper.py","line":1198},
+   {"id":"impact_sectors_precompute","cron":"scheduler_impact_sectors_precompute_cron","target":"domain/attribution/impact_sectors_precompute.py","line":1212},
+   {"id":"broadcast_chain","cron":"scheduler_broadcast_cron","target":"agents/workers/{broadcast,hot_burst,morning,trend_score,wind_leader}.py","line":1223},
+   {"id":"prediction_validate","cron":"scheduler_prediction_validate_cron","target":"verification/prediction_validator.py:run_once","line":1233},
+   {"id":"prediction_stats","cron":"scheduler_prediction_stats_cron","target":"verification/prediction_validator.py:_report_stats","line":1244},
+   {"id":"attribution_feedback","cron":"scheduler_attribution_feedback_cron","target":"domain/attribution/attribution_feedback.py","line":1257},
+   {"id":"sector_wind_prediction","cron":"scheduler_sector_wind_prediction_cron","target":"domain/sector/sector_wind_prediction.py","line":1271},
+   {"id":"review_quick","cron":"scheduler_review_quick_cron","target":"event_bus review_quick → ReviewQuickConsumer","line":1284,"cond":"quick_snapshot_enabled"},
+   {"id":"review_full","cron":"scheduler_review_full_cron","target":"event_bus review_full → ReviewFullConsumer","line":1294,"cond":"quick_snapshot_enabled"},
+   {"id":"evening_chain","cron":"scheduler_review_cron","target":"domain/jobs.py:_run_evening_chain_task","line":1307,"cond":"!quick_snapshot_enabled"},
+   {"id":"sentiment_temp","cron":"scheduler_sentiment_cron","target":"domain/market/sentiment_temp.py","line":1320},
+   {"id":"intraday_snapshot","cron":"scheduler_intraday_snapshot_cron","target":"common/intraday_snapshot_archive.py","line":1333},
+   {"id":"intraday_snapshot_tail","cron":"scheduler_intraday_snapshot_tail_cron","target":"common/intraday_snapshot_archive.py","line":1345},
+   {"id":"rhythm_master_after_close","cron":"scheduler_rhythm_after_close_cron","target":"agents/workers/rhythm_master.py","line":1359},
+   {"id":"rhythm_master_morning","cron":"scheduler_rhythm_morning_cron","target":"agents/workers/rhythm_master.py","line":1369},
+   {"id":"rhythm_master_midday","cron":"scheduler_rhythm_midday_cron","target":"agents/workers/rhythm_master.py","line":1379},
+   {"id":"rhythm_master_tail","cron":"scheduler_rhythm_tail_cron","target":"agents/workers/rhythm_master.py","line":1389},
+   {"id":"calendar_seed_import","cron":"scheduler_calendar_seed_cron","target":"domain/event/forward_events.py","line":1403},
+   {"id":"calendar_scrape","cron":"scheduler_calendar_scrape_cron","target":"domain/event/forward_event_sources.py","line":1414},
+   {"id":"expectation_diff_morning","cron":"scheduler_expectation_diff_cron","target":"domain/event/forward_events.py","line":1426},
+   {"id":"expectation_diff_intraday","cron":"scheduler_expectation_diff_intraday_cron","target":"domain/event/forward_events.py","line":1438}
+  ],
+  "iterate_scheduler": [
+   {"id":"iterate_case_build","target":"iterate/scheduler.py","line":40},
+   {"id":"iterate_daily","target":"iterate/scheduler.py","line":50},
+   {"id":"method_learning","target":"iterate/scheduler.py","line":63}
+  ],
+  "count": {"register_all_jobs": 27, "conditional_mutex": 3, "iterate": 3, "total_registered_worst_case": 30}
+ },
+ "unwired": [
+  {"path":"research/problem_definer.py","symbol":"define_problem / ProblemDefinition","reason":"仅 tests/unit/test_research_kernel_p1.py:13 引用，src 零 import","flag":null},
+  {"path":"research/controller/stop_policy.py","symbol":"evaluate_stop / BudgetState / StopDecision","reason":"仅 controller/__init__.py re-export 与 tests/unit/research/test_stop_policy.py；无 run 使用","flag":null},
+  {"path":"research/controller/__init__.py","symbol":"包门面（impact/revision/stop_policy/sufficiency 汇总导出）","reason":"src 无该包 import（review 直接 import controller.sufficiency:827）","flag":null},
+  {"path":"research/contracts/deliberation.py","symbol":"13 类（CaseFile/AgendaItem/PositionPaper/Objection/Rebuttal/RevisionProposal/CouncilDecision/ProgressLedger/CollaborationDecision/PeerBrief/BeliefUpdate/InfluenceEdge/DeliberationRoundLedger）","reason":"仅 contracts/__init__.py:30 re-export；生产零引用（tests 用 BeliefUpdate）","flag":null},
+  {"path":"research/contracts/events.py","symbol":"EventObservation / CanonicalEventRecord","reason":"仅 contracts/__init__.py:45 re-export；生产零引用（tests/unit/research/test_contracts.py:11）","flag":null},
+  {"path":"research/contracts/evidence.py","symbol":"EvidenceLedger(pydantic)","reason":"仅 contracts/__init__.py:52 re-export；生产用 on_demand_search.EvidenceLedger（dataclass）而非本类。EvidenceItem 有生产消费","flag":null},
+  {"path":"research/contracts/judgment.py","symbol":"V4Judgment","reason":"仅被 verification/verifier.py:19 作类型注解；verifier 无生产调用方（仅 research/verification/__init__.py re-export）","flag":null},
+  {"path":"research/analyst_kernel.py","symbol":"run_analyst（同步版）","reason":"src 仅 __all__ 导出；生产只用 run_analyst_async（collaboration/executor.py:123）","flag":null},
+  {"path":"research/methods/evaluator.py","symbol":"evaluate_method_card","reason":"仅 tests/unit/test_research_kernel_p4.py:33,210 使用；iterate 只 import compare_method_ab/candidate_from_error_*/promote_after_ab","flag":null},
+  {"path":"research/verification/__init__.py","symbol":"包门面（含 verify_judgment/Verifier 桥）","reason":"src 无 `research.verification import`；iterate 直接 import 子模块","flag":null},
+  {"path":"research/verification/memory_kinds.py","symbol":"memory_status / landed_memory_kinds / planned_memory_kinds","reason":"src 无 import","flag":null},
+  {"path":"domain/market/anomaly_detection.py","symbol":"assess_anomaly / AnomalyAssessment","reason":"仅 tests/unit/test_anomaly_detection.py:5,29；src 零 import","flag":null},
+  {"path":"domain/market/macro_shock.py","symbol":"compute_macro_shock / compute_macro_shocks / MacroShock","reason":"src 无 import（仅 candidate_generation.py docstring 提及）","flag":null},
+  {"path":"domain/attribution/candidate_generation.py","symbol":"generate_candidates / Trigger / Candidate","reason":"src 无 import；整模块未接线","flag":null},
+  {"path":"domain/attribution/causal_graph.py","symbol":"CausalGraph / load_market_graph 等","reason":"仅被未接线的 candidate_generation.py:45 与 event_node_mapping.py:23 import（传递性未接线）","flag":null},
+  {"path":"domain/event/event_node_mapping.py","symbol":"get_event_node_mappings / confirm_mapping / resolve_node_id / NodeMapping / MappingIO / DataClientMappingIO","reason":"src 无 import（grep 仅本文件）；连带 causal_graph 未接线","flag":null},
+  {"path":"domain/event/event_calendar.py","symbol":"load_earnings_density","reason":"零调用（文件其余 load_event_window/split_analysis_window 已接线）","flag":null},
+  {"path":"domain/prediction/prediction_invalidation.py","symbol":"scan_active_pending / update_trigger_state","reason":"src 无 import，无 cron；prediction_records 到期失效扫描未接线","flag":null},
+  {"path":"domain/rhythm/rhythm_dense_band.py","symbol":"dense_band","reason":"src 无 import（rhythm_engine.py:1049 仅注释）","flag":null},
+  {"path":"domain/rhythm/rhythm_verification.py","symbol":"run_once / evaluate_branch / hit_rate_summary","reason":"src 无 import；rhythm_verification_enabled 默认 False（config.py:328），无 job","flag":"rhythm_verification_enabled"},
+  {"path":"domain/sector/sector_scope.py","symbol":"validate_concept_industry_map / load_concept_industry_map / resolve_industry","reason":"src 无 import","flag":null},
+  {"path":"skills/insight_lookup.py","symbol":"insight_lookup","reason":"skills/registry.py 未 import 也未 register_skill；qa_router.py:426,735 明示已移除路由（改由 stock_trace_lookup）","flag":null},
+  {"path":"prompts/workers/prediction_validation.py","symbol":"PREDICTION_VALIDATION_PROMPT","reason":"src 无任何 import（grep 仅定义处）","flag":null}
+ ],
+ "verified": [
+  {"item":"research/contracts/judgment.py V4Judgment","prev":"未核实：是否真零生产消费","verdict":"confirmed","conclusion":"运行时零消费。生产唯一引用是 verification/verifier.py:19,77,143 的类型注解；而 verifier 仅被 verification/__init__.py 与 research/verification/__init__.py re-export，两者都无上游 import。tests 有构造（test_verification.py:33、test_research_kernel_p4.py:26）。","evidence":["research/contracts/judgment.py:15","verification/verifier.py:19,76","research/verification/__init__.py:29-35","grep: 无 `from aistock_agent.verification import` 生产调用"]},
+  {"item":"research/contracts/evidence.py EvidenceLedger(pydantic)","prev":"未核实：是否真零生产消费","verdict":"partial","conclusion":"pydantic EvidenceLedger 零生产消费（仅 contracts/__init__.py:52 re-export + tests）；但同文件 EvidenceItem 有生产消费：review_sufficiency.py:26,92 实例化、controller/sufficiency.py:18 使用。生产 run 级账本用的是 on_demand_search.EvidenceLedger(dataclass)。","evidence":["research/contracts/evidence.py:18,41","research/review_sufficiency.py:26,92","research/controller/sufficiency.py:18","research/contracts/__init__.py:49-52"]},
+  {"item":"domain/market/anomaly_detection.py:97 assess_anomaly","prev":"未核实：是否零调用","verdict":"confirmed","conclusion":"零生产调用，仅 tests/unit/test_anomaly_detection.py:5,29-83。","evidence":["domain/market/anomaly_detection.py:97","grep src `assess_anomaly` 仅定义处"]},
+  {"item":"research/problem_definer.define_problem / controller/stop_policy.evaluate_stop / contracts/deliberation 类","prev":"未核实：是否真零调用","verdict":"confirmed","conclusion":"三者均零生产调用。define_problem：tests/test_research_kernel_p1.py:13；evaluate_stop：controller/__init__.py re-export + tests/test_stop_policy.py:8；deliberation：13 类仅 contracts/__init__.py:30 re-export（此前记 14 类，实测 13 类）。","evidence":["research/problem_definer.py:27","research/controller/stop_policy.py:50","research/contracts/deliberation.py:20-229","research/contracts/__init__.py:30-43"]},
+  {"item":"research/methods/evaluator.evaluate_method_card","prev":"未核实：是否零调用","verdict":"confirmed","conclusion":"零生产调用，仅 tests/test_research_kernel_p4.py:33,210-229。同文件其他函数经 L6 iterate 使用。","evidence":["research/methods/evaluator.py:75,319","iterate/flag_gate.py:39","iterate/method_learning.py:44"]},
+  {"item":"prompts/workers/{light_predict,market_trace_qa,ai_advisor}.py","prev":"未核实：.py 源是否已删、是否仍有 import","verdict":"confirmed","conclusion":"三个 .py 源文件均已不存在（目录扫描无此文件）；src 中无任何 import 或提示词常量引用（grep 无匹配）。CHANGELOG.md:4019-4021 与 AGENTS.md:825-831 记载已下线。","evidence":["目录列举无 prompts/workers/light_predict.py / market_trace_qa.py / ai_advisor.py","grep `prompts.workers.(light_predict|market_trace_qa|ai_advisor)|PREDICTION_LIGHT_PROMPT|AI_ADVISOR` → No matches","CHANGELOG.md:4019,4021","AGENTS.md:825-831"]}
+ ],
+ "new_findings": [
+  "整模块未接线（此前清单未覆盖）：domain/event/event_node_mapping.py、domain/attribution/candidate_generation.py、domain/market/macro_shock.py、domain/prediction/prediction_invalidation.py、domain/rhythm/rhythm_dense_band.py、domain/sector/sector_scope.py、research/verification/memory_kinds.py。",
+  "传递性未接线：domain/attribution/causal_graph.py 仅被上述未接线的 event_node_mapping.py:23 与 candidate_generation.py:45 import。",
+  "domain/rhythm/rhythm_verification.py 有 config 开关 rhythm_verification_enabled（默认 False）但无任何 job 注册（config.py:328；jobs.py 无引用）。",
+  "research/controller/__init__.py 与 research/verification/__init__.py 两个包门面本身零上游 import；其子模块被直接 import，门面是死代码层。",
+  "research/analyst_kernel.run_analyst（同步）零调用，仅 run_analyst_async 经协作链路使用。",
+  "domain/prediction/prediction_service.predict_stock 无直接 import，仅经 iterate/adapters.py:144-145 的 module_path+run_entry 字符串派发（iterate_enabled 默认 False）。",
+  "domain/event/event_calendar.load_earnings_density 零调用（同文件 load_event_window/split_analysis_window 已接线）。",
+  "事件链触发面：quick_snapshot_enabled 默认 False（config.py:410）→ 默认走 evening_chain 旧串行链路；review_quick/full + 7 消费者 + EventBus 全部不启动。",
+  "flag 默认关导致「已接线但默认不跑」：review_on_demand_search/review_research_shadow/review_shadow_full_report/review_v4_enhancement/review_local_revision/review_collaboration_enabled/projection_layer_enabled/method_card_drive_enabled/review_fact_ledger_enabled/event_v4_enhancement/event_scoring_llm_enabled/gi_incremental_enabled/iterate_enabled（config.py:542-669,377,382,233）。",
+  "cron 实测 27 个 register_all_jobs（其中 review_quick/review_full 与 evening_chain 三选一互斥）+ iterate_enabled 时 3 个 = 最坏 30 个，与「约 30+」一致，但不是固定 30+ 常量。",
+  "L2b 存在反向依赖：L6 离线 iterate（iterate/evaluator.py、method_learning.py、flag_gate.py）import research/verification/* 与 research/methods/evaluator，方法卡学习环由 iterate 驱动而非 review。",
+  "skills/insight_lookup.py 为死 skill：未在 skills/registry.py 注册，qa_router.py:426,735 注记「insight_lookup 已移除，统一由 stock_trace_lookup 路由」，但文件仍保留。",
+  "prompts/workers/prediction_validation.py 的 PREDICTION_VALIDATION_PROMPT 零 import（验证解释验证提示词未接线）。"
+ ]
+}

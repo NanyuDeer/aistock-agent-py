@@ -1,0 +1,510 @@
+{
+  "layer": "L2a",
+  "scope": "图拓扑 + 16 worker + registry + task_runner（src/aistock_agent 下 graph/、agents/supervisor/、agents/workers/、agents/registry.py、agents/task_runner.py）",
+  "grouping_rationale": "按产品职责而非目录分组：图/意图路由是交互入口；定时简报与播报共用 persister/广播链；归因分析回答为什么涨跌（含 alert 异动）；选股评分输出标的结论；rhythm_master 单独择时仓位；iterate 是离线偏差迭代；registry/task_runner 是调度基础设施。",
+  "modules": [
+    {
+      "name": "意图路由与图拓扑",
+      "responsibility": "LangGraph 主图/CHAT 子图构建、supervisor 意图分类、节点实现与条件边",
+      "files": [
+        {
+          "path": "src/aistock_agent/graph/builder.py",
+          "symbols": [
+            {"kind": "function", "name": "build_graph", "line": 31, "responsibility": "构建 supervisor 主图：START→supervisor→条件路由→GRAPH_AGENTS→END", "wired": true},
+            {"kind": "function", "name": "compile_graph", "line": 68, "responsibility": "编译主图并挂 checkpointer/回调；被 api/routes.py:484 使用", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/graph/chat_builder.py",
+          "symbols": [
+            {"kind": "function", "name": "route_after_router", "line": 36, "responsibility": "qa_router 后路由：general_source→general_fallback；deep 且无短路→escalate；否则 skill_executor", "wired": true},
+            {"kind": "function", "name": "route_after_escalate", "line": 63, "responsibility": "escalate 后路由：fallback_to_skill→skill_executor，否则 synth_answer", "wired": true},
+            {"kind": "function", "name": "build_chat_graph", "line": 75, "responsibility": "构建 CHAT QA 子图（QuestionState）", "wired": true},
+            {"kind": "function", "name": "compile_chat_graph", "line": 110, "responsibility": "编译 CHAT 子图；被 routes.py:61/2221 使用", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/graph/routers/intent_router.py",
+          "symbols": [
+            {"kind": "constant", "name": "VALID_INTENTS", "line": 11, "responsibility": "可路由意图集合（兼容导出名，当前 src 内无调用方）", "wired": false},
+            {"kind": "function", "name": "route_by_intent", "line": 14, "responsibility": "intent→registry node_name；未知意图回落 general_agent", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/graph/retry.py",
+          "symbols": [
+            {"kind": "function", "name": "is_transient_error", "line": 49, "responsibility": "判定传输层可重试异常（超时/连接）", "wired": true},
+            {"kind": "function", "name": "io_retry_policy", "line": 59, "responsibility": "节点级 RetryPolicy（3 次、指数退避、jitter）", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/graph/nodes/qa_router.py",
+          "symbols": [
+            {"kind": "class", "name": "QARouterOutput", "line": 309, "responsibility": "Router LLM 输出契约：goal/plan/skill_calls/complexity/goals", "wired": true},
+            {"kind": "function", "name": "extract_report_date", "line": 356, "responsibility": "从消息解析报告日期（显式/相对/交易日回退）", "wired": true},
+            {"kind": "function", "name": "route_by_keyword_fallback", "line": 834, "responsibility": "LLM 失败/低置信时的关键词兜底 SkillCall", "wired": true},
+            {"kind": "function", "name": "build_compose_plan", "line": 941, "responsibility": "主线/风险等组合问句的确定性多 Skill 计划", "wired": true},
+            {"kind": "function", "name": "qa_router_node", "line": 2110, "responsibility": "节点入口：委托 core，统一清空陈旧 pending 并写 messages_summary", "wired": true},
+            {"kind": "function", "name": "_qa_router_node_core", "line": 1385, "responsibility": "内部意图/技能路由核心：闸门 0→4、LLM 结构化、postprocess、兜底链", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/graph/nodes/escalate.py",
+          "symbols": [
+            {"kind": "class", "name": "WorkerHandle", "line": 34, "responsibility": "Worker 执行协议（async run(state)）", "wired": true},
+            {"kind": "constant", "name": "INTENT_TO_WORKER", "line": 54, "responsibility": "chat 技能意图→agent 注册名（stock/sector/hot_burst）", "wired": true},
+            {"kind": "constant", "name": "ESCALATION_MAP", "line": 64, "responsibility": "deep 升级目标→registry spec.run", "wired": true},
+            {"kind": "function", "name": "escalate_node", "line": 103, "responsibility": "deep 分支直调 worker.run，final_response 回流 state，失败回落 skill_executor", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/graph/nodes/skill_executor.py",
+          "symbols": [
+            {"kind": "function", "name": "skill_executor_node", "line": 87, "responsibility": "按 skill_calls 拓扑分组执行 SKILL_REGISTRY，收集 Evidence", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/graph/nodes/synth_answer.py",
+          "symbols": [
+            {"kind": "class", "name": "SynthInsightOutput", "line": 387, "responsibility": "LLM 结构化输出：conclusion/basis/confidence", "wired": true},
+            {"kind": "class", "name": "SynthOutput", "line": 408, "responsibility": "综合回答输出契约（insight + cards 等）", "wired": true},
+            {"kind": "function", "name": "synth_answer_node", "line": 1259, "responsibility": "节点入口：委托 core 并附 token_usage", "wired": true},
+            {"kind": "function", "name": "_synth_answer_node_core", "line": 965, "responsibility": "综合回答核心：多子目标/单目标综合、卡片、降级、chat_analysis 落库", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/graph/nodes/general_fallback.py",
+          "symbols": [
+            {"kind": "function", "name": "general_fallback_node", "line": 38, "responsibility": "general_source=science/gap 分支：run_science 或 run_gap，并记 skill-requests", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/graph/nodes/_reasoning.py",
+          "symbols": [
+            {"kind": "function", "name": "stream_reasoning", "line": 26, "responsibility": "节点 reasoning 流式生成（节点名→prompt/兜底文案）", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/supervisor/node.py",
+          "symbols": [
+            {"kind": "function", "name": "run", "line": 19, "responsibility": "supervisor 节点：quick_think 分类用户意图，写 intent/symbol/tag_code，异常降级 general", "wired": true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "定时简报与播报",
+      "responsibility": "晨报/盘中报生成、双人对话播报与音频回填；晨报→BriefingEnvelope 适配",
+      "files": [
+        {
+          "path": "src/aistock_agent/agents/workers/morning.py",
+          "symbols": [
+            {"kind": "function", "name": "run", "line": 523, "responsibility": "晨报主入口：缓存→ReAct 生成→双层输出→落库/归档/事件推送", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/midday.py",
+          "symbols": [
+            {"kind": "function", "name": "run", "line": 222, "responsibility": "盘中报主入口：读晨报上下文→quick_think 生成→judgment→落库", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/broadcast.py",
+          "symbols": [
+            {"kind": "function", "name": "run", "line": 191, "responsibility": "双人播报主入口：DB/state 汇总报告→对话生成→调 Node 合成音频", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/midday_broadcast.py",
+          "symbols": [
+            {"kind": "function", "name": "run", "line": 110, "responsibility": "午报播报：读 midday 报告→双人对话→音频回填 content.audio_path", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/morning_briefing.py",
+          "symbols": [
+            {"kind": "function", "name": "build_morning_envelope", "line": 142, "responsibility": "晨报 dict→BriefingEnvelope 确定性映射（不调 LLM，供 RunArchive 影子对比）", "wired": true},
+            {"kind": "function", "name": "_event_ids", "line": 73, "responsibility": "从 major_events 提取 event_id/id/source_id", "wired": true},
+            {"kind": "function", "name": "_default_scenario", "line": 131, "responsibility": "无结构化情景时的显式兜底情景", "wired": true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "归因分析",
+      "responsibility": "回答为什么涨跌/异动：大盘复盘、事件传导、板块溯源、个股溯源、个股异动提醒",
+      "files": [
+        {
+          "path": "src/aistock_agent/agents/workers/review.py",
+          "symbols": [
+            {"kind": "class", "name": "ReviewRunResult", "line": 103, "responsibility": "run_review 返回契约（status/metadata/report_date/trace_id）", "wired": true},
+            {"kind": "function", "name": "run", "line": 2543, "responsibility": "复盘 LangGraph 节点入口：缓存→冻结快照→LLM→校验→渲染→归档/落库", "wired": true},
+            {"kind": "function", "name": "run_review", "line": 2816, "responsibility": "定额直接入口（quick/full 快照），供 EventBus 消费者与 trigger 端点使用", "wired": true},
+            {"kind": "function", "name": "attach_confirmations_to_trace", "line": 153, "responsibility": "把场景确认挂到 trace 候选", "wired": true},
+            {"kind": "function", "name": "render_market_trace_markdown", "line": 2227, "responsibility": "MarketTraceResult→展示层 markdown/trace_summary/sectors", "wired": true},
+            {"kind": "function", "name": "validate_selected_chain_ids", "line": 1773, "responsibility": "校验主链/备链 id 一致性", "wired": true},
+            {"kind": "function", "name": "validate_chain_stages", "line": 1818, "responsibility": "校验归因链六阶段完整性", "wired": true},
+            {"kind": "function", "name": "validate_snapshot_discovery", "line": 1882, "responsibility": "校验现象发现与快照一致性", "wired": true},
+            {"kind": "function", "name": "validate_trace_against_snapshot", "line": 1932, "responsibility": "trace 与冻结快照的跨对象校验（防旧缓存/污染）", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/event.py",
+          "symbols": [
+            {"kind": "function", "name": "run", "line": 803, "responsibility": "事件传导主入口：理解→传导→历史→反面→投资判断→播报摘要→落库", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/sector_trace.py",
+          "symbols": [
+            {"kind": "class", "name": "SectorTraceRunResult", "line": 26, "responsibility": "单板块溯源返回契约", "wired": true},
+            {"kind": "class", "name": "SectorHit", "line": 83, "responsibility": "主因板块命中（板块名/驱动关系）", "wired": true},
+            {"kind": "function", "name": "extract_primary_sectors", "line": 159, "responsibility": "从大盘 trace 提取主因板块候选（最多 3）", "wired": true},
+            {"kind": "function", "name": "judge_sector_driver_relation", "line": 205, "responsibility": "判定板块涨跌相对指数的驱动关系", "wired": true},
+            {"kind": "function", "name": "extract_primary_sector", "line": 222, "responsibility": "提取单个主因板块名", "wired": true},
+            {"kind": "function", "name": "run_sector_trace", "line": 285, "responsibility": "单板块溯源：建快照→受限 LLM→校验→按需落库", "wired": true},
+            {"kind": "function", "name": "build_sector_trace_report_content", "line": 338, "responsibility": "多板块聚合报告 content 构造", "wired": true},
+            {"kind": "function", "name": "save_sector_trace_report", "line": 396, "responsibility": "多板块 gather 后一次性写当天 sector_trace 报告", "wired": true},
+            {"kind": "function", "name": "run", "line": 422, "responsibility": "iterate/事件链 run(state) 入口：从 state 取 report_date/sector", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/stock_trace.py",
+          "symbols": [
+            {"kind": "class", "name": "StockTraceLlm", "line": 38, "responsibility": "受限 LLM 最小协议（with_structured_output）", "wired": true},
+            {"kind": "class", "name": "StructuredStockTraceLlm", "line": 48, "responsibility": "结构化输出协议（ainvoke）", "wired": true},
+            {"kind": "class", "name": "StockTraceWorkerOutcome", "line": 55, "responsibility": "analyze 返回契约（status/result/error_code/error_detail）", "wired": true},
+            {"kind": "class", "name": "StockTraceWorker", "line": 228, "responsibility": "个股溯源 Worker（Redis Stream 消费方实例化）", "wired": true},
+            {"kind": "method", "name": "analyze", "line": 237, "responsibility": "按 event_id+revision 拉冻结上下文，单次受限 LLM+校验+纠错一次", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/alert.py",
+          "symbols": [
+            {"kind": "function", "name": "run", "line": 496, "responsibility": "异动提醒非流式入口：3 子 Agent 并行 + Master 汇聚", "wired": true},
+            {"kind": "function", "name": "stream", "line": 314, "responsibility": "异动提醒流式入口（SSE，routes.py:1468 调用）", "wired": true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "选股与评分",
+      "responsibility": "个股/板块对话分析、风口龙头、趋势评分、机构调研热门股",
+      "files": [
+        {
+          "path": "src/aistock_agent/agents/workers/stock.py",
+          "symbols": [
+            {"kind": "function", "name": "run", "line": 23, "responsibility": "个股综合分析：ReAct + quote/fundamental/news 工具", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/sector.py",
+          "symbols": [
+            {"kind": "function", "name": "run", "line": 23, "responsibility": "板块分析：龙头筛选+资金动向，tag_code 注入 prompt", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/trend_score.py",
+          "symbols": [
+            {"kind": "function", "name": "run", "line": 39, "responsibility": "趋势股评分：4 维度评分+K 线趋势解读+落库/归档", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/wind_leader.py",
+          "symbols": [
+            {"kind": "function", "name": "run", "line": 47, "responsibility": "风口龙头：数据预检→长短线热门板块+龙头股分析", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/hot_burst.py",
+          "symbols": [
+            {"kind": "function", "name": "run", "line": 132, "responsibility": "机构调研热门股 AI 解读（双层输出+落库）", "wired": true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "择时与仓位",
+      "responsibility": "节奏大师四时点卡：档位继承链、盘中降档、事件/政策修正、仓位与观察点",
+      "files": [
+        {
+          "path": "src/aistock_agent/agents/workers/rhythm_master.py",
+          "symbols": [
+            {"kind": "constant", "name": "REFRESH_SLOTS", "line": 90, "responsibility": "after_close/morning/midday/tail 四时点", "wired": true},
+            {"kind": "function", "name": "run", "line": 1745, "responsibility": "节奏大师主入口：按 refresh_slot 走三层证据流水线与档位继承", "wired": true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "离线迭代",
+      "responsibility": "偏差分析+优化建议（只读+建议，不写生产数据）",
+      "files": [
+        {
+          "path": "src/aistock_agent/agents/workers/iterate.py",
+          "symbols": [
+            {"kind": "function", "name": "run", "line": 23, "responsibility": "迭代分析编排：委托 verification.iterate_analyzer.analyze，异常降级 JSON", "wired": true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "注册与任务运行",
+      "responsibility": "agent 单一真源注册表、定时任务统一执行外壳（记录/重试/完成态）",
+      "files": [
+        {
+          "path": "src/aistock_agent/agents/registry.py",
+          "symbols": [
+            {"kind": "class", "name": "AgentSpec", "line": 72, "responsibility": "agent 声明（name/node_name/run/intents/schedulable/retryable/writes）", "wired": true},
+            {"kind": "constant", "name": "AGENT_REGISTRY", "line": 141, "responsibility": "全部 15 个 agent 的单一真源（14 worker + general）", "wired": true},
+            {"kind": "constant", "name": "GRAPH_AGENTS", "line": 144, "responsibility": "intents 非空的交互式图节点集合", "wired": true},
+            {"kind": "function", "name": "get_agent", "line": 147, "responsibility": "按注册名取 spec，未知名 KeyError", "wired": true},
+            {"kind": "function", "name": "agent_for_intent", "line": 152, "responsibility": "意图→spec，未知返回 None", "wired": true},
+            {"kind": "function", "name": "routable_intents", "line": 160, "responsibility": "全部可路由意图集合", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/task_runner.py",
+          "symbols": [
+            {"kind": "class", "name": "TaskRunResult", "line": 72, "responsibility": "一次任务执行结果（run_id/task_id/status/error/result）", "wired": true},
+            {"kind": "function", "name": "make_agent_state", "line": 97, "responsibility": "构造 scheduler 用 AgentState（trigger_source=scheduler）", "wired": true},
+            {"kind": "function", "name": "run_agent_task", "line": 156, "responsibility": "直调 spec.run + 执行记录 + 传输层重试（不套图）", "wired": true},
+            {"kind": "function", "name": "run_data_task", "line": 203, "responsibility": "无 agent 的数据/计算任务外壳（只留执行记录）", "wired": true},
+            {"kind": "function", "name": "reset_store_ready_for_tests", "line": 230, "responsibility": "测试隔离：重置建表标志", "wired": false}
+          ]
+        }
+      ]
+    }
+  ],
+  "graph_topology": {
+    "supervisor_builder": {
+      "file": "src/aistock_agent/graph/builder.py",
+      "nodes": [
+        {"name": "supervisor", "impl": "agents/supervisor/node.py:run", "evidence": "builder.py:41"},
+        {"name": "general_agent", "impl": "agents/general/node.py:run", "evidence": "registry.py:87-90"},
+        {"name": "morning_agent", "impl": "agents/workers/morning.py:run", "evidence": "registry.py:91-94"},
+        {"name": "stock_analyst", "impl": "agents/workers/stock.py:run", "evidence": "registry.py:95"},
+        {"name": "sector_analyst", "impl": "agents/workers/sector.py:run", "evidence": "registry.py:96"},
+        {"name": "event_analyst", "impl": "agents/workers/event.py:run", "evidence": "registry.py:97-100"},
+        {"name": "wind_leader_agent", "impl": "agents/workers/wind_leader.py:run", "evidence": "registry.py:101-104"},
+        {"name": "broadcast_agent", "impl": "agents/workers/broadcast.py:run", "evidence": "registry.py:105-108"},
+        {"name": "hot_burst_agent", "impl": "agents/workers/hot_burst.py:run", "evidence": "registry.py:109-112"},
+        {"name": "alert_agent", "impl": "agents/workers/alert.py:run", "evidence": "registry.py:113"},
+        {"name": "trend_score_agent", "impl": "agents/workers/trend_score.py:run", "evidence": "registry.py:114-117"}
+      ],
+      "routes": [
+        {"from": "START", "to": "supervisor", "kind": "static", "evidence": "builder.py:56"},
+        {"from": "supervisor", "to": "GRAPH_AGENTS[*].node_name", "kind": "conditional", "router": "route_by_intent", "evidence": "builder.py:59; intent_router.py:23-25"},
+        {"from": "GRAPH_AGENTS[*]", "to": "END", "kind": "static", "evidence": "builder.py:62-63"}
+      ]
+    },
+    "chat_builder": {
+      "file": "src/aistock_agent/graph/chat_builder.py",
+      "nodes": [
+        {"name": "qa_router", "impl": "graph/nodes/qa_router.py:qa_router_node", "evidence": "chat_builder.py:79"},
+        {"name": "escalate", "impl": "graph/nodes/escalate.py:escalate_node", "evidence": "chat_builder.py:80"},
+        {"name": "skill_executor", "impl": "graph/nodes/skill_executor.py:skill_executor_node", "evidence": "chat_builder.py:81"},
+        {"name": "synth_answer", "impl": "graph/nodes/synth_answer.py:synth_answer_node", "evidence": "chat_builder.py:82"},
+        {"name": "general_fallback", "impl": "graph/nodes/general_fallback.py:general_fallback_node", "evidence": "chat_builder.py:86"}
+      ],
+      "routes": [
+        {"from": "START", "to": "qa_router", "kind": "static", "evidence": "chat_builder.py:88"},
+        {"from": "qa_router", "to": "general_fallback", "kind": "conditional", "condition": "general_source 非空", "evidence": "chat_builder.py:52-53,89-97"},
+        {"from": "qa_router", "to": "escalate", "kind": "conditional", "condition": "complexity=deep 且 final_response/clarification 均空", "evidence": "chat_builder.py:54-60,89-97"},
+        {"from": "qa_router", "to": "skill_executor", "kind": "conditional", "condition": "其余（light/短路/澄清）", "evidence": "chat_builder.py:60,89-97"},
+        {"from": "escalate", "to": "skill_executor", "kind": "conditional", "condition": "fallback_to_skill=True", "evidence": "chat_builder.py:70-71,98-102"},
+        {"from": "escalate", "to": "synth_answer", "kind": "conditional", "condition": "默认成功路径", "evidence": "chat_builder.py:72,98-102"},
+        {"from": "skill_executor", "to": "synth_answer", "kind": "static", "evidence": "chat_builder.py:103"},
+        {"from": "general_fallback", "to": "synth_answer", "kind": "static", "evidence": "chat_builder.py:104"},
+        {"from": "synth_answer", "to": "END", "kind": "static", "evidence": "chat_builder.py:105"}
+      ]
+    }
+  },
+  "edges": [
+    {"from": "graph/builder.py", "to": "agents/registry.py", "kind": "import", "evidence": "builder.py:11"},
+    {"from": "graph/builder.py", "to": "agents/supervisor/node.py", "kind": "graph_edge", "evidence": "builder.py:12,41"},
+    {"from": "graph/builder.py", "to": "graph/routers/intent_router.py", "kind": "graph_edge", "evidence": "builder.py:14,59"},
+    {"from": "graph/builder.py", "to": "graph/retry.py", "kind": "import", "evidence": "builder.py:13,51"},
+    {"from": "graph/builder.py", "to": "memory/checkpointer.py", "kind": "import", "evidence": "builder.py:15,91"},
+    {"from": "graph/builder.py", "to": "observability/callback.py", "kind": "import", "evidence": "builder.py:17,94"},
+    {"from": "graph/chat_builder.py", "to": "graph/nodes/qa_router.py", "kind": "graph_edge", "evidence": "chat_builder.py:15,79"},
+    {"from": "graph/chat_builder.py", "to": "graph/nodes/escalate.py", "kind": "graph_edge", "evidence": "chat_builder.py:13,80"},
+    {"from": "graph/chat_builder.py", "to": "graph/nodes/skill_executor.py", "kind": "graph_edge", "evidence": "chat_builder.py:16,81"},
+    {"from": "graph/chat_builder.py", "to": "graph/nodes/synth_answer.py", "kind": "graph_edge", "evidence": "chat_builder.py:17,82"},
+    {"from": "graph/chat_builder.py", "to": "graph/nodes/general_fallback.py", "kind": "graph_edge", "evidence": "chat_builder.py:14,86"},
+    {"from": "graph/chat_builder.py", "to": "graph/retry.py", "kind": "import", "evidence": "chat_builder.py:18,86"},
+    {"from": "graph/routers/intent_router.py", "to": "agents/registry.py", "kind": "call", "evidence": "intent_router.py:23-24"},
+    {"from": "graph/nodes/escalate.py", "to": "agents/registry.py", "kind": "call", "evidence": "escalate.py:16,64-66"},
+    {"from": "graph/nodes/escalate.py", "to": "agents/workers/stock.py", "kind": "call", "evidence": "escalate.py:54-66,161"},
+    {"from": "graph/nodes/escalate.py", "to": "agents/workers/sector.py", "kind": "call", "evidence": "escalate.py:54-66,133-144,161"},
+    {"from": "graph/nodes/escalate.py", "to": "agents/workers/hot_burst.py", "kind": "call", "evidence": "escalate.py:54-66,161"},
+    {"from": "graph/nodes/escalate.py", "to": "tools/data/sector_resolver.py", "kind": "call", "evidence": "escalate.py:20-24,137"},
+    {"from": "graph/nodes/qa_router.py", "to": "model/llm.py", "kind": "call", "evidence": "qa_router.py:17"},
+    {"from": "graph/nodes/qa_router.py", "to": "tools/data/name_resolver.py", "kind": "call", "evidence": "qa_router.py:30,745"},
+    {"from": "graph/nodes/qa_router.py", "to": "tools/data/sector_resolver.py", "kind": "call", "evidence": "qa_router.py:31"},
+    {"from": "graph/nodes/skill_executor.py", "to": "skills/registry.py", "kind": "call", "evidence": "skill_executor.py:17,33"},
+    {"from": "graph/nodes/skill_executor.py", "to": "tools/policy.py", "kind": "call", "evidence": "skill_executor.py:18,101"},
+    {"from": "graph/nodes/synth_answer.py", "to": "model/llm.py", "kind": "call", "evidence": "synth_answer.py:20"},
+    {"from": "graph/nodes/synth_answer.py", "to": "model/token_usage.py", "kind": "call", "evidence": "synth_answer.py:21,1267"},
+    {"from": "graph/nodes/synth_answer.py", "to": "tools/data/data_client.py", "kind": "call", "evidence": "synth_answer.py:930,945"},
+    {"from": "graph/nodes/general_fallback.py", "to": "agents/general/chat.py", "kind": "call", "evidence": "general_fallback.py:14,43-45"},
+    {"from": "graph/nodes/_reasoning.py", "to": "projection/reasoning_stream.py", "kind": "call", "evidence": "_reasoning.py:11,33"},
+    {"from": "agents/supervisor/node.py", "to": "model/llm.py", "kind": "call", "evidence": "supervisor/node.py:11,22"},
+    {"from": "agents/supervisor/node.py", "to": "prompts/supervisor/routing.py", "kind": "call", "evidence": "supervisor/node.py:12,31"},
+    {"from": "agents/workers/morning.py", "to": "model/llm.py", "kind": "call", "evidence": "morning.py:41,103"},
+    {"from": "agents/workers/morning.py", "to": "tools/registry.py", "kind": "call", "evidence": "morning.py:55"},
+    {"from": "agents/workers/morning.py", "to": "memory/cache/cache.py", "kind": "call", "evidence": "morning.py:34-39"},
+    {"from": "agents/workers/morning.py", "to": "agents/workers/morning_briefing.py", "kind": "call", "evidence": "morning.py:487"},
+    {"from": "agents/workers/morning.py", "to": "domain/briefing/morning_persister.py", "kind": "call", "evidence": "morning.py:29"},
+    {"from": "agents/workers/midday.py", "to": "model/llm.py", "kind": "call", "evidence": "midday.py:183"},
+    {"from": "agents/workers/midday.py", "to": "tools/registry.py", "kind": "call", "evidence": "midday.py:184-187"},
+    {"from": "agents/workers/midday.py", "to": "tools/data/data_client.py", "kind": "call", "evidence": "midday.py:33,205"},
+    {"from": "agents/workers/midday.py", "to": "domain/briefing/midday_persister.py", "kind": "call", "evidence": "midday.py:19-22"},
+    {"from": "agents/workers/broadcast.py", "to": "model/llm.py", "kind": "call", "evidence": "broadcast.py:15"},
+    {"from": "agents/workers/broadcast.py", "to": "tools/data/data_client.py", "kind": "call", "evidence": "broadcast.py:21,159"},
+    {"from": "agents/workers/midday_broadcast.py", "to": "model/llm.py", "kind": "call", "evidence": "midday_broadcast.py:20"},
+    {"from": "agents/workers/midday_broadcast.py", "to": "tools/data/data_client.py", "kind": "call", "evidence": "midday_broadcast.py:22"},
+    {"from": "agents/workers/review.py", "to": "model/llm.py", "kind": "call", "evidence": "review.py:39,223-240"},
+    {"from": "agents/workers/review.py", "to": "research/on_demand_search.py", "kind": "call", "evidence": "review.py:63,420-513"},
+    {"from": "agents/workers/review.py", "to": "research/kernel.py", "kind": "call", "evidence": "review.py:56,580-900"},
+    {"from": "agents/workers/review.py", "to": "memory/cache/cache.py", "kind": "call", "evidence": "review.py:36,2569"},
+    {"from": "agents/workers/review.py", "to": "tools/data/data_client.py", "kind": "call", "evidence": "review.py:88,2856"},
+    {"from": "agents/workers/event.py", "to": "model/llm.py", "kind": "call", "evidence": "event.py:27"},
+    {"from": "agents/workers/event.py", "to": "tools/registry.py", "kind": "call", "evidence": "event.py:38,436"},
+    {"from": "agents/workers/event.py", "to": "memory/cache/cache.py", "kind": "call", "evidence": "event.py:25"},
+    {"from": "agents/workers/event.py", "to": "domain/event/event_persister.py", "kind": "call", "evidence": "event.py:24"},
+    {"from": "agents/workers/alert.py", "to": "model/llm.py", "kind": "call", "evidence": "alert.py:29"},
+    {"from": "agents/workers/alert.py", "to": "tools/registry.py", "kind": "call", "evidence": "alert.py:45,507"},
+    {"from": "agents/workers/alert.py", "to": "tools/data/data_client.py", "kind": "call", "evidence": "alert.py:43"},
+    {"from": "agents/workers/stock.py", "to": "model/llm.py", "kind": "call", "evidence": "stock.py:11,30"},
+    {"from": "agents/workers/stock.py", "to": "tools/registry.py", "kind": "call", "evidence": "stock.py:14,31"},
+    {"from": "agents/workers/sector.py", "to": "model/llm.py", "kind": "call", "evidence": "sector.py:11,36"},
+    {"from": "agents/workers/sector.py", "to": "tools/registry.py", "kind": "call", "evidence": "sector.py:14,37"},
+    {"from": "agents/workers/trend_score.py", "to": "model/llm.py", "kind": "call", "evidence": "trend_score.py:15"},
+    {"from": "agents/workers/trend_score.py", "to": "tools/registry.py", "kind": "call", "evidence": "trend_score.py:20"},
+    {"from": "agents/workers/trend_score.py", "to": "tools/data/data_client.py", "kind": "call", "evidence": "trend_score.py:18"},
+    {"from": "agents/workers/wind_leader.py", "to": "model/llm.py", "kind": "call", "evidence": "wind_leader.py:15"},
+    {"from": "agents/workers/wind_leader.py", "to": "tools/registry.py", "kind": "call", "evidence": "wind_leader.py:21"},
+    {"from": "agents/workers/wind_leader.py", "to": "tools/data_guard.py", "kind": "call", "evidence": "wind_leader.py:19,50-70"},
+    {"from": "agents/workers/hot_burst.py", "to": "model/llm.py", "kind": "call", "evidence": "hot_burst.py:11"},
+    {"from": "agents/workers/hot_burst.py", "to": "tools/hot_burst_tools.py", "kind": "call", "evidence": "hot_burst.py:14"},
+    {"from": "agents/workers/rhythm_master.py", "to": "domain/rhythm/rhythm_engine.py", "kind": "call", "evidence": "rhythm_master.py:46"},
+    {"from": "agents/workers/rhythm_master.py", "to": "domain/event/event_calendar.py", "kind": "call", "evidence": "rhythm_master.py:26-29"},
+    {"from": "agents/workers/rhythm_master.py", "to": "tools/data/data_client.py", "kind": "call", "evidence": "rhythm_master.py:78"},
+    {"from": "agents/workers/sector_trace.py", "to": "model/llm.py", "kind": "call", "evidence": "sector_trace.py:13"},
+    {"from": "agents/workers/sector_trace.py", "to": "domain/sector/sector_trace_snapshot.py", "kind": "call", "evidence": "sector_trace.py:12,306"},
+    {"from": "agents/workers/sector_trace.py", "to": "tools/data/data_client.py", "kind": "call", "evidence": "sector_trace.py:16,323"},
+    {"from": "agents/workers/stock_trace.py", "to": "model/llm.py", "kind": "call", "evidence": "stock_trace.py:23,225"},
+    {"from": "agents/workers/stock_trace.py", "to": "domain/stock/stock_trace_client.py", "kind": "call", "evidence": "stock_trace.py:18,234"},
+    {"from": "agents/workers/stock_trace.py", "to": "domain/stock/stock_trace_validator.py", "kind": "call", "evidence": "stock_trace.py:19-22,334"},
+    {"from": "agents/workers/iterate.py", "to": "verification/iterate_analyzer.py", "kind": "call", "evidence": "iterate.py:18,32"},
+    {"from": "agents/workers/morning_briefing.py", "to": "research/contracts/briefing.py", "kind": "import", "evidence": "morning_briefing.py:11-15"},
+    {"from": "agents/task_runner.py", "to": "agents/registry.py", "kind": "call", "evidence": "task_runner.py:49,168"},
+    {"from": "agents/task_runner.py", "to": "common/task_store.py", "kind": "call", "evidence": "task_runner.py:50,173"},
+    {"from": "agents/task_runner.py", "to": "graph/retry.py", "kind": "call", "evidence": "task_runner.py:51,141"},
+    {"from": "domain/jobs.py", "to": "agents/task_runner.py", "kind": "call", "evidence": "jobs.py:98-100"},
+    {"from": "domain/jobs.py", "to": "agents/workers/morning.py", "kind": "call", "evidence": "jobs.py:158,982"},
+    {"from": "domain/jobs.py", "to": "agents/workers/midday.py", "kind": "call", "evidence": "jobs.py:412"},
+    {"from": "domain/jobs.py", "to": "agents/workers/midday_broadcast.py", "kind": "call", "evidence": "jobs.py:458"},
+    {"from": "domain/jobs.py", "to": "agents/workers/review.py", "kind": "call", "evidence": "jobs.py:655,877"},
+    {"from": "domain/jobs.py", "to": "agents/workers/iterate.py", "kind": "call", "evidence": "jobs.py:707,929"},
+    {"from": "domain/jobs.py", "to": "agents/workers/rhythm_master.py", "kind": "call", "evidence": "jobs.py:338"},
+    {"from": "domain/jobs.py", "to": "agents/workers/broadcast.py", "kind": "call", "evidence": "jobs.py:760,1025"},
+    {"from": "domain/jobs.py", "to": "agents/workers/wind_leader.py", "kind": "call", "evidence": "jobs.py:992"},
+    {"from": "domain/jobs.py", "to": "agents/workers/hot_burst.py", "kind": "call", "evidence": "jobs.py:1002"},
+    {"from": "domain/jobs.py", "to": "agents/workers/trend_score.py", "kind": "call", "evidence": "jobs.py:1012"},
+    {"from": "api/routes.py", "to": "agents/workers/morning.py", "kind": "call", "evidence": "routes.py:541,1037"},
+    {"from": "api/routes.py", "to": "agents/workers/broadcast.py", "kind": "call", "evidence": "routes.py:1087,1156"},
+    {"from": "api/routes.py", "to": "agents/workers/alert.py", "kind": "call", "evidence": "routes.py:1389,1468"},
+    {"from": "api/routes.py", "to": "agents/workers/review.py", "kind": "call", "evidence": "routes.py:1805-1817,1862-1874"},
+    {"from": "api/routes.py", "to": "graph/builder.py", "kind": "call", "evidence": "routes.py:484"},
+    {"from": "api/routes.py", "to": "graph/chat_builder.py", "kind": "call", "evidence": "routes.py:61,2221"},
+    {"from": "domain/event/event_conduction.py", "to": "agents/workers/event.py", "kind": "call", "evidence": "event_conduction.py:239"},
+    {"from": "domain/event/event_consumers.py", "to": "agents/workers/review.py", "kind": "call", "evidence": "event_consumers.py:27,187,249"},
+    {"from": "domain/event/event_consumers.py", "to": "agents/workers/broadcast.py", "kind": "call", "evidence": "event_consumers.py:472"},
+    {"from": "domain/event/event_consumers.py", "to": "agents/workers/sector_trace.py", "kind": "call", "evidence": "event_consumers.py:34,583,639,679"},
+    {"from": "domain/attribution/attribution_chain.py", "to": "agents/workers/sector_trace.py", "kind": "call", "evidence": "attribution_chain.py:8,1060"},
+    {"from": "consumers/stock_trace_consumer.py", "to": "agents/workers/stock_trace.py", "kind": "call", "evidence": "stock_trace_consumer.py:13,94,151"},
+    {"from": "consumers/insight_worker.py", "to": "agents/workers/stock_trace.py", "kind": "call", "evidence": "insight_worker.py:19-22"},
+    {"from": "iterate/adapters.py", "to": "agents/workers/review.py", "kind": "call", "evidence": "adapters.py:50-64；replay_runner.py:37-38 按 run_entry=run 动态取"},
+    {"from": "iterate/adapters.py", "to": "agents/workers/sector_trace.py", "kind": "call", "evidence": "adapters.py:108-119；replay_runner.py:37-38"},
+    {"from": "iterate/adapters.py", "to": "agents/workers/event.py", "kind": "call", "evidence": "adapters.py:65-81"},
+    {"from": "api/ws.py", "to": "graph/nodes/_reasoning.py", "kind": "call", "evidence": "ws.py:18,161"}
+  ],
+  "unwired": [
+    {
+      "symbol": "morning_briefing 不是 worker、未注册进 registry",
+      "location": "agents/workers/morning_briefing.py:142；agents/registry.py:51-65,84-139",
+      "reason": "无 run(state) 入口，registry 未 import 该模块；仅作为纯函数 build_morning_envelope 被 morning.py:487 调用（wired=true 的辅助函数，不是 agent）。调度 job id 'morning_briefing' 实际映射 agent_name='morning'（jobs.py:158）。"
+    },
+    {
+      "symbol": "stock_trace 无 run(state) 入口、未注册",
+      "location": "agents/workers/stock_trace.py:228-237；agents/registry.py:51-65",
+      "reason": "唯一生产入口是 StockTraceWorker.analyze(event_id, revision, version)，由 Redis Stream 消费器 consumers/stock_trace_consumer.py:94,151 实例化调用；不经 supervisor 图/调度器。insight_worker.py:19 只复用其 JSON 恢复辅助函数。"
+    },
+    {
+      "symbol": "sector_trace 未注册进 registry，但存在 run(state)",
+      "location": "agents/workers/sector_trace.py:422；agents/registry.py:51-65",
+      "reason": "不进 supervisor 图、无调度 job；run(state) 仅被 iterate/adapters.py:108-119 + replay_runner.py:37-38 动态调用；主生产路径由 event_consumers.py:583,639 直调 run_sector_trace 并 :679 聚合 save_sector_trace_report。"
+    },
+    {
+      "symbol": "5 个 intents=() 的调度专属 agent 不进交互式图",
+      "location": "agents/registry.py:119-138",
+      "reason": "review / rhythm_master / midday / midday_broadcast / iterate 的 intents 为空元组，builder.py:42 只遍历 GRAPH_AGENTS（intents 非空），故不建节点；仅 scheduler/EventBus 直调。"
+    },
+    {
+      "symbol": "_run_review_task 定义零调用",
+      "location": "domain/jobs.py:851（定义）；register_all_jobs 未见注册（jobs.py:1109-1440）",
+      "reason": "函数内 _run_agent('review_full','review') 为历史串行链路残留；当前生产由 review_quick/review_full 事件（jobs.py:781-848）+ EventBus 消费者调用 run_review，或 legacy evening_chain（jobs.py:1301-1310,655）。该函数本身无任何调用方。"
+    },
+    {
+      "symbol": "VALID_INTENTS 导出无生产调用方",
+      "location": "graph/routers/intent_router.py:11",
+      "reason": "仅为兼容历史调用方/测试保留；src 内无引用，生产路由实际走 route_by_intent -> registry。"
+    },
+    {
+      "symbol": "alert schedulable=True 但无任何 scheduler job",
+      "location": "agents/registry.py:113；domain/jobs.py:1109-1440",
+      "reason": "jobs.py 无 alert 的 _run_agent 调用；alert.run/stream 仅由 api/routes.py:1389,1468 触发。schedulable 标志当前未被使用（调度注册表无 alert job）。"
+    },
+    {
+      "symbol": "reset_store_ready_for_tests",
+      "location": "agents/task_runner.py:230",
+      "reason": "仅测试隔离使用（pragma no cover），生产无调用方。"
+    }
+  ],
+  "verified": [
+    {
+      "item": "morning_briefing.py 是否算 worker、是否注册（上一轮：不在 16 worker、未注册、仅 morning.py 调用）",
+      "conclusion": "确认。morning_briefing.py 只有确定性映射函数 build_morning_envelope（:142），无 run(state)，registry.py:51-65 未 import；唯一生产调用方是 morning.py:25 import 与 :487 调用。调度 job id 'morning_briefing' 对应 agent_name='morning'（jobs.py:158），不是该模块。"
+    },
+    {
+      "item": "stock_trace.py 无 run(state) 入口（只有 StockTraceWorker.analyze），确认调用路径",
+      "conclusion": "确认。stock_trace.py 无模块级 run；StockTraceWorker.analyze（:237）由 StockTraceConsumer（consumers/stock_trace_consumer.py:94 构造、:151 调用）从 Redis Stream 消费触发，结果经 node_client.write_result 回写；未进 registry/supervisor 图。"
+    },
+    {
+      "item": "sector_trace/stock_trace 未注册进 registry，确认由谁直调",
+      "conclusion": "确认两者均不在 registry（registry.py:51-65 仅 14 个 worker + general）。sector_trace：event_consumers.py:583/639 直调 run_sector_trace，:679 调 save_sector_trace_report；另有 run(state) 供 iterate/adapters.py:108-119 + replay_runner.py:37-38 回放。stock_trace：仅 StockTraceConsumer 直调 analyze。"
+    },
+    {
+      "item": "review/midday/midday_broadcast/rhythm_master/iterate 5 个 intents=() 不进图，确认",
+      "conclusion": "确认。registry.py:119-138 五个 AgentSpec 均无 intents；GRAPH_AGENTS=tuple(s for s in _SPECS if s.intents)（registry.py:144），builder.py:42 只注册 GRAPH_AGENTS；五个仅由 jobs.py:338/412/458/655,877/707,929 等调度路径直调。"
+    },
+    {
+      "item": "qa_router.py 内部意图解析（大文件入口与函数清单）",
+      "conclusion": "qa_router 是 CHAT 子图独立意图/技能路由器，与 supervisor 的 intent 分类无关。入口 qa_router_node(:2110) 包装 _qa_router_node_core(:1385)；核心顺序：合规闸门 0(:1400)→P9 否定纠错(:1406)→pending 澄清续跑(:1419)→寒暄 0.5(:1454)→科普 0.5b(:1520)→近 N 天历史 0.5c(:1539)→指数名闸门 1(:1572)→对比 2.5(:1626)→标的解析 2(:1657)→主线/风险 compose 3(:1789)→业务维度预筛 4(:1801)→LLM 结构化(QARouterOutput :309)→_postprocess_skill_calls(:1211)。确定性兜底 route_by_keyword_fallback(:834)、build_compose_plan(:941)、_build_fallback_goals(:1142)。产出 SkillCall 列表，不是 registry 意图。"
+    },
+    {
+      "item": "主动排查：worker 调用方是否遗漏",
+      "conclusion": "已反向 grep 全部 worker 模块：stock/sector 由 supervisor 图（escalate 深挖）调用；morning/midday/broadcast/midday_broadcast/rhythm_master/iterate/review 由 jobs 调度或 EventBus；event 由 event_conduction:239；wind_leader/hot_burst/trend_score 由 broadcast_chain（jobs.py:992/1002/1012）与手动端点；alert 由 routes:1389/1468；sector_trace 由 event_consumers 与 iterate 回放；stock_trace 由 Redis consumer。未发现其他调用方。"
+    },
+    {
+      "item": "新发现1：review.run 与 run_review 是双入口，现行主链路走 run_review",
+      "conclusion": "review.run(:2543) 是 LangGraph 节点/iterate 回放入口，仅 legacy evening_chain（jobs.py:655）与 iterate adapters 使用；15:30/18:30 事件链路调用的是 run_review(:2816)（event_consumers.py:187,249；routes.py:1817,1874）。_run_review_task(jobs.py:851) 为死代码（未注册）。"
+    },
+    {
+      "item": "新发现2：alert 注册为 schedulable 但无调度 job",
+      "conclusion": "registry.py:113 alert.schedulable=True，但 jobs.py 全量 job 表（1109-1440）无 alert；alert 的全部生产入口是 HTTP 触发（routes.py:1389、SSE :1468）。schedulable 标志目前只在 task_runner/文档语义中存在，未产生行为。"
+    }
+  ]
+}

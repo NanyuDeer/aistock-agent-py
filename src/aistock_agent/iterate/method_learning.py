@@ -45,12 +45,17 @@ from aistock_agent.research.methods.evaluator import (
     ABComparison,
     candidate_from_error_axes,
     compare_method_ab,
+    evaluate_method_card,
     promote_after_ab,
 )
 from aistock_agent.research.methods.method_selector import (
     load_method_card,
     read_method_version,
     select_method,
+)
+from aistock_agent.research.verification.error_retrieval import (
+    MethodCardHit,
+    retrieve_method_candidates,
 )
 from aistock_agent.research.verification.error_tags import ErrorAxis
 
@@ -235,6 +240,7 @@ def candidate_from_cluster(
     candidate_id: str,
     new_method_version: str,
     llm_diagnosis: str = "",
+    retrieval_hits: Sequence[MethodCardHit] = (),
 ) -> MethodCandidate:
     """把一个错误聚簇变成 draft 方法候选（绝不写生产方法卡）。
 
@@ -242,11 +248,19 @@ def candidate_from_cluster(
     §6.4 要求方法改动经结构化还原 + 冻结案例回放 + 版本化发布，主流也要求 rubric
     后置、LLM judge 与人工一致率达标前不得单独作数。无 AI 诊断时退到聚簇自带的
     确定性差距文本（``cluster.diagnoses``，可审计、不编造）。
+
+    ``retrieval_hits`` 是双路召回的命中方法卡，只作为人工复核的**证据**写进
+    change_summary；绝不据此改写 ``cluster.method_id``（切卡要改 agent 路由，
+    属人工决策）。
     """
     if llm_diagnosis.strip():
         diagnosis_text = f"{llm_diagnosis.strip()[:120]}{_AI_GUESS_MARK}"
     else:
         diagnosis_text = "；".join(cluster.diagnoses)
+    extra_summary = f"周窗口内该轴命中 {cluster.count} 例（{', '.join(cluster.case_ids)}）"
+    if retrieval_hits:
+        recalled = "、".join(f"{h.method_id}({h.score})" for h in retrieval_hits[:3])
+        extra_summary = f"{extra_summary}；召回 {recalled}"
     return candidate_from_error_axes(
         candidate_id=candidate_id,
         feature_id=cluster.method_id,
@@ -254,7 +268,7 @@ def candidate_from_cluster(
         axes=[cluster.axis],
         diagnosis_text=diagnosis_text,
         source_run_ids=list(cluster.run_ids),
-        extra_summary=f"周窗口内该轴命中 {cluster.count} 例（{', '.join(cluster.case_ids)}）",
+        extra_summary=extra_summary,
     )
 
 
@@ -387,6 +401,8 @@ class MethodAbRun:
     old_scores: dict[str, float] = field(default_factory=dict)
     new_scores: dict[str, float] = field(default_factory=dict)
     skipped_reason: str = ""
+    #: 双路召回命中（人工复核证据；不改变回放/晋级逻辑，也不切卡）。
+    retrieval_hits: tuple[dict[str, object], ...] = ()
 
 
 def _default_replay() -> ReplayFn:
@@ -473,6 +489,7 @@ async def run_method_ab(
     data_dir: Path | None = None,
     replay: ReplayFn | None = None,
     score: ScoreFn | None = None,
+    retrieval_hits: Sequence[Mapping[str, object]] = (),
 ) -> MethodAbRun:
     """在**固定案例集**上做配对 A/B：新卡不劣于旧卡才晋级（``ab_passed``）。
 
@@ -484,15 +501,28 @@ async def run_method_ab(
     "在注入态下比卡"才有生产意义。
 
     fail-closed（候选保持 draft，绝不产出 ab_passed）：案例集为空、方法卡缺失、
-    案例/标准答案读不到、任一臂回放超时或子进程失败。
+    方法卡结构不完整（缺必备字段）、案例/标准答案读不到、任一臂回放超时或子进程失败。
     """
+    hits = tuple(dict(h) for h in retrieval_hits)
     base = data_dir or get_data_dir()
     if not case_ids:
-        return MethodAbRun(candidate=candidate, skipped_reason="no_ab_cases")
+        return MethodAbRun(
+            candidate=candidate, skipped_reason="no_ab_cases", retrieval_hits=hits
+        )
 
     base_card = load_method_card(method_id)
     if not base_card:
-        return MethodAbRun(candidate=candidate, skipped_reason=f"method_card_missing:{method_id}")
+        return MethodAbRun(
+            candidate=candidate,
+            skipped_reason=f"method_card_missing:{method_id}",
+            retrieval_hits=hits,
+        )
+    # 结构完整性门禁：卡缺必备字段（适用边界/证据要求/反证/停止条件/失败案例）→
+    # 不跑 A/B。缺字段的卡回放出的分数不可解释，fail-closed 与 card_missing 同口径。
+    if not evaluate_method_card(base_card).evaluable:
+        return MethodAbRun(
+            candidate=candidate, skipped_reason="card_not_evaluable", retrieval_hits=hits
+        )
 
     candidate_card = synthesize_candidate_card(
         base_card,
@@ -512,7 +542,9 @@ async def run_method_ab(
         score_fn=score or _default_score,
     )
     if skipped:
-        return MethodAbRun(candidate=candidate, skipped_reason=skipped)
+        return MethodAbRun(
+            candidate=candidate, skipped_reason=skipped, retrieval_hits=hits
+        )
 
     comparison = compare_method_ab(
         case_ids=list(case_ids), old_scores=old_scores, new_scores=new_scores
@@ -526,6 +558,7 @@ async def run_method_ab(
         comparison=comparison,
         old_scores=old_scores,
         new_scores=new_scores,
+        retrieval_hits=hits,
     )
     _persist_run(base, run, method_id=method_id, comparison_id=comparison_id)
     return run
@@ -623,6 +656,8 @@ def _persist_run(
         {
             "candidate": run.candidate.model_dump(mode="json"),
             "method_id": method_id,
+            # 召回命中是人工复核证据：不改变候选归属方法，也不触发切卡。
+            "retrieval_hits": [dict(h) for h in run.retrieval_hits],
             "note": "draft/ab_passed 仅表示可提交人工复核；生产方法卡由人工修改",
         },
     )
@@ -690,11 +725,26 @@ async def run_method_learning(
         llm_diagnosis = await diagnose_cluster(
             cluster, records=records, data_dir=base, diagnose=diagnose
         )
+        # 双路召回：轴精确匹配 + 诊断文本语义匹配。结果只作为人工复核证据落盘，
+        # **绝不**改写 cluster.method_id（切卡要改 agent 路由，属人工决策）。
+        hits = retrieve_method_candidates(
+            axes=(cast("ErrorAxis", cluster.axis),), diagnosis_text=llm_diagnosis
+        )
+        retrieval_evidence = [
+            {
+                "method_id": h.method_id,
+                "score": h.score,
+                "axis_score": h.axis_score,
+                "text_score": h.text_score,
+            }
+            for h in hits
+        ]
         candidate = candidate_from_cluster(
             cluster,
             candidate_id=f"cand_{cluster.method_id}_{cluster.axis}_{window_end:%Y%m%d}",
             new_method_version=bump_version(current_version),
             llm_diagnosis=llm_diagnosis,
+            retrieval_hits=hits,
         )
         logger.info(
             "method_learning_candidate_created",
@@ -702,12 +752,14 @@ async def run_method_learning(
             axis=cluster.axis,
             count=cluster.count,
             candidate_id=candidate.candidate_id,
+            retrieval_hit_ids=[h.method_id for h in hits],
         )
         agent_id = agents.get(cluster.method_id, "")
         if not agent_id:
             run = MethodAbRun(
                 candidate=candidate,
                 skipped_reason=f"no_iterable_agent:{cluster.method_id}",
+                retrieval_hits=tuple(retrieval_evidence),
             )
         else:
             run = await run_method_ab(
@@ -718,6 +770,7 @@ async def run_method_learning(
                 data_dir=base,
                 replay=replay,
                 score=score,
+                retrieval_hits=retrieval_evidence,
             )
         if run.skipped_reason:
             logger.warning(

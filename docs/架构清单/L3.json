@@ -1,0 +1,586 @@
+{
+  "layer": "L3",
+  "layer_name": "工具与集成（取数 / 搜索 / 实体解析 / 策略护栏）",
+  "generated_at": "2026-12-01",
+  "source_root": "d:/aistock/aistock-agent-py/src/aistock_agent",
+  "file_count": 29,
+  "tool_function_count": 26,
+  "tool_count_note": "tools/ 下 @tool 实测 26 个（stock3+sector3+news3+search1+market1+trend3+graph3+performance2+hot_burst3+monitor2+industry_vector1+trace1）。上一轮的 28 无法在 L3 范围内对齐；另有 research/on_demand_search.py 的 2 个动态 StructuredTool（read_source、按检索工具包装），若计入则为 28，但属 L2 研究层。",
+  "groups": [
+    "行情工具",
+    "新闻工具",
+    "搜索工具",
+    "板块/趋势/图谱/业绩/机构调研/异动工具",
+    "数据客户端",
+    "实体解析与本地数据表",
+    "策略/注册/护栏"
+  ],
+  "modules": [
+    {
+      "file": "tools/stock_tools.py",
+      "group": "行情工具",
+      "purpose": "个股实时行情 / 资金流 / 盈利预测（经 Node /internal/*）",
+      "public_classes": [],
+      "public_functions": [
+        {"name": "get_quote", "line": 11, "is_tool": true, "tool_name": "get_quote", "signature": "async def get_quote(symbol: str) -> str", "capabilities": ["quote"], "categories": ["stock", "event", "alert", "alert_risk", "advisor"], "wired": true},
+        {"name": "get_capital_flow", "line": 25, "is_tool": true, "tool_name": "get_capital_flow", "signature": "async def get_capital_flow(symbol: str) -> str", "capabilities": ["quote"], "categories": ["stock", "sector", "alert", "alert_risk", "advisor"], "wired": true},
+        {"name": "get_profit_forecast", "line": 39, "is_tool": true, "tool_name": "get_profit_forecast", "signature": "async def get_profit_forecast(symbol: str) -> str", "capabilities": ["fundamental"], "categories": ["stock", "advisor"], "wired": true},
+        {"name": "_format_quote", "line": 51, "is_tool": false},
+        {"name": "_format_capital_flow", "line": 59, "is_tool": false},
+        {"name": "_format_forecast", "line": 70, "is_tool": false}
+      ],
+      "registers": "L90-L106"
+    },
+    {
+      "file": "tools/market_tools.py",
+      "group": "行情工具",
+      "purpose": "境外/大盘行情快照（经 Node /api/gb/index/quotes，腾讯源）",
+      "public_classes": [
+        {"name": "GlobalMarketFetchError", "line": 29, "base": "RuntimeError"}
+      ],
+      "public_functions": [
+        {"name": "collect_global_market_facts", "line": 44, "is_tool": false, "signature": "async def collect_global_market_facts(captured_at: datetime) -> list[dict[str, object]]", "wired": true, "consumers": ["tools/market_tools.py:85", "domain/attribution/market_trace_snapshot.py:1193", "domain/attribution/market_trace_snapshot.py:1514", "domain/event/event_scrape_sources.py:300", "skills/market_snapshot.py:16"]},
+        {"name": "get_global_markets", "line": 82, "is_tool": true, "tool_name": "get_global_markets", "signature": "async def get_global_markets() -> str", "capabilities": ["quote"], "categories": ["morning", "advisor"], "wired": true},
+        {"name": "_to_number", "line": 33, "is_tool": false}
+      ],
+      "constants": [{"name": "GLOBAL_MARKET_SYMBOLS", "line": 24}],
+      "registers": "L108-L110"
+    },
+    {
+      "file": "tools/news_tools.py",
+      "group": "新闻工具",
+      "purpose": "财联社新闻检索 + 时间归一（结构化 published_at 供严格 PIT）",
+      "public_classes": [],
+      "public_functions": [
+        {"name": "normalize_news_time", "line": 23, "is_tool": false, "signature": "def normalize_news_time(value: object) -> datetime | None"},
+        {"name": "news_items", "line": 82, "is_tool": false, "signature": "def news_items(data: dict[str, object]) -> list[dict[str, object]]"},
+        {"name": "search_stock_news", "line": 111, "is_tool": false, "signature": "async def search_stock_news(symbol: str) -> dict[str, object]", "wired": true, "consumers": ["agents/workers/review.py:445"]},
+        {"name": "latest_news", "line": 117, "is_tool": false, "signature": "async def latest_news(limit: int = 10) -> dict[str, object]", "wired": true, "consumers": ["agents/workers/review.py:445"]},
+        {"name": "search_cls_news", "line": 125, "is_tool": true, "tool_name": "search_cls_news", "signature": "async def search_cls_news(symbol: str) -> str", "capabilities": ["news"], "categories": ["stock", "event", "alert", "alert_news", "advisor"], "wired": true},
+        {"name": "get_news_fulltext", "line": 139, "is_tool": true, "tool_name": "get_news_fulltext", "signature": "async def get_news_fulltext(news_id: str) -> str", "capabilities": ["news"], "categories": ["event"], "wired": true},
+        {"name": "get_cls_news", "line": 155, "is_tool": true, "tool_name": "get_cls_news", "signature": "async def get_cls_news(limit: int = 10) -> str", "capabilities": ["news"], "categories": ["morning", "advisor"], "wired": true},
+        {"name": "_format_news_list", "line": 167, "is_tool": false},
+        {"name": "_from_epoch", "line": 72, "is_tool": false}
+      ],
+      "registers": "L182-L189"
+    },
+    {
+      "file": "tools/search_tools.py",
+      "group": "搜索工具",
+      "purpose": "全网财经搜索工具外壳（结构化能力在 search_finance_news）",
+      "public_classes": [],
+      "public_functions": [
+        {"name": "search_finance_news", "line": 16, "is_tool": false, "signature": "async def search_finance_news(query: str, *, end_date=None, filter_by_published_date=False, max_results=5, scope=None) -> dict[str, object]", "wired": true, "consumers": ["tools/search_tools.py:74", "agents/workers/review.py:447"]},
+        {"name": "tavily_finance_search", "line": 61, "is_tool": true, "tool_name": "tavily_finance_search", "signature": "async def tavily_finance_search(query: str, scope: str = 'auto') -> str", "capabilities": ["news"], "categories": ["morning", "event", "alert_news", "advisor"], "wired": true}
+      ],
+      "registers": "L99-L103"
+    },
+    {
+      "file": "tools/sector_tools.py",
+      "group": "板块/趋势/图谱/业绩/机构调研/异动工具",
+      "purpose": "板块龙头 / 风口龙头 / 板块预判（预判实现由组合根注入，依赖倒置）",
+      "public_classes": [],
+      "public_functions": [
+        {"name": "set_sector_prediction_provider", "line": 29, "is_tool": false, "signature": "def set_sector_prediction_provider(predictor, renderer) -> None", "wired": true, "consumers": ["main.py:71"]},
+        {"name": "get_leader_stocks", "line": 41, "is_tool": true, "tool_name": "get_leader_stocks", "signature": "async def get_leader_stocks(tag_code: str) -> str", "capabilities": ["quote"], "categories": ["sector", "advisor"], "wired": true},
+        {"name": "get_wind_leaders", "line": 55, "is_tool": true, "tool_name": "get_wind_leaders", "signature": "async def get_wind_leaders() -> str", "capabilities": ["quote"], "categories": ["sector", "wind_leader"], "wired": true},
+        {"name": "predict_sector_trend", "line": 68, "is_tool": true, "tool_name": "predict_sector_trend", "signature": "async def predict_sector_trend(sector_name: str) -> str", "capabilities": ["indicator"], "categories": ["sector"], "wired": true},
+        {"name": "_format_leaders", "line": 102, "is_tool": false},
+        {"name": "_format_wind_leaders", "line": 121, "is_tool": false}
+      ],
+      "registers": "L166-L171"
+    },
+    {
+      "file": "tools/trend_tools.py",
+      "group": "板块/趋势/图谱/业绩/机构调研/异动工具",
+      "purpose": "趋势股评分 / 评分详情 / Top 榜单",
+      "public_classes": [],
+      "public_functions": [
+        {"name": "get_trend_score", "line": 17, "is_tool": true, "tool_name": "get_trend_score", "signature": "async def get_trend_score(symbol: str) -> str", "capabilities": ["indicator"], "categories": ["trend_score", "general"], "wired": true},
+        {"name": "get_trend_score_detail", "line": 31, "is_tool": true, "tool_name": "get_trend_score_detail", "signature": "async def get_trend_score_detail(symbol: str) -> str", "capabilities": ["indicator"], "categories": ["trend_score"], "wired": true},
+        {"name": "get_trend_top_stocks", "line": 45, "is_tool": true, "tool_name": "get_trend_top_stocks", "signature": "async def get_trend_top_stocks(limit: int = 20) -> str", "capabilities": ["indicator"], "categories": ["trend_score", "general"], "wired": true},
+        {"name": "_format_score", "line": 57, "is_tool": false},
+        {"name": "_format_detail", "line": 84, "is_tool": false},
+        {"name": "_format_top_stocks", "line": 172, "is_tool": false}
+      ],
+      "registers": "L197-L203"
+    },
+    {
+      "file": "tools/graph_tools.py",
+      "group": "板块/趋势/图谱/业绩/机构调研/异动工具",
+      "purpose": "行业知识图谱：概念列表 / 概念产业链子图 / 行业一跳上下游证据",
+      "public_classes": [],
+      "public_functions": [
+        {"name": "get_concepts", "line": 30, "is_tool": true, "tool_name": "get_concepts", "signature": "async def get_concepts() -> str", "capabilities": ["relation"], "categories": ["general", "alert_graph"], "wired": true},
+        {"name": "get_graph_by_concept", "line": 40, "is_tool": true, "tool_name": "get_graph_by_concept", "signature": "async def get_graph_by_concept(concept: str) -> str", "capabilities": ["relation"], "categories": ["general", "alert_graph"], "wired": true},
+        {"name": "get_industry_chain", "line": 54, "is_tool": true, "tool_name": "get_industry_chain", "signature": "async def get_industry_chain(industry_name: str) -> str", "capabilities": ["relation"], "categories": ["event"], "expose": false, "wired": false, "note": "仅注册进 event 候选池；prompt 明确禁止 LLM 调用（prompts/workers/event.py:281）；生产链路改由 domain/event/event_graph_resolver.py 直接调 node_api.get_industry_chain"},
+        {"name": "_to_industry_graph_evidence", "line": 86, "is_tool": false},
+        {"name": "_is_valid_industry_chain_result", "line": 110, "is_tool": false},
+        {"name": "_is_valid_industry_node", "line": 130, "is_tool": false},
+        {"name": "_degraded_industry_graph_evidence", "line": 146, "is_tool": false},
+        {"name": "_format_concepts", "line": 162, "is_tool": false},
+        {"name": "_format_subgraph", "line": 175, "is_tool": false},
+        {"name": "_append_industries", "line": 203, "is_tool": false}
+      ],
+      "registers": "L223-L227"
+    },
+    {
+      "file": "tools/performance_tools.py",
+      "group": "板块/趋势/图谱/业绩/机构调研/异动工具",
+      "purpose": "个股业绩报告 / 最新披露业绩报告列表",
+      "public_classes": [],
+      "public_functions": [
+        {"name": "get_performance_report", "line": 117, "is_tool": true, "tool_name": "get_performance_report", "signature": "async def get_performance_report(symbol: str) -> str", "capabilities": ["fundamental"], "categories": ["stock", "general"], "wired": true},
+        {"name": "get_latest_performance_reports", "line": 131, "is_tool": true, "tool_name": "get_latest_performance_reports", "signature": "async def get_latest_performance_reports(report_type: str = 'formal', limit: int = 10) -> str", "capabilities": ["fundamental"], "categories": ["general"], "wired": true},
+        {"name": "_to_yi", "line": 16, "is_tool": false},
+        {"name": "_to_num", "line": 27, "is_tool": false},
+        {"name": "_format_performance_report", "line": 38, "is_tool": false},
+        {"name": "_format_latest_reports", "line": 78, "is_tool": false}
+      ],
+      "registers": "L147-L149"
+    },
+    {
+      "file": "tools/hot_burst_tools.py",
+      "group": "板块/趋势/图谱/业绩/机构调研/异动工具",
+      "purpose": "机构调研推荐热门股（四信号共振）/ 历史记录",
+      "public_classes": [],
+      "public_functions": [
+        {"name": "get_hot_burst", "line": 19, "is_tool": true, "tool_name": "get_hot_burst", "signature": "async def get_hot_burst(hours=18, min_resonance_count=2, limit=20) -> str", "capabilities": ["indicator"], "categories": ["hot_burst", "general", "advisor"], "wired": true},
+        {"name": "get_hot_burst_history", "line": 39, "is_tool": true, "tool_name": "get_hot_burst_history", "signature": "async def get_hot_burst_history(limit=50, min_resonance_only=True, days=30, min_resonance=None, offset=0) -> str", "capabilities": ["indicator"], "categories": ["hot_burst", "general", "advisor"], "wired": true},
+        {"name": "get_hot_burst_report_history", "line": 67, "is_tool": true, "tool_name": "get_hot_burst_history", "signature": "async def get_hot_burst_report_history(limit: int = 50, offset: int = 0) -> str", "capabilities": [], "categories": [], "wired": true, "consumers": ["agents/workers/hot_burst.py:14", "agents/workers/hot_burst.py:160"], "note": "未 register；@tool 名与 get_hot_burst_history 同名，仅被 hot_burst worker 直接 import 使用；policy 别名表 L123-L125 处理函数名→工具名"},
+        {"name": "_format_hot_burst", "line": 81, "is_tool": false},
+        {"name": "_format_history", "line": 123, "is_tool": false}
+      ],
+      "registers": "L154-L160"
+    },
+    {
+      "file": "tools/monitor_tools.py",
+      "group": "板块/趋势/图谱/业绩/机构调研/异动工具",
+      "purpose": "个股监控事件 / 全局告警历史",
+      "public_classes": [],
+      "public_functions": [
+        {"name": "get_stock_monitor", "line": 19, "is_tool": true, "tool_name": "get_stock_monitor", "signature": "async def get_stock_monitor(symbol: str) -> str", "capabilities": ["monitor"], "categories": ["general", "alert"], "wired": false, "note": "general / alert 两个 category 均无 get_tools 消费方（见 unwired）"},
+        {"name": "get_alert_history", "line": 33, "is_tool": true, "tool_name": "get_alert_history", "signature": "async def get_alert_history(symbol: str | None = None, days: int = 7) -> str", "capabilities": ["monitor"], "categories": ["general", "alert"], "wired": false, "note": "同上，零生产调用"},
+        {"name": "_format_events", "line": 63, "is_tool": false}
+      ],
+      "registers": "L82-L85"
+    },
+    {
+      "file": "tools/industry_vector_search.py",
+      "group": "板块/趋势/图谱/业绩/机构调研/异动工具",
+      "purpose": "关键词→embedding→pgvector 语义匹配行业（可复用纯函数 + @tool 外壳）",
+      "public_classes": [],
+      "public_functions": [
+        {"name": "semantic_match_industries", "line": 35, "is_tool": false, "signature": "async def semantic_match_industries(keywords: list[str], threshold: float = 0.7, limit: int = 5) -> list[dict[str, object]]", "wired": true, "consumers": ["domain/event/event_node_mapping.py:288", "domain/event/event_graph_resolver.py:113", "domain/attribution/impact_sectors_precompute.py:123"]},
+        {"name": "match_industry_by_keywords", "line": 95, "is_tool": true, "tool_name": "match_industry_by_keywords", "signature": "async def match_industry_by_keywords(keywords: list[str]) -> str", "capabilities": ["relation"], "categories": ["event"], "wired": true, "consumers": ["skills/industry_relation.py:23"], "note": "LLM 侧被 prompt 禁止（prompts/workers/event.py:167）；生产调用方是 industry_relation Skill 的 tool.ainvoke"},
+        {"name": "_get_embedding_client", "line": 24, "is_tool": false}
+      ],
+      "registers": "L128"
+    },
+    {
+      "file": "tools/trace_tools.py",
+      "group": "板块/趋势/图谱/业绩/机构调研/异动工具",
+      "purpose": "历史溯源摘要读取（跨期对比，摘要实现由组合根注入）",
+      "public_classes": [],
+      "public_functions": [
+        {"name": "set_historical_trace_provider", "line": 57, "is_tool": false, "signature": "def set_historical_trace_provider(loader) -> None", "wired": true, "consumers": ["main.py:83"]},
+        {"name": "render_trace_summaries", "line": 75, "is_tool": false, "signature": "def render_trace_summaries(history: Any, *, window: int) -> str"},
+        {"name": "read_historical_market_traces", "line": 106, "is_tool": true, "tool_name": "read_historical_market_traces", "signature": "async def read_historical_market_traces(window: int | None = None) -> str", "capabilities": ["indicator"], "categories": ["advisor"], "expose": false, "wired": true, "consumers": ["domain/prediction/prediction_service.py:723 (get_tools('advisor') 无能力过滤，含本工具)"], "note": "prompts/workers/prediction.py:125 明确要求先调用；policy prediction_foresight 白名单含本工具（tools/policy.py:91）"},
+        {"name": "_clamp_window", "line": 63, "is_tool": false}
+      ],
+      "registers": "L132-L136"
+    },
+    {
+      "file": "tools/data_guard.py",
+      "group": "板块/趋势/图谱/业绩/机构调研/异动工具",
+      "purpose": "数据预检：Node 数据源为空则触发刷新并重试",
+      "public_classes": [
+        {"name": "DataCheck", "line": 24, "base": "dataclass"}
+      ],
+      "public_functions": [
+        {"name": "ensure_data_available", "line": 44, "is_tool": false, "signature": "async def ensure_data_available(checks: list[DataCheck], max_retries: int = 3, retry_delay_seconds: float = 2.0) -> bool", "wired": true, "consumers": ["agents/workers/wind_leader.py:61"]}
+      ]
+    },
+    {
+      "file": "tools/data/data_client.py",
+      "group": "数据客户端",
+      "purpose": "httpx AsyncClient → Node.js 内部 API 的唯一统一入口（X-Internal-Token；信封解包 code=200）",
+      "public_classes": [
+        {"name": "ReviewReportReadResult", "line": 26, "base": "frozen dataclass", "fields": "status(found/not_found/unavailable), report"},
+        {"name": "HotBurstReadResult", "line": 37, "base": "frozen dataclass", "fields": "status(available/empty/unavailable), data"},
+        {"name": "IndustryChainReadResult", "line": 56, "base": "frozen dataclass", "fields": "status(found/not_found/authentication_failed/upstream_failed/timeout/request_failed/invalid_response), data, source"},
+        {"name": "NodeApiClient", "line": 84, "methods": [
+          {"name": "get", "line": 114, "http": "GET", "wired": true},
+          {"name": "get_list", "line": 128, "http": "GET", "wired": true},
+          {"name": "get_hot_burst_data", "line": 146, "http": "GET", "wired": true, "consumers": ["agents/workers/hot_burst.py:135"]},
+          {"name": "post", "line": 180, "http": "POST", "wired": true},
+          {"name": "semantic_search_industries", "line": 211, "http": "POST /internal/industries/semantic-search", "wired": true, "consumers": ["tools/industry_vector_search.py:86"]},
+          {"name": "delete", "line": 308, "http": "DELETE", "wired": true},
+          {"name": "patch", "line": 356, "http": "PATCH", "wired": true, "consumers": ["domain/stock/stock_trace_client.py:68 (经 NodeReader 协议)"]},
+          {"name": "save_analysis_report", "line": 422, "http": "POST /internal/analysis-reports", "wired": true, "consumers": ["agents/workers/broadcast.py:344", "alert.py:458", "hot_burst.py:124", "review.py:2490", "rhythm_master.py:1795", "sector_trace.py:323", "trend_score.py:93", "wind_leader.py:107", "graph/nodes/synth_answer.py:945", "domain/jobs.py:606"]},
+          {"name": "get_calendar_events", "line": 489, "http": "GET /internal/calendar/events", "wired": true, "consumers": ["domain/rhythm/rhythm_verification.py:217"]},
+          {"name": "get_news_telegraph", "line": 506, "http": "GET /internal/news/telegraph", "wired": true, "consumers": ["domain/attribution/market_trace_snapshot.py (文档注明)", "iterate/replay_layer.py:86 登记"]},
+          {"name": "post_calendar_event", "line": 520, "http": "POST /internal/calendar/events", "wired": true, "consumers": ["domain/event/forward_events.py:108,160,331,341,347", "domain/event/forward_event_sources.py:127"]},
+          {"name": "delete_calendar_event", "line": 528, "http": "DELETE /internal/calendar/events", "wired": true, "consumers": ["domain/event/forward_events.py:177"]},
+          {"name": "post_event_entity", "line": 543, "http": "POST /internal/event-entities", "wired": true, "consumers": ["domain/event/event_scrape_sources.py:627", "domain/attribution/impact_sectors_precompute.py:147"]},
+          {"name": "get_event_entities", "line": 552, "http": "GET /internal/event-entities", "wired": true, "consumers": ["verification/prediction_validator.py:587", "domain/event/event_timeline.py:133"]},
+          {"name": "get_rhythm_report", "line": 563, "http": "GET /internal/analysis-reports/rhythm_master/{date}/{slot}", "wired": true, "consumers": ["agents/workers/rhythm_master.py:208,211,215,221,224,974,1061,1379,1382", "domain/rhythm/rhythm_verification.py:196,204"]},
+          {"name": "get_fear_greed", "line": 577, "http": "GET /internal/fear-greed", "wired": true, "consumers": ["agents/workers/rhythm_master.py:800"]},
+          {"name": "save_token_usage", "line": 591, "http": "POST /internal/usage/records", "wired": true, "consumers": ["api/ws.py:246"]},
+          {"name": "put", "line": 628, "http": "PUT", "wired": true},
+          {"name": "save_prediction", "line": 654, "http": "POST /internal/predictions", "wired": true, "consumers": ["api/routes.py:2177"]},
+          {"name": "list_pending_predictions", "line": 669, "http": "GET /internal/predictions?status=pending", "wired": true},
+          {"name": "list_verified_predictions", "line": 680, "http": "GET /internal/predictions?status=verified", "wired": true},
+          {"name": "list_all_predictions", "line": 684, "http": "GET /internal/predictions (pending 分页 + verified)", "wired": true, "consumers": ["verification/prediction_validator.py:887,1126,1195", "domain/attribution/attribution_feedback.py:463"]},
+          {"name": "get_index_kline", "line": 710, "http": "GET /internal/index/{code}/kline", "wired": true, "consumers": ["agents/workers/rhythm_master.py:771", "verification/prediction_validator.py:192", "domain/rhythm/rhythm_verification.py:174"]},
+          {"name": "get_stock_kline", "line": 730, "http": "GET /internal/quote/{code}/kline", "wired": true, "consumers": ["verification/prediction_validator.py:189"]},
+          {"name": "get_quote", "line": 750, "http": "GET /internal/quote/{symbol}", "wired": true},
+          {"name": "get_stock_flow", "line": 754, "http": "GET /internal/flow/{symbol}", "wired": true},
+          {"name": "get_ths_index_map", "line": 758, "http": "GET /internal/ths/index-map", "wired": true, "consumers": ["agents/workers/rhythm_master.py:838"]},
+          {"name": "resolve_ths_name", "line": 765, "http": "GET /internal/ths/resolve", "wired": true, "consumers": ["verification/prediction_validator.py:378"]},
+          {"name": "get_ths_daily_range", "line": 773, "http": "GET /internal/ths/{code}/daily", "wired": true, "consumers": ["agents/workers/rhythm_master.py:871", "verification/prediction_validator.py:185"]},
+          {"name": "get_attribution_chain", "line": 790, "http": "GET /api/agent/attribution-chain/{date}", "wired": true},
+          {"name": "list_predictions", "line": 831, "http": "GET /internal/predictions?source_id=", "wired": true, "consumers": ["api/routes.py:2064", "domain/sector/sector_wind_prediction.py:239"]},
+          {"name": "list_predictions_strict", "line": 841, "http": "GET /internal/predictions?source_id=", "wired": true, "consumers": ["api/routes.py:2159"]},
+          {"name": "update_prediction_verification", "line": 861, "http": "PUT /internal/predictions/{id}/verification", "wired": true, "consumers": ["verification/prediction_validator.py:798,966,1083"]},
+          {"name": "get_analysis_report", "line": 880, "http": "GET /internal/analysis-reports/{type}/{date}[/{userId}]", "wired": true, "consumers": ["agents/workers/broadcast.py:172,216,303", "midday.py:157", "midday_broadcast.py:131", "domain/jobs.py:617,656", "domain/prediction/prediction_service.py:1131", "skills/report_lookup.py:131"]},
+          {"name": "list_insights", "line": 903, "http": "GET /internal/insight/events", "wired": true},
+          {"name": "get_insight", "line": 926, "http": "GET /internal/insight/events/{id}", "wired": false, "note": "全仓零调用方（insight_client 用裸路径 /internal/insight/events/{id}/context，不走本方法）"},
+          {"name": "list_stock_traces", "line": 938, "http": "GET /internal/stock-trace/events", "wired": true},
+          {"name": "get_analysis_report_quiet", "line": 961, "http": "GET /internal/analysis-reports/{type}/{date} (404 静默)", "wired": true, "consumers": ["agents/workers/review.py:2856", "domain/event/event_store.py:538", "domain/event/event_consumers.py:201,258"]},
+          {"name": "list_analysis_reports", "line": 1005, "http": "GET /internal/analysis-reports/{type}/{date}/list", "wired": true, "consumers": ["domain/jobs.py:199", "domain/sector/sector_wind_prediction.py:127", "domain/attribution/attribution_feedback.py:407"]},
+          {"name": "get_quick_snapshot", "line": 1014, "http": "GET /internal/market/quick-snapshot", "wired": true},
+          {"name": "get_intraday_sectors", "line": 1029, "http": "GET /internal/market/sectors", "wired": true, "consumers": ["common/intraday_snapshot_archive.py:118", "agents/workers/midday.py:205", "agents/workers/rhythm_master.py:730"]},
+          {"name": "get_last_close_snapshot", "line": 1072, "http": "GET /internal/market/last-close-snapshot", "wired": true},
+          {"name": "get_close_snapshot", "line": 1086, "http": "GET /internal/market/close-snapshot", "wired": true, "consumers": ["agents/workers/rhythm_master.py:948"]},
+          {"name": "get_review_analysis_report", "line": 1109, "http": "GET /internal/analysis-reports/review/{date}", "wired": true, "consumers": ["tools/data/trace_loader.py:48"]},
+          {"name": "get_industry_graph_full", "line": 1163, "http": "GET /internal/industry/graph", "wired": true, "consumers": ["iterate/case_sourcers.py:540"]},
+          {"name": "get_industry_chain", "line": 1194, "http": "GET /internal/industry/{name}/chain?depth=1", "wired": true, "consumers": ["tools/graph_tools.py:70", "domain/event/event_graph_resolver.py:130,173"]},
+          {"name": "cleanup_expired_reports", "line": 1257, "http": "DELETE /internal/analysis-reports/cleanup", "wired": false, "note": "全仓零调用方；仅 iterate/replay_layer.py:213 以字符串登记方法名做回放隔离"},
+          {"name": "get_user_profile", "line": 1267, "http": "GET /internal/user-profile/{user_id}", "wired": true, "consumers": ["api/routes.py:157,406", "api/ws.py:620,727"]},
+          {"name": "get_user_profile_inferences", "line": 1307, "http": "GET /internal/user-profile-inferences/{user_id}", "wired": true, "consumers": ["api/routes.py:162,410", "api/ws.py:627,734"]}
+        ]}
+      ],
+      "public_functions": [
+        {"name": "node_api", "line": 1362, "is_tool": false, "kind": "module-level singleton"}
+      ],
+      "node_endpoints_from_tools": [
+        {"path": "/internal/quote/{symbol}", "caller": "tools/stock_tools.py:17"},
+        {"path": "/internal/flow/{symbol}", "caller": "tools/stock_tools.py:31"},
+        {"path": "/internal/forecast/{symbol}", "caller": "tools/stock_tools.py:45"},
+        {"path": "/internal/leader/{tag_code}", "caller": "tools/sector_tools.py:47"},
+        {"path": "/internal/wind-leaders", "caller": "tools/sector_tools.py:60"},
+        {"path": "/api/gb/index/quotes?symbols=", "caller": "tools/market_tools.py:54"},
+        {"path": "/internal/news/search/{symbol}", "caller": "tools/news_tools.py:113,131"},
+        {"path": "/internal/news/latest?limit=", "caller": "tools/news_tools.py:119,161"},
+        {"path": "/internal/news/fulltext/{news_id}", "caller": "tools/news_tools.py:145"},
+        {"path": "/internal/trend/score/{symbol}", "caller": "tools/trend_tools.py:23"},
+        {"path": "/internal/trend/score/{symbol}/detail", "caller": "tools/trend_tools.py:37"},
+        {"path": "/internal/trend/top?limit=", "caller": "tools/trend_tools.py:51"},
+        {"path": "/internal/graph/concepts", "caller": "tools/graph_tools.py:32"},
+        {"path": "/internal/graph/{concept}", "caller": "tools/graph_tools.py:46"},
+        {"path": "/internal/performance-report/{symbol}", "caller": "tools/performance_tools.py:123"},
+        {"path": "/internal/performance-reports/latest", "caller": "tools/performance_tools.py:138"},
+        {"path": "/internal/institution-research", "caller": "tools/hot_burst_tools.py:28"},
+        {"path": "/internal/institution-research/history", "caller": "tools/hot_burst_tools.py:55"},
+        {"path": "/internal/monitor/{symbol}", "caller": "tools/monitor_tools.py:25"},
+        {"path": "/internal/monitor/alerts", "caller": "tools/monitor_tools.py:47"},
+        {"path": "/internal/stocks/basic", "caller": "tools/data/stock_basic_index.py:47"},
+        {"path": "/internal/stock/resolve", "caller": "tools/data/name_resolver.py:22"},
+        {"path": "/internal/industries/semantic-search", "caller": "tools/data/data_client.py:227"}
+      ]
+    },
+    {
+      "file": "tools/data/name_resolver.py",
+      "group": "实体解析与本地数据表",
+      "purpose": "股票中文名 → 6 位代码（委托 Node）",
+      "public_classes": [],
+      "public_functions": [
+        {"name": "resolve_symbol", "line": 14, "is_tool": false, "signature": "async def resolve_symbol(name: str) -> str | None", "wired": true, "consumers": ["graph/nodes/qa_router.py:559,601,750,1136,1662,1753"]}
+      ]
+    },
+    {
+      "file": "tools/data/sector_resolver.py",
+      "group": "实体解析与本地数据表",
+      "purpose": "板块中文名 → BK 代码（本地 JSON：sector_tag_codes + 合并别名）",
+      "public_classes": [],
+      "public_functions": [
+        {"name": "resolve_tag_code", "line": 73, "is_tool": false, "signature": "def resolve_tag_code(name: str | None) -> str | None", "wired": true, "consumers": ["graph/nodes/qa_router.py:1293", "graph/nodes/escalate.py:137"]},
+        {"name": "_load_tag_codes", "line": 50, "is_tool": false},
+        {"name": "_load_alias_index", "line": 58, "is_tool": false}
+      ]
+    },
+    {
+      "file": "tools/data/sector_aliases_store.py",
+      "group": "实体解析与本地数据表",
+      "purpose": "板块别名字典读写单点（仓库权威 + 运行时 learned 合并）",
+      "public_classes": [],
+      "public_functions": [
+        {"name": "load_repo_aliases", "line": 54, "is_tool": false, "wired": true},
+        {"name": "load_learned_aliases", "line": 59, "is_tool": false, "wired": true},
+        {"name": "load_merged_aliases", "line": 64, "is_tool": false, "signature": "def load_merged_aliases() -> dict[str, list[str]]", "wired": true, "consumers": ["tools/data/sector_resolver.py:65", "domain/sector/sector_tagging.py:97", "domain/attribution/snapshot_builder.py:103"]}
+      ],
+      "constants": [{"name": "REPO_ALIASES_FILE", "line": 27}, {"name": "LEARNED_ALIASES_FILE", "line": 29}]
+    },
+    {
+      "file": "tools/data/stock_basic_index.py",
+      "group": "实体解析与本地数据表",
+      "purpose": "全量 A 股名称索引（最长匹配），供公司名实体识别降级",
+      "public_classes": [],
+      "public_functions": [
+        {"name": "inject_names", "line": 33, "is_tool": false, "wired": true},
+        {"name": "ensure_loaded", "line": 66, "is_tool": false, "wired": false, "note": "文档称测试/后续阶段接入；生产路径走 sync 版 match_stock_names 触发后台预取"},
+        {"name": "match_stock_names", "line": 85, "is_tool": false, "signature": "def match_stock_names(text: str) -> list[str]", "wired": true, "consumers": ["domain/stock/stock_event_detector.py:102", "domain/event/event_origin.py:98"]},
+        {"name": "_load_from_api", "line": 40, "is_tool": false}
+      ]
+    },
+    {
+      "file": "tools/data/entity_recall.py",
+      "group": "实体解析与本地数据表",
+      "purpose": "事件文本 → 板块/宏观因子节点（精确字符串匹配，非向量）",
+      "public_classes": [
+        {"name": "EntityHit", "line": 44, "base": "frozen dataclass"}
+      ],
+      "public_functions": [
+        {"name": "recall_nodes", "line": 101, "is_tool": false, "signature": "def recall_nodes(text: str) -> list[EntityHit]", "wired": true, "consumers": ["domain/event/event_node_mapping.py:196"]},
+        {"name": "recall_sectors", "line": 180, "is_tool": false, "note": "兼容旧名（= recall_nodes），未发现独立调用方", "wired": false}
+      ]
+    },
+    {
+      "file": "tools/data/k_band_table.py",
+      "group": "实体解析与本地数据表",
+      "purpose": "单带宽 k 标定表（index/sector/stock）唯一读取入口",
+      "public_classes": [],
+      "public_functions": [
+        {"name": "k_for", "line": 23, "is_tool": false, "signature": "def k_for(target_type: str) -> float", "wired": true, "consumers": ["verification/prediction_validator.py:442"]}
+      ],
+      "constants": [{"name": "K_BAND", "line": 9}, {"name": "K_BAND_META", "line": 15}]
+    },
+    {
+      "file": "tools/data/trace_loader.py",
+      "group": "实体解析与本地数据表",
+      "purpose": "读取已持久化并校验的 review 工件（trace + snapshot）",
+      "public_classes": [],
+      "public_functions": [
+        {"name": "load_validated_trace", "line": 24, "is_tool": false, "signature": "async def load_validated_trace(date_str: str) -> tuple[MarketTraceSnapshot, MarketTraceResult] | None", "wired": true, "consumers": ["skills/evidence_resolver.py:133"]}
+      ]
+    },
+    {
+      "file": "tools/data/tavily.py",
+      "group": "搜索工具",
+      "purpose": "多供应商搜索 failover 与 Tavily 主源实现",
+      "public_classes": [
+        {"name": "TavilyClientProvider", "line": 69},
+        {"name": "TavilyService", "line": 137, "methods": [{"name": "search", "line": 141}]}
+      ],
+      "public_functions": [
+        {"name": "_parse_published_date", "line": 41, "is_tool": false},
+        {"name": "_build_providers", "line": 213, "is_tool": false},
+        {"name": "_build_key_pools", "line": 239, "is_tool": false}
+      ],
+      "note": "TavilyService.search 被 tools/search_tools.py:51 调用（wired）"
+    },
+    {
+      "file": "tools/data/search_service.py",
+      "group": "搜索工具",
+      "purpose": "搜索契约 + 请求级 failover 编排（能力感知路由 + 低质闸门）",
+      "public_classes": [
+        {"name": "RateLimited", "line": 20, "base": "Exception"},
+        {"name": "SearchResult", "line": 41, "base": "frozen dataclass"},
+        {"name": "SearchProvider", "line": 48, "base": "Protocol"},
+        {"name": "Budget", "line": 75}
+      ],
+      "public_functions": [
+        {"name": "is_low_quality", "line": 86, "is_tool": false, "wired": true},
+        {"name": "search_query", "line": 99, "is_tool": false, "wired": true, "consumers": ["tools/data/tavily.py:175"]}
+      ]
+    },
+    {
+      "file": "tools/data/search_providers.py",
+      "group": "搜索工具",
+      "purpose": "AnySearch / 豆包 Provider（结果归一 + PIT 发布时间解析）",
+      "public_classes": [
+        {"name": "AnySearchProvider", "line": 103},
+        {"name": "DoubaoProvider", "line": 180}
+      ],
+      "public_functions": [
+        {"name": "_parse_anysearch_published_at", "line": 45, "is_tool": false}
+      ],
+      "note": "两类 Provider 被 tools/data/tavily.py:20 导入，wired"
+    },
+    {
+      "file": "tools/registry.py",
+      "group": "策略/注册/护栏",
+      "purpose": "按 category + capability 的工具注册中心（自注册，前端 /skills 暴露）",
+      "public_classes": [],
+      "public_functions": [
+        {"name": "register", "line": 67, "is_tool": false},
+        {"name": "get_tool_capabilities", "line": 120, "is_tool": false},
+        {"name": "get_exposed_skills", "line": 133, "is_tool": false, "wired": true, "consumers": ["api/routes.py:1488"]},
+        {"name": "get_all_tools", "line": 142, "is_tool": false, "wired": true, "consumers": ["skills/adapters.py:138"]},
+        {"name": "get_tools", "line": 158, "is_tool": false, "wired": true}
+      ],
+      "constants": [{"name": "CAPABILITIES", "line": 42}, {"name": "_EMPTY_CATEGORIES", "line": 64}]
+    },
+    {
+      "file": "tools/policy.py",
+      "group": "策略/注册/护栏",
+      "purpose": "agent × 精确工具名硬门禁（默认拒绝，flag 关闭零行为变化）",
+      "public_classes": [],
+      "public_functions": [
+        {"name": "resolve_tool_name", "line": 133, "is_tool": false},
+        {"name": "tool_policy_scope", "line": 139, "is_tool": false},
+        {"name": "enforce_tool_policy", "line": 155, "is_tool": false, "wired": true, "consumers": ["tools/base.py:60"]}
+      ],
+      "constants": [{"name": "TOOL_POLICY_DENIED", "line": 38}, {"name": "AGENT_TOOL_POLICY", "line": 41}, {"name": "_FUNCTION_TO_TOOL_NAME", "line": 123}]
+    },
+    {
+      "file": "tools/base.py",
+      "group": "策略/注册/护栏",
+      "purpose": "safe_tool_call 统一异常降级 + 权限前置检查；BaseToolMixin 预留",
+      "public_classes": [
+        {"name": "BaseToolMixin", "line": 77, "methods": [{"name": "safe_call", "line": 86}], "wired": false, "note": "零子类，纯预留"}
+      ],
+      "public_functions": [
+        {"name": "safe_tool_call", "line": 33, "is_tool": false, "wired": true, "consumers": ["全部 26 个 @tool"]}
+      ],
+      "constants": [{"name": "DEGRADED_MESSAGE", "line": 27}]
+    },
+    {
+      "file": "tools/__init__.py",
+      "group": "策略/注册/护栏",
+      "purpose": "导入全部 tool 模块以触发 register() 自注册",
+      "public_classes": [],
+      "public_functions": []
+    },
+    {
+      "file": "tools/data/__init__.py",
+      "group": "数据客户端",
+      "purpose": "包声明（层3 数据访问与实体解析，返回结果带 provenance）",
+      "public_classes": [],
+      "public_functions": []
+    }
+  ],
+  "edges": [
+    {"from": "agents/workers/morning.py:88", "to": "get_tools('morning', ('news','quote'))", "kind": "call", "resolves_to": ["get_cls_news", "tavily_finance_search", "get_global_markets"]},
+    {"from": "agents/workers/midday.py:187", "to": "get_tools('morning', ('news','quote'))", "kind": "call", "resolves_to": ["get_cls_news", "tavily_finance_search", "get_global_markets"]},
+    {"from": "agents/workers/stock.py:31", "to": "get_tools('stock', ('quote','fundamental','news'))", "kind": "call", "resolves_to": ["get_quote", "get_capital_flow", "get_profit_forecast", "search_cls_news", "get_performance_report"]},
+    {"from": "agents/workers/event.py:436", "to": "get_tools('event', ('quote','news','relation'))", "kind": "call", "resolves_to": ["get_quote", "search_cls_news", "get_news_fulltext", "tavily_finance_search", "match_industry_by_keywords", "get_industry_chain"]},
+    {"from": "agents/workers/sector.py:37", "to": "get_tools('sector', ('quote','indicator'))", "kind": "call", "resolves_to": ["get_capital_flow", "get_leader_stocks", "get_wind_leaders", "predict_sector_trend"]},
+    {"from": "agents/workers/wind_leader.py:66", "to": "get_tools('wind_leader', ('quote',))", "kind": "call", "resolves_to": ["get_wind_leaders"]},
+    {"from": "agents/workers/trend_score.py:53", "to": "get_tools('trend_score', ('indicator',))", "kind": "call", "resolves_to": ["get_trend_score", "get_trend_score_detail", "get_trend_top_stocks"]},
+    {"from": "agents/workers/alert.py:374/507", "to": "get_tools('alert_news', ('news',))", "kind": "call", "resolves_to": ["search_cls_news", "tavily_finance_search"]},
+    {"from": "agents/workers/alert.py:379/512", "to": "get_tools('alert_risk', ('quote',))", "kind": "call", "resolves_to": ["get_quote", "get_capital_flow"]},
+    {"from": "agents/workers/alert.py:385/519", "to": "get_tools('alert_graph', ('relation',))", "kind": "call", "resolves_to": ["get_concepts", "get_graph_by_concept"]},
+    {"from": "agents/workers/review.py:449", "to": "get_tools('advisor') 过滤 _RESEARCH_TOOL_NAMES", "kind": "call", "resolves_to": ["tavily_finance_search", "search_cls_news", "get_cls_news"]},
+    {"from": "agents/workers/review.py:452", "to": "research/on_demand_search.build_read_source_tool", "kind": "call", "resolves_to": ["read_source(动态 StructuredTool)"]},
+    {"from": "domain/prediction/prediction_service.py:723", "to": "get_tools('advisor')（无能力过滤）", "kind": "call", "resolves_to": ["get_quote", "get_capital_flow", "get_profit_forecast", "get_leader_stocks", "get_cls_news", "search_cls_news", "tavily_finance_search", "get_global_markets", "get_hot_burst", "get_hot_burst_history", "read_historical_market_traces"]},
+    {"from": "agents/workers/hot_burst.py:160", "to": "get_hot_burst_report_history", "kind": "import", "resolves_to": ["tool name = get_hot_burst_history"]},
+    {"from": "agents/general/node.py:29", "to": "[get_quote, get_performance_report, get_latest_performance_reports]", "kind": "import"},
+    {"from": "agents/general/chat.py:53", "to": "tavily_finance_search", "kind": "import"},
+    {"from": "skills/adapters.py:38-64", "to": "6 个工具白名单（get_quote/get_capital_flow/search_cls_news/get_leader_stocks/get_global_markets/tavily_finance_search）", "kind": "import"},
+    {"from": "skills/industry_relation.py:23", "to": "match_industry_by_keywords.ainvoke", "kind": "call"},
+    {"from": "skills/stock_news.py:21", "to": "search_cls_news.ainvoke", "kind": "call"},
+    {"from": "skills/evidence_resolver.py:133", "to": "tools/data/trace_loader.load_validated_trace", "kind": "call"},
+    {"from": "agents/workers/wind_leader.py:61", "to": "tools/data_guard.ensure_data_available", "kind": "call"},
+    {"from": "graph/nodes/qa_router.py:30-31,559,601,1136,1293", "to": "name_resolver.resolve_symbol / sector_resolver.resolve_tag_code", "kind": "import"},
+    {"from": "graph/nodes/escalate.py:137", "to": "sector_resolver.resolve_tag_code", "kind": "call"},
+    {"from": "domain/stock/stock_event_detector.py:102", "to": "stock_basic_index.match_stock_names", "kind": "call"},
+    {"from": "domain/event/event_origin.py:98", "to": "stock_basic_index.match_stock_names", "kind": "call"},
+    {"from": "domain/event/event_node_mapping.py:196,288", "to": "entity_recall.recall_nodes / industry_vector_search.semantic_match_industries", "kind": "call"},
+    {"from": "domain/event/event_graph_resolver.py:113,130,173", "to": "semantic_match_industries / node_api.get_industry_chain", "kind": "call"},
+    {"from": "domain/attribution/impact_sectors_precompute.py:123", "to": "semantic_match_industries", "kind": "call"},
+    {"from": "verification/prediction_validator.py:442", "to": "k_band_table.k_for", "kind": "call"},
+    {"from": "domain/sector/sector_tagging.py:97, domain/attribution/snapshot_builder.py:103", "to": "sector_aliases_store.load_merged_aliases", "kind": "call"},
+    {"from": "tools/stock_tools.py:17,31,45", "to": "node_api.get /internal/quote|flow|forecast", "kind": "http"},
+    {"from": "tools/sector_tools.py:47,60", "to": "node_api.get /internal/leader|wind-leaders", "kind": "http"},
+    {"from": "tools/news_tools.py:113,119,131,145,161", "to": "node_api.get /internal/news/*", "kind": "http"},
+    {"from": "tools/market_tools.py:54", "to": "node_api.get /api/gb/index/quotes", "kind": "http"},
+    {"from": "tools/trend_tools.py:23,37,51", "to": "node_api.get|get_list /internal/trend/*", "kind": "http"},
+    {"from": "tools/graph_tools.py:32,46,70", "to": "node_api.get_list|get /internal/graph/*；node_api.get_industry_chain", "kind": "http"},
+    {"from": "tools/performance_tools.py:123,138", "to": "node_api.get /internal/performance-report*", "kind": "http"},
+    {"from": "tools/hot_burst_tools.py:28,55", "to": "node_api.get /internal/institution-research*", "kind": "http"},
+    {"from": "tools/monitor_tools.py:25,47", "to": "node_api.get_list|get /internal/monitor/*", "kind": "http"},
+    {"from": "tools/industry_vector_search.py:79,86", "to": "OpenAI embeddings + node_api.semantic_search_industries", "kind": "http"},
+    {"from": "tools/search_tools.py:51", "to": "TavilyService.search（→ search_query → anysearch/doubao/tavily 外部 HTTP）", "kind": "call"},
+    {"from": "tools/trace_tools.py:124", "to": "注入的 load_trace_history（domain/attribution/historical_trace_summary.py）", "kind": "call"},
+    {"from": "tools/sector_tools.py:89", "to": "注入的 predict_sector（domain/prediction/prediction_service.py）", "kind": "call"},
+    {"from": "tools/data/name_resolver.py:22", "to": "node_api.get /internal/stock/resolve", "kind": "http"},
+    {"from": "tools/data/stock_basic_index.py:47", "to": "node_api.get_list /internal/stocks/basic", "kind": "http"},
+    {"from": "tools/data/data_client.py:1194", "to": "GET /internal/industry/{name}/chain?depth=1", "kind": "http"},
+    {"from": "(L2 直接消费) agents/workers/*、domain/*、skills/*、api/*", "to": "node_api（共 49 处 import，绕过工具层直连数据客户端）", "kind": "import", "note": "data_client 实际是跨层共享数据访问客户端，不只服务 @tool"}
+  ],
+  "unwired": [
+    {"item": "get_stock_monitor", "file": "tools/monitor_tools.py:19", "reason": "仅注册在 general / alert 两个 category，二者均无 get_tools 消费方；全仓 grep 只命中 constants.py:108 的进度文案与注册行", "evidence": "Grep 'get_stock_monitor' → constants.py:108, monitor_tools.py:19,82,84"},
+    {"item": "get_alert_history", "file": "tools/monitor_tools.py:33", "reason": "同上，零生产调用", "evidence": "Grep 'get_alert_history' → constants.py:109, monitor_tools.py:33,83,85"},
+    {"item": "category 'general'", "file": "tools/registry.py:57 / trend_tools.py:202-203, performance_tools.py:148-149, graph_tools.py:223-224, hot_burst_tools.py:156-157, monitor_tools.py:82-83", "reason": "全仓无 get_tools('general')；general agent 用直接 import（agents/general/node.py:29、chat.py:53）", "evidence": "Grep 'get_tools(\"general\"' → 0 命中"},
+    {"item": "category 'alert'", "file": "tools/stock_tools.py:98-99, news_tools.py:186, hot_burst_tools.py 无, monitor_tools.py:84-85", "reason": "全仓无 get_tools('alert')；alert worker 只用 alert_news/alert_risk/alert_graph", "evidence": "Grep 'get_tools(\"alert\")' → 0 命中；agents/workers/alert.py:374,379,385"},
+    {"item": "category 'hot_burst'", "file": "tools/hot_burst_tools.py:154-155", "reason": "全仓无 get_tools('hot_burst')；hot_burst worker 直接 import get_hot_burst_report_history（hot_burst.py:14,160）", "evidence": "Grep 'get_tools(\"hot_burst\"' → 0 命中"},
+    {"item": "get_industry_chain（@tool）", "file": "tools/graph_tools.py:54", "reason": "注册进 event 候选池，但 prompt 明确禁止 LLM 调用；生产链路改由 event_graph_resolver 直接调 node_api.get_industry_chain，工具本身无调用方", "evidence": "prompts/workers/event.py:281「禁止主动调用 get_industry_chain」；event.py:187-192「LLM不得再次调用工具查询」；domain/event/event_graph_resolver.py:130,173"},
+    {"item": "NodeApiClient.get_insight", "file": "tools/data/data_client.py:926", "reason": "全仓零调用方；insight_client 用裸路径 /internal/insight/events/{id}/context，不走本方法", "evidence": "Grep 'get_insight(' → 仅 data_client.py:926 定义"},
+    {"item": "NodeApiClient.cleanup_expired_reports", "file": "tools/data/data_client.py:1257", "reason": "全仓零调用方；仅 replay_layer.py:213 以字符串登记方法名（回放隔离清单）", "evidence": "Grep 'cleanup_expired_reports' → data_client.py:1257, iterate/replay_layer.py:117,213（均为字符串/注释）"},
+    {"item": "BaseToolMixin", "file": "tools/base.py:77", "reason": "零子类，纯预留抽象；26 个工具全用 safe_tool_call 装饰器", "evidence": "Grep 'BaseToolMixin(' → 仅 base.py 定义"},
+    {"item": "entity_recall.recall_sectors", "file": "tools/data/entity_recall.py:180", "reason": "兼容旧名的别名（= recall_nodes），无独立调用方", "evidence": "Grep 'recall_sectors' → entity_recall.py:180 定义 + 注释"},
+    {"item": "stock_basic_index.ensure_loaded", "file": "tools/data/stock_basic_index.py:66", "reason": "生产路径靠 match_stock_names 触发后台预取；显式加载入口仅测试/后续阶段", "evidence": "Grep 'ensure_loaded' → 仅定义；调用方 match_stock_names 走 _ensure_loaded_sync"},
+    {"item": "tools/data/data_client.patch（仅经协议间接使用）", "file": "tools/data/data_client.py:356", "reason": "非未接线，但唯一使用者是 domain/stock/stock_trace_client.py:68 经 NodeReader Protocol 注入，未直接 import", "evidence": "Grep '\\.patch(' → stock_trace_client.py:68, insight_client.py:45（后者自实现 httpx.patch）"}
+  ],
+  "verified": [
+    {
+      "claim": "get_industry_chain / read_historical_market_traces 是否被 LLM 实际触发（候选池 vs prompt 禁用）",
+      "status": "已核实",
+      "get_industry_chain": {
+        "in_candidate_pool": true,
+        "evidence_in_pool": "tools/graph_tools.py:227 register('event', get_industry_chain, capabilities=['relation'], expose=False)；agents/workers/event.py:49 TOOL_CAPABILITIES 含 'relation'；event.py:436 get_tools('event', ...)",
+        "prompt_banned": true,
+        "evidence_prompt": "prompts/workers/event.py:281『禁止主动调用 get_industry_chain——图谱已预先查询并注入 User Message』；event.py:187-192『系统已经完成 get_industry_chain…LLM不得再次调用工具查询』；event.py:167『不需要再次调用 match_industry_by_keywords』",
+        "production_substitute": "domain/event/event_graph_resolver.py:173 node_api.get_industry_chain(canonical)（确定性预查询）+ :130 语义 fallback 重试；agents/workers/event.py:982 resolve_industry_graph_evidence(core_industry)",
+        "conclusion": "工具在 LLM 候选池内但被 prompt 明确禁用，实际由代码确定性查询；工具本体无生产调用方（wired=false）"
+      },
+      "read_historical_market_traces": {
+        "in_candidate_pool": true,
+        "evidence_in_pool": "tools/trace_tools.py:132-136 register('advisor', ..., expose=False)；domain/prediction/prediction_service.py:723 get_tools('advisor')（无能力过滤，含该工具）",
+        "prompt_required": true,
+        "evidence_prompt": "prompts/workers/prediction.py:125『先用 read_historical_market_traces 读过去 N 个交易日的大盘溯源摘要』",
+        "provider_injected": true,
+        "evidence_injection": "main.py:78-83 set_historical_trace_provider(load_trace_history)",
+        "conclusion": "被 LLM 主动触发（prompt 要求 + 工具在 advisor 全量组内 + 实现已注入），wired=true"
+      }
+    },
+    {
+      "claim": "policy.py 的 tool_policy_gate_enabled 默认值",
+      "status": "已核实",
+      "value": false,
+      "evidence": "config.py:166-170『C11 阶段 3：工具权限硬门禁…默认 False = 不检查』`tool_policy_gate_enabled: bool = False`；policy.py:22/166-167 与之一致",
+      "conclusion": "默认 False；enforce_tool_policy 在 flag 关闭时恒返回 None（零拦截）"
+    },
+    {
+      "claim": "get_stock_monitor / get_alert_history 是否真零调用",
+      "status": "已核实",
+      "result": "真零调用",
+      "evidence": "全仓 grep 仅命中：tools/monitor_tools.py 定义与 register 行、constants.py:108-109 的进度文案（字符串常量，非调用）。二者仅注册在 general/alert 两个无消费方 category",
+      "conclusion": "两个工具函数、对应 Node 端点 /internal/monitor/{symbol} 与 /internal/monitor/alerts 均无生产调用"
+    },
+    {
+      "claim": "死 category general / alert / hot_burst 是否真无 get_tools 消费",
+      "status": "已核实",
+      "result": "三个 category 均无 get_tools 消费",
+      "evidence": "get_tools 全部调用点：alert.py:374,379,385,507,512,519（alert_news/alert_risk/alert_graph）、morning.py:88、midday.py:187、event.py:436、review.py:449、sector.py:37、wind_leader.py:66、trend_score.py:53、stock.py:31、prediction_service.py:723。无 general/alert/hot_burst",
+      "conclusion": "general/alert/hot_burst 三类为死 category；general agent 与 hot_burst worker 走直接 import。registry.py:64 的 'iterate' 空 category 亦无消费"
+    },
+    {
+      "claim": "data_client.get_insight / cleanup_expired_reports 是否真零调用",
+      "status": "已核实",
+      "result": "真零调用",
+      "evidence": "get_insight( → 仅 data_client.py:926 定义；cleanup_expired_reports → data_client.py:1257 定义 + iterate/replay_layer.py:117,213（注释/字符串清单）",
+      "conclusion": "两方法均无生产调用方；/internal/insight/events/{id} 端点本身在 AGENTS.md 7.1 有登记，但 Python 端详情读取改走 insight_client 裸路径"
+    }
+  ],
+  "findings": [
+    {"type": "endpoint_undocumented", "detail": "data_client 与实体解析调用 6 个 app-api AGENTS.md 7.1 未登记的内部端点：/internal/industries/semantic-search（data_client.py:227）、/internal/ths/index-map（:760）、/internal/ths/resolve（:768）、/internal/ths/{code}/daily（:783）、/internal/stock/resolve（name_resolver.py:22）、/internal/industry/graph + /internal/industry/{name}/chain（:1170/:1197）", "action": "建议补登 app-api AGENTS.md 7.1"},
+    {"type": "endpoint_used_by_L2_bypass", "detail": "L2 模块直接以裸路径调用未在 data_client 封装的端点：/internal/insight/events/{id}/context、/internal/insight/jobs/{job_id}、/internal/insight/results/external（domain/insight/insight_client.py:25,36,79）、/internal/stock-trace/events/{id}[/analysis-context]、/internal/stock-trace/jobs/{job_id}（domain/stock/stock_trace_client.py:35,41,68）"},
+    {"type": "coverage_gap", "detail": "AGENTS.md 7.1 登记但 L3 tools/data 未消费的端点：/internal/index/quotes、/internal/event-vitality/*、/internal/calendar/earnings-density、/internal/usage/summary、/internal/push/market-event、/api/internal/attribution-feedback、/internal/briefing/generate-audio、/internal/health。是否由 L2/L1 消费需另查（本次未核实）"},
+    {"type": "policy_alignment", "detail": "逐 agent 比对 policy.AGENT_TOOL_POLICY 与各 worker 实际工具集：morning/midday/stock/event/sector/alert_news/alert_risk/alert_graph/wind_leader/trend_score/review/prediction_foresight/general/hot_burst/chat_skill_executor 15 个白名单全部与工具集一致，未发现漂移"},
+    {"type": "tool_name_collision", "detail": "hot_burst_tools.py 中 get_hot_burst_history（L39，已注册）与 get_hot_burst_report_history（L67，@tool('get_hot_burst_history')，未注册）工具名相同；靠 policy._FUNCTION_TO_TOOL_NAME（policy.py:123-125）归一，新增重命名工具须同步补表"},
+    {"type": "count_discrepancy", "detail": "任务口径 28 个 @tool，L3 实测 26 个；差 2 个对应 research/on_demand_search.py 的动态 StructuredTool（read_source L741、检索工具包装 L669），属 L2 研究层，未计入 L3"}
+  ]
+}

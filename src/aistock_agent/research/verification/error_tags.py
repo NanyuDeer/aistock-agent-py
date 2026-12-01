@@ -22,7 +22,6 @@ from typing import Literal
 from aistock_agent.verification.error_tags import (
     ErrorTag,
     classify_error,
-    ordered_tags,
 )
 
 #: GT 置信度（"high"/"medium"/"low"）→ classify_error 所需数值置信度。
@@ -122,7 +121,7 @@ def classify_error_axes(
     派生口径与 ``classify_attribution_errors`` 同源，但不产出固定标签，只产出轴：
     - ``direction`` 轴：方向维参与且未命中（direction_score == 0）。
     - ``cause`` 轴：方向正确但驱动维命中不足（drivers_score < _CAUSE_LOW_THRESHOLD）。
-    - ``confidence`` 轴：方向判错且 GT 置信度为 high（overconfidence 语义）。
+    - ``confidence`` 轴：方向判错且 **agent 自报置信度** 为 high（overconfidence 语义，D14 口径）。
 
     确定性信号当前只覆盖 direction/cause/confidence 三轴；magnitude/timing/evidence/
     causality/scope 的确定性信号留待方法卡评测补齐，暂由 AI 诊断文本补充。
@@ -142,7 +141,6 @@ def classify_error_axes(
 __all__ = [
     "ErrorTag",
     "classify_error",
-    "ordered_tags",
     "classify_attribution_errors",
     "ErrorAxis",
     "classify_error_axes",

@@ -4,7 +4,7 @@
 - ``TokenUsageCallback``：on_llm_start/on_llm_end 记录 token 用量 → MetricsCollector
 - ``AgentTraceCallback``：on_tool_start/end、on_agent_action/finish → structlog 日志
 
-回调 handler 由 ``services/llm.py`` 挂载到 ChatOpenAI 实例（构造时传入 callbacks=），
+回调 handler 由 ``model/llm.py`` 挂载到 ChatOpenAI 实例（构造时传入 callbacks=），
 业务代码（agent 节点、工具函数）完全不感知可观测性的存在。
 """
 

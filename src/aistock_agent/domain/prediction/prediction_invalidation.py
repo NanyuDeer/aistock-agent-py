@@ -12,6 +12,10 @@ from aistock_agent.utils.date import shanghai_today
 
 logger = structlog.get_logger()
 
+# 单次扫描上限：每条 pending 都要拉 130 天 K 线（打 Node），且 list_pending_predictions
+# 无上限会全量返回。200 与验证器 H8 分页上限一致；超出部分次日轮转补扫。
+SCAN_PENDING_LIMIT = 200
+
 
 def update_trigger_state(
     prev: dict[str, Any],
@@ -82,7 +86,7 @@ def _index_code(rec: dict[str, Any]) -> str | None:
     return None
 
 
-async def scan_active_pending() -> list[str]:
+async def scan_active_pending(limit: int = SCAN_PENDING_LIMIT) -> list[str]:
     """每日一次扫描未到期 pending，推进三态迟滞状态机（A1）。
 
     仅处理指数目标（v1 范围）。状态跨日持久化：有任何信号（prev 非空 /
@@ -94,7 +98,7 @@ async def scan_active_pending() -> list[str]:
     Returns:
         新触发（inactive→armed）的 prediction_id 字符串列表。
     """
-    records = await node_api.list_pending_predictions()
+    records = await node_api.list_pending_predictions(limit=limit)
     if not records:
         return []
     triggered: list[str] = []

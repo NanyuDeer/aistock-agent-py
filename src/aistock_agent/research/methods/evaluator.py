@@ -182,17 +182,6 @@ def compare_method_ab(
 # ErrorTags → MethodCandidate（验证学习闭环的"反思"一环）
 # ---------------------------------------------------------------------------
 
-#: 错误标签 → 方法改进方向的固定映射（只覆盖 P4 先落地的 3 个核心标签；
-#: 其余 brain_v4 七标签（time_leakage/shallow_evidence/unsupported_edge/
-#: insufficient_missed）暂未映射到方法改动方向，标注"待定口径"）。
-#: 注：口径 5（2026-11-28 定案）后，错误分类转向「方向轴 + 自由诊断」，
-#: 此死表仅作向后兼容保留；新链路由 ``candidate_from_error_axes`` + 检索命中驱动。
-_ERROR_TAG_CHANGE_HINTS: dict[str, str] = {
-    "direction_wrong": "修正方向判定",
-    "cause_wrong": "修正主因归因",
-    "overconfidence": "高置信 miss，需置信校准",
-}
-
 #: 方向轴 → 方法改进方向（口径 5；轴命中由确定性信号兜底，诊断文本由 AI 自由生成）。
 #: 仅作 change_summary 的稳定措辞来源；真正的「检索哪个方法」由 error_retrieval 双路召回决定。
 _AXIS_CHANGE_HINTS: dict[str, str] = {
@@ -207,39 +196,6 @@ _AXIS_CHANGE_HINTS: dict[str, str] = {
 }
 
 
-def candidate_from_error_tags(
-    *,
-    candidate_id: str,
-    feature_id: str,
-    new_method_version: str,
-    error_tags: Sequence[str] = (),
-    source_run_ids: Sequence[str] = (),
-    extra_summary: str = "",
-) -> MethodCandidate:
-    """从错误标签产出方法候选草稿（闭环的"离线反思"一步）。
-
-    只产出 draft 候选，绝不写生产方法。``change_summary`` / ``rationale`` 由
-    错误标签确定性拼出（不在线上改方法），供离线回放 + A/B 后人工复核。
-    """
-    tags = [t for t in error_tags if t in _ERROR_TAG_CHANGE_HINTS]
-    hints = [_ERROR_TAG_CHANGE_HINTS[t] for t in tags] or ["方向/主因/置信度复核"]
-    change_summary = "、".join(hints)
-    if extra_summary:
-        change_summary = f"{change_summary}；{extra_summary}"
-    rationale = (
-        f"到期验证命中错误标签 {sorted(tags) or ['无核心标签']}，"
-        "需离线回放 + 配对 A/B 后人工复核再决定是否发布"
-    )
-    return create_candidate(
-        candidate_id=candidate_id,
-        feature_id=feature_id,
-        method_version=new_method_version,
-        change_summary=change_summary,
-        rationale=rationale,
-        source_run_ids=list(source_run_ids),
-    )
-
-
 def candidate_from_error_axes(
     *,
     candidate_id: str,
@@ -252,7 +208,7 @@ def candidate_from_error_axes(
 ) -> MethodCandidate:
     """从方向轴 + 自由诊断文本产出方法候选草稿（口径 5 的「离线反思」一步）。
 
-    与 ``candidate_from_error_tags`` 并列（旧标签链路保留兼容）：轴措辞来自
+    轴措辞来自
     ``_AXIS_CHANGE_HINTS``，诊断文本由 AI 自由生成（``error_retrieval.generate_diagnosis``），
     二者拼成更对症的 change_summary。仍只产出 draft 候选，绝不写生产方法。
 
@@ -314,7 +270,6 @@ __all__ = [
     "MethodCardEvaluation",
     "MethodCandidate",
     "candidate_from_error_axes",
-    "candidate_from_error_tags",
     "compare_method_ab",
     "evaluate_method_card",
     "promote_after_ab",

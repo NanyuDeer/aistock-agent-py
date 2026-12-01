@@ -92,65 +92,37 @@ async def run_case(
     # tools/config 等未声明文件跨轮残留。
     last_written: tuple[str, ...] = ()
 
-    for round_no in range(1, limit + 1):
-        restore_baseline(adapter, root, extra_files=last_written)
+    try:
+        for round_no in range(1, limit + 1):
+            restore_baseline(adapter, root, extra_files=last_written)
 
-        if round_no == 1:
-            variant = None
-            # 基线：直接回放评估（无变体）
-            # T11 M3 修复：基线轮纳入 try/except——returncode=0 但输出非 JSON 时
-            # _run_replay_subprocess 抛 RuntimeError，原代码不在 try/except 内会崩整个闭环。
-            try:
-                record = await _run_baseline(
-                    adapter.agent_id,
-                    case_id,
-                    ground_truth,
-                    case=case,
-                    ground_truth_kind=adapter.ground_truth_kind,
-                )
-                score = record["score_detail_obj"]
-            except Exception as exc:  # noqa: BLE001
-                logger.error(
-                    "iterate_baseline_failed",
-                    case_id=case_id,
-                    round=round_no,
-                    error=str(exc),
-                )
-                score = ScoreDetail(
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    gap_analysis=f"回放子进程异常：{exc}",
-                )
-                record = {
-                    "score": 0.0,
-                    "score_detail_obj": score,
-                    "gap_analysis": score.gap_analysis,
-                    "is_failure": True,
-                }
-        else:
-            try:
-                variant = await generate_variant(
-                    adapter,
-                    case,
-                    ground_truth,
-                    _last_score(best),
-                    str(best.get("gap_analysis", "")),
-                    root,
-                )
-                written = apply_variant(variant, root)
-                last_written = tuple(str(p.relative_to(root.resolve())) for p in written)
-                # F1 修复：apply_variant 空写（补丁不匹配且非 __new__ 模式）视为失败轮，
-                # 不进入 run_experiment_round 评估，gap 挂"变体轮异常"前缀，
-                # 由下方失败轮判定处统一递增 infra_failures。
-                if not written and variant.target_symbol != "__new__":
+            if round_no == 1:
+                variant = None
+                # 基线：直接回放评估（无变体）
+                # T11 M3 修复：基线轮纳入 try/except——returncode=0 但输出非 JSON 时
+                # _run_replay_subprocess 抛 RuntimeError，原代码不在 try/except 内会崩整个闭环。
+                try:
+                    record = await _run_baseline(
+                        adapter.agent_id,
+                        case_id,
+                        ground_truth,
+                        case=case,
+                        ground_truth_kind=adapter.ground_truth_kind,
+                    )
+                    score = record["score_detail_obj"]
+                except Exception as exc:  # noqa: BLE001
+                    logger.error(
+                        "iterate_baseline_failed",
+                        case_id=case_id,
+                        round=round_no,
+                        error=str(exc),
+                    )
                     score = ScoreDetail(
                         0.0,
                         0.0,
                         0.0,
                         0.0,
-                        gap_analysis="变体轮异常：补丁未应用",
+                        gap_analysis=f"回放子进程异常：{exc}",
                     )
                     record = {
                         "score": 0.0,
@@ -158,103 +130,137 @@ async def run_case(
                         "gap_analysis": score.gap_analysis,
                         "is_failure": True,
                     }
-                else:
-                    record = await run_experiment_round(
-                        adapter.agent_id, case, round_no, variant, ground_truth
+            else:
+                try:
+                    variant = await generate_variant(
+                        adapter,
+                        case,
+                        ground_truth,
+                        _last_score(best),
+                        str(best.get("gap_analysis", "")),
+                        root,
                     )
-                    score = record["score_detail_obj"]
-            except Exception as exc:  # noqa: BLE001
-                # C11/N3 修复：轮级异常不崩整个闭环，计为失败轮（豁免 stalled）；
-                # infra_failures 在下方失败轮判定处统一递增（F1），此处不再单独计数。
-                logger.error(
-                    "iterate_round_failed",
-                    case_id=case_id,
-                    round=round_no,
-                    error=str(exc),
-                )
-                score = ScoreDetail(
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    gap_analysis=f"变体轮异常：{exc}",
-                )
-                record = {
-                    "score": 0.0,
-                    "score_detail_obj": score,
-                    "gap_analysis": score.gap_analysis,
-                    "is_failure": True,
+                    written = apply_variant(variant, root)
+                    last_written = tuple(str(p.relative_to(root.resolve())) for p in written)
+                    # F1 修复：apply_variant 空写（补丁不匹配且非 __new__ 模式）视为失败轮，
+                    # 不进入 run_experiment_round 评估，gap 挂"变体轮异常"前缀，
+                    # 由下方失败轮判定处统一递增 infra_failures。
+                    if not written and variant.target_symbol != "__new__":
+                        score = ScoreDetail(
+                            0.0,
+                            0.0,
+                            0.0,
+                            0.0,
+                            gap_analysis="变体轮异常：补丁未应用",
+                        )
+                        record = {
+                            "score": 0.0,
+                            "score_detail_obj": score,
+                            "gap_analysis": score.gap_analysis,
+                            "is_failure": True,
+                        }
+                    else:
+                        record = await run_experiment_round(
+                            adapter.agent_id, case, round_no, variant, ground_truth
+                        )
+                        score = record["score_detail_obj"]
+                except Exception as exc:  # noqa: BLE001
+                    # C11/N3 修复：轮级异常不崩整个闭环，计为失败轮（豁免 stalled）；
+                    # infra_failures 在下方失败轮判定处统一递增（F1），此处不再单独计数。
+                    logger.error(
+                        "iterate_round_failed",
+                        case_id=case_id,
+                        round=round_no,
+                        error=str(exc),
+                    )
+                    score = ScoreDetail(
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        gap_analysis=f"变体轮异常：{exc}",
+                    )
+                    record = {
+                        "score": 0.0,
+                        "score_detail_obj": score,
+                        "gap_analysis": score.gap_analysis,
+                        "is_failure": True,
+                    }
+
+            detail = score if isinstance(score, ScoreDetail) else None
+            total = detail.total if detail else float(cast("float", record.get("score", 0.0)))
+
+            # N3/F1 修复：失败轮不计入 rounds、不更新 best、不计入 stalled
+            # （不触发"连续两轮无改善"误终止）；全部失败轮类型（回放超时/子进程失败/
+            # 轮级异常/补丁空写/基线异常）统一递增 infra_failures，连续 3 次中止 case。
+            # T11 M1 修复：失败轮判定改用 record["is_failure"] 显式标记，
+            # 替代 gap_analysis 字符串前缀魔法耦合（run_case 与 _recompute_best 需同步前缀约定）。
+            # T11 M2 修复：infra_failures 是连续计数——成功轮重置为 0（散布失败不中止）。
+            if record.get("is_failure", False):
+                infra_failures += 1
+                if infra_failures >= 3:
+                    stopped_reason = "infra_failures"
+                    break
+                continue
+
+            infra_failures = 0  # T11 M2：连续计数——成功轮重置
+
+            rounds.append(
+                {
+                    "round": round_no,
+                    "variant_type": variant.type if variant else "baseline",
+                    "score": total,
+                    "gap_analysis": detail.gap_analysis if detail else "",
                 }
+            )
+            if total > cast("float", best.get("score", 0.0)):
+                best = {
+                    "round": round_no,
+                    "score": total,
+                    "detail": detail,
+                    "gap_analysis": detail.gap_analysis if detail else "",
+                }
+                stalled = 0
+            else:
+                stalled += 1  # 停滞累计（五期：δ 配置后作为终止判定输入；未配置仅观测）
 
-        detail = score if isinstance(score, ScoreDetail) else None
-        total = detail.total if detail else float(cast("float", record.get("score", 0.0)))
+            logger.info(
+                "iterate_round_done",
+                case_id=case_id,
+                round=round_no,
+                score=total,
+                stalled=stalled,  # 观测字段，随轮日志输出供校准期分析
+            )
 
-        # N3/F1 修复：失败轮不计入 rounds、不更新 best、不计入 stalled
-        # （不触发"连续两轮无改善"误终止）；全部失败轮类型（回放超时/子进程失败/
-        # 轮级异常/补丁空写/基线异常）统一递增 infra_failures，连续 3 次中止 case。
-        # T11 M1 修复：失败轮判定改用 record["is_failure"] 显式标记，
-        # 替代 gap_analysis 字符串前缀魔法耦合（run_case 与 _recompute_best 需同步前缀约定）。
-        # T11 M2 修复：infra_failures 是连续计数——成功轮重置为 0（散布失败不中止）。
-        if record.get("is_failure", False):
-            infra_failures += 1
-            if infra_failures >= 3:
-                stopped_reason = "infra_failures"
+            # 五期（裁决书 D4/N3 落地）：δ 校准后启用 no_improvement 终止——
+            # iterate_no_improve_delta 配置后，stalled 达阈值且近轮与 best 分差
+            # <= delta（噪声带内）→ 终止；未配置（None）保持现状（仅观测）。
+            # A-3 修复：confidence=low 的 GT 不构成达标（标准答案可信度不足，
+            # 高分可能是对劣质 GT 的拟合，需人工回填后再验收）。
+            if _should_stop_no_improvement(
+                stalled=stalled,
+                best_score=cast("float", best.get("score", 0.0)),
+                current_score=total,
+                delta=settings.iterate_no_improve_delta,
+                max_stalls=settings.no_improve_max_stalls,
+            ):
+                stopped_reason = "no_improvement"
                 break
-            continue
 
-        infra_failures = 0  # T11 M2：连续计数——成功轮重置
+            gt_confidence = str(ground_truth.get("confidence", "high"))
+            if total >= settings.iterate_target_score and gt_confidence != "low":
+                stopped_reason = "score_reached"
+                break
+            if cast("float", best.get("score", 0.0)) >= settings.iterate_target_score:
+                # A11/N11 修复：曾达标但当前轮未持续 → 报告语义修正（不谎报"未达标"）
+                stopped_reason = "score_then_stall"
+                break
 
-        rounds.append(
-            {
-                "round": round_no,
-                "variant_type": variant.type if variant else "baseline",
-                "score": total,
-                "gap_analysis": detail.gap_analysis if detail else "",
-            }
-        )
-        if total > cast("float", best.get("score", 0.0)):
-            best = {
-                "round": round_no,
-                "score": total,
-                "detail": detail,
-                "gap_analysis": detail.gap_analysis if detail else "",
-            }
-            stalled = 0
-        else:
-            stalled += 1  # 停滞累计（五期：δ 配置后作为终止判定输入；未配置仅观测）
-
-        logger.info(
-            "iterate_round_done",
-            case_id=case_id,
-            round=round_no,
-            score=total,
-            stalled=stalled,  # 观测字段，随轮日志输出供校准期分析
-        )
-
-        # 五期（裁决书 D4/N3 落地）：δ 校准后启用 no_improvement 终止——
-        # iterate_no_improve_delta 配置后，stalled 达阈值且近轮与 best 分差
-        # <= delta（噪声带内）→ 终止；未配置（None）保持现状（仅观测）。
-        # A-3 修复：confidence=low 的 GT 不构成达标（标准答案可信度不足，
-        # 高分可能是对劣质 GT 的拟合，需人工回填后再验收）。
-        if _should_stop_no_improvement(
-            stalled=stalled,
-            best_score=cast("float", best.get("score", 0.0)),
-            current_score=total,
-            delta=settings.iterate_no_improve_delta,
-            max_stalls=settings.no_improve_max_stalls,
-        ):
-            stopped_reason = "no_improvement"
-            break
-
-        gt_confidence = str(ground_truth.get("confidence", "high"))
-        if total >= settings.iterate_target_score and gt_confidence != "low":
-            stopped_reason = "score_reached"
-            break
-        if cast("float", best.get("score", 0.0)) >= settings.iterate_target_score:
-            # A11/N11 修复：曾达标但当前轮未持续 → 报告语义修正（不谎报"未达标"）
-            stopped_reason = "score_then_stall"
-            break
-
+    finally:
+        # P0 修复（2026-12-01）：循环可能在变体 apply 之后 break/抛异常，
+        # 原实现只在每轮开头 restore，最后一轮补丁会留盘污染工作区。
+        # 统一在 finally 恢复最后一轮写过的文件，保证任何退出路径都不留补丁。
+        restore_baseline(adapter, root, extra_files=last_written)
     # C8/N2 修复：best 轮补丁固化到 best.json（原子写），负责人可复现合入。
     # P6.5 双闸门第一道（Spec C §4.7/§8）：prediction（verification）变体写 best
     # 建议前先过回归闸门（冻结金标准上新旧 prompt 分层得分不降才准入人工审核），

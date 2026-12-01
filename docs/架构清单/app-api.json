@@ -1,0 +1,189 @@
+{
+  "layer": "app-api",
+  "repoRoot": "aistock-app-api",
+  "modules": [
+    {
+      "name": "影子归档",
+      "responsibility": "V4 run 影子写 + 只读审计（archiveRun/getBriefing/listRuns/getComparison/archiveComparison），全部 is_shadow=TRUE，只写 brain_v4_runs / brain_v4_comparisons",
+      "files": [
+        {
+          "path": "src/modules/brain-v4/BrainV4ArchiveService.ts",
+          "symbols": [
+            {"kind": "function", "name": "briefingProfileForSlot", "line": 136, "responsibility": "简报 slot(pre/mid/midday/post)→V4 profile 映射", "wired": true},
+            {"kind": "class", "name": "BrainV4ArchiveService", "line": 140, "responsibility": "影子归档服务类，可注入 SqlExecutor", "wired": true},
+            {"kind": "method", "name": "archiveRun", "line": 144, "responsibility": "幂等 upsert 影子 run，强制 is_shadow=TRUE", "wired": true},
+            {"kind": "method", "name": "getRun", "line": 200, "responsibility": "按 v4_run_id 读取单条影子 run（is_shadow=TRUE）", "wired": true},
+            {"kind": "method", "name": "getBriefing", "line": 215, "responsibility": "按日+slot 读最新 shadow 简报行（payload 含 briefing_v1）", "wired": true},
+            {"kind": "method", "name": "listRuns", "line": 250, "responsibility": "按 feature/profile/date 列出影子 run", "wired": true},
+            {"kind": "method", "name": "getComparison", "line": 273, "responsibility": "按 comparison_id 读取只读对比", "wired": true},
+            {"kind": "method", "name": "archiveComparison", "line": 285, "responsibility": "落库 comparison，要求两 run snapshot_sha 一致，否则 409", "wired": true},
+            {"kind": "const", "name": "brainV4ArchiveService", "line": 343, "responsibility": "默认单例（生产 PG 执行器）", "wired": true}
+          ]
+        },
+        {
+          "path": "src/modules/brain-v4/internalRouter.ts",
+          "symbols": [
+            {"kind": "function", "name": "verifyInternalToken", "line": 50, "responsibility": "本地 X-Internal-Token 校验（缺失401/错误403）", "wired": true},
+            {"kind": "function", "name": "createBrainV4InternalRouter", "line": 98, "responsibility": "构造 V4 归档/审计路由（可注入 service）", "wired": true},
+            {"kind": "route", "name": "POST /internal/brain-v4/archive", "line": 110, "responsibility": "写归档（run 或 comparison），强制影子", "wired": false},
+            {"kind": "route", "name": "GET /internal/brain-v4/briefings", "line": 125, "responsibility": "只读简报审计出口（date 必填、slot 校验）", "wired": false},
+            {"kind": "route", "name": "GET /internal/brain-v4/runs", "line": 148, "responsibility": "只读影子 run 列表（feature/profile/date 过滤）", "wired": false},
+            {"kind": "route", "name": "GET /internal/brain-v4/runs/:v4RunId", "line": 161, "responsibility": "只读单条影子 run", "wired": false},
+            {"kind": "route", "name": "GET /internal/brain-v4/comparisons/:comparisonId", "line": 179, "responsibility": "只读对比", "wired": false},
+            {"kind": "const", "name": "brainV4InternalRouter", "line": 200, "responsibility": "默认单例路由", "wired": true}
+          ]
+        },
+        {
+          "path": "src/db/migrations/037_brain_v4_shadow.sql",
+          "symbols": [
+            {"kind": "table", "name": "brain_v4_runs", "line": 11, "responsibility": "V4 影子运行归档，CHECK(is_shadow=TRUE)", "wired": true},
+            {"kind": "table", "name": "brain_v4_comparisons", "line": 46, "responsibility": "旧链/V4 同快照配对对比（只读），CHECK(is_shadow=TRUE)", "wired": true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "冻结快照",
+      "responsibility": "V4 冻结快照纯逻辑（规范化/SHA-256/无上游回放）+ Express handler；进程内 Map 存储，不持久化",
+      "files": [
+        {
+          "path": "src/modules/brain-v4/snapshotService.ts",
+          "symbols": [
+            {"kind": "function", "name": "canonicalJson", "line": 68, "responsibility": "递归键排序规范化 JSON", "wired": true},
+            {"kind": "function", "name": "computeSha256", "line": 72, "responsibility": "SHA-256 摘要", "wired": true},
+            {"kind": "function", "name": "recordSnapshot", "line": 91, "responsibility": "串行取数生成稳定 manifest + SHA", "wired": true},
+            {"kind": "function", "name": "replaySnapshot", "line": 124, "responsibility": "只读 manifest 回放，不触达上游", "wired": true},
+            {"kind": "function", "name": "createSnapshotStore", "line": 140, "responsibility": "进程内 Map 存储（非持久化）", "wired": true}
+          ]
+        },
+        {
+          "path": "src/modules/brain-v4/snapshotController.ts",
+          "symbols": [
+            {"kind": "function", "name": "registerSnapshotFetcher", "line": 36, "responsibility": "注册生产 fetcher（工具名→取数函数）", "wired": false},
+            {"kind": "function", "name": "createSnapshotHandlers", "line": 76, "responsibility": "构造 record/get handler，可注入 fetcher/store", "wired": true},
+            {"kind": "method", "name": "record", "line": 81, "responsibility": "POST 处理：校验 as_of/requests 后 recordSnapshot+store.save", "wired": true},
+            {"kind": "method", "name": "get", "line": 114, "responsibility": "GET 处理：从 store 读冻结 manifest 回放", "wired": true},
+            {"kind": "const", "name": "snapshotHandlers", "line": 141, "responsibility": "生产默认 handler（进程内 store + 未注册 fetcher 的 defaultFetcher）", "wired": true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "报告读接口",
+      "responsibility": "旧链报告读写 agent_analysis_reports；内部只读接口 + 公开 briefing/report 统一出口（briefing.v1 信封）",
+      "files": [
+        {
+          "path": "src/core/routes/internal.ts",
+          "symbols": [
+            {"kind": "const", "name": "VALID_REPORT_TYPES", "line": 58, "responsibility": "合法 report_type 枚举（21类）", "wired": true},
+            {"kind": "function", "name": "getReportTtlDays", "line": 68, "responsibility": "报告保留期（rhythm_master=90天，其余7天）", "wired": true},
+            {"kind": "route", "name": "POST /internal/analysis-reports", "line": 1568, "responsibility": "报告 upsert（公共 user_id=null；event_conduction 用 event_id 作 user_id）", "wired": true},
+            {"kind": "route", "name": "GET /internal/analysis-reports/:type/:date", "line": 1655, "responsibility": "查公共报告（user_id IS NULL）", "wired": true},
+            {"kind": "route", "name": "GET /internal/analysis-reports/:type/:date/list", "line": 1692, "responsibility": "同日同类型全部报告（事件传导/节奏大师用）", "wired": true},
+            {"kind": "route", "name": "GET /internal/analysis-reports/:type/:date/:userId", "line": 1725, "responsibility": "按 userId 查个性化报告（含 rhythm_master slot 三元组）", "wired": true},
+            {"kind": "route", "name": "DELETE /internal/analysis-reports/cleanup", "line": 1767, "responsibility": "清理 expires_at<NOW() 的过期报告", "wired": true},
+            {"kind": "function", "name": "getAnalysisReport", "line": 2120, "responsibility": "公开查询公共报告，user_id IS NULL，按 +08:00 日期范围", "wired": true},
+            {"kind": "function", "name": "getLatestAnalysisReport", "line": 2146, "responsibility": "降级取最近一份公共报告", "wired": true},
+            {"kind": "route", "name": "GET /api/agent/briefing/:slot/:date", "line": 2572, "responsibility": "早/午/晚报统一出口（briefing.v1），只读 agent_analysis_reports", "wired": true},
+            {"kind": "route", "name": "GET /api/agent/report/chat/:reportId", "line": 2653, "responsibility": "深度分析详情，JWT 鉴权+黑名单，user_id=openid 隔离", "wired": true},
+            {"kind": "route", "name": "GET /api/agent/report/:intent/:date", "line": 2719, "responsibility": "公开报告查询，缺失时降级最近一份", "wired": true},
+            {"kind": "route", "name": "GET /api/agent/report/alert/:symbol/:date", "line": 2764, "responsibility": "异动报告（user_id=symbol）按 symbol+date 查询", "wired": true}
+          ]
+        },
+        {
+          "path": "src/core/routes/briefingEnvelope.ts",
+          "symbols": [
+            {"kind": "function", "name": "buildBriefEnvelope", "line": 280, "responsibility": "早/晚报只读投影为 briefing.v1 信封", "wired": true},
+            {"kind": "function", "name": "buildMiddayEnvelope", "line": 347, "responsibility": "午报只读投影为 briefing.v1 信封", "wired": true}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "权威数据快照",
+      "responsibility": "A 股大盘收盘事实聚合（Tushare/腾讯）+ 内部权威数据快照端点 close-snapshot/last-close-snapshot/sectors/quick-snapshot",
+      "files": [
+        {
+          "path": "src/modules/quote/MarketSnapshotService.ts",
+          "symbols": [
+            {"kind": "class", "name": "MarketSnapshotUnavailableError", "line": 241, "responsibility": "快照不可用（status=not_ready/incomplete，映射409）", "wired": true},
+            {"kind": "function", "name": "getStateRarity", "line": 282, "responsibility": "读 state_rarity_daily 现象罕见度，失败降级 null", "wired": true},
+            {"kind": "function", "name": "isAtOrAfterClose", "line": 378, "responsibility": "Asia/Shanghai ≥15:30 收盘门禁判断", "wired": true},
+            {"kind": "function", "name": "mergeIndustryInflow", "line": 431, "responsibility": "cnt_ths 概念板块按名归一补 ind_dc 行业净流入（仅展示层）", "wired": true},
+            {"kind": "function", "name": "computeMainForceNetYuan", "line": 497, "responsibility": "大单+特大单净额（万元→元）", "wired": true},
+            {"kind": "function", "name": "hasCompleteMainForceFields", "line": 519, "responsibility": "校验 moneyflow_ths 主力字段完整性", "wired": true},
+            {"kind": "function", "name": "sumAmountYuan", "line": 564, "responsibility": "全市场日线 amount（千元→元）求和", "wired": true},
+            {"kind": "function", "name": "toCoverageSummary", "line": 573, "responsibility": "CompleteDailyResult→覆盖摘要（剥离 rows）", "wired": true},
+            {"kind": "function", "name": "getLastCloseSnapshot", "line": 595, "responsibility": "最近一个已完成交易日快照（跳过15:30门禁）", "wired": true},
+            {"kind": "function", "name": "getCloseSnapshotByDate", "line": 622, "responsibility": "按 YYYY-MM-DD 重建历史收盘快照", "wired": true},
+            {"kind": "function", "name": "getTodayCloseSnapshot", "line": 653, "responsibility": "构建当日收盘事实快照（门禁/6指数/日线/涨跌停/板块/主力）", "wired": true}
+          ]
+        },
+        {
+          "path": "src/core/routes/internal.ts",
+          "symbols": [
+            {"kind": "route", "name": "GET /internal/market/close-snapshot", "line": 1375, "responsibility": "当日/按date A股收盘事实快照（409 not_ready/incomplete）", "wired": true},
+            {"kind": "route", "name": "GET /internal/market/last-close-snapshot", "line": 1406, "responsibility": "最近已完成交易日收盘快照（跳过门禁）", "wired": true},
+            {"kind": "route", "name": "GET /internal/market/sectors", "line": 1434, "responsibility": "盘内板块快照（腾讯源，include_breadth 可关宽度）", "wired": true},
+            {"kind": "route", "name": "GET /internal/market/quick-snapshot", "line": 1508, "responsibility": "15:30后腾讯简版收盘快照（snapshot_kind=quick）", "wired": true}
+          ]
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {"from": "src/index.ts app.use('/internal', internalRouter)", "to": "core/routes/internal.ts 全部 /internal/*", "kind": "route", "evidence": "index.ts:679"},
+    {"from": "src/index.ts app.use('/internal/brain-v4', brainV4InternalRouter)", "to": "brain-v4/internalRouter.ts", "kind": "route", "evidence": "index.ts:692（注释要求挂在 /internal 之后）"},
+    {"from": "internalRouter.ts POST /archive", "to": "BrainV4ArchiveService.archiveRun", "kind": "call", "evidence": "internalRouter.ts:116"},
+    {"from": "internalRouter.ts POST /archive", "to": "BrainV4ArchiveService.archiveComparison", "kind": "call", "evidence": "internalRouter.ts:115"},
+    {"from": "internalRouter.ts GET /briefings", "to": "BrainV4ArchiveService.getBriefing", "kind": "call", "evidence": "internalRouter.ts:141"},
+    {"from": "internalRouter.ts GET /runs", "to": "BrainV4ArchiveService.listRuns", "kind": "call", "evidence": "internalRouter.ts:154"},
+    {"from": "internalRouter.ts GET /runs/:v4RunId", "to": "BrainV4ArchiveService.getRun", "kind": "call", "evidence": "internalRouter.ts:168"},
+    {"from": "internalRouter.ts GET /comparisons/:comparisonId", "to": "BrainV4ArchiveService.getComparison", "kind": "call", "evidence": "internalRouter.ts:186"},
+    {"from": "BrainV4ArchiveService.archiveRun", "to": "table brain_v4_runs", "kind": "call", "evidence": "BrainV4ArchiveService.ts:150 (INSERT ON CONFLICT)"},
+    {"from": "BrainV4ArchiveService.getRun/getBriefing/listRuns", "to": "table brain_v4_runs", "kind": "call", "evidence": "BrainV4ArchiveService.ts:202/221/267"},
+    {"from": "BrainV4ArchiveService.archiveComparison", "to": "table brain_v4_comparisons", "kind": "call", "evidence": "BrainV4ArchiveService.ts:306"},
+    {"from": "core/routes/internal.ts POST /internal/brain-v4/snapshots", "to": "snapshotController.snapshotHandlers.record", "kind": "call", "evidence": "internal.ts:3673"},
+    {"from": "core/routes/internal.ts GET /internal/brain-v4/snapshots/:snapshotId", "to": "snapshotController.snapshotHandlers.get", "kind": "call", "evidence": "internal.ts:3679"},
+    {"from": "snapshotHandlers.record", "to": "snapshotService.recordSnapshot", "kind": "call", "evidence": "snapshotController.ts:103"},
+    {"from": "snapshotHandlers.get", "to": "snapshotService.replaySnapshot", "kind": "call", "evidence": "snapshotController.ts:133"},
+    {"from": "core/routes/internal.ts GET /market/close-snapshot", "to": "MarketSnapshotService.getCloseSnapshotByDate / getTodayCloseSnapshot", "kind": "call", "evidence": "internal.ts:1379/1380"},
+    {"from": "core/routes/internal.ts GET /market/last-close-snapshot", "to": "MarketSnapshotService.getLastCloseSnapshot", "kind": "call", "evidence": "internal.ts:1408"},
+    {"from": "core/routes/internal.ts GET /market/sectors", "to": "TencentSnapshotService.fetchIndexes/fetchMarketBreadth/fetchTencentBoardRank", "kind": "call", "evidence": "internal.ts:1442-1447"},
+    {"from": "core/routes/internal.ts GET /market/quick-snapshot", "to": "TencentSnapshotService.buildQuickSnapshot", "kind": "call", "evidence": "internal.ts:1511"},
+    {"from": "core/routes/internal.ts getAnalysisReport/getLatestAnalysisReport", "to": "table agent_analysis_reports", "kind": "call", "evidence": "internal.ts:2126/2147"},
+    {"from": "core/routes/internal.ts POST /internal/analysis-reports", "to": "table agent_analysis_reports", "kind": "call", "evidence": "internal.ts:1601（upsert ON CONFLICT）"},
+    {"from": "core/routes/internal.ts GET /api/agent/briefing/:slot/:date", "to": "getAnalysisReport → buildBriefEnvelope/buildMiddayEnvelope", "kind": "call", "evidence": "internal.ts:2585/2603-2605/2618"},
+    {"from": "core/routes/internal.ts GET /api/agent/report/:intent/:date", "to": "getAnalysisReport / getLatestAnalysisReport", "kind": "call", "evidence": "internal.ts:2736/2739"},
+    {"from": "agent-py data_client.py get_close_snapshot", "to": "app-api GET /internal/market/close-snapshot", "kind": "http", "evidence": "data_client.py:1086; 消费方 domain/attribution/market_trace_snapshot.py:1113"},
+    {"from": "agent-py data_client.py get_last_close_snapshot", "to": "app-api GET /internal/market/last-close-snapshot", "kind": "http", "evidence": "data_client.py:1072"},
+    {"from": "agent-py data_client.py get_intraday_sectors", "to": "app-api GET /internal/market/sectors", "kind": "http", "evidence": "data_client.py:1029; 消费方 agents/workers/midday.py:205, rhythm_master.py:730, common/intraday_snapshot_archive.py:118"},
+    {"from": "agent-py data_client.py save_analysis_report", "to": "app-api POST /internal/analysis-reports", "kind": "http", "evidence": "data_client.py:470; 另 domain/briefing/morning_persister.py:49, event_persister.py:51, midday_persister.py:70"},
+    {"from": "agent-py data_client.py get_analysis_report", "to": "app-api GET /internal/analysis-reports/{type}/{date}", "kind": "http", "evidence": "data_client.py:880"},
+    {"from": "agent-py data_client.py get_analysis_report_quiet", "to": "app-api GET /internal/analysis-reports/{type}/{date} (404静默)", "kind": "http", "evidence": "data_client.py:961"},
+    {"from": "agent-py data_client.py list_analysis_reports", "to": "app-api GET /internal/analysis-reports/{type}/{date}/list", "kind": "http", "evidence": "data_client.py:1005"},
+    {"from": "agent-py data_client.py get_review_analysis_report", "to": "app-api GET /internal/analysis-reports/review/{date}", "kind": "http", "evidence": "data_client.py:1109; 消费方 tools/data/trace_loader.py:48"}
+  ],
+  "unwired": [
+    {"symbol": "registerSnapshotFetcher", "location": "src/modules/brain-v4/snapshotController.ts:36", "reason": "全仓仅定义 + AGENTS.md 文档提及，零调用；生产 defaultFetcher 无任何已注册工具，POST /snapshots 实际取数会抛 'no production fetcher registered' → 502，快照录制生产取数未接线"},
+    {"symbol": "POST /internal/brain-v4/archive", "location": "src/modules/brain-v4/internalRouter.ts:110", "reason": "app-api src 与 agent-py src 均无调用方，仅测试/文档出现；V4 影子 run 无生产写入源"},
+    {"symbol": "POST /internal/brain-v4/snapshots", "location": "src/core/routes/internal.ts:3673", "reason": "无生产调用方；且 fetcher 零注册，即使被调用也 502"},
+    {"symbol": "GET /internal/brain-v4/briefings", "location": "src/modules/brain-v4/internalRouter.ts:125", "reason": "app-api 内无消费者（仅 __tests__），agent-py src 也无调用"},
+    {"symbol": "GET /internal/brain-v4/runs, /runs/:v4RunId, /comparisons/:comparisonId", "location": "src/modules/brain-v4/internalRouter.ts:148/161/179", "reason": "无生产调用方，仅测试覆盖"},
+    {"symbol": "brain_run_archives", "location": "src/db/migrations/037_brain_v4_shadow.sql:4", "reason": "全仓零读写 SQL，仅注释/文档/测试断言提及，表视为已废弃"}
+  ],
+  "verified": [
+    {"item": "get_review_analysis_report 是否属 agent-py 侧函数", "conclusion": "是。定义为 agent-py data_client.py:1109，走 GET /internal/analysis-reports/review/{date}；app-api 全仓 grep 零匹配，不属 app-api"},
+    {"item": "registerSnapshotFetcher 是否真零调用 → 快照录制生产取数是否未接线", "conclusion": "确认零调用（snapshotController.ts:36 仅定义 + AGENTS.md:18 文档）。生产取数未接线：defaultFetcher 对任何 tool 均抛错，POST /snapshots 无法真正录制"},
+    {"item": "brain_run_archives 表是否真零读写", "conclusion": "确认零读写。仅 037 迁移注释、BrainV4ArchiveService 头注释、AGENTS.md、internalRouter.spec.ts 断言提及，无任何 SELECT/INSERT/UPDATE 语句"},
+    {"item": "V4 影子数据是否有正式读链开关（公开 briefing/report 是否只读 agent_analysis_reports）", "conclusion": "无正式读链开关。公开 GET /api/agent/briefing 与 /report 均经 getAnalysisReport/getLatestAnalysisReport（internal.ts:2120/2146）只查 agent_analysis_reports（user_id IS NULL），未读 brain_v4_runs"},
+    {"item": "/internal/brain-v4/briefings 是否有 app-api 内消费者", "conclusion": "无。app-api src 内无调用，仅 internalRouter.spec.ts 测试；agent-py src 也无调用，消费端缺失"}
+  ],
+  "newFindings": [
+    "额外端点 GET /internal/market/quick-snapshot（internal.ts:1508）— 任务清单未列，但属权威快照族，走 TencentSnapshotService.buildQuickSnapshot",
+    "快照冻结存储为进程内 Map（snapshotService.ts:140-149 createSnapshotStore），不落库，进程重启即丢；recordSnapshot 生成的 snapshot_id/sha256 只存内存",
+    "路由挂载顺序：/internal（internalRouter, index.ts:679）先于 /internal/brain-v4（brainV4InternalRouter, index.ts:692），因此 /internal/brain-v4/snapshots 由 core/routes/internal.ts:3673/3679 命中，/archive 等由独立 router 命中（注释 index.ts:691 明确该意图）",
+    "getAnalysisReport 用 +08:00 起止日期范围查询 agent_analysis_reports（internal.ts:2124-2133），避免 UTC 跨时区漏记录；report/alert 同法（2780-2791）",
+    "V4 影子端点整体处于'代码完成但无消费端'状态：archive/snapshots/briefings/runs/comparisons 五类端点均无 app-api 或 agent-py src 调用方，影子数据在现网不会产生"
+  ]
+}

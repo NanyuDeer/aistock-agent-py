@@ -227,5 +227,5 @@ aistock-agent-py/src/aistock_agent/tools/__init__.py            # 注册触发
 aistock-agent-py/src/aistock_agent/agents/general/node.py       # 绑定工具
 aistock-agent-py/src/aistock_agent/prompts/workers/stock.py     # 提示词补充
 aistock-agent-py/tests/unit/test_performance_tools.py           # 新增测试
-docs/业绩报告页面接入AI对话文件.md                                 # 本文档
+docs/product/业绩报告页面接入AI对话文件.md                                 # 本文档
 ```
