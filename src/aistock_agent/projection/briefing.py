@@ -5,11 +5,21 @@ from __future__ import annotations
 import json
 from typing import Literal, Protocol
 
+from aistock_agent.research.lineage import (
+    FetchReport,
+    ParentSpec,
+    resolve_persisted_parents,
+)
+from aistock_agent.research.relation_selector import JudgmentSnapshot, select_relation
+from aistock_agent.schemas.lineage import make_judgment_id
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.utils.brief_contract import extract_controlled_brief_summary
 from aistock_agent.utils.report_parser import extract_podcast_brief
 
 BriefType = Literal["morning", "evening"]
+
+#: evening 的规范上游（§5.7 表）：父 judgment_id 固定 ``review:<date>``。
+_EVENING_REVIEW_PARENT = ParentSpec("review", "review")
 
 _REQUIRED_TYPES: dict[BriefType, tuple[str, ...]] = {
     "morning": ("morning", "wind_leader", "hot_burst", "trend_score"),
@@ -333,18 +343,71 @@ async def build_brief(
     }
 
 
+async def attach_evening_lineage(
+    brief: dict[str, object],
+    report_date: str,
+    *,
+    parent_fetch: FetchReport | None = None,
+) -> dict[str, object]:
+    """解析 review 父并返回带 §5.7 血缘的 evening 落库副本。
+
+    - ``judgment_id`` / ``artifact_id`` 按 §5.7 固定命名（规则 13 两字段都写）；
+    - evening 的父是必填项：resolver 返回 ``None``（review 报告确实不存在）也归一为
+      ``parent_missing``，不省略字段、不伪造父 ID；
+    - ``relation`` 只由 ``select_relation`` 推导（晚报是解释当日复盘结论，
+      intent=``explain``）；父缺失时为 ``None``（规则 5）；
+    - 父血缘不可信时把 brief 显式降级（规则 9 的 ``brief.v1`` 等价物），
+      但不伪造 ``missing_sources``（源内容可能仍然完整）。
+
+    返回副本，不污染 ``build_brief`` 的投影输出/缓存/影子基线。
+    """
+    resolution = await resolve_persisted_parents(
+        report_date, (_EVENING_REVIEW_PARENT,), fetch=parent_fetch
+    )
+    parents = list(resolution.parent_judgment_ids)
+    parent_status = resolution.parent_status or "parent_missing"
+    relation: str | None = None
+    if parents and parent_status == "ok":
+        relation = select_relation(
+            parent_judgment_ids=parents,
+            current=JudgmentSnapshot(),
+            parent=None,
+            intent="explain",
+            parent_available=True,
+        ).relation
+    persisted = dict(brief)
+    persisted["judgment_id"] = make_judgment_id("evening", report_date)
+    persisted["artifact_id"] = f"briefing_evening:{report_date}"
+    persisted["parent_judgment_ids"] = parents
+    persisted["parent_status"] = parent_status
+    persisted["relation"] = relation
+    if parent_status != "ok":
+        persisted["degraded"] = True
+    return persisted
+
+
 async def build_and_persist_brief(
     brief_type: BriefType,
     report_date: str,
     *,
     api: BriefingClient = node_api,
+    parent_fetch: FetchReport | None = None,
 ) -> bool:
-    """聚合并持久化 Brief，供公开读取与播报消费。"""
+    """聚合并持久化 Brief，供公开读取与播报消费。
+
+    evening 落库副本额外携带 §5.7 血缘（judgment/artifact ID + review 父解析）；
+    morning 输出保持原样。``parent_fetch`` 仅用于测试注入父读取，生产走 ``node_api``。
+    """
     brief = await build_brief(brief_type, report_date, api=api)
+    content: dict[str, object] = brief
+    if brief_type == "evening":
+        content = await attach_evening_lineage(
+            brief, report_date, parent_fetch=parent_fetch
+        )
     saved = await api.save_analysis_report(
         report_type=f"brief_{brief_type}",
         report_date=report_date,
-        content=brief,
+        content=content,
         data_source="brief_aggregator",
         status="completed",
     )

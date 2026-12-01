@@ -5,7 +5,13 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 
 from aistock_agent.memory.state.schema import AgentState
-from aistock_agent.projection.briefing import BriefingClient, BriefType, build_brief
+from aistock_agent.projection.briefing import (
+    BriefingClient,
+    BriefType,
+    attach_evening_lineage,
+    build_brief,
+)
+from aistock_agent.research.lineage import FetchReport
 from aistock_agent.tools.data.data_client import node_api
 
 BroadcastRunner = Callable[[AgentState], Awaitable[dict[str, object]]]
@@ -26,6 +32,7 @@ async def run_qa_brief_chain(
     *,
     api: BriefingClient = node_api,
     broadcast_runner: BroadcastRunner | None = None,
+    parent_fetch: FetchReport | None = None,
 ) -> dict[str, object]:
     """对固定日期已落库的真实工件执行 Brief → Broadcast → Audio。
 
@@ -45,10 +52,18 @@ async def run_qa_brief_chain(
             missing = ", ".join(str(item) for item in missing_sources)
         raise QaBriefingPrerequisiteError(f"指定日期缺少可追溯上游报告: {missing}")
 
+    # QA 链与主链写同一行 ``brief_evening``：必须复用同一血缘 helper，
+    # 否则 QA 覆盖会把主链写入的 judgment_id/父判断抹掉（§5.8 步骤 1）。
+    content: dict[str, object] = brief
+    if brief_type == "evening":
+        content = await attach_evening_lineage(
+            brief, report_date, parent_fetch=parent_fetch
+        )
+
     saved = await api.save_analysis_report(
         report_type=f"brief_{brief_type}",
         report_date=report_date,
-        content=brief,
+        content=content,
         data_source="brief_aggregator",
         status="completed",
     )
