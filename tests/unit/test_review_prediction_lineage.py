@@ -9,14 +9,15 @@ def test_review_lineage() -> None:
     attach_review_lineage(
         trace,
         "2026-11-30",
-        parent_judgment_ids=["briefing_morning:2026-11-30"],
+        parent_judgment_ids=["morning:2026-11-30"],
         parent_status="parent_missing",
     )
     assert trace.lineage is not None
     assert trace.lineage.judgment_id == "review:2026-11-30"
-    assert trace.lineage.parent_judgment_ids == ["briefing_morning:2026-11-30"]
+    assert trace.lineage.parent_judgment_ids == ["morning:2026-11-30"]
     assert trace.lineage.parent_status == "parent_missing"
-    assert trace.lineage.relation == "verify"
+    # 父缺失时不得声明 verify（关系由 relation_selector 确定性推导）。
+    assert trace.lineage.relation is None
     assert trace.lineage.confidence == "high"
 
 
