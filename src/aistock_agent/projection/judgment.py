@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from aistock_agent.projection.contract import EvidenceRef
+from aistock_agent.schemas.lineage import JudgmentLineage
 
 # 保留键：extra 不允许覆盖，保证下游读取契约字段时语义稳定
 _RESERVED_KEYS = frozenset(
@@ -24,6 +25,7 @@ _RESERVED_KEYS = frozenset(
         "next_steps",
         "counter_evidence",
         "sources",
+        "lineage",
     }
 )
 
@@ -55,6 +57,7 @@ class Judgment:
     next_steps: tuple[str, ...]
     sources: tuple[EvidenceRef, ...]
     extra: Mapping[str, object] = field(default_factory=dict)
+    lineage: JudgmentLineage | None = None
 
     def to_dict(self) -> dict[str, object]:
         """JSON 可序列化 payload；保留键优先于 extra 同名键。"""
@@ -71,6 +74,8 @@ class Judgment:
             ],
             "sources": [evidence_to_dict(ref) for ref in self.sources],
         }
+        if self.lineage is not None:
+            payload["lineage"] = self.lineage.model_dump(mode="json")
         for key, value in self.extra.items():
             if key not in _RESERVED_KEYS:
                 payload[key] = value

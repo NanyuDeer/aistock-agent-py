@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from aistock_agent.schemas.lineage import JudgmentLineage
 from aistock_agent.schemas.target import Target
 
 # 时间尺度分档（对齐 alert cycle）：短 1-5 交易日 / 中 1-4 周 / 长 1-6 月
@@ -182,6 +183,8 @@ class PredictionResult(BaseModel):
     # LLM 不得产出（两个 prompt 已登记）——extra="forbid" 下多吐键会整条预判丢失。
     attribution_weak: bool = False
     extraction_source: str = ""
+    # 判断血缘：加性可选字段，旧记录缺省 None 兼容。
+    lineage: JudgmentLineage | None = None
 
     @model_validator(mode="after")
     def _check_omitted_not_overlap(self) -> "PredictionResult":

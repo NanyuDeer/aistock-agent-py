@@ -35,7 +35,11 @@ from aistock_agent.domain.attribution.phenomenon_discovery import discover_marke
 from aistock_agent.domain.market.anomaly_detection import AnomalyAssessment, assess_anomaly
 from aistock_agent.domain.target_profile import make_target
 from aistock_agent.memory.cache.cache import get_cached_review, set_cached_review
-from aistock_agent.memory.facts import facts_from_evidence_ledger, list_facts
+from aistock_agent.memory.facts import (
+    FactEntry,
+    facts_from_evidence_ledger,
+    list_facts,
+)
 from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.model.llm import get_deep_think
 from aistock_agent.projection.base import TraceProjector
@@ -64,6 +68,7 @@ from aistock_agent.research.methods.card_interpreter import (
 from aistock_agent.research.on_demand_search import (
     EvidenceLedger,
     SearchBudget,
+    as_of_date,
     run_research_loop,
 )
 from aistock_agent.research.risk_override import risk_override
@@ -76,6 +81,7 @@ from aistock_agent.research.token_meter import (
     meter_kwargs,
     phase_scope,
 )
+from aistock_agent.schemas.lineage import JudgmentLineage, make_judgment_id
 from aistock_agent.schemas.market_trace import (
     CandidateExplanation,
     DetectedPhenomenon,
@@ -149,6 +155,31 @@ _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*\n?(.*?)\n?\s*```\s*$", re.DOTALL)
 _INDEX_TARGET: Target = make_target("上证指数") or Target(
     kind="index", internal_id="000001.SH", code="000001.SH", name="上证指数"
 )
+
+
+def attach_review_lineage(trace: MarketTraceResult, report_date: str) -> None:
+    """写入复盘判断血缘：复用当日盘前简报与盘中判断，关系为 verify。
+
+    测试/兼容 stub 可能没有 ``confidence`` 字段，缺失时 lineage.confidence 留空，
+    不影响 lineage 的 id/parent/relation。
+    """
+    raw_confidence = getattr(trace, "confidence", None)
+    confidence = (
+        raw_confidence
+        if raw_confidence in {"high", "medium", "low"}
+        else None
+    )
+    trace.lineage = JudgmentLineage(
+        judgment_id=make_judgment_id("review", report_date),
+        profile="review",
+        trade_date=report_date,
+        parent_judgment_ids=[
+            f"briefing_morning:{report_date}",
+            f"midday:{report_date}",
+        ],
+        relation="verify",
+        confidence=confidence,
+    )
 
 
 def attach_confirmations_to_trace(
@@ -418,45 +449,49 @@ def _build_synthesis_messages(
     ]
 
 
-#: FACT 召回单次注入上限：防止长期账本把上下文撑爆（token 成本随条数线性增长）。
-_FACT_RECALL_MAX_ITEMS = 20
+def format_facts_context(facts: Sequence[FactEntry], *, max_facts: int = 20) -> str:
+    """把 FACT 账本渲染成研究上下文块；只保留 high/medium，超长截断。
 
-
-def _fact_recall_section(snapshot: MarketTraceSnapshot) -> str:
-    """RECALL：把上一交易日的「高/中质量」FACT 拼成近一日事实回顾段。
-
-    长期事实账本此前只写不读（``list_facts`` 零调用），跨日事实无法回流到研判。
-    这里在读侧补齐，但受 ``review_fact_ledger_enabled`` 控制（默认关 → 零注入、
-    研究上下文逐字节不变）。
-
-    PIT 与质量过滤：
-    - 只取 ``captured_at <= snapshot.captured_at``，避免把「未来」事实塞进当日研判；
-    - 只取 high/medium，低质量（过期二手报道）不值得占用上下文。
-
-    任何异常一律降级为零注入——召回是加分项，绝不阻断 review。
-
-    ``list_facts_by_source``（跨期按 source_id 溯源）本轮未接入：它服务于
-    回改/证据校验阶段的跨日回查，改动面涉及回改链路，先只补研究侧召回。
+    规则（确定性、无 LLM）：按 ``occurred_at`` 降序；丢弃 low/None 质量；
+    最多 ``max_facts`` 条；每条正文截断 200 字符。空列表返回空串。
     """
-    if not settings.review_fact_ledger_enabled:
-        return ""
+    ordered = sorted(facts, key=lambda fact: fact.occurred_at, reverse=True)
+    kept = [
+        fact for fact in ordered if fact.quality in {"high", "medium"}
+    ][:max_facts]
+    return "\n".join(
+        f"- [{fact.quality}] {fact.occurred_at.isoformat()} {fact.provider}"
+        f"｜{fact.content[:200]}"
+        for fact in kept
+    )
+
+
+def _build_research_content(
+    snapshot: MarketTraceSnapshot,
+    human_content: str | None,
+) -> str:
+    """默认研究内容 + 可选 FACT 上下文（flag 关闭时逐字返回原内容）。"""
+    base = (
+        human_content
+        if human_content is not None
+        else json.dumps(snapshot.research_view(), ensure_ascii=False, indent=2)
+    )
+    if not settings.review_facts_context_enabled:
+        # 默认关：prompt 字节必须与改造前完全一致（零回归）。
+        return base
+
+    prev = prev_trading_day(as_of_date(snapshot.captured_at)).isoformat()
     try:
-        trade_date = datetime.strptime(snapshot.trade_date, "%Y-%m-%d").date()
-        prev_date = prev_trading_day(trade_date).isoformat()
-        as_of = snapshot.captured_at
-        usable = [
-            fact
-            for fact in list_facts(prev_date)
-            if fact.quality in {"high", "medium"} and fact.captured_at <= as_of
-        ]
-        if not usable:
-            return ""
-        picked = usable[-_FACT_RECALL_MAX_ITEMS:]
-        lines = [f"- [{fact.source_id}] {fact.content}" for fact in picked]
-        return "【近一日事实回顾】\n" + "\n".join(lines)
-    except Exception as e:  # noqa: BLE001
-        logger.warning("review_fact_recall_failed", error=str(e))
-        return ""
+        facts = list_facts(prev)
+    except Exception as exc:  # noqa: BLE001
+        # 事实账本只是加分项：读取失败回退原研究内容，不阻断研究链。
+        logger.warning("review_facts_context_failed", fact_date=prev, error=str(exc))
+        return base
+
+    block = format_facts_context(facts)
+    if not block:
+        return base
+    return f"{base}\n\n[长期事实账本 {prev}]\n{block}"
 
 
 async def _run_review_research(
@@ -483,7 +518,7 @@ async def _run_review_research(
         budget: 本轮检索预算；默认 ``SearchBudget()``。
     """
     # 函数内 import：避免 review（agents 层）与 tools 注册表在模块加载期互相牵制
-    from aistock_agent.research.on_demand_search import as_of_date, build_read_source_tool
+    from aistock_agent.research.on_demand_search import build_read_source_tool
     from aistock_agent.tools.news_tools import latest_news, search_stock_news
     from aistock_agent.tools.registry import get_tools
     from aistock_agent.tools.search_tools import search_finance_news
@@ -493,16 +528,7 @@ async def _run_review_research(
     # 一次调用可取回（不占检索预算，也不进账本——它读的是冻结快照）
     read_source = build_read_source_tool(snapshot)
     window_end = as_of_date(snapshot.captured_at).isoformat()
-    content = (
-        human_content
-        if human_content is not None
-        else json.dumps(snapshot.research_view(), ensure_ascii=False, indent=2)
-    )
-    # RECALL（P0）：flag 开启时注入上一交易日 FACT 回顾；关闭/异常 → 空串，
-    # content 逐字节保持改造前内容（零回归）。
-    recall = _fact_recall_section(snapshot)
-    if recall:
-        content = f"{content}\n\n{recall}"
+    content = _build_research_content(snapshot, human_content)
 
     async def _tavily_pit(**kwargs: object) -> dict[str, object]:
         """搜索通道：as-of 上界下推到 provider（严格 PIT）。
@@ -2594,6 +2620,7 @@ async def _persist_review_report(
     review_done / 返回 status=ok，禁止把「未写库」当成功（2026-11-20 事故：
     晚报因此读不到 review，降级为空壳）。
     """
+    attach_review_lineage(artifact.trace, report_date)
     content = _build_review_report(artifact)
     for attempt in range(1, _REVIEW_PERSIST_ATTEMPTS + 1):
         try:

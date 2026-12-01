@@ -83,4 +83,18 @@ __all__ = [
     # shadow
     "ShadowComparisonEnvelope",
     "ShadowSide",
+    # deliberation
+    "AgendaItem",
+    "BeliefUpdate",
+    "CaseFile",
+    "CollaborationDecision",
+    "CouncilDecision",
+    "DeliberationRoundLedger",
+    "InfluenceEdge",
+    "Objection",
+    "PeerBrief",
+    "PositionPaper",
+    "ProgressLedger",
+    "Rebuttal",
+    "RevisionProposal",
 ]

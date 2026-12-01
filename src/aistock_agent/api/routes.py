@@ -35,6 +35,7 @@ from aistock_agent.memory.checkpointer import delete_thread
 from aistock_agent.memory.state.chat_schema import QuestionState, UserProfile
 from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.model.token_usage import reset_token_usage
+from aistock_agent.observability.langfuse_tracing import run_scope
 from aistock_agent.observability.metrics import get_metrics_collector as _get_metrics_collector
 from aistock_agent.projection.briefing import BriefType, build_and_persist_brief
 from aistock_agent.projection.qa_briefing import (
@@ -1814,11 +1815,19 @@ async def trigger_review_quick(
 
     start = time.time()
     try:
-        result = await run_review(
-            report_date=report_date,
-            snapshot_kind="quick",
-            trace_id=trace_id,
-        )
+        # 手动触发绕过了调度器，入口中间件只能用请求日兜底；这里用报告日与
+        # review trace_id 覆盖，保证 as_of / run_id 与报告和日志可对齐。
+        with run_scope(
+            feature_id="review",
+            run_id=trace_id,
+            profile="review",
+            as_of=report_date,
+        ):
+            result = await run_review(
+                report_date=report_date,
+                snapshot_kind="quick",
+                trace_id=trace_id,
+            )
         elapsed = round(time.time() - start, 2)
         logger.info(
             "manual_trigger_review_quick_done",
@@ -1871,11 +1880,17 @@ async def trigger_review_full(
 
     start = time.time()
     try:
-        result = await run_review(
-            report_date=report_date,
-            snapshot_kind="full",
-            trace_id=trace_id,
-        )
+        with run_scope(
+            feature_id="review",
+            run_id=trace_id,
+            profile="review",
+            as_of=report_date,
+        ):
+            result = await run_review(
+                report_date=report_date,
+                snapshot_kind="full",
+                trace_id=trace_id,
+            )
         elapsed = round(time.time() - start, 2)
         logger.info(
             "manual_trigger_review_full_done",

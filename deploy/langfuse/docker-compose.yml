@@ -72,7 +72,8 @@ services:
       NODE_OPTIONS: --max-old-space-size=1152
     mem_limit: 1536m
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/api/public/health || exit 1"]
+      # Next.js 只监听容器网卡（非 127.0.0.1），用 hostname 探测
+      test: ["CMD-SHELL", "wget -q --spider http://$(hostname):3000/api/public/health || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 10

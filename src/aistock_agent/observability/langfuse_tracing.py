@@ -19,7 +19,7 @@ LangChain 每次 runnable 调用都会 ``ensure_config`` 合并该 ContextVar，
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from typing import TYPE_CHECKING, Any, cast
 
 import structlog
@@ -138,6 +138,25 @@ def _propagate_attributes(**kwargs: Any) -> Any:
     return propagate_attributes(**kwargs)
 
 
+def _root_span(name: str, metadata: dict[str, Any]) -> Any:
+    """开一个 run 级 root span（单独抽出，便于测试替换）。
+
+    为什么需要：没有 active span 时，LangChain handler 会把**每个** LLM 调用当成
+    一条独立 trace —— 一次 review 碎成 N 条，看不到节点层级，也无法按 run 汇总成本。
+    有了 root span，全部 observation 挂同一条 trace 下（2026-12-01 实测 4 条碎 trace 后补）。
+    """
+    client = _client
+    if client is None:
+        return nullcontext()
+    try:
+        return client.start_as_current_observation(
+            name=name, as_type="span", metadata=metadata
+        )
+    except Exception as exc:  # noqa: BLE001 —— 观测层不得打断业务
+        logger.warning("langfuse_root_span_failed", error=str(exc), feature_id=name)
+        return nullcontext()
+
+
 @contextmanager
 def run_scope(
     *,
@@ -188,11 +207,12 @@ def run_scope(
         tags=[feature_id],
         metadata=metadata,
     ):
-        token = var_child_runnable_config.set(cast("RunnableConfig", config))
-        try:
-            yield
-        finally:
-            var_child_runnable_config.reset(token)
+        with _root_span(feature_id, metadata):
+            token = var_child_runnable_config.set(cast("RunnableConfig", config))
+            try:
+                yield
+            finally:
+                var_child_runnable_config.reset(token)
 
 
 def flush() -> None:

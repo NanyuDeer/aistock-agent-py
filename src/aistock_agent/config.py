@@ -215,6 +215,17 @@ class Settings(BaseSettings):
     # 开启后在既有晨报产出后，用确定性适配器构建 BriefingEnvelope 并落 RunArchive
     # （baseline=旧报告 / candidate=契约信封），仅审计观测，不改变用户可见输出。
     morning_judgment_shadow: bool = False
+    # ===== P1：晨报 T1 研究影子（默认关，零回归）=====
+    # 开启后旧链照常产出用户可见晨报；T1 在后台跑 5 阶段并把候选写入 RunArchive。
+    morning_t1_shadow: bool = False
+    # T1 影子预算：0 = 只观测不设硬限（影子对比后再定）
+    morning_t1_token_budget: int = 0
+    # T1 硬截止（Asia/Shanghai，HH:MM）；超时回退旧确定性适配器
+    morning_t1_deadline: str = "08:58"
+    # 定向补搜最多覆盖的歧义事件数
+    morning_t1_max_searches: int = 5
+    # T1 证据阶段是否读取前一交易日 FACT 账本（L3）；默认关。
+    morning_t1_facts_enabled: bool = False
     scheduler_midday_cron: str = "5 12 * * 0-4"  # 盘中报：工作日 12:05（错开 12:00 抓取,H3）
     # 午报播报（音频/双人）：工作日 12:15，错峰于 12:05 midday 落库之后
     scheduler_midday_broadcast_cron: str = "15 12 * * 0-4"
@@ -305,6 +316,10 @@ class Settings(BaseSettings):
     # （2026-09-03 组长裁决：review_full 20:30→18:30、板块批量 21:30→19:30，整体前移。）
     # ⚠️ APScheduler day_of_week 0=周一，crontab 必须用 0-4 表示周一~周五，禁止写 1-5。
     scheduler_sector_wind_prediction_cron: str = "30 19 * * 0-4"
+    # 板块预见 confidence 门（LINEAGE-01，默认关闭）：False=全部板块照常级联预判（零回归）；
+    # True=仅对归因置信度 high/medium 的板块触发 predict_sector，low（证据不足）跳过并留痕
+    # sector_prediction_skipped_low_confidence。开启前需灰度观察，回滚只需置 false。
+    sector_prediction_confidence_gate_enabled: bool = False
     # 节奏大师三时点（spec §8/D13）：17:30 收盘定档 + 次日 9:00 盘前 + 12:30 午间
     # 17:30 收盘定档（周一至周五；周五收盘生成下周一预告）
     # ⚠️ 2026-11-13 由 16:05 推后至 17:30：情绪归档 `scheduler_sentiment_cron` 在 17:00
@@ -565,6 +580,8 @@ class Settings(BaseSettings):
     review_shadow_full_report: bool = False
     # 充分性门 + 定向补证（P0-RK-04）：默认 False，A2 先影子/灰度观察后再开。
     review_sufficiency_gate_enabled: bool = False
+    # review 研究阶段是否注入前一交易日 FACT 账本（L3）；默认关。
+    review_facts_context_enabled: bool = False
 
     # ===== C7/C9：长期事实账本（FACT）=====
     # 默认 False：review run 结束不落长期账本，主链路与改造前逐字节一致（零回归）。

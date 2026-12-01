@@ -1,120 +1,6 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
-## [feat/review-batch-read-rounds] 2026-12-01 — 删除批次：废弃架构残留 + 重复实现 + 死代码（保留 AgentState 研究层字段）
-
-**开发者**: Aria
-
-### 删除（第 1、2、4、5 组；第 3 组 AgentState 研究层 5 字段按组长决定保留）
-
-**第 1 组 · 废弃架构残留**
-- `research/contracts/deliberation.py`（V4 13 类案卷制议会契约，生产零引用；现役协作走 `collaboration/` 分档）+ `contracts/__init__.py` re-export + `test_verification.py` 相关用例。
-- `domain/jobs.py` 的 `_run_review_task`（零调用，review 实际走事件链 `run_review`）+ `test_scheduler.py` 两用例。
-- `graph/routers/intent_router.py` 的 `VALID_INTENTS`（零调用）。
-- `skills/insight_lookup.py`（未注册死 skill，qa_router 明示路由已移除）+ `test_skills.py` 相关用例。
-
-**第 2 组 · 重复实现**
-- `memory/session_store.py`（会话历史已由 LangGraph checkpointer `add_messages` 覆盖，且支持 `CHECKPOINTER_BACKEND=redis`）。
-- `memory/preferences.py`（自选股真源在 app-api `user_stocks`，画像接口已提供）。
-- 同步 `memory/__init__.py` docstring、`AGENTS.md` 提及、`test_memory.py` 用例。
-
-**第 4 组 · 死代码/被替代（13 项）**
-- `tools/monitor_tools.py` 整文件（`get_stock_monitor`/`get_alert_history`）+ 测试 + `tools/__init__.py` 导入 + `constants.py` 文案 + registry/能力标签断言。
-- 删 `alert`（stock/news）/`hot_burst` 注册（`hot_burst` 的 indicator 标签迁至 advisor，防能力丢失）；`general` 保留。
-- `tools/base.py` 的 `BaseToolMixin`（零子类，且 `safe_call` 绕过 C11 权限门禁）。
-- `research/methods/evaluator.py` 的 `candidate_from_error_tags` + `_ERROR_TAG_CHANGE_HINTS`（旧标签链，新链走 `candidate_from_error_axes`）。
-- `verification/error_tags.py` 的 `ordered_tags`（`classify_error` 已保证有序）+ 桥接导出。
-- `iterate/calibration.py` 的 `calibration_passed`/`run_calibration_static`（误实现的静态校准闸门；保留 `CALIBRATION_SET`）。
-- `prompts/workers/prediction_validation.py` 整文件（零 import）。
-- `memory/cache/cache.py` 的 `set_cached_market_push_sent`（空转 wrapper）、`memory/cache/search_cache.py` 的 `SearchCache.cleanup`。
-- `tools/data/data_client.py` 的 `get_insight`/`cleanup_expired_reports`、`entity_recall.recall_sectors`、`stock_basic_index.ensure_loaded`。
-- `consumers/insight_consumer.py` 的 `InsightWorkerOutcome`（改为 `InsightOutcome`）。
-
-**第 5 组 · 过时注释**
-- 修正 10 处指向已删 `services/` 的 docstring（`model/llm.py`、`domain/target_profile.py`、`domain/prediction/prediction_service.py` 等）；保留 3 处正确的历史描述（`task_runner`/`jobs`/`variant_engine`）。
-
-**保留（第 3 组，按组长决定）**：`AgentState.fact_layer`/`hypothesis_layer`/`judgment_layer`/`evidence_ledger`/`revision_events` 等研究层字段暂不删。
-**暂缓**：`verify_judgment`/`Verifier`（方案文档判为 C 设计预留，需组长决策）。
-
-### 测试与验证
-
-- 定向测试：203 passed（第 4 组）；memory 5 passed（第 2 组）；scheduler/constraints/verification 67 passed（第 1 组）。
-- 全量 `tests/unit + tests/integration`：**5809 passed, 5 skipped, 5 failed**。
-- **5 个失败均为既有问题**（在干净 HEAD `bdd59288` 的 worktree 中同样失败）：`test_score_detail_carries_error_axes`、`test_qa_router_prompt_renders_dynamic_list`（`8de1dfdc` 改 tavily 文案未同步断言）、`test_rhythm_master_rebuilt`×2 与 `test_rhythm_master_worker`（`49871edc` 引入 `extra` 未同步测试 mock）。
-- ruff：全部改动文件 `All checks passed!`。
-
-### 说明
-
-- 本次提交用临时 index（`GIT_INDEX_FILE`）精确分离，未带入工作区中他人的 Langfuse WIP 与文档重命名。
-
----
-
-## [feat/review-batch-read-rounds] 2026-12-01 — 接线批次（不删除）：稠密带/异动闸门/FACT召回/失效扫描/方法学习门禁
-
-**开发者**: Aria
-
-### 接线（均 TDD 先红后绿；灰度 flag 默认关或失败隔离，零回归）
-
-- **节奏稠密带回归修复**：`agents/workers/rhythm_master.py` 在 `settings.rhythm_dense_band_enabled`（新 flag，默认 False）下调用 `dense_band`，把 `dense_support/dense_pressure` 传入 `build_technical_branches`；high/low/close 含 None 时按 index 剔除对齐，`insufficient=True` 回退旧极值法。CHANGELOG.md:3102 曾记载已接，重构中丢失 → 本次恢复。
-- **review 异动闸门**：`agents/workers/review.py` + `prompts/workers/review.py` 在 `settings.review_anomaly_gate_enabled`（新 flag，默认 False）下，`no_phenomenon` 短路前先 `assess_anomaly` 三态判定：仅 `no_anomaly` 短路，`unclassified_anomaly` 继续归因并把诊断写入 `unresolved_questions`；`validate_trace_against_snapshot` 增加 `gate_override` 放行未分类异动 trace（否则会被确定性空 trace 拒绝而整份降级）。
-- **review FACT 历史召回**：`agents/workers/review.py` 在 `settings.review_fact_ledger_enabled`（已有 flag）下，`_run_review_research` 注入上一交易日 FACT（quality∈{high,medium}、`captured_at<=as_of`、上限 20 条、异常零注入）。`list_facts_by_source` 跨期回查未接（改动面大，已标注）。
-- **预测失效扫描接线**：`domain/jobs.py` 的 `_run_prediction_validate_task` 在到期验证 `run_once()` 前调 `scan_active_pending()`（先标失效、后验证）；`prediction_invalidation.py` 新增 `SCAN_PENDING_LIMIT=200` 防打 Node；scan 异常 try/except 隔离不阻断验证；触发 id 仅落日志。
-- **方法卡结构门禁**：`iterate/method_learning.py` 在 `load_method_card` 后加 `evaluate_method_card(base_card).evaluable` 检查，不通过 → `skipped_reason="card_not_evaluable"`（fail-closed，与 `method_card_missing` 同口径）。
-- **金标准冻结 CLI**：新增 `scripts/freeze_regression_golden.py`（`--agent/--limit(30)/--dry-run/--data-dir`），让「双闸门第一道」从空转（no_golden fail-open）变真闸门；未在 `case_pipeline` 自动冻结（避免自选择偏差）。
-- **方法召回证据**：`iterate/method_learning.py` 在 `diagnose_cluster` 后调 `retrieve_method_candidates`，命中写入 `candidate.json` 的 `retrieval_hits` 与 `change_summary`；**不自动切卡**（`method_id` 不变）。
-
-### 配置
-
-- `config.py` 新增 `rhythm_dense_band_enabled`（默认 False）、`review_anomaly_gate_enabled`（默认 False）。
-
-### 测试与验证
-
-- 新增/扩展测试：`test_rhythm_master_card.py`（4）、`test_review_anomaly_gate_fact_recall.py`（5，新文件）、`test_prediction_invalidation.py`、`test_scheduler.py`、`test_method_learning.py`、`test_iterate_regression_golden.py`。
-- 目标测试：rhythm 83 passed；review 相关 516 passed；prediction/scheduler 60 passed；method_learning/retrieval/golden 57 passed。
-- 已知既有失败（非本次引入，回退源文件单跑仍失败）：`test_score_detail_carries_error_axes`（evaluator 口径问题）；`test_morning_task_runs_on_trading_day`（缺 OPENAI_API_KEY 环境）。
-- ruff：本次新增代码全绿；`rhythm_master.py` 的 4 个 UP038 在 256/270/277/278（`_breadth_ratio`，改动区外，既有）。
-
----
-
-## [feat/review-batch-read-rounds] 2026-12-01 — P0 修复：iterate 回放恢复静默失败（补丁留盘污染）
-
-**开发者**: Aria
-
-### 修复（P0，潜伏 bug）
-
-- **`iterate/adapters.py`**：prediction / sector_prediction / stock_prediction 三处 `workflow_files` 由已删的 `src/aistock_agent/services/prediction_service.py` 修正为 `src/aistock_agent/domain/prediction/prediction_service.py`。
-- **`iterate/variant_engine.py::restore_baseline`**：先过滤不存在的 pathspec 再 `git checkout`（原实现一条坏路径即整体 exit=1，有效文件一并不恢复）；缺失路径与恢复失败均由 `warning` 升为 `error` 级日志，不再静默。
-- **`iterate/run_case.py`**：整段 round 循环包进 `try/finally`，循环结束后统一 `restore_baseline(extra_files=last_written)`。原实现仅在每轮开头恢复，最后一轮变体补丁会留盘（含 `break`/异常退出路径），污染 `prompts/workers/prediction.py`。
-
-### 影响
-
-`iterate_enabled` 当前默认关，属潜伏 bug；一旦开启回放，上述缺陷会导致代码不回滚、跨轮变体叠加、回归闸门基线不干净。修复后任何退出路径均恢复基线。
-
-### 测试（TDD：先红后绿）
-
-- 新增 `test_restore_baseline_skips_missing_pathspec`（坏 pathspec 不阻断有效恢复）。
-- 新增 `test_prediction_adapters_workflow_files_exist`（锁死声明路径必须真实存在）。
-- 新增 `test_run_case_restores_last_variant_after_loop`（循环结束后最后一轮变体已恢复为基线）。
-- 验证：3 个新测试全绿；`pytest tests -k iterate` 260 passed；ruff 全绿。
-- 备注：mypy 有 1 个**既有**错误（`variant_engine.py:29` 从 evaluator 导入 `VerificationScore`，源于 2026-11-28 至 `research/verification/verification_score.py` 的剥离），HEAD 版本即存在，非本次引入。
-
----
-
-## [feat/review-batch-read-rounds] 2026-12-01 — 文档整理：归档历史方案、清理 7-10 月过期文档、建立文档地图
-
-**开发者**: Aria
-
-### 文档
-
-- 新增 `docs/00-文档地图.md`：现行真源、进行中执行包、归档区、产物与存放规则。
-- 现行架构文档迁入 `docs/architecture/`：总纲、分层地图、目录迁移、缺口清单、review runbook、review 影子全文；审计三件套迁入 `docs/architecture/audit/`。
-- 历史方案归档到 `docs/archive/2026-11/`：brain-v4 设计/试点/28 个执行包、2026-11-12~29 已执行 spec、已执行 plan、V3/V4 架构图与旧接入规范、旧链审计。
-- 删除 2026-07~10 过期文档 142 份：旧 plans/specs/debates/graphs/dosc、旧缺陷记录、旧周报、旧产物；保留 2 份被代码引用的旧 spec（`schemas/target.py`、`stock_info_prediction.py`）。
-- 删除根目录 `d:\aistock\docs` 的 11 月备份，仅保留未入仓的 `2026-11-30-p1-execution-plan.md`。
-- 修正文档指针：`README.md` vibecoding 链接、`AGENT_STANDARDS.md` 目录树、`AGENTS.md` / `docs/brain-v4/*` / `docs/未接线处理方案/*` 的归档路径，以及 4 处代码 docstring。
-
----
-
-## [feat/review-batch-read-rounds] 2026-12-01 — 影子报告对比统一结构：外层信封 + 评测台生成器 + 落库自动刷新
+## [main] 2026-12-01 — 影子报告对比统一结构：外层信封 + 评测台生成器 + 落库自动刷新
 
 **开发者**: Aria
 
@@ -141,57 +27,57 @@
 
 ---
 
-## [feat/review-batch-read-rounds] 2026-12-01 — AGENTS 历史段下沉 + 目录树重写 + 过时路径修正
+## [main] 2026-11-30 — 架构总纲补充跨功能联动 DAG
 
-**开发者**: Aria
-
-### 文档
-
-- **历史段下沉**：`AI 异动解读`、`自选股洞察阶段2已移除`、`产品功能→Agent 映射`下方的功能演进备注块（节奏大师三时点/仓位封顶/Event Entity/事件去重/链式溯源/条件点亮等 20+ 条批次记录）统一下沉到新增 `docs/agent-py-历史变更记录.md`；AGENTS.md 仅保留「命名澄清」等当前语义 + 下沉指引。
-- **目录结构段重写**：`services/`、`state/`、`brain_v4/` 迁移删除后的旧目录树 → 按六层（L1 交互/L2 编排/L3 工具/L4 记忆/L5 模型/L6 离线调优）+ 横切重写为现状。
-- **修正 5 处过时操作指引路径**：`state/schema.py`→`memory/state/schema.py`；`services/data_client.py`→`tools/data/data_client.py`（×2）；`services/llm.py`→`model/llm.py`；`api/routes.py` 的 `all_tools`→`tools/registry.py` 的 `register(category, tool, capabilities=...)` 自注册。
-- **标题去误导**：`播报/简报解析约定（周会任务 4）` → `播报/简报解析契约`（该条是现行契约，非历史记录）。
-
-### 说明
-
-- 纯文档改动，无生产代码变更（TDD 不适用）。历史段为「下沉可追溯」，非删除。
-
----
-
-## [feat/review-batch-read-rounds] 2026-12-01 — 开发智能体规范升级为 12 条 + agent-py AGENTS 精简
-
-**开发者**: Aria
+**开发者**: NanyuDeer
 
 ### 文档
 
-- **4 仓库 `AGENTS.md`「开发智能体行为规范」升级为完整 12 条**：spec 触发门槛（中/大任务必须写 spec，且 spec **全部人审**通过后才编码）、改动影响矩阵（契约/数据源/flag/接口/前端/DB 迁移/移层 的必查项）、强制人审清单、验证与完成（贴真实输出或 CI 绿）、机器门禁 vs 提示词分工、优先级与遇阻、依赖规则、分支合并、收尾五段式、反模式。
-- **`aistock-agent-py/AGENTS.md` 精简**：CHAT QA 2026-08-01~08-15 的 20+ 历史迭代小节（约 220 行）下沉到 `docs/agent-py-CHAT-QA-历史迭代.md`；核心架构 / 开发规范 / 关键约束 / **运维与业务约定 / 红区流程全部保留**（939 → 598 行）。
+- `docs/superpowers/specs/2026-11-30-architecture-audit.md` 新增 §5A：时间有序的判断 DAG、依赖边、置信度门、L1+L2 最小落地、现状缺口。
+- `docs/superpowers/specs/2026-11-30-architecture-audit.html` 同步新增「5A. 跨功能联动」章节。
+- `docs/architecture/2026-11-30-team-integration-spec.md` 新增 §5.5：`review_full → sector_trace → prediction`、`parent_judgment_ids + relation`、PIT 读取规则。
 
-### 说明
+### 结论
 
-- 纯文档改动，无生产代码变更（TDD 不适用）。历史段为「下沉可追溯」，非删除。
+- 正确链路：`review_full → sector_trace → prediction`；prediction 只吸收高置信板块结论，低置信/不可用则只用 review。
+- 联动先做 L1+L2：写父子 id + relation；facts 读取、prediction 父子、broadcast 改造暂缓。
 
 ---
 
-## [feat/review-batch-read-rounds] 2026-12-01 — 架构可观测与开发规范：架构清单 + 可点击架构图 + 规范落库
+## [main] 2026-11-30 — 文档同步新链路：README / AGENTS / AGENT_STANDARDS
 
-**开发者**: Aria
+**开发者**: NanyuDeer
 
-### 文档 / 新增
+### 文档
 
-- **架构清单（只读重查）**：`docs/架构清单/` 下 7 个结构化 JSON（L1/L2a/L2b/L3/L4/L5L6/app-api），由 7 个只读子代理分六层 + app-api 逐文件重查代码产出；每个节点带 `file:行号` 证据，含 `modules/files/symbols/edges/unwired/verified`。共 57 模块 / 318 文件 / 1214 符号 / 441 边 / 119 未接线 / 49 核实。
-- **归一化与生成脚本（可重跑）**：`docs/架构清单/normalize.py`（统一 7 种子代理 JSON 结构、按六层+app-api 重组）与 `gen_html.py`（生成单文件自包含 HTML）。
-- **可点击架构图**：重绘 `docs/智慧大脑-完整架构图.html`（替代旧 SVG 静态图）——层框铺开、模块按职责分组（C4 Component 范式）、文件/函数折叠、点节点右边栏显示职责/位置/调用关系、搜索 / 只看未接线 / 缩放；浏览器验证 PASS。
-- **规划与规范**：`docs/2026-12-01-架构可观测与开发规范规划.md`、`docs/2026-12-01-架构图重绘执行规范.md`、`docs/统一报告对比评测台.html`、`docs/项目工作台.html`。
-- **跨工具开发规范**：`aistock-agent-py` / `aistock-app-api` / `aistock-app-frontend` / `aistock-frontend` 四仓库 `AGENTS.md` 增「开发智能体行为规范」（spec-driven 流程铁律 + 反模式）。
+- `README.md` 增加「当前架构（2026-11-30）」：六层 + 投影层、运行时四层、新链路入口、必读文档；历史拓扑与目录树标注为参考；修正 `services/*` 旧路径。
+- `AGENTS.md` 顶部增加「新链路必读」：六层、运行时四层、红黄绿、worker 负责人、research/kernel、RunArchive、manifest、flag、D1–D4、测试命令；修正产品→Agent 映射（删除不存在的 `tenx.py` / `forecast.py`，补全 16 worker + prediction / insight_worker）；历史段落标注。
+- `AGENT_STANDARDS.md` 增加路径迁移说明，修正 `state/schema.py`、`services/*` 等旧路径。
 
-### 核实结论（上一轮「未核实」项）
+---
 
-- `get_review_analysis_report` 属 agent-py（`data_client.py:1109`）；`registerSnapshotFetcher` 零调用（app-api 快照录制生产取数未接线，POST /snapshots 走 502）；`brain_v4` 目录已物理删除；`workflow_files` 三处指向已删 `services/prediction_service.py`；`verify_judgment`/`calibration_passed` 生产不可达；RAG 双路召回未接入方法学习主链；review 主链走 `run_review`（`_run_review_task` 死代码）。
+## [main] 2026-11-30 — 团队分工：worker 负责人表 + 统一接入 PR 模板
+
+**开发者**: NanyuDeer
+
+### 文档
+
+- 新增 `docs/architecture/2026-11-30-worker-ownership.md`：16 个 worker、prediction / insight_worker / event_scraper，以及 app-api / 前端功能的负责人表；统一 7 步接入作业包、消费边界、红黄绿与 D1–D4。
+- `docs/architecture/2026-11-30-team-integration-spec.md` §13 增加负责人列，并指向 ownership 文件。
+- 新增 `.github/pull_request_template.md`：manifest / flag / 契约 / 测试 / 影子门禁 / 回滚 / 旧链 / 范围自查。
+
+### 决策
+
+- `sector`（板块分析）→ 尹辰；`sector_trace`（板块溯源）→ 尹辰；`prediction`（大盘预判）→ 尹辰。
+- `insight_worker`（自选股洞察归因）→ 李俊良。
+- 业绩预测、个股情报、个股详情页、`stock` worker → 高婧雯；尹辰不再负责。
+- 即时通知 → 林晓研。
+- 陈菲名下暂无独立功能，待确认承接个股详情页前端实现或其他 worker。
 
 ### 说明
 
-- 纯文档产出，无生产代码改动（TDD 不适用）。旧图误标的一处「反向依赖」（`projection/long_form → research/judgment_writer`）经核实为正常方向，已在新图纠正。
+- 选股 Agent 在 app-api（`aiStockSelectionRouter` + `stock-selection`），与 `sector` worker 不耦合。
+- `stock` worker 仅聊天入口消费；个股情报 / 个股详情页走 app-api / 前端，不由 `stock` worker 产出。
 
 ---
 

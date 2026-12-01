@@ -9,6 +9,8 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
+from aistock_agent.schemas.lineage import JudgmentLineage
+
 from . import V4Contract
 
 BriefingProfile = Literal["briefing_morning", "briefing_midday", "briefing_evening"]
@@ -25,6 +27,7 @@ class Scenario(V4Contract):
     trigger_conditions: list[str]
     expected_path: str
     invalidator: str
+    evidence_ids: list[str] = Field(default_factory=list)
 
 
 class MorningBody(V4Contract):
@@ -36,6 +39,7 @@ class MorningBody(V4Contract):
     style_sector_hypotheses: list[str] = Field(default_factory=list)
     scenarios: list[Scenario] = Field(min_length=1)
     invalidators: list[str] = Field(min_length=1)
+    insufficient_evidence: list[str] = Field(default_factory=list)
 
 
 class MiddayBody(V4Contract):
@@ -83,3 +87,15 @@ class BriefingEnvelope(V4Contract):
         if self.profile == "briefing_midday" and not self.parent_judgment_ids:
             raise ValueError("briefing_midday 必须携带 parent_judgment_ids")
         return self
+
+    @property
+    def lineage(self) -> JudgmentLineage:
+        """投影层读取的统一血缘视图：briefing_id 即 judgment_id，confidence 未定。"""
+        return JudgmentLineage(
+            judgment_id=self.briefing_id,
+            profile=self.profile,
+            trade_date=self.trading_date.isoformat(),
+            parent_judgment_ids=list(self.parent_judgment_ids),
+            relation=self.relation,
+            confidence=None,
+        )

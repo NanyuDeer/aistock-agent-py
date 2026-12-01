@@ -7,6 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from aistock_agent.schemas.lineage import ConfidenceLevel, JudgmentLineage
+
 
 class SourceRef(BaseModel):
     url: str
@@ -32,6 +34,24 @@ class SectorChainResult(BaseModel):
     # 链/接口侧的"摘要"只能落 trigger headline（= 原因第 1 段），三处折叠卡因此显示"触发"。
     # 缺省空串：老数据/未产出/insufficient 一律为空（不编造结论）。
     conclusion: str = ""
+    # 归因置信度（确定性派生，非 LLM）：sufficient + 无缺失 + ≥2 独立 URL → high；
+    # 1 URL → medium；否则 low。加性字段，旧缓存缺省 low 兼容。
+    confidence: ConfidenceLevel = "low"
+    # 判断血缘：加性可选字段，旧缓存缺省 None 兼容。
+    lineage: JudgmentLineage | None = None
+
+
+def derive_sector_confidence(result: SectorChainResult) -> ConfidenceLevel:
+    """确定性派生：sufficient + 无缺失 + ≥2 独立 URL → high；1 URL → medium；否则 low。"""
+    if result.attribution_status != "sufficient" or result.missing_evidence:
+        return "low"
+    urls = {
+        ref.url
+        for stage in result.stages
+        for ref in stage.evidence
+        if ref.url
+    }
+    return "high" if len(urls) >= 2 else "medium"
 
 
 def validate_sector_chain(result: SectorChainResult, *, captured_at: str) -> None:
@@ -58,3 +78,4 @@ def validate_sector_chain(result: SectorChainResult, *, captured_at: str) -> Non
     result.missing_evidence = missing
     if missing:
         result.attribution_status = "insufficient"
+    result.confidence = derive_sector_confidence(result)
