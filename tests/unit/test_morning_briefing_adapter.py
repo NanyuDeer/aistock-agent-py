@@ -171,6 +171,32 @@ def test_no_structured_scenarios_falls_back_to_single_explicit_scenario() -> Non
     assert envelope.body.invalidators == ["出现新的盘前事件或数据"]
 
 
+def test_default_scenario_records_insufficient_evidence() -> None:
+    """走「无有效情景」兜底时必须写证据不足原因，否则契约自相矛盾。"""
+    report = _report()
+    envelope = build_morning_envelope(report=report, report_date=REPORT_DATE)
+
+    assert envelope.body.scenarios[0].label == "无有效情景"
+    assert envelope.body.insufficient_evidence == ["盘前数据不足，无法形成可证伪判断"]
+
+
+def test_structured_scenarios_keep_insufficient_evidence_empty() -> None:
+    """有结构化情景时不得凭空补证据不足项。"""
+    report = _report(
+        scenarios=[
+            {
+                "label": "高开低走",
+                "trigger_conditions": ["开盘涨超1%"],
+                "expected_path": "冲高回落",
+                "invalidator": "放量突破前高",
+            }
+        ]
+    )
+    envelope = build_morning_envelope(report=report, report_date=REPORT_DATE)
+
+    assert envelope.body.insufficient_evidence == []
+
+
 def test_structured_scenarios_are_mapped_conservatively() -> None:
     """报告自带结构化情景时按字段映射，不额外编造。"""
     report = _report(
