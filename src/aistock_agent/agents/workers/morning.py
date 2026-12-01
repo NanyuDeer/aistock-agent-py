@@ -63,7 +63,11 @@ from aistock_agent.research.contracts.shadow import (
     ShadowComparisonEnvelope,
     ShadowSide,
 )
-from aistock_agent.research.lineage import ParentSpec, resolve_persisted_parents
+from aistock_agent.research.lineage import (
+    ParentSpec,
+    extract_judgment_id,
+    resolve_persisted_parents,
+)
 from aistock_agent.research.on_demand_search import as_of_date
 from aistock_agent.research.relation_selector import JudgmentSnapshot, select_relation
 from aistock_agent.research.token_meter import meter_kwargs
@@ -453,8 +457,7 @@ def _event_records_to_major_events(
         # 类型收窄：dict[str, object] 的 get 返回 object，需先 isinstance 再 int()
         score = (
             int(impact_score)
-            if isinstance(impact_score, int | float)
-            and not isinstance(impact_score, bool)
+            if isinstance(impact_score, int | float) and not isinstance(impact_score, bool)
             else 0
         )
         if score < MAJOR_IMPACT_THRESHOLD:
@@ -513,14 +516,13 @@ async def _resolve_morning_parents(
     prediction_id = f"prediction:{prev_date}:market"
     unverified: list[str] = []
     try:
-        prediction_report = await node_api.get_analysis_report_quiet(
-            "prediction", prev_date
-        )
+        prediction_report = await node_api.get_analysis_report_quiet("prediction", prev_date)
     except Exception:  # noqa: BLE001 - 血缘是附加动作，读取失败不得阻断主流程
         prediction_report = None
         unverified.append(prediction_id)
         logger.warning("morning_parent_unverified", parent=prediction_id, exc_info=True)
-    if prediction_report is not None:
+    # 「报告存在」不等于 judgment 已落库：必须读到一致的 prediction judgment_id
+    if extract_judgment_id(prediction_report) == prediction_id:
         parents.append(prediction_id)
     else:
         status = "parent_missing"
@@ -676,10 +678,7 @@ async def _load_morning_t1_facts(report_date: str) -> list[dict[str, object]]:
 
         prev = prev_trading_day(date.fromisoformat(report_date)).isoformat()
         facts = list_facts(prev)
-        return [
-            fact.model_dump(mode="json")
-            for fact in facts[:_MORNING_T1_FACTS_LIMIT]
-        ]
+        return [fact.model_dump(mode="json") for fact in facts[:_MORNING_T1_FACTS_LIMIT]]
     except Exception as exc:  # noqa: BLE001
         logger.warning("morning_t1_facts_failed", report_date=report_date, error=str(exc))
         return []
@@ -865,6 +864,19 @@ async def _maybe_archive_morning_t1_shadow(
         )
 
 
+def _attach_persist_ids(report: dict[str, object], report_date: str) -> dict[str, object]:
+    """落库前加性写入规范 judgment/artifact ID（§5.7 规则 2/13）。
+
+    「报告存在」不再等于「judgment 已落库」：下游 resolver 会校验这里的
+    ``judgment_id``。不改 display_report / podcast_brief 等用户可见字段；
+    返回副本，避免持久化元数据污染缓存/影子用的内存报告。
+    """
+    persisted = dict(report)
+    persisted.setdefault("judgment_id", f"morning:{report_date}")
+    persisted.setdefault("artifact_id", f"briefing_morning:{report_date}")
+    return persisted
+
+
 async def run(state: AgentState) -> dict[str, object]:
     """晨报分析：cache → create_react_agent → parse_event_output → cache+archive+persist
 
@@ -919,7 +931,9 @@ async def run(state: AgentState) -> dict[str, object]:
             await _safe_process_market_push(details)
 
             # 幂等补写：缓存命中不假设已持久化，执行真实落库并用结果返回状态
-            morning_persisted = await persist_morning_report(report, report_date)
+            morning_persisted = await persist_morning_report(
+                _attach_persist_ids(report, report_date), report_date
+            )
 
             # 两个影子 flag 各自独立：关 T1 不得静默关掉契约影子（§12.6 #8）
             await _maybe_archive_morning_shadow(report, state, report_date, major_events)
@@ -961,8 +975,7 @@ async def run(state: AgentState) -> dict[str, object]:
                 # 再 int()（对齐 _event_records_to_major_events 同款模式）
                 score = (
                     int(impact_score)
-                    if isinstance(impact_score, int | float)
-                    and not isinstance(impact_score, bool)
+                    if isinstance(impact_score, int | float) and not isinstance(impact_score, bool)
                     else 0
                 )
                 if score >= MAJOR_IMPACT_THRESHOLD:
@@ -1020,7 +1033,9 @@ async def run(state: AgentState) -> dict[str, object]:
             logger.warning("morning_cache_skipped_degraded", date=report_date)
 
         # 持久化到 Node.js /internal/analysis-reports（公共报告，user_id=null）
-        morning_persisted = await persist_morning_report(report, report_date)
+        morning_persisted = await persist_morning_report(
+            _attach_persist_ids(report, report_date), report_date
+        )
 
         # 市场事件推送（不阻塞主链路，超时/失败均不抛异常）
         await _safe_process_market_push(details)

@@ -11,7 +11,7 @@
 | worker | 档位 | 接线状态 | 缺什么 / 证据 |
 |---|---|---|---|
 | review | 3 档 | D1 完成（已合入 `main`）；manifest / flag 依赖 / judgment_id 血缘 / 影子信封已补齐（REVIEW-01~04）；父判断已接统一 lineage resolver；relation 改由 `select_relation(intent="verify")` 推导 | D2 **BLOCKED**：无 `data/cases/review` 切片，需服务器产 3 个 iterate 案例 + 人工签核 GT + 生产 `review_research_shadow` ≥3 交易日 |
-| morning | 2 档 | D1 完成：T1 已合入 `main`；两个影子 flag 独立，两条影子均走 `ShadowComparisonEnvelope`；父判断改接 `research/lineage`；按 §5.7 规则 12，review + prediction 均为必需父，prediction 不可读即 `parent_missing`（不是缺陷） | D2 未观察；prediction 报告当前无写入方，父判断恒 `parent_missing`，待 prediction writer 上线 |
+| morning | 2 档 | D1 完成：T1 已合入 `main`；两个影子 flag 独立，两条影子均走 `ShadowComparisonEnvelope`；父判断改接 `research/lineage`；按 §5.7 规则 12，review + prediction 均为必需父，prediction 不可读即 `parent_missing`（不是缺陷）；生产报告已落 `judgment_id="morning:<date>"` + `artifact_id="briefing_morning:<date>"`，下游按 ID 校验（规则 16） | D2 未观察；prediction 报告当前无写入方，父判断恒 `parent_missing`，待 prediction writer 上线 |
 | event | 2 档候选 | 自研 C+，未接研究内核 | 待评估是否接账本/PIT |
 | prediction（大盘） | 2→3 档候选 | 未接 | 历史预判检索、父子关系、账本 |
 | prediction（板块） | 1 档-A | 已接线级联 | confidence 门、统一契约/影子 |
@@ -49,7 +49,7 @@
 | Langfuse | 代码 + compose 已接，默认关 | 生产开关与数据未核实 |
 | `flag_gate` | CLI 已接；支持 capability 枚举与 ranking/briefing/dual-layer 评分（P2）；P2.1 增加退化证据保护（两臂全 0 → fail-closed）与 replay readiness（未接线 agent 直接 `replay_unsupported`）；通用透传 worker `structured`（wind_leader 已回传 `RankingArtifact.items`） | 未进调度；midday/broadcast 回放未接线；三家都需 iterate 格式案例 |
 | relation selector | 已实现（`research/relation_selector.py`，P3）：按 §5.7 规则 10 确定性推导 relation | 待 worker 在产出 artifact 时调用；当前多数 worker 仍写固定 relation / 未写 |
-| lineage resolver | 已实现（`research/lineage.py`，P1.1）：只引用已落库上游，缺失/异常标 `parent_missing`；review/midday 已接入，`BriefingEnvelope` 补 `artifact_id/judgment_id/parent_status` | morning 仍硬编码 review/prediction 父 ID，待接入 |
+| lineage resolver | 已实现（`research/lineage.py`，P1.1）：只引用已落库上游，且必须校验报告内 `judgment_id` 与规范 ID 一致（规则 16），缺失/不匹配/异常一律 `parent_missing`；review/midday/morning 已接入，`BriefingEnvelope` 补 `artifact_id/judgment_id/parent_status`；morning 落库报告已写 `judgment_id/artifact_id`（只进落库副本，不污染缓存/影子基线） | prediction writer 未上线，morning 的 prediction 父仍如实 `parent_missing` |
 | insight deep lane | 未接线 | 只有 fast lane |
 | alert / stock / sector / wind / trend / hot_burst 契约/provenance | 未接线 | 1 档 Packet |
 | midday / broadcast 研究内核 | 未接线 | 2 档 Packet |
