@@ -1,6 +1,7 @@
 """市场体温（spec §3.6）——纯函数、无 IO，节奏专用，不参与阶段判定。
 
-体温 = 0.50×宽度分 + 0.25×跌停分 + 0.25×量价分，0-100。
+体温 = 0.50×宽度分 + 0.25×跌停分 + 0.25×量价分，实际可达范围 [8.8, 90.0]
+（最低 0+10+25、最高 100+90+70 加权），下游不要按 0/100 设极端档。
 
 **刻意不含资金**（资金是外力，属 rhythm_force 的轴），也**不含涨停/连板**
 （那属于打板温度 sentiment_temp）。三条轴互不重叠，避免重复计权。
@@ -12,40 +13,45 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 THRESHOLD_VERSION = "c1-20261201"
 W_BREADTH, W_LIMIT_DOWN, W_VOLUME_PRICE = 0.50, 0.25, 0.25
 BAND_COLD, BAND_HOT = 40.0, 60.0
 VOL_UP, VOL_DOWN = 1.2, 0.8
 
+# 阈值表（spec §5.1：所有阈值集中模块顶部，禁止散落在函数体）
+_LIMIT_DOWN_SEGMENTS: list[tuple[int, float]] = [
+    (41, 10.0), (21, 20.0), (11, 40.0), (6, 60.0), (1, 75.0), (0, 90.0),
+]
+VP_VOL_UP_RISE, VP_VOL_UP_FALL = 70.0, 25.0      # 放量涨 / 放量跌
+VP_VOL_DOWN_FALL, VP_VOL_DOWN_RISE = 50.0, 45.0  # 缩量跌（抛压衰竭）/ 缩量涨（缺量）
+VP_NEUTRAL = 50.0
+
 # 与打板温度（冰点/低迷/常温/活跃/亢奋）严格分离，类型层锁死词表
 Band = Literal["偏冷", "适中", "偏热"]
 
 
 class ThermalFacts(BaseModel):
-    """体温结果。缺失写 None 并记入 missing，不伪造中性值。"""
+    """体温结果。缺失写 None 并记入 missing，不伪造中性值。
+
+    ``parts`` 仅供展示，加权用的是未舍入的宽度值（``parts["breadth"]`` 已进位，
+    用它反算分数会有 ≤0.1 的漂移）。
+    """
 
     score: float | None = None
     band: Band | None = None
-    parts: dict[str, float] = {}
-    missing: list[str] = []
+    parts: dict[str, float] = Field(default_factory=dict)
+    missing: list[str] = Field(default_factory=list)
     threshold_version: str = THRESHOLD_VERSION
 
 
 def _limit_down_score(count: int) -> float:
-    """跌停家数 → 0-100：越少越热。"""
-    if count <= 0:
-        return 90.0
-    if count <= 5:
-        return 75.0
-    if count <= 10:
-        return 60.0
-    if count <= 20:
-        return 40.0
-    if count <= 40:
-        return 20.0
-    return 10.0
+    """跌停家数 → 0-100：越少越热。边界为下界闭区间（18 落 11-20 档 = 40）。"""
+    for lower, score in _LIMIT_DOWN_SEGMENTS:
+        if count >= lower:
+            return score
+    return _LIMIT_DOWN_SEGMENTS[-1][1]
 
 
 def _volume_price_score(amount_ratio: float, index_pct: float) -> float:
@@ -55,14 +61,14 @@ def _volume_price_score(amount_ratio: float, index_pct: float) -> float:
     计入负分会把「抛压衰竭」误判成「资金出逃」。
     """
     if amount_ratio >= VOL_UP and index_pct > 0:
-        return 70.0
+        return VP_VOL_UP_RISE
     if amount_ratio >= VOL_UP and index_pct < 0:
-        return 25.0
+        return VP_VOL_UP_FALL
     if amount_ratio <= VOL_DOWN and index_pct < 0:
-        return 50.0
+        return VP_VOL_DOWN_FALL
     if amount_ratio <= VOL_DOWN and index_pct > 0:
-        return 45.0
-    return 50.0
+        return VP_VOL_DOWN_RISE
+    return VP_NEUTRAL
 
 
 def band_of(score: float) -> Band:
@@ -75,7 +81,10 @@ def band_of(score: float) -> Band:
 
 
 def round1(value: float) -> float:
-    """四舍五入到 1 位小数（half-up）。内置 round 是银行家舍入，36.25 会变 36.2。"""
+    """四舍五入到 1 位小数（half-up）。内置 round 是银行家舍入，36.25 会变 36.2。
+
+    输入恒为非负（三项分均 ≥0），不处理负数。
+    """
     return int(value * 10 + 0.5) / 10
 
 
@@ -97,7 +106,7 @@ def derive_thermal(
         missing.append("breadth_ratio")
     if limit_down is None:
         missing.append("limit_down")
-    if missing:
+    if breadth_ratio is None or limit_down is None:
         return ThermalFacts(missing=missing, threshold_version=threshold_version)
 
     limit_part = _limit_down_score(limit_down)
@@ -107,11 +116,13 @@ def derive_thermal(
             missing.append("amount_ratio")
         if index_pct is None:
             missing.append("index_pct")
-        vp_part = 50.0
+        vp_part = VP_NEUTRAL
     else:
         vp_part = _volume_price_score(amount_ratio, index_pct)
 
-    # 宽度分只在展示时进位；加权用未舍入值，避免中间双重舍入把最终分抬 0.05
+    # 宽度分只在展示时进位；加权用未舍入值，避免中间双重舍入把最终分抬 0.05。
+    # clamp 是防御性护栏（合法输入本就在 0-1，越界才触发，不改变合法输入结果），
+    # 与 rhythm_intraday 对越界视为缺失的口径不同。
     breadth_raw = max(0.0, min(1.0, breadth_ratio)) * 100
     parts = {
         "breadth": round1(breadth_raw),

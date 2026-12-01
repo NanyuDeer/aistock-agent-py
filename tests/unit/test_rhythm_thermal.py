@@ -1,6 +1,12 @@
 """市场体温（spec §3.6）：宽度 50% + 跌停 25% + 量价 25%，三档分离词表。"""
 
-from aistock_agent.domain.rhythm.rhythm_thermal import derive_thermal
+import pytest
+
+from aistock_agent.domain.rhythm.rhythm_thermal import (
+    _limit_down_score,
+    _volume_price_score,
+    derive_thermal,
+)
 
 
 def test_1201_replay_is_cold():
@@ -73,3 +79,41 @@ def test_missing_amount_ratio_only_degrades_volume_part():
     assert facts.parts["volume_price"] == 50.0
     assert facts.score is not None
     assert "amount_ratio" in facts.missing
+
+
+@pytest.mark.parametrize(
+    ("count", "expected"),
+    [(0, 90.0), (1, 75.0), (5, 75.0), (6, 60.0), (10, 60.0),
+     (11, 40.0), (20, 40.0), (21, 20.0), (40, 20.0), (41, 10.0)],
+)
+def test_limit_down_band_boundaries(count, expected):
+    """六档下界闭区间：18 落 11-20 档、20 与 21 分属两档。"""
+    assert _limit_down_score(count) == expected
+
+
+@pytest.mark.parametrize(
+    ("v", "pct", "expected"),
+    [(1.2, 1.0, 70.0), (1.19, 1.0, 50.0), (1.2, -1.0, 25.0), (1.2, 0.0, 50.0),
+     (0.8, -1.0, 50.0), (0.81, -1.0, 50.0), (0.8, 1.0, 45.0), (1.3, 0.0, 50.0)],
+)
+def test_volume_price_thresholds_are_inclusive(v, pct, expected):
+    """V=1.2 / 0.8 是闭区间；指数持平(0)不计方向，落中性 50。"""
+    assert _volume_price_score(v, pct) == expected
+
+
+def test_happy_path_has_no_missing():
+    """完整输入不应留下任何 missing（防止 missing 被误填）。"""
+    facts = derive_thermal(
+        breadth_ratio=0.275, limit_down=18, amount_ratio=1.15, index_pct=-0.58
+    )
+    assert facts.missing == []
+
+
+def test_missing_index_pct_only_degrades_volume_part():
+    """指数涨跌缺失（生产可能发生）→ 量价项 50，体温仍可算。"""
+    facts = derive_thermal(
+        breadth_ratio=0.275, limit_down=18, amount_ratio=1.15, index_pct=None
+    )
+    assert facts.parts["volume_price"] == 50.0
+    assert facts.score is not None
+    assert "index_pct" in facts.missing
