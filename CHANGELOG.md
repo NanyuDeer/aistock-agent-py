@@ -1,5 +1,22 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/review-batch-read-rounds] 2026-12-01 — AGENTS 历史段下沉 + 目录树重写 + 过时路径修正
+
+**开发者**: Aria
+
+### 文档
+
+- **历史段下沉**：`AI 异动解读`、`自选股洞察阶段2已移除`、`产品功能→Agent 映射`下方的功能演进备注块（节奏大师三时点/仓位封顶/Event Entity/事件去重/链式溯源/条件点亮等 20+ 条批次记录）统一下沉到新增 `docs/agent-py-历史变更记录.md`；AGENTS.md 仅保留「命名澄清」等当前语义 + 下沉指引。
+- **目录结构段重写**：`services/`、`state/`、`brain_v4/` 迁移删除后的旧目录树 → 按六层（L1 交互/L2 编排/L3 工具/L4 记忆/L5 模型/L6 离线调优）+ 横切重写为现状。
+- **修正 5 处过时操作指引路径**：`state/schema.py`→`memory/state/schema.py`；`services/data_client.py`→`tools/data/data_client.py`（×2）；`services/llm.py`→`model/llm.py`；`api/routes.py` 的 `all_tools`→`tools/registry.py` 的 `register(category, tool, capabilities=...)` 自注册。
+- **标题去误导**：`播报/简报解析约定（周会任务 4）` → `播报/简报解析契约`（该条是现行契约，非历史记录）。
+
+### 说明
+
+- 纯文档改动，无生产代码变更（TDD 不适用）。历史段为「下沉可追溯」，非删除。
+
+---
+
 ## [feat/review-batch-read-rounds] 2026-12-01 — 开发智能体规范升级为 12 条 + agent-py AGENTS 精简
 
 **开发者**: Aria
