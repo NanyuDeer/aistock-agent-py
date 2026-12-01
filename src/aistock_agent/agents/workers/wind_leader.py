@@ -7,6 +7,7 @@
 
 import hashlib
 import json
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
@@ -25,7 +26,10 @@ from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.model.llm import get_deep_think
 from aistock_agent.observability.logging import get_logger
 from aistock_agent.prompts.workers.wind_leader import WIND_LEADER_ANALYST_PROMPT
+from aistock_agent.research.contracts.artifact import ArtifactRelation, ParentStatus
 from aistock_agent.research.contracts.shadow import ShadowComparisonEnvelope, ShadowSide
+from aistock_agent.research.lineage import ParentSpec, resolve_persisted_parents
+from aistock_agent.research.relation_selector import JudgmentSnapshot, select_relation
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.tools.data_guard import DataCheck, ensure_data_available
 from aistock_agent.tools.policy import tool_policy_scope
@@ -45,6 +49,65 @@ WIND_LEADER_OUTPUT_DIR = Path("docs/agent-outputs/wind_leader")
 
 # C11 阶段 2：风口龙头只依赖行情类工具（get_wind_leaders 打 quote 标签）
 TOOL_CAPABILITIES: tuple[str, ...] = ("quote",)
+
+#: wind 父可选（§5.7）：默认无上游，不发起读取；有 sector/event 上游时由调用方
+#: 注入 spec。resolver 只认「报告内 judgment_id 与规范 ID 一致」，不认报告存在。
+_WIND_LEADER_PARENT_SPECS: tuple[ParentSpec, ...] = ()
+
+
+def _attach_wind_leader_lineage(
+    content: dict[str, object],
+    report_date: str,
+    parent_judgment_ids: list[str],
+    parent_status: ParentStatus,
+    relation: ArtifactRelation | None,
+) -> dict[str, object]:
+    """落库前加性写入规范 ID / 父关系（§5.7/§5.8）。
+
+    返回副本，不改 ``dual_layer_content``（影子 baseline）、``final_response``
+    与 ``analysis_reports``；用户可见字段保持不变。
+    """
+    persisted = dict(content)
+    persisted.setdefault("judgment_id", f"wind_leader:{report_date}")
+    persisted.setdefault("artifact_id", f"ranking_wind_leader:{report_date}")
+    persisted["parent_judgment_ids"] = list(parent_judgment_ids)
+    persisted["parent_status"] = parent_status
+    persisted["relation"] = relation
+    return persisted
+
+
+async def _resolve_wind_leader_lineage(
+    report_date: str,
+    *,
+    specs: Sequence[ParentSpec] | None = None,
+) -> tuple[list[str], ParentStatus, ArtifactRelation | None]:
+    """解析可选父（sector/event）。
+
+    - 无上游（默认 specs 为空）→ 空列表 + ``ok`` + ``relation=None``，不伪造
+      ``parent_missing``（§5.7 规则 9）；
+    - 上游已落库且 ID 一致 → 规范父 ID + ``ok`` + ``explain``；
+    - 报告存在但 ID 缺失/不匹配/读取异常 → ``parent_missing``（不阻断落库）。
+    """
+    effective = _WIND_LEADER_PARENT_SPECS if specs is None else specs
+    if not effective:
+        return [], "ok", None
+
+    resolution = await resolve_persisted_parents(report_date, effective)
+    parents = list(resolution.parent_judgment_ids)
+    if resolution.parent_status is None:
+        return [], "ok", None
+    if resolution.parent_status == "parent_missing":
+        return parents, "parent_missing", None
+
+    # 有父但无结构化快照：relation 只表达「解释上游」，不自写规则
+    decision = select_relation(
+        parent_judgment_ids=parents,
+        current=JudgmentSnapshot(),
+        parent=None,
+        intent="explain",
+        parent_available=True,
+    )
+    return parents, decision.parent_status, decision.relation
 
 
 def _is_wind_leaders_empty(data: dict[str, object] | None) -> bool:
@@ -285,11 +348,21 @@ async def run(state: AgentState) -> dict[str, object]:
                             "podcast_brief": "",
                             "schema_version": "2.0",
                         }
+                # §5.8：落库前写规范 ID + 可选父；只写副本，旧链内存对象不变
+                parents, parent_status, relation = await _resolve_wind_leader_lineage(
+                    report_date
+                )
                 await node_api.save_analysis_report(
                     report_type="wind_leader",
                     report_date=report_date,
                     data_source="wind_leader_agent",
-                    content=dual_layer_content,
+                    content=_attach_wind_leader_lineage(
+                        dual_layer_content,
+                        report_date,
+                        parents,
+                        parent_status,
+                        relation,
+                    ),
                 )
             else:
                 # 交互请求无落库，但仍解析旧链结构供影子对比
