@@ -271,12 +271,66 @@ async def run_research_profile(
     - 只做验证 → `verify`；
     - 跨期继承 → `carry_forward`。
     - **统一实现**：`research/relation_selector.py:select_relation`；worker 不得自写 relation 规则。
-11. **ID 产出方**：morning/midday 由 briefing writer 产出；evening 由 `build_and_persist_brief` 的 evening writer 产出；review 由 review worker 产出；prediction 由 prediction service 产出；sector_trace/stock_trace 由 trace writer 产出；wind_leader/stock/sector/trend/hot_burst 由各自 adapter 产出。broadcast 只投影，不新增 judgment。其中 wind_leader 已在生产落库 content 副本中加性写入 `judgment_id=wind_leader:<date>`、`artifact_id=ranking_wind_leader:<date>` 与可选父（无父 `parent_status=ok` + `relation=None`，不伪造 `parent_missing`），实现见 §5.8。
+11. **ID 产出方**：morning/midday 由 briefing writer 产出；evening 由 `build_and_persist_brief` 的 evening writer 产出（`projection/briefing.py:attach_evening_lineage` + `agents/workers/evening_briefing.py` 映射 `BriefingEnvelope(EveningBody)`）；review 由 review worker 产出；prediction 由 prediction service 产出；sector_trace/stock_trace 由 trace writer 产出；wind_leader/stock/sector/trend/hot_burst 由各自 adapter 产出。broadcast 只投影，不新增 judgment。其中 wind_leader 已在生产落库 content 副本中加性写入 `judgment_id=wind_leader:<date>`、`artifact_id=ranking_wind_leader:<date>` 与可选父（无父 `parent_status=ok` + `relation=None`，不伪造 `parent_missing`），实现见 §5.8。
 12. **morning 的 prediction 父是必需项**：`review:<prev>` 与 `prediction:<prev>:market` 都算上游；任一缺失/不可读 → `parent_status=parent_missing`，不得省略或伪造。prediction 当前无写入方时如实标缺失，写入方上线后自动恢复。
 13. **judgment_id 与 artifact_id 分离**：`briefing_id` 是 artifact id（`briefing_<profile>:<date>`、`DualLayerScript:<date>:<slot>`），`judgment_id` 固定 `<profile>:<date>`；两个字段都要写，下游按 `judgment_id` 聚合血缘。
 14. **无结构化父快照时**：用 `select_relation(intent=..., parent_available=True)` 表达「父已落库但只有 ID」；禁止构造空 `JudgmentSnapshot` 占位来绕过校验。
 15. **PIT/血缘断言不可删**：测试失败先判定是代码缺陷还是测试漂移；禁止删除或弱化 PIT、`captured_at<=as_of`、`parent_status`、退化保护类断言来让测试转绿。
 16. **报告存在 ≠ judgment 已落库**：`resolve_persisted_parents` 必须从落库报告内读出与规范一致的 `judgment_id` 才可引用；报告存在但 ID 缺失/不匹配一律按 `parent_missing` 处理（即使 0 个父）。morning 生产落库报告必须写 `judgment_id="morning:<date>"` + `artifact_id="briefing_morning:<date>"`；ID 只写入落库副本，不得污染缓存/影子用的内存报告。
+
+### 5.8 Worker 血缘接入通用作业规范
+
+> 通用规范，不针对某个 worker。用户只需一句「按规范 §5.8 给 `<worker>` 接血缘」，执行方必须按本节自行探查并完成，不得要求用户再写长 prompt。
+>
+> 短指令示例：「按规范 §5.8 给 evening 接血缘：落库写 ID、父接 resolver、补测试。」
+
+**适用对象**：任何要写 `judgment_id` / 引用上游判断的 worker、brief writer、projection writer。投影型（broadcast、dual-layer）不新增 judgment，但必须消费父 ID。
+**不适用**：只改文案、纯展示字段、0 档 iterate/chat。
+
+**执行顺序**
+
+1. **找全落库写者（单写者原则）**：同一 profile 可能有多条持久化路径（主链、QA/回放、事件触发）。只改主路径会被另一条路径覆盖掉 ID。先查：
+   - `rg "persist_.*_report|save_analysis_report|/internal/analysis-reports" src/aistock_agent`
+   - `rg "build_and_persist_brief|build_brief\(" src/aistock_agent`
+   - 同一 content 的多个 writer 必须复用同一个私有 helper，不得各写一套。
+2. **按 §5.7 表确定 ID**：`judgment_id`、`artifact_id`、必填父、默认 relation；禁止自造命名。
+3. **写落库副本**：`judgment_id=<profile>:<date>` + `artifact_id=<约定>`；用副本写入（参考 `morning._attach_persist_ids`），不得修改缓存/影子/测试基线使用的内存对象。
+4. **父判断统一走 resolver**：`research/lineage.py:resolve_persisted_parents`；禁止硬编码父 ID，禁止把「报告存在」当已落库。父必填 profile 缺失 → `parent_status=parent_missing` + 空列表 + `relation=None`。
+5. **relation 统一走 selector**：`research/relation_selector.py:select_relation`，按 §5.7 规则 10 选 intent；禁止 LLM 决策或 worker 自写规则。
+6. **检查下游消费者**：改完写者后查 `rg "<profile>|brief_<profile>|judgment_id|parent_status" src/aistock_agent`，确认下游读的是新字段；投影层只消费、不产 judgment。
+7. **TDD + 文档**：先写失败测试，至少覆盖：
+   - 落库 content 能被 `extract_judgment_id` 读到规范 ID；
+   - 上游已落库 → 父 ID + `parent_status=ok` + relation；
+   - 上游报告存在但 ID 缺失/不匹配 → `parent_missing` + 空列表；
+   - 上游读取异常 → 不抛异常、`parent_missing`；
+   - 非目标分支回归（例如只改 evening 时 morning brief 不变）。
+   同步更新 §5.7 规则 11、`integration-status.md`、`CHANGELOG.md` / `changelog-pending.md`。
+
+**探查锚点（只给位置，不预设结论）**
+
+| 要查什么 | 位置/命令 |
+|---|---|
+| ID 提取与父解析 | `src/aistock_agent/research/lineage.py` |
+| relation 规则 | `src/aistock_agent/research/relation_selector.py` |
+| 参考实现（写副本） | `agents/workers/morning.py:_attach_persist_ids` |
+| 参考实现（父必填） | `agents/workers/midday.py:_resolve_* / _attach_midday_judgment` |
+| 持久化写者 | `domain/briefing/*_persister.py`、`projection/briefing.py`、`projection/qa_briefing.py` |
+| 影子/缓存基线 | `research/contracts/shadow.py`、`ShadowComparisonEnvelope`、`cache.get/set_cached_briefing` |
+| 下游消费者 | `agents/workers/broadcast_dual_layer.py`、`research/flag_gate*`、`iterate/adapters.py` |
+
+**完成定义（DoD）**
+
+- 生产落库 content 可被 `extract_judgment_id` 读到规范 ID；
+- 下游 resolver/consumer 能按 ID 引用，缺失路径显式 `parent_missing`；
+- 目标测试 + `pytest tests/unit -q` 0 failed；`ruff check`、`mypy` 干净；
+- 汇报必须区分「单测跑通」与「生产 D2 跑通」：没有生产证据一律写「未核实」。
+
+**禁止**
+
+- 只在内存/影子 adapter 写 ID，不写生产落库；
+- 伪造父 ID，或把 `"parent_missing"` 字符串写进 `parent_judgment_ids`；
+- 删除/弱化 PIT、`parent_status`、血缘断言；
+- 在 `main` 直接 commit（用独立 worktree/分支）。
 
 ---
 
@@ -830,7 +884,7 @@ completion_evidence:
 6. **morning T1 packet**：5 stages、08:58 硬截止、独立 TokenMeter、flag 默认 false。**已完成（PR #194，2026-12-01 合并）。**
 7. **morning 影子 3 个交易日**：待生产观察；开启方式与检查项见 §17.4。预算对比后再定。
 8. **review shadow 生产验证**：待生产验证；需要 `REVIEW_RESEARCH_SHADOW=true`、`REVIEW_SHADOW_FULL_REPORT=true`、`REVIEW_ON_DEMAND_SEARCH=false`；查 18:30 归档与双栏页（见 §17.4）。
-9. **投影边界纳入 CI**：`brief_evening` 不携带 lineage。**已完成**（`tests/unit/test_brief_evening_projection.py` 在 CI 全量 pytest 中执行）。
+9. **投影边界纳入 CI**：`brief_evening` 的 content 顶层按 §5.7 携带血缘（judgment/artifact ID、父、relation），item 级不得携带 lineage。**已完成**（`tests/unit/test_brief_evening_projection.py` + `tests/unit/test_evening_lineage.py` 在 CI 全量 pytest 中执行）。
 
 ### P2 后续联动
 
@@ -903,7 +957,7 @@ P2 不再新增 `parent_prediction_ids` 等重复字段，避免两套父子口�
 
 **投影边界：**
 
-- `tests/unit/test_brief_evening_projection.py::test_brief_evening_has_no_lineage` 已在 CI 全量 pytest 中执行；任何把 lineage 带进 broadcast content 的改动会被该测试拦下。
+- `tests/unit/test_brief_evening_projection.py::test_brief_evening_has_no_lineage` 已在 CI 全量 pytest 中执行；它锁死 **item 级**不携带 lineage（content 顶层血缘由 §5.7 规定），任何把 lineage 混进 item 或播报正文的改动会被该测试拦下。
 
 ---
 

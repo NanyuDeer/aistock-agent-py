@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+<!-- 源文件：docs/planning/2026-12-01-架构可观测与开发规范规划.md；本文件为手动渲染，MD 改动后必须同步本文件。 -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>工程化改进规划：架构可观测性 + 开发智能体行为规范</title>
@@ -33,7 +34,7 @@ body{margin:0;background:var(--bg);color:var(--ink);
 </head>
 <body>
 <div class="wrap"><article class="doc"><h1>工程化改进规划：架构可观测性 + 开发智能体行为规范</h1>
-<blockquote><p>日期：2026-12-01 状态：规划稿（未启动实施，待组长确认后再拆分执行） 背景：后端/agent 正在升级新链路（<code>brain_v4</code> 研究内核），旧链路保留，服务器双链并跑；新链路目标是加深 agent 思考深度，token 调用量会显著上升，需要配套「观测、评测、规范、门户」四件套来支撑迭代，而不是裸奔。</p></blockquote>
+<blockquote><p>日期：2026-12-01 状态：✅ 已完成（2026-12-01 22:15 复核；Langfuse / 评测台 / 架构图 / 开发规范 / 工作台均已落地；剩余为各 worker 影子覆盖，不阻塞本规划） 背景：后端/agent 正在升级新链路（<code>brain_v4</code> 研究内核），旧链路保留，服务器双链并跑；新链路目标是加深 agent 思考深度，token 调用量会显著上升，需要配套「观测、评测、规范、门户」四件套来支撑迭代，而不是裸奔。</p></blockquote>
 <hr>
 <h2>0. 一句话结论</h2>
 <p>给「会思考的 agent」配三样东西：</p>
@@ -46,15 +47,15 @@ body{margin:0;background:var(--bg);color:var(--ink);
 <p><strong>核心不是「记总数」，而是四层</strong>：</p>
 <table><thead><tr><th>层</th><th>干什么</th></tr></thead><tbody><tr><td>计量</td><td>每次调用的 token 数 × 单价</td></tr><tr><td>归因</td><td>把花费归到 feature / agent 节点 / 模型 / 时段，而不是一坨总数</td></tr><tr><td>预算 + 告警</td><td>超阈值报警</td></tr><tr><td>控制</td><td>超了截断 / 降级</td></tr></tbody></table>
 <p><strong>结论（已定）</strong>：自托管 Langfuse。理由：业界标准、自带 dashboard + 成本归因 + 评测，项目已在 LangGraph 上，接入几乎零改代码；避免从零造看板。</p>
-<p><strong>现状</strong>：manifest 已有 <code>token_budget</code>，kernel 已有真实 usage 回调；缺的只是「归因看板」——token 数现在散在每次 run 的审计里，没有地方能按 feature/节点/模型/时段看成本。</p>
+<p><strong>现状</strong>：✅ 已部署。服务器 Langfuse v3.227.1，web <code>127.0.0.1:3020</code>，6 个容器 healthy；生产 <code>.env.production</code> 已配置 <code>LANGFUSE_ENABLED/HOST/PUBLIC_KEY/SECRET_KEY</code>；ClickHouse <code>default.traces</code> 已有 23 条 trace。成本归因看板（按 feature/节点/模型/时段）细化仍待人工配置。</p>
 <h3>1.2 报告新旧对比统一 HTML</h3>
 <p><strong>业界主流</strong>：A/B 评测（同输入跑两版比指标）+ 回归检测（<code>agent-regress-cli</code> 跑 N 次给 p 值/效应量/置信区间）+ 盲评（新旧打乱人工评）+ 意图回归（判断行为差异是否「非预期」）。</p>
 <p><strong>关键启发</strong>：</p>
 <ul><li>「标准答案」不能是旧链输出（旧链不是答案），要用冻结案例 + 盲评。</li><li>A/B 要「一次只变一个维度」，否则不知道是哪次改动引起的差异。</li></ul>
-<p><strong>现状</strong>：review 已有 <code>EvaluationEnvelope</code> + <code>generate_report</code> 双栏 HTML；缺的是把它抽象成通用层，让 morning/midday/evening/market_trace/review/event/prediction 所有出报告的 agent 都走「同一个 envelope → 同一份对比 HTML」，而不是各写各的。即「统一供数格式 + 外壳，不统一内容策略」。</p>
+<p><strong>现状</strong>：✅ 统一评测台已落地（<code>docs/统一报告对比评测台.html</code>，<code>scripts/render_shadow_console.py</code> 扫描 RunArchive 自动刷新；服务器 21:16 已生成 540KB）。🚧 全量覆盖仍取决于各 worker 是否产影子：review 已产，morning/midday/evening/event/wind_leader 尚未全部接入研究内核/影子。</p>
 <h3>1.3 架构重调研 + 完整图</h3>
 <p><strong>做法</strong>：子代理分六层并行重查，每个子代理只负责一层，输出「证据化清单」（每条结论必须带 <code>file:行号</code>，找不到就标未核实，禁止猜）；最后合成一张完整图（分层 + 子图 + 节点 + 边，<strong>没接线的函数/flag 用虚线或灰色标出</strong>）画进 HTML。</p>
-<p><strong>现状判断</strong>：已有 <code>docs/superpowers/specs/2026-11-30-architecture-audit.md</code> 做得较扎实（带 file:行号、§13 未核实清单、§12 有函数没人调清单、「不猜」纪律），但它是单次审计，负面清单（没接入链的函数）最容易漏，需重查补盲区。</p>
+<p><strong>现状判断</strong>：✅ 已完成六层重查：<code>docs/架构清单/</code> 7 份 JSON → <code>normalize.py</code> → <code>_render.json</code> → <code>gen_html.py</code> → <code>docs/智慧大脑-完整架构图.html</code>（302KB）；原始未接线去重 101 条，已完成项同步后现为 <strong>83 条</strong>（见架构图）；逐项处置见 <code>docs/未接线处理方案/00-总览.md</code>。</p>
 <h3>1.4 架构总纲 + spec-driven</h3>
 <p><strong>业界主流</strong>：spec-driven development（GitHub spec-kit / JetBrains / Augment）——统一为：<strong>spec → plan → tasks → 逐 phase 执行</strong>，且「分 phase 做，不要一次全做」。</p>
 <p><strong>针对的病</strong>：「开发智能体总给最容易的改动，而不是先记录 spec 再拆 plan」。解法是流程强制：分析完必须先产出 spec（目标 + 阶段 + 每阶段验收标准 + 依赖），再拆 plan 逐 phase 执行，<strong>禁止跳过 spec 直接给最小改动</strong>。</p>
@@ -64,6 +65,7 @@ body{margin:0;background:var(--bg);color:var(--ink);
 <h3>1.6 项目工作台</h3>
 <p><strong>业界</strong>：internal developer platform（Backstage 统一门户 / Langfuse 这类 AI 专用观测台）。</p>
 <p><strong>做法</strong>：单文件自包含 HTML 工作台，聚合 1/2/3/4 的产物（架构总图 + token 看板 + 报告对比入口 + spec 进度 + flag 状态）。是「总入口」，<strong>等其他几件做完再聚合</strong>，避免一开始就重。</p>
+<p><strong>现状</strong>：✅ 已落地 <code>docs/项目工作台.html</code>（架构图 / 评测台 / 规划 / Langfuse 四入口）；未接线统计已按 101 项修正；🚧 「接研究内核 1/16」仍是旧口径，需随架构图重跑更新。</p>
 <hr>
 <h2>2. 落地顺序（有依赖关系）</h2>
 <pre class="code"><code>5 大白话规则（最快，一条规则）
@@ -93,10 +95,12 @@ body{margin:0;background:var(--bg);color:var(--ink);
 <table><thead><tr><th>工具</th><th>配置位置</th><th>动作</th></tr></thead><tbody><tr><td>Trae Work</td><td><code>.trae/rules/*.md</code></td><td>引用根 AGENTS.md 的规范，不重复定义</td></tr><tr><td>WorkBuddy</td><td>根 <code>AGENTS.md</code> + <code>.workbuddy/</code></td><td>直接读 AGENTS.md；<code>.workbuddy/</code> 放补充指令</td></tr><tr><td>Codex</td><td>根 <code>AGENTS.md</code></td><td>直接读，自动生效</td></tr></tbody></table>
 <hr>
 <h2>4. 选型结论</h2>
-<ul><li><strong>Token 观测</strong>：自托管 Langfuse（待部署 + 接 SDK）。</li><li><strong>报告对比</strong>：统一 <code>EvaluationEnvelope</code> + 通用双栏 HTML（不新增第二套评测体系）。</li><li><strong>架构图 / 总纲 / 工作台</strong>：单文件自包含 HTML + 跨工具 AGENTS.md，不引入额外服务。</li></ul>
+<ul><li><strong>Token 观测</strong>：✅ 自托管 Langfuse 已部署（v3.227.1，127.0.0.1:3020；生产 env 已接）。</li><li><strong>报告对比</strong>：✅ 统一评测台已落地（RunArchive 扫描 + 单页对比）；全量覆盖待各 worker 影子接入。</li><li><strong>架构图 / 总纲 / 工作台</strong>：✅ 已落地单文件 HTML；spec-driven / 大白话规则已覆盖 4 个仓库（含 <code>aistock-agent-py</code>）。</li></ul>
 <h2>5. 未决 / 待确认</h2>
-<p>1. Langfuse 部署形态（Docker 自托管？在服务器上还是本地？）。 2. WorkBuddy 是否自动加载 <code>.workbuddy/</code> 目录的自定义指令（待验证）。 3. 六件事的正式启动顺序，需组长拍板后逐项拆 spec + plan。</p>
+<p>1. ~~Langfuse 部署形态~~ → ✅ 已定：服务器 Docker Compose 自托管，web <code>127.0.0.1:3020</code>。 2. WorkBuddy 是否自动加载 <code>.workbuddy/</code> 目录的自定义指令（待验证）。 3. ~~六件事启动顺序~~ → ✅ 已按 §2 顺序全部落地；spec-driven / 大白话已覆盖含 agent-py 在内的 4 个仓库。</p>
 <h2>6. 遗留项</h2>
-<p>1. <strong>报告对比统一数据生成器（部分）</strong>：review 已能产出影子报告（<code>review_shadow_full_report</code>），其 baseline/candidate 对比可接入「统一报告对比评测台」；但 morning/midday/evening/event/wind_leader 等其他出报告的 worker 尚未接入研究内核 / 影子报告，统一生成器的<strong>全量覆盖</strong>需等这些 worker 各自落地影子支持后才能确定。此项暂列为遗留，不阻塞评测台查看器与 review 对比。 2. <strong>Langfuse 部署与接入</strong>：需服务器 Docker 自托管，接入 <code>aistock-agent-py</code>（LangGraph trace + 成本归因），另行在服务器会话执行。</p></article></div>
+<p>1. <strong>报告对比全量覆盖（部分）</strong>：✅ 评测台查看器/生成器已完成；🚧 morning/midday/evening/event/wind_leader 等 worker 需各自落地影子后才会出现在对比台（review 已覆盖）。 2. <strong>Langfuse 接入</strong>：✅ 已完成部署 + 生产 env 接入（ClickHouse <code>default.traces</code> 已验证有数据）；成本归因看板按 feature/节点/模型/时段的细化仍待人工配置。 3. <strong>spec-driven / 大白话规则覆盖</strong>：✅ 已写入 <code>aistock-agent-py</code>、<code>aistock-app-api</code>、<code>aistock-app-frontend</code>、<code>aistock-frontend</code> 的 AGENTS.md（含 spec 门槛、验证、门禁、优先级、分支、收尾五段式、反模式）。</p>
+<h2>7. 完成状态复核（2026-12-01 21:55，服务器证据）</h2>
+<table><thead><tr><th>项</th><th>状态</th><th>证据</th></tr></thead><tbody><tr><td>Langfuse</td><td>✅</td><td><code>docker ps</code> 6 容器 healthy；<code>/api/public/health</code> → <code>{"status":"OK","version":"3.227.1"}</code>；ClickHouse <code>default.traces</code> = 23；<code>.env.production</code> 有 <code>LANGFUSE_ENABLED/HOST/PUBLIC_KEY/SECRET_KEY</code></td></tr><tr><td>统一报告对比评测台</td><td>✅ 工具 / 🚧 全量</td><td><code>scripts/render_shadow_console.py</code>；服务器 <code>docs/统一报告对比评测台.html</code> 540,252 bytes（21:16）</td></tr><tr><td>架构图</td><td>✅</td><td><code>docs/智慧大脑-完整架构图.html</code> 321,630 bytes；<code>_render.json</code> generated_at 2026-12-01</td></tr><tr><td>spec-driven / 大白话</td><td>✅</td><td>4 个仓库 AGENTS.md 有「开发智能体行为规范」+「收尾总结五段式」（含 agent-py）</td></tr><tr><td>项目工作台</td><td>✅</td><td><code>docs/项目工作台.html</code> 8,153 bytes，含架构图 / 评测台 / 规划 / Langfuse 四个入口</td></tr></tbody></table></article></div>
 </body>
 </html>

@@ -20,6 +20,61 @@
 
 ---
 
+## [feat/review-b2-b5-docs] 2026-12-01 — B2/B5 接线 + agent-py 行为规范与架构图增量同步
+
+**开发者**: Aria
+
+### 修复
+
+- B2：`review.py` 新增 `_cross_period_fact_sources`，回改阶段用 `list_facts_by_source` 对当前快照/账本缺失的证据做跨期回查；PIT 过滤 `captured_at <= snapshot.captured_at`；复用 `review_facts_context_enabled`（默认关，零回归）。
+- B5：`review.py` 新增 `_render_review_card`，落库时加性写 `display_report.card`；投影失败降级为无卡片，不阻断复盘落库。
+- B7：核实 `scripts/freeze_regression_golden.py` 已存在（CLI 封装 `freeze_golden_set`），状态由 ⏳ 更正为 ✅；实际冻结仍需按 runbook 运行。
+
+### 新增
+
+- `tests/unit/test_review_facts_context.py`：跨期回查 3 例（命中 / PIT 过滤 / flag 关闭）。
+- `tests/unit/test_review_report.py`：`display_report.card` 写入 + `_render_review_card` 确定性各 1 例。
+- `aistock-agent-py/AGENTS.md`：补齐 spec-driven + 大白话五段式 + 验证/门禁/优先级/分支/反模式行为规范。
+
+### 文档
+
+- `docs/00-文档地图.md`：补充 MD/HTML 同步规则、层 JSON 增量修正口径。
+- `docs/未接线处理方案/00-总览.md`：B1–B8 全部标记完成；剩余纯删除批次与完整六层重审。
+- `docs/planning/2026-12-01-架构可观测与开发规范规划.md/.html`：状态改为 ✅ 已完成；§7 补服务器复核证据。
+- `docs/智慧大脑-完整架构图.html`：增量同步已完成项，去重未接线 87→83；重新生成 301KB。
+
+### 验证
+
+- 目标集 51 passed；全量 unit 5681 passed / 1 skipped / 0 failed；`ruff check` clean；`mypy --no-incremental --python-version 3.12 review.py` 无问题。
+
+---
+
+## [feat/evening-envelope] 2026-12-01 — evening 血缘与 BriefingEnvelope 接入（1 档-A 契约/投影）
+
+**开发者**: Aria
+
+### 新增
+
+- `agents/workers/evening_briefing.py`：`build_evening_envelope`（brief + review → `BriefingEnvelope(briefing_evening, EveningBody)`）+ `evening_body_missing_fields`；父/ID 由 `attach_evening_lineage` 传入，adapter 不解析父；必填缺失用空串/空列表 + 显式缺失列表，不编造。
+- `agents/workers/evening.manifest.yaml`：1 档-A（契约/投影），`research_kernel: none`、`BRIEFING_CONTRACT_MODE`、override_key=evening、triggers cron/event/manual。
+- 测试：`test_evening_briefing_adapter.py`（8 例）、`test_evening_shadow.py`（6 例）、`test_evening_manifest.py`（3 例）、`test_evening_lineage.py`（8 例）。
+
+### 修复
+
+- `projection/briefing.py`：`attach_evening_lineage` 落库写 `judgment_id="evening:<date>"`、`artifact_id="briefing_evening:<date>"`、`parent_judgment_ids`、`parent_status`、`relation`；父必填，resolver 缺失归一 `parent_missing` 并把 brief `degraded=true`，不伪造 `missing_sources`。
+- `projection/briefing.py`：新增 `_briefing_contract_mode()` + `maybe_archive_evening_shadow`（`ShadowComparisonEnvelope(feature_id=evening, slot=post, briefing_v1)`，baseline=旧链 brief.v1、candidate=envelope，默认 off、异常只告警）。
+- `projection/qa_briefing.py`：QA 链复用同一血缘/影子 helper，防止覆盖抹掉主链 ID。
+
+### 验证
+
+- 目标集 62 passed；全量 unit 5690 passed / 1 skipped / 0 failed；`ruff check` clean；`mypy --no-incremental` 3 个源文件无问题。
+
+### 文档
+
+- `integration-status.md` 新增 evening 行；`§5.7` 规则 11 补 adapter 出处；修正「brief_evening 不携带 lineage」为「content 顶层携带、item 不携带」（与现行 linkage §6 对齐）。
+
+---
+
 ## [feat/lineage-persisted-id] 2026-12-01 — morning 血关闭环：judgment_id 落库 + resolver 严格校验
 
 **开发者**: Aria
