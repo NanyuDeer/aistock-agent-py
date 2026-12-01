@@ -241,8 +241,10 @@ def _elapsed_ratio(slot: str) -> float:
 
 
 def _snapshot_amount(snapshot: object) -> float | None:
-    """从盘中快照取「当日累计成交额」（app-api `breadth.amount`，spec §5.4.3）。
+    """从盘中快照取「当日累计成交额」（亿元）。
 
+    app-api `/market/sectors` 的 `breadth.total_amount_yuan` 单位是**元**，
+    此处转亿元，与 `amounts`（index_daily 千元→亿元）同口径。
     缺失返回 None —— 盘中信号据此判定「不可用」，**不得**用 0 冒充「没放量」。
     """
     if not isinstance(snapshot, dict):
@@ -251,9 +253,9 @@ def _snapshot_amount(snapshot: object) -> float | None:
     breadth = raw.get("breadth")
     if not isinstance(breadth, dict):
         return None
-    amount = breadth.get("amount")
-    if isinstance(amount, (int, float)) and not isinstance(amount, bool):
-        return float(amount)
+    amount = breadth.get("total_amount_yuan")
+    if isinstance(amount, int | float) and not isinstance(amount, bool):
+        return float(amount) / 1e8
     return None
 
 
@@ -266,15 +268,15 @@ def _breadth_ratio(breadth: dict[str, Any] | None) -> float | None:
     if not isinstance(breadth, dict):
         return None
     ratio = breadth.get("advance_ratio")
-    if isinstance(ratio, (int, float)) and not isinstance(ratio, bool):
+    if isinstance(ratio, int | float) and not isinstance(ratio, bool):
         value = float(ratio)
         if 0.0 <= value <= 1.0:
             return value
     total = breadth.get("total_count")
     advance = breadth.get("advance_count")
     if (
-        isinstance(total, (int, float))
-        and isinstance(advance, (int, float))
+        isinstance(total, int | float)
+        and isinstance(advance, int | float)
         and not isinstance(total, bool)
         and not isinstance(advance, bool)
         and total > 0
@@ -1502,25 +1504,12 @@ def _build_rhythm_card(
     level = level_entry["level"] if level_entry else None
     score = level_entry["score"] if level_entry else None
     closes = [float(cast("float", r["close"])) for r in rows[-65:] if r.get("close") is not None]
-    amounts = [
-        _amount_yi(
-            float(cast("float", r["amount"])) if r.get("amount") is not None else None
-        )
-        for r in rows[-120:]
-    ]
-    highs = [
-        float(cast("float", r["high"])) if r.get("high") is not None else None
-        for r in rows[-120:]
-    ]
-    lows = [
-        float(cast("float", r["low"])) if r.get("low") is not None else None
-        for r in rows[-120:]
-    ]
     missing = list(card.evidence.data_missing)
     data_missing_container: list[str] = list(card.evidence.data_missing)
-    # §5.7 预算裁决：总数 ≤3（条目数）；两个来源互斥使用，被让位方留痕。
-    # 理由：技术分档是"互斥全覆盖"整体（截断会破坏覆盖性与验证器依赖）→ 优先整体保留；
-    # 技术不可用且有关键事件时才让位给事件三情景。
+    # 2026-12-01 用户决策 B：预判块**只显示事件情景**，没有临近 high 事件时整块不显示。
+    # 旧逻辑是「技术分支优先、技术不可用才让位给事件」，而技术分支只要有 high/low
+    # 就能算出来，导致事件预判**永远不出现**——卡面恒为「放量 >X亿 / 点位区间」，
+    # 对新手完全不可读。故改为事件优先且不做技术兜底。
     # 注意：用 getattr 兼容只声明 events/source_missing 的旧测试替身（无 high_events 属性）。
     win_highs_for_budget = getattr(win, "high_events", None) or []
     # 分支接档位（因果输出 spec §7）：position_action 必须从本卡当前档位出发，
@@ -1534,23 +1523,16 @@ def _build_rhythm_card(
         else False
     )
     try:
-        tech_branches = engine.build_technical_branches(
-            closes=closes, highs=highs, lows=lows, amounts=amounts,
-            data_missing=data_missing_container,
-            from_index=branch_from_index, gate_blocked=branch_gate_blocked,
-        )
-        if tech_branches:
-            branches = list(tech_branches[:3])
-            # 条数上限属实现细节，对用户无价值 —— 不再写入 data_missing（spec §11-5）
-        else:
-            for e in win_highs_for_budget[:1]:
-                branches.extend(
-                    engine.build_event_branch(
-                        e, card.target_date,
-                        from_index=branch_from_index, gate_blocked=branch_gate_blocked,
-                    )
+        # 只用事件情景：high 级事件 → 「超预期 / 符合 / 不及预期」三档互斥情景。
+        # 没有临近 high 事件时 branches 保持空，前端整块不渲染（不退回点位分支）。
+        for e in win_highs_for_budget[:1]:
+            branches.extend(
+                engine.build_event_branch(
+                    e, card.target_date,
+                    from_index=branch_from_index, gate_blocked=branch_gate_blocked,
                 )
-            branches = branches[:3]
+            )
+        branches = branches[:3]
     except Exception:
         logger.warning("rhythm_master.rhythm_card_branches_failed", exc_info=True)
         branches = []
