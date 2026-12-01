@@ -287,19 +287,26 @@ def test_market_thermal_and_force_notes_pass_copy_guard():
     check_copy(force_note)
 
     # 负零归一：`f"{-0.5:+.0f}"` 是 -0、`f"{0.5:+.0f}"` 是 +0（half-even 抹成 0 但留符号），
-    # 用 abs<0.5 判会漏掉恰好 ±0.5，所以这里把边界两个点都钉住。
+    # 用 abs<0.5 判会漏掉恰好 ±0.5，所以边界两点都要钉。
+    # history 必须也是**元**（接线层还会 /1e8）：写成亿会让 z 变成 1e8 量级，
+    # 靠 startswith 断言又看不出来，等于把这条用例弄成摆设。
     for net_yi in (-0.5, 0.5, -0.4, -0.51):
         tiny = wm._derive_force_from_payload(
-            {"net_yuan": net_yi * 1e8, "history_yuan": [-38.0] * 19 + [-90.0]},
+            {
+                "net_yuan": net_yi * 1e8,
+                "history_yuan": [-38.0e8] * 19 + [-90.0e8],
+            },
             thermal_now=None,
             thermal_prev=None,
             thermal_band=None,
         )
         note_tiny = wm._force_note(tiny) or ""
-        if abs(net_yi) <= 0.5:
-            assert note_tiny.startswith("主力 0 亿"), note_tiny
-        else:
-            assert note_tiny.startswith("主力 -1 亿"), note_tiny
+        assert "主力 -0" not in note_tiny, note_tiny
+        assert "主力 +0" not in note_tiny, note_tiny
+        expected = "主力 0 亿" if abs(net_yi) <= 0.5 else "主力 -1 亿"
+        assert note_tiny.startswith(expected), note_tiny
+        # z 落在正常人品范围（-10 ~ 10），保证上面的 history 口径没写错
+        assert tiny.z is not None and abs(tiny.z) < 10, tiny.z
     # 体温算不出来时不写 note（不冒充中性）
     assert wm._market_thermal_note(None, 18) is None
     assert wm._market_thermal_note(thermal, None) is None
