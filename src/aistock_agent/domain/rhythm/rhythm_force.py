@@ -90,7 +90,8 @@ def _attribution(
 ) -> Attribution | None:
     """归因：负向看体温档（冷=全面撤退），正向看验证结果（未验证=护盘）。
 
-    band 未知时不编原因（返回 None），否则会出现「不知道冷暖却判权重拖累」。
+    band 未知或 validated 未知时不归因（返回 None）：不知道冷暖/有没有传导，
+    就不编「权重拖累」或「护盘式反弹」（spec §4：体温不可得时不做归因）。
     """
     if z is None:
         return None
@@ -99,6 +100,8 @@ def _attribution(
             return None
         return "全面撤退" if thermal_band == "偏冷" else "权重拖累"
     if z >= Z_WEAK:
+        if validated is None:
+            return None
         return "真金进场" if validated else "护盘式反弹"
     return "多空僵持"
 

@@ -113,6 +113,20 @@ def test_missing_thermal_blocks_positive_only():
     assert facts.thermal_validated is None
 
 
+def test_positive_with_unknown_thermal_has_no_attribution():
+    """体温完全缺失：正向 F=0 但不编「护盘」结论（spec §4：不归因）。"""
+    facts = derive_force(
+        main_force_net_yi=1200.0,
+        main_force_history_yi=HISTORY,
+        thermal_now=None,
+        thermal_prev=None,
+    )
+    assert facts.score == 0
+    assert facts.attribution is None
+    assert facts.direction == "neutral"
+    assert "thermal" in facts.missing
+
+
 @pytest.mark.parametrize(
     ("z", "validated", "thermal", "expected"),
     [
