@@ -17,7 +17,7 @@ def test_review_manifest_declares_required_fields() -> None:
     assert manifest.id == "review"
     assert manifest.owner
     assert manifest.status == "legacy"
-    assert manifest.research_kernel == "a2"
+    assert manifest.research_kernel == "full"
     assert manifest.contracts.output.startswith("MarketTraceResult")
     assert "research_kernel" in manifest.capabilities
 

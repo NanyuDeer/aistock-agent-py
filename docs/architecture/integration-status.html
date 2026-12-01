@@ -63,10 +63,10 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 <td>待评估是否接账本/PIT</td>
 </tr>
 <tr>
-<td>prediction（大盘）</td>
+<td>forecast（预见，原 prediction 大盘；<strong>独立 agent，不占 16 worker 名单</strong>）</td>
 <td>2→3 档候选</td>
-<td>研究内核未接；lineage 已写：<code>prediction:&lt;date&gt;:market</code> 写入 prediction 记录，review 父经 resolver + <code>select_relation</code>（#226）；生产 62 条，最新 12-01 有 judgment_id/父 review，更早记录无 lineage</td>
-<td>历史预判检索、证据账本、研究内核；生产记录无 <code>parent_status</code></td>
+<td>2026-12-02 归属王昌泽；lineage 已写：<code>prediction:&lt;date&gt;:market</code> 写入 prediction 记录，review 父经 resolver + <code>select_relation</code>（#226）；生产 62 条，最新 12-01 有 judgment_id/父 review，更早记录无 lineage；<strong>先重新设计并评审，评审通过后再接新链 D1（当前不接）</strong></td>
+<td>重设计方案 + 评审；历史预判检索、证据账本、研究内核；生产记录无 <code>parent_status</code></td>
 </tr>
 <tr>
 <td>prediction（板块）</td>
@@ -181,8 +181,8 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 </tr>
 <tr>
 <td>评测台</td>
-<td>服务器 <code>docs/统一报告对比评测台.html</code> 540,252 bytes（2026-12-01 21:16）；<code>docs/agent-outputs/shadow/2026-11-30/review.html</code> 47KB 双栏</td>
-<td><code>ls -lh</code></td>
+<td>服务器 <code>docs/统一报告对比评测台.html</code> 540,252 bytes（2026-12-01 21:16）；服务器 8899 静态服务，成员统一 <code>ssh -L 8899:127.0.0.1:8899 aistock@121.37.46.229</code> 后访问 <code>http://127.0.0.1:8899/统一报告对比评测台.html</code></td>
+<td><code>ls -lh</code>；规范 §8.5</td>
 </tr>
 <tr>
 <td>Langfuse</td>

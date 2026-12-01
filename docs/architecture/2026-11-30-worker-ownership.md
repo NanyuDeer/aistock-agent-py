@@ -22,6 +22,8 @@
 
 ## 2. 16 个 worker 负责人
 
+> 本节只列 16 个 worker。**预见 forecast worker（原大盘预判，复用 `domain/prediction`）是独立 agent，不属于这 16 个**，见 §3；负责人王昌泽，先重新设计并评审，评审通过后再接新链。
+
 | # | worker | 作用 | 触发 / 消费 | 负责人 | 接入深度 |
 |---|---|---|---|---|---|
 | 1 | `review` | 收盘溯源归因（复盘Agent） | cron 18:30 / review_done / trigger | 尹辰 | full（manifest: full；生产影子 2 日，D2 未通过） |
@@ -37,7 +39,7 @@
 | 11 | `sector_trace` | 板块级溯源 | review_done 事件 | 尹辰 | none（契约/投影） |
 | 12 | `stock` | 个股综合分析（聊天 intent=`stock`） | 交互 `/api/agent/chat/*` | 高婧雯 | none（契约/投影） |
 | 13 | `stock_trace` | 个股异动溯源 | EventBus | 李俊良 | none（契约/投影） |
-| 14 | `trend_score` | 趋势股评分 | 交互 / cron | 尹辰 | none（契约/投影） |
+| 14 | `trend_score` | 趋势股评分 | 交互 / cron | 林晓研 | none（契约/投影） |
 | 15 | `wind_leader` | 风口龙头 | 交互 / cron | 尹辰 | 1 档-A（契约/影子 + 生产落库血缘） |
 | 16 | `iterate` | 迭代Agent（偏差分析） | cron / EventBus | 尹辰 | none（契约/投影） |
 
@@ -45,7 +47,7 @@
 
 | 模块 | 类型 | 消费 / 触发 | 负责人 |
 |---|---|---|---|
-| `domain/prediction` | 服务 | 大盘预判Agent；review_done / 内部调用 | 尹辰 |
+| `domain/prediction`（预见 forecast worker，原大盘预判；复用 prediction） | 独立 agent（不占 16 worker 名单） | review_done / 内部调用；定位为多轮 ReAct + 按需搜索的长远眼光分析；**先重新设计并评审，通过后再接新链** | 王昌泽 |
 | `consumers/insight_worker` | 消费者 | 自选股洞察归因；Redis Stream | 李俊良 |
 | `domain/event/event_scraper` | 服务 | 事件抓取中台；cron | 尹辰 |
 | `event_graph_resolver` / `graph_tools` | 服务 | 知识图谱 | 徐思云 |
@@ -59,7 +61,7 @@
 
 | 功能 | 实现位置 | 负责人 |
 |---|---|---|
-| 选股 Agent | `aistock-app-api/src/core/routes/aiStockSelectionRouter.ts` + `modules/stock-selection/*`；前端 `AiPickContent.vue` | 吴涵晶 |
+| 选股 Agent | `aistock-app-api/src/core/routes/aiStockSelectionRouter.ts` + `modules/stock-selection/*`；前端 `AiPickContent.vue`；当前未开发（规划落 app-api） | 吴涵晶 |
 | 个股情报（提醒页） | `modules/crawler/StockInfoService.ts` + `stock_info_judgements`；前端 `market/pages/event-catcher.vue`、`favorites/components/AlertContent.vue` | 高婧雯 |
 | 个股详情页 | 前端 `favorites/pages/detail.vue` + app-api 行情/详情；“AI 快评”取 `GET /api/cn/stock-info/latest` | 高婧雯 |
 | 业绩预测 / 业绩报告 | `modules/monitor/profitForecastController.ts` | 高婧雯 |
@@ -81,13 +83,13 @@
 
 | 成员 | 名下 worker / 功能 | 本轮动作 |
 |---|---|---|
-| **尹辰（组长）** | review、morning、midday、broadcast、midday_broadcast、sector、sector_trace、trend_score、wind_leader、iterate、event_scraper、prediction；行情/自选/K线/WebSocket/认证/资讯/推送 | 自己功能走同一作业包；额外维护 `research/kernel`、`graph`、flag_gate、RunArchive/渲染器、CI；评审红/黄区改动 |
-| 王昌泽 | rhythm_master、市场洞见、AI 投顾、抖音视频抓取与解读 | manifest + 契约/投影 |
+| **尹辰（组长）** | review、morning、midday、broadcast、midday_broadcast、sector、sector_trace、wind_leader、iterate、event_scraper；行情/自选/K线/WebSocket/认证/资讯/推送 | 自己功能走同一作业包；额外维护 `research/kernel`、`graph`、flag_gate、RunArchive/渲染器、CI；评审红/黄区改动 |
+| 王昌泽 | 预见 forecast worker（独立 agent，原大盘预判）、rhythm_master、市场洞见、AI 投顾、抖音视频抓取与解读 | 先重新设计预见 forecast worker 并评审，通过后再接新链；其余 manifest + 契约/投影 |
 | 吴涵晶 | hot_burst、选股 Agent（app-api） | manifest + 契约/投影；选股 Agent 只做边界/消费，不碰 agent-py |
 | 李俊良 | alert、stock_trace、insight_worker（自选股洞察归因） | manifest + 契约/投影；stock_trace 影子归档 |
 | 徐思云 | event、知识图谱 | event 先出评估报告；manifest + 契约/投影 |
 | 高婧雯 | stock、个股情报、个股详情页（含前端实现）、业绩预测、业绩报告 | manifest + 契约/投影；个股情报/详情按 app-api 消费边界接入 |
-| 林晓研 | 即时通知、前端组件库、市场恐慌贪婪指数 | 消费侧接入；影子数据不进正式页面 |
+| 林晓研 | trend_score、即时通知、前端组件库、市场恐慌贪婪指数 | trend_score 按作业包接入；其余消费侧接入；影子数据不进正式页面 |
 
 ## 7. 红黄绿与门禁（摘录）
 
@@ -102,5 +104,8 @@
 ## 8. 已确认安排
 
 - **高婧雯**：个股详情页前端实现已由高婧雯负责（产品 owner 与前端实现同一人）；原承接人陈菲已退出团队，其名下不再保留任何 worker/功能。
+- **林晓研**：新增 `trend_score`（趋势股评分）worker 归属，按统一作业包接 D1/D2。
+- **王昌泽**：预见 forecast worker（原大盘预判，复用 `domain/prediction`）为独立 agent，不占 16 worker 名单；本轮先重新设计并评审（定位/输入输出/工具/血缘），评审通过后再接新链；板块级 `sector_prediction` 不在此次调整内。
+- **项目工作台**：所有成员统一通过 SSH 隧道访问服务器 8899（`ssh -L 8899:127.0.0.1:8899 aistock@121.37.46.229`）；详见规范 §8.5 与任务表 §10。
 - 其余 worker/功能负责人已确认，无空位。
-- 飞书 Base 的人事字段需人工同步一次（仓库文档已更新）。
+- 飞书 Base：本轮 review / trend_score / 预见 forecast worker 已同步；后续人事变更仍需同步。

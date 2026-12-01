@@ -19,6 +19,7 @@
    - **§5.8.1 接线状态快照**（确认目标 worker 当前是否已接线、生产 D2 是否已跑）
 3. `docs/architecture/integration-status.md` 中该 worker 对应行。
 4. `src/aistock_agent/agents/workers/<name>.py`；如有 `manifest.yaml` 也读。
+5. 工作台/评测台启动：规范 §8.5；所有成员统一用服务器 8899 + SSH 隧道。
 
 ## 2. 先做 5 个决定
 
@@ -56,6 +57,7 @@
 - **morning 的 prediction 父是必需项**：`review` + `prediction` 任一缺失/不可读 → `parent_missing`，不得省略（§5.7 规则 12）。
 - 影子归档必须用 `ShadowComparisonEnvelope` + `content_type`。
 - 至少 3 个 D2 冻结案例；案例为空时 `flag_gate` fail-closed。
+- **评测台以服务器 8899 页面为准**：D2 评测看 8899（规范 §8.5），不要用本地静态页面替代。
 - **禁止删除/弱化 PIT、`captured_at<=as_of`、血缘、退化保护断言**；测试失败先判定代码缺陷还是测试漂移。
 - 规范未定义处标 `UNSPECIFIED`，给最小补充建议；**不要猜**。
 - 平台前置 Packet 未完成时（capability resolver / manifest loader / 契约 / D2 适配器），Worker Packet 标 `BLOCKED-ON-PLATFORM`，不要伪造 gate 证据。
