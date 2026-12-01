@@ -586,6 +586,12 @@ src/aistock_agent/
 > 完整规范见 [AGENT_STANDARDS.md](./AGENT_STANDARDS.md)。以下为速览，新增 Agent / Tool
 > 时以 AGENT_STANDARDS.md 为准。
 
+### 接入新架构（worker 开发入口，2026-12-01）
+- 开发 agent 只读 `docs/architecture/worker-integration-entry.md`，按其中流程先出 Execution Packet，不要读整个仓库。
+- 档位/契约/ID/flag/manifest 的权威定义在团队接入规范 §11.0 / §5.6 / §5.7 / §6.3 / §7.2；状态只看 `docs/architecture/integration-status.md`。
+- **prompt 里不要重复规范细节**：只指定 worker 和档位（缺省按 §11.0），细节由入口文档承担。
+- 红区改动（`research/`、`graph/`）必须另开平台 Packet；先 Packet 后 TDD。
+
 ### Langfuse 观测（2026-12-01，默认关闭）
 - **定位**：第三套计量，只做 trace / token / 时段归因；**不替代** `research/token_meter`（review 预算）与 `model/token_usage`（chat 计费），二者逻辑零改动。
 - **开关**：`.env.production` 设 `LANGFUSE_ENABLED=true` + `LANGFUSE_HOST/PUBLIC_KEY/SECRET_KEY`；缺 key 自动降级关闭并告警一次（不打断业务）。
