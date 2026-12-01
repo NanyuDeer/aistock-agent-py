@@ -57,10 +57,12 @@ projection/     投影层：只读 JudgmentArtifact / BriefingEnvelope，只渲�
 
 ### flag 规则
 
-- 命名：`<profile>_research_enabled` / `<profile>_research_shadow`；不接研究用 `<profile>_judgment_shadow`。
-- 默认必须 `false`；一个 flag 只控制一个可归因行为。
+- **禁止新增逐 worker 布尔开关**：16 个 worker 全接入后 env 会爆炸；统一用 capability 枚举（`RESEARCH_KERNEL_MODE`、`BRIEFING_CONTRACT_MODE`、`INTERACTIVE_ANALYSIS_MODE` 等，见规范 §6.3）。
+- 单 worker 例外只走 `AGENT_OVERRIDES_JSON`；全局回滚用 `ALL_AGENT_ROLLOUT`。
+- 存量 `<profile>_research_enabled` / `<profile>_judgment_shadow` 只读保留，不再新增。
+- 默认必须 `off`/`false`；一个开关只控制一个可归因行为。
 - flag 只在 worker/profile 边界读取；`research/` 内部不直接读 `settings`。
-- 回滚只关 flag，不回滚代码。
+- 回滚只关开关，不回滚代码。
 
 ### 完成定义
 

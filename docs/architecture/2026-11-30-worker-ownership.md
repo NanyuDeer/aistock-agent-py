@@ -10,9 +10,9 @@
 对名下每个 worker/功能，按顺序执行：
 
 1. **盘点入口**：从功能找到代码入口（`agents/workers/<name>.py` 或 `domain/*` 服务）与触发方式（cron / EventBus / trigger / 交互）。
-2. **写 manifest**：`src/aistock_agent/agents/workers/<name>.manifest.yaml`，声明 `owner / entry / triggers / contracts / flags / research_kernel / legacy / degradation`。
+2. **写 manifest**：`src/aistock_agent/agents/workers/<name>.manifest.yaml`，声明 `owner / entry / triggers / contracts / capabilities / rollout / research_kernel / legacy / degradation`。
 3. **定契约与 provenance**：明确输入快照与输出契约；结论只能引用本 run 账本内的 `evidence_id`，必须带 `as_of / data_cutoff / snapshot_id`。
-4. **单写者 + flag**：每个 profile 一个 writer；不接研究用 `<profile>_judgment_shadow`，接研究用 `<profile>_research_shadow`；默认 `false`，一个 flag 只控制一个行为。
+4. **单写者 + 开关**：每个 profile 一个 writer；开关只用 capability 枚举（`BRIEFING_CONTRACT_MODE` / `RESEARCH_KERNEL_MODE` / `INTERACTIVE_ANALYSIS_MODE` 等，见规范 §6.3），默认 `off`；**不得新增逐 worker 布尔**，单 worker 例外走 `AGENT_OVERRIDES_JSON`。
 5. **影子归档**：baseline + candidate 写入 `docs/agent-outputs/runs/<date>/<profile>/<run_id>.json`；用户输出不变，影子数据不得进入正式页面/API。
 6. **测试**：正常 / partial / insufficient / timeout + flag off 零回归。
 7. **提 PR 并申 D 阶段**：D1 合并；D2 影子通过（≥3 冻结案例 + 双栏 + `flag_gate` exit 0）；D3 灰度；D4 删旧链。

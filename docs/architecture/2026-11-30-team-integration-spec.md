@@ -31,7 +31,7 @@
 |---|---|
 | 1 | 规范范围：agent-py 详细；app-api 只写边界；App/Web 只写消费 |
 | 2 | 红区只 `research/` + `graph/`；`projection/`、`memory/` 归黄区 |
-| 3 | 每 worker 两个 flag：`<profile>_research_enabled` / `<profile>_research_shadow`，默认 false |
+| 3 | 禁止逐 worker 布尔开关：统一 capability 枚举 + `AGENT_OVERRIDES_JSON` + `ALL_AGENT_ROLLOUT`（§6.3），manifest 为唯一真源 |
 | 4 | 规范单列“触发与编排”章节 |
 | 5 | 编排方案 A：job 在 graph 外；graph 只做交互/单 job 内有状态流程 |
 | 6 | 完成定义 D1–D4 四档 |
@@ -276,9 +276,12 @@ async def run_research_profile(
 
 ## 6. Flag 规范（决定 3）
 
-### 6.1 命名
+### 6.1 存量命名（只读，不再新增）
 
-| flag | 作用 | 默认 |
+> **16 个 worker 全部接入后 env 会爆炸，新增行为一律走 §6.3 capability 枚举。**
+> 下表只用于识别历史 flag，不得按此模式继续加开关。
+
+| 存量 flag | 作用 | 默认 |
 |---|---|---|
 | `<profile>_research_enabled` | 正式启用研究链 | false |
 | `<profile>_research_shadow` | 只跑研究/账本，输出走旧链 | false |
@@ -490,11 +493,11 @@ docs/agent-outputs/runs/<date>/<profile>/<run_id>.json
 
 1. 改动 worker 必须有 manifest。
 2. manifest 字段齐全，entry 可导入。
-3. flag 默认 false；新增 flag 必须在 manifest 声明。
+3. 开关默认 off/false；新增行为必须走 manifest 的 `capabilities` + §6.3 枚举，新增 worker 级布尔需 CI 说明理由。
 4. 改动文件必须在绿区；红区改动必须有平台 packet 标记。
 5. `research/` 不得 import `projection/`。
 6. 不新增无消费者的 reducer/state 字段。
-7. 新 flag 必须有对应测试；影子 flag 必须有 archive 写入测试或说明。
+7. 新开关必须有对应测试；影子模式必须有 archive 写入测试或说明。
 
 ### 10.3 人工门禁
 
@@ -617,8 +620,8 @@ review（3 档样板，D1 完成）
 - deep 回来后原地更新；
 - 不得同时展示两个互相矛盾的结论。
 
-**flag：**
-- `<profile>_deep_shadow` 先影子，`<profile>_deep_enabled` 再灰度；
+**flag（capability 枚举，不新增 worker 布尔）：**
+- `INSIGHT_MODE=fast_shadow_deep` 先影子，`full` 再灰度；单 worker 例外走 `AGENT_OVERRIDES_JSON`；
 - fast / deep 使用独立 TokenMeter 与独立 deadline，deep 不得阻塞 fast 首屏。
 
 ### 11.4 不需要接（0 档）
@@ -747,9 +750,9 @@ T1 影子的开关与硬截止（均默认零行为变化）：
 ### 14.2 PR 检查清单
 
 ```markdown
-- [ ] manifest 已更新，owner/entry/status/triggers/contracts/flags 完整
+- [ ] manifest 已更新，owner/entry/status/triggers/contracts/capabilities 完整
 - [ ] 影响 profile 已列出
-- [ ] 新 flag 默认 false，依赖已声明
+- [ ] 新增行为走 capability 枚举（§6.3）；未新增 worker 级布尔，例外已说明
 - [ ] 契约变化有兼容策略
 - [ ] 正常/partial/insufficient/timeout 测试通过
 - [ ] 开正式 flag 时有影子归档 + flag_gate 证据

@@ -26,7 +26,7 @@
 | 输出契约（`BriefingEnvelope` / `RankingArtifact` / `ScoreCard` / ...） | §5.6 |
 | `judgment_id` / parent / relation | §5.7 |
 | flag（用 capability 枚举，不新增 worker 布尔） | §6.3 |
-| manifest（tier / capabilities / triggers / contracts / flags） | §7.2 |
+| manifest（tier / capabilities / rollout / triggers / contracts） | §7.2 |
 
 ## 3. Packet 必须包含
 
