@@ -228,3 +228,23 @@ def test_fallback_templates_pass_copy_guard(key, pos):
     text = fallback_text(delta)
     assert text.strip() != ""
     check_copy(text)
+
+
+def test_thermal_band_never_borrows_sentiment_vocabulary():
+    """体温只有 偏冷/适中/偏热；冰点/低迷/常温/活跃/亢奋 归打板温度。"""
+    from aistock_agent.domain.rhythm.rhythm_thermal import band_of
+
+    banned = {"冰点", "低迷", "常温", "活跃", "亢奋"}
+    for score in (0, 20, 39.9, 40, 60, 60.1, 80, 100):
+        assert band_of(score) not in banned
+
+
+def test_thermal_band_literal_rejects_sentiment_words():
+    """Band 是 Literal，打板词写进去必须抛 ValidationError（类型层防护）。"""
+    from pydantic import ValidationError
+
+    from aistock_agent.domain.rhythm.rhythm_thermal import ThermalFacts
+
+    for word in ("冰点", "低迷", "常温", "活跃", "亢奋"):
+        with pytest.raises(ValidationError):
+            ThermalFacts(score=56.2, band=word)  # type: ignore[arg-type]
