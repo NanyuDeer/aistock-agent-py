@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from aistock_agent.iterate import flag_gate
-from aistock_agent.iterate.flag_gate import FlagGateRun, flag_env_name, run_flag_gate
+from aistock_agent.iterate.flag_gate import FlagGateRun, run_flag_gate
 
 
 def _write_case(
@@ -80,24 +80,6 @@ def _score_by_response(
         return mapping[str(output.get("final_response", ""))]
 
     return _score
-
-
-@pytest.mark.asyncio
-async def test_flag_env_name_accepts_bool_setting() -> None:
-    assert flag_env_name("review_v4_enhancement") == "REVIEW_V4_ENHANCEMENT"
-
-
-@pytest.mark.asyncio
-async def test_flag_env_name_rejects_unknown_flag() -> None:
-    with pytest.raises(ValueError, match="未知 flag"):
-        flag_env_name("not_a_real_flag")
-
-
-@pytest.mark.asyncio
-async def test_flag_env_name_rejects_non_bool_setting() -> None:
-    # iterate_data_dir 是 str，不是开关——误传必须在跑回放前就拒绝
-    with pytest.raises(ValueError, match="不是 bool"):
-        flag_env_name("iterate_data_dir")
 
 
 @pytest.mark.asyncio

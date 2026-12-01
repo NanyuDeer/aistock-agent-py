@@ -3,8 +3,9 @@
 > 本文件只记录状态；**规范见 [team-integration-spec.md](./team-integration-spec.md)**。
 > 状态变化时更新本文件，不改规范正文。
 >
-> 分支提示：当前工作区是 `feat/review-batch-read-rounds`。部分能力只在 `origin/main` 或其他 feature 分支，
-> 下表会明确标“当前分支是否含该代码”，避免把 main 的状态误当成工作区状态。
+> 分支提示：平台能力按 P0→P3 推进；P0（manifest loader / capability resolver）、P1（RankingArtifact /
+> DualLayerScript 契约）已并入 `main`，P2（D2 门控适配器）在本分支完成后合入。下文描述合入后的状态，
+> 未合入部分会单独标注。
 
 ## 1. worker 档位与接线状态
 
@@ -15,8 +16,8 @@
 | event | 2 档候选 | 自研 C+，未接研究内核 | 待评估是否接账本/PIT |
 | prediction（大盘） | 2→3 档候选 | 未接 | 历史预判检索、父子关系、账本 |
 | prediction（板块） | 1 档-A | 已接线级联 | confidence 门、统一契约/影子 |
-| midday / midday_broadcast / broadcast / rhythm_master | 1 档 | 未接统一契约/影子 | 契约、provenance、影子归档 |
-| stock / sector / wind_leader / trend_score / hot_burst | 1 档 | 未接统一契约 | 契约、provenance、影子归档 |
+| midday / midday_broadcast / broadcast / rhythm_master | 1 档 | 未接统一契约/影子；`midday` / `broadcast_evening` 已登记 D2 门控 adapter（P2） | 契约、provenance、影子归档；冻结案例 |
+| stock / sector / wind_leader / trend_score / hot_burst | 1 档 | 未接统一契约；`wind_leader` 已登记 D2 门控 adapter（P2） | 契约、provenance、影子归档；冻结案例 |
 | alert / stock_trace / sector_trace | 1 档-B | 结构化归因代码在 | 未接统一契约/影子；需证据锚定、并行降级、硬截止 |
 | insight（自选股洞察） | 4 档 | fast lane 已有；deep lane 未接线 | deep lane + 两阶段写 + parent/relation |
 | iterate | 0 档 | `iterate_enabled=false` | 只登记 manifest |
@@ -44,7 +45,7 @@
 | 判断血缘 L1/L2 | 代码已提交 | 端到端回放核对 |
 | `ShadowComparisonEnvelope` | 契约已接 | morning T1 仍用旧 `baseline.output/candidate.output`，缺 `content_type` |
 | Langfuse | 代码 + compose 已接，默认关 | 生产开关与数据未核实 |
-| `flag_gate` | CLI 已接 | 未进调度；需固定案例 |
+| `flag_gate` | CLI 已接；支持 capability 枚举（off/shadow/active）与 ranking/briefing/dual-layer 确定性评分（P2） | 未进调度；`wind_leader`/`midday`/`broadcast_evening` 仍需 worker 冻结案例 |
 | insight deep lane | 未接线 | 只有 fast lane |
 | alert / stock / sector / wind / trend / hot_burst 契约/provenance | 未接线 | 1 档 Packet |
 | midday / broadcast 研究内核 | 未接线 | 2 档 Packet |
