@@ -25,6 +25,7 @@ def test_1201_replay_is_minus_one():
     assert facts.score == -1
     assert facts.attribution == "全面撤退"
     assert facts.thermal_validated is False
+    assert facts.direction == "outflow"
     assert abs(facts.z - (-1.058)) < 0.01
 
 
@@ -52,6 +53,7 @@ def test_positive_requires_thermal_rise():
     )
     assert flat.score == 0
     assert flat.attribution == "护盘式反弹"
+    assert flat.direction == "neutral"
 
 
 def test_positive_two_needs_hot_thermal():
@@ -232,6 +234,12 @@ def test_unknown_band_is_not_treated_as_warm():
     )
     assert facts.score == -1
     assert facts.attribution is None
+    assert "thermal_band" in facts.missing
+
+
+def test_zscore_current_is_separate_from_history():
+    """当日值走 current，不进 history：current 恰好等于历史均值时 z 必须为 0。"""
+    assert zscore(-83.0, HISTORY) == 0.0
 
 
 def test_zscore_uses_only_last_20():

@@ -9,7 +9,8 @@ F ∈ {-2,-1,0,+1,+2}＝外部资金对市场的推力方向与强度：
 from __future__ import annotations
 
 from math import isfinite, sqrt
-from typing import Literal
+from numbers import Real
+from typing import Literal, get_args
 
 from pydantic import BaseModel, Field
 
@@ -30,7 +31,8 @@ class ForceFacts(BaseModel):
     """外力结果。score=None 表示资金数据不可用（不得当成 0）。
 
     `evidence` 只放原始观测值（资金净额、z、体温），`z` 仅保留 4 位用于展示；
-    判定用的是未舍入的 z。
+    判定用的是未舍入的 z。evidence 键集随缺失路径变化（0 / 1 / 4 个键），
+    读取请用 `.get()`。
     """
 
     score: int | None = None
@@ -46,8 +48,9 @@ class ForceFacts(BaseModel):
 def zscore(current: float, history: list[float]) -> float | None:
     """最近 20 个交易日窗口的 z 值（总体标准差）。
 
-    先取 ``history[-20:]`` 再过滤，窗口内任一缺失即判样本不足（不向前补）；
-    std=0 或 current 非有限 → None。
+    ``history`` **不含当日**（Node 侧 ``history_yuan`` 已按 ``slice(-21, -1)`` 取前 20 日），
+    当日值由 ``current`` 传入；先取 ``history[-20:]`` 再过滤，窗口内任一缺失即判样本不足
+    （不向前补）；std=0 或 current 非有限 → None。
     """
     if not isfinite(current):
         return None
@@ -55,7 +58,7 @@ def zscore(current: float, history: list[float]) -> float | None:
     values = [
         float(v)
         for v in window
-        if isinstance(v, int | float) and not isinstance(v, bool) and isfinite(float(v))
+        if isinstance(v, Real) and not isinstance(v, bool) and isfinite(float(v))
     ]
     if len(values) < MIN_HISTORY:
         return None
@@ -129,10 +132,10 @@ def derive_force(
     threshold_version: str = THRESHOLD_VERSION,
 ) -> ForceFacts:
     """由资金 z + 体温验证合成 F。"""
-    band: Band | None = (
-        thermal_band if thermal_band in ("偏冷", "适中", "偏热") else None
-    )
+    band: Band | None = thermal_band if thermal_band in get_args(Band) else None
     missing: list[str] = []
+    if thermal_band is not None and band is None:
+        missing.append("thermal_band")
     if main_force_net_yi is None or not isfinite(main_force_net_yi):
         return ForceFacts(missing=["main_force"], threshold_version=threshold_version)
 
@@ -154,15 +157,16 @@ def derive_force(
     direction: Direction = (
         "inflow" if score > 0 else ("outflow" if score < 0 else "neutral")
     )
+    z_display = round(z, 4)
     return ForceFacts(
         score=score,
         direction=direction,
         attribution=_attribution(z, band, validated),
         thermal_validated=validated,
-        z=round(z, 4),
+        z=z_display,
         evidence={
             "main_force_net_yi": main_force_net_yi,
-            "z": round(z, 4),
+            "z": z_display,
             "thermal_now": thermal_now,
             "thermal_prev": thermal_prev,
         },
