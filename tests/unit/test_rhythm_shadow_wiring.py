@@ -160,3 +160,16 @@ def test_force_source_always_requests_breadth():
         # 去掉空白再比，防止 `include_breadth = False` 这种写法绕过
         text = (project_root() / rel).read_text(encoding="utf-8").replace(" ", "")
         assert "include_breadth=False" not in text, f"{rel} 关掉了宽度，外力会恒偏空"
+
+
+def test_run_passes_limit_down_into_card_builder():
+    """`run()` 必须把跌停家数传给 `_build_rhythm_card`，否则卡面 note 静默变 null。
+
+    `test_rhythm_intraday` 的 note 用例走的是测试自己的装配路径（把 extra 直接喂给
+    `_build_rhythm_card`），**覆盖不到 `run()` 的调用面**。实测：把 `run()` 里的
+    `thermal_limit_down=` 删掉，172 个用例全绿，而卡面 note 变成 None——分档还在、
+    零报错，组会打开卡片只会看到一片空白。
+    这里用源码计数兜一层（与 `wired_to_position` 同款取舍：抓遗漏，不抓拼写变体）。
+    """
+    text = (project_root() / SRC).read_text(encoding="utf-8")
+    assert text.count("thermal_limit_down=") >= 1
