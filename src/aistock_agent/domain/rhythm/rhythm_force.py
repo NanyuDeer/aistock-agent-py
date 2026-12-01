@@ -20,6 +20,7 @@ MIN_HISTORY = 20
 Z_WEAK, Z_STRONG = 0.8, 2.0
 THERMAL_RISE = 3.0
 THERMAL_HOT = 60.0
+FLOAT_EPS = 1e-9  # 体温差比较容差：64.1-61.1 在浮点下是 2.999999999999993
 
 Attribution = Literal["全面撤退", "权重拖累", "护盘式反弹", "真金进场", "多空僵持"]
 Direction = Literal["inflow", "outflow", "neutral"]
@@ -43,8 +44,15 @@ class ForceFacts(BaseModel):
 
 
 def zscore(current: float, history: list[float]) -> float | None:
-    """20 日滚动 z 值（总体标准差）。样本不足或标准差为 0 → None。"""
-    values = [v for v in history if isfinite(v)]
+    """最近 20 个有效值的 z 值（总体标准差）。不足 20 / std=0 / current 非有限 → None。"""
+    if not isfinite(current):
+        return None
+    window = history[-MIN_HISTORY:]
+    values = [
+        float(v)
+        for v in window
+        if isinstance(v, int | float) and not isinstance(v, bool) and isfinite(float(v))
+    ]
     if len(values) < MIN_HISTORY:
         return None
     mean = sum(values) / len(values)
@@ -58,22 +66,33 @@ def zscore(current: float, history: list[float]) -> float | None:
 def thermal_validated(
     thermal_now: float | None, thermal_prev: float | None
 ) -> bool | None:
-    """体温是否在升温。无前值退绝对值（≥60 算升温），体温缺失返回 None。"""
+    """体温是否在升温。无前值退绝对值（≥60 算升温），体温缺失返回 None。
+
+    Δ 用 ``FLOAT_EPS`` 容差：体温是一位小数，64.1-61.1 的浮点差是
+    2.999999999999993，不加容差会把 +2 误判成 0。
+    """
     if thermal_now is None:
         return None
     if thermal_prev is None:
         return thermal_now >= THERMAL_HOT
-    return (thermal_now - thermal_prev) >= THERMAL_RISE
+    return (thermal_now - thermal_prev) >= THERMAL_RISE - FLOAT_EPS
 
 
-def _attribution(z: float | None, thermal_band: Band | None) -> Attribution | None:
+def _attribution(
+    z: float | None, thermal_band: Band | None, validated: bool | None
+) -> Attribution | None:
+    """归因：负向看体温档（冷=全面撤退），正向看验证结果（未验证=护盘）。
+
+    band 未知时不编原因（返回 None），否则会出现「不知道冷暖却判权重拖累」。
+    """
     if z is None:
         return None
-    cold = thermal_band == "偏冷"
     if z <= -Z_WEAK:
-        return "全面撤退" if cold else "权重拖累"
+        if thermal_band is None:
+            return None
+        return "全面撤退" if thermal_band == "偏冷" else "权重拖累"
     if z >= Z_WEAK:
-        return "护盘式反弹" if cold else "真金进场"
+        return "真金进场" if validated else "护盘式反弹"
     return "多空僵持"
 
 
@@ -89,6 +108,7 @@ def score_from_z(
     if z <= -Z_WEAK:
         return -1
     if z >= Z_WEAK and validated:
+        # thermal_now is not None 是 mypy 的类型收窄（validated=True 语义上已蕴含），删掉会 operator 报错
         if z >= Z_STRONG and thermal_now is not None and thermal_now >= THERMAL_HOT:
             return 2
         return 1
@@ -105,8 +125,11 @@ def derive_force(
     threshold_version: str = THRESHOLD_VERSION,
 ) -> ForceFacts:
     """由资金 z + 体温验证合成 F。"""
+    band: Band | None = (
+        thermal_band if thermal_band in ("偏冷", "适中", "偏热") else None
+    )
     missing: list[str] = []
-    if main_force_net_yi is None:
+    if main_force_net_yi is None or not isfinite(main_force_net_yi):
         return ForceFacts(missing=["main_force"], threshold_version=threshold_version)
 
     z = zscore(main_force_net_yi, main_force_history_yi)
@@ -118,6 +141,8 @@ def derive_force(
         )
 
     validated = thermal_validated(thermal_now, thermal_prev)
+    if thermal_now is not None and thermal_prev is None:
+        missing.append("thermal_prev")
     if validated is None:
         missing.append("thermal")
 
@@ -128,7 +153,7 @@ def derive_force(
     return ForceFacts(
         score=score,
         direction=direction,
-        attribution=_attribution(z, thermal_band),
+        attribution=_attribution(z, band, validated),
         thermal_validated=validated,
         z=round(z, 4),
         evidence={

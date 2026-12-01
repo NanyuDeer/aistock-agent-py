@@ -8,9 +8,9 @@ from aistock_agent.domain.rhythm.rhythm_force import (
     thermal_validated,
 )
 
-# 20 日均 -83 亿、std 448 亿的近似序列（12-01 实测口径）
-HISTORY = [-38, -490, 8, 1077, 482, -83, -200, 150, -320, 60,
-           -410, 90, -150, 220, -70, -260, 310, -120, 40, -90]
+# 合成序列：20 项，均值 -83 亿、总体标准差 448 亿（对齐 12-01 实测口径）
+# 10 项 +365、10 项 -531 → sum=-1660 → mean=-83；偏差 ±448 → std=448
+HISTORY = [365.0] * 10 + [-531.0] * 10
 
 
 def test_1201_replay_is_minus_one():
@@ -24,6 +24,7 @@ def test_1201_replay_is_minus_one():
     assert facts.score == -1
     assert facts.attribution == "全面撤退"
     assert facts.thermal_validated is False
+    assert abs(facts.z - (-1.058)) < 0.01
 
 
 def test_negative_does_not_need_thermal_validation():
@@ -164,3 +165,69 @@ def test_happy_path_has_no_missing_and_inflow():
     assert facts.z is not None
     assert facts.evidence["main_force_net_yi"] == 1200.0
     assert facts.evidence["thermal_now"] == 73.8
+
+
+def test_thermal_validated_float_boundary():
+    """64.1-61.1 在浮点下是 2.999999999999993，必须仍判为升温。"""
+    assert thermal_validated(64.1, 61.1) is True
+
+
+def test_missing_thermal_prev_recorded():
+    facts = derive_force(
+        main_force_net_yi=-557.0, main_force_history_yi=HISTORY,
+        thermal_now=36.3, thermal_prev=None, thermal_band="偏冷",
+    )
+    assert "thermal_prev" in facts.missing
+
+
+def test_thermal_missing_negative_still_fires():
+    """体温缺失：负向仍按 z 给，但归因不编（None）。"""
+    facts = derive_force(
+        main_force_net_yi=-557.0, main_force_history_yi=HISTORY,
+        thermal_now=None, thermal_prev=None, thermal_band=None,
+    )
+    assert facts.score == -1
+    assert facts.attribution is None
+
+
+def test_std_zero_blocks_z():
+    facts = derive_force(
+        main_force_net_yi=-100.0, main_force_history_yi=[-100.0] * 20,
+        thermal_now=50.0, thermal_prev=50.0,
+    )
+    assert facts.score is None
+    assert "main_force_history" in facts.missing
+
+
+def test_nan_main_force_is_missing_not_zero():
+    facts = derive_force(
+        main_force_net_yi=float("nan"), main_force_history_yi=HISTORY,
+        thermal_now=50.0, thermal_prev=50.0,
+    )
+    assert facts.score is None
+    assert "main_force" in facts.missing
+
+
+def test_attribution_positive_driven_by_validation_not_band():
+    """F=+1 但体温未升温 → 护盘式反弹；升温 → 真金进场（即使 band 偏冷）。"""
+    cold_flat = derive_force(
+        main_force_net_yi=600.0, main_force_history_yi=HISTORY,
+        thermal_now=38.0, thermal_prev=37.0, thermal_band="偏冷",
+    )
+    assert cold_flat.score == 0 and cold_flat.attribution == "护盘式反弹"
+
+    cold_rising = derive_force(
+        main_force_net_yi=600.0, main_force_history_yi=HISTORY,
+        thermal_now=38.0, thermal_prev=34.0, thermal_band="偏冷",
+    )
+    assert cold_rising.score == 1 and cold_rising.attribution == "真金进场"
+
+
+def test_unknown_band_is_not_treated_as_warm():
+    """传「活跃」必须按 band=None 处理，不能静默当「不冷」。"""
+    facts = derive_force(
+        main_force_net_yi=-557.0, main_force_history_yi=HISTORY,
+        thermal_now=70.0, thermal_prev=30.0, thermal_band="活跃",
+    )
+    assert facts.score == -1
+    assert facts.attribution is None
