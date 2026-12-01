@@ -1,12 +1,14 @@
 """影子接线（spec §2 非目标）：体温/F 落库与上卡，但 position_index 必须不变。"""
 
 import inspect
-from pathlib import Path
 
 from aistock_agent.agents.workers import rhythm_master as wm
 from aistock_agent.domain.rhythm import rhythm_engine as engine
 from aistock_agent.domain.rhythm import rhythm_force, rhythm_thermal
 from aistock_agent.tools.data.data_client import NodeApiClient
+from aistock_agent.utils.paths import project_root
+
+SRC = "src/aistock_agent/agents/workers/rhythm_master.py"
 
 
 def test_shadow_fields_do_not_change_position_index():
@@ -25,7 +27,7 @@ def test_shadow_fields_do_not_change_position_index():
 
 def test_card_carries_market_thermal_and_force_without_wiring():
     """卡里两个字段必须存在、**各自**带 wired_to_position=False。"""
-    text = Path("src/aistock_agent/agents/workers/rhythm_master.py").read_text(
+    text = (project_root() / SRC).read_text(
         encoding="utf-8"
     )
     assert '"market_thermal"' in text
@@ -35,20 +37,11 @@ def test_card_carries_market_thermal_and_force_without_wiring():
 
 def test_thermal_scope_is_shared_between_write_and_previous_read():
     """落库与读前值必须同一 scope：分叉会让 ΔT 恒为 0（同日）或跨口径（午间 vs 尾盘）。"""
-    text = Path("src/aistock_agent/agents/workers/rhythm_master.py").read_text(
+    text = (project_root() / SRC).read_text(
         encoding="utf-8"
     )
     assert text.count("scope=slot") >= 2
 
-
-
-def test_main_force_is_converted_to_yi_at_the_boundary():
-    """Node 给元、Python 要亿：接线处必须出现 /1e8（z 对量纲不变，不写断言就永远抓不到）。"""
-    text = Path("src/aistock_agent/agents/workers/rhythm_master.py").read_text(
-        encoding="utf-8"
-    )
-    assert "/ 1e8" in text
-    assert "main_force_net_yi" in text
 
 
 def test_string_typed_breadth_degrades_instead_of_raising():
@@ -165,5 +158,5 @@ def test_force_source_always_requests_breadth():
         "src/aistock_agent/common/intraday_snapshot_archive.py",
     ):
         # 去掉空白再比，防止 `include_breadth = False` 这种写法绕过
-        text = Path(rel).read_text(encoding="utf-8").replace(" ", "")
+        text = (project_root() / rel).read_text(encoding="utf-8").replace(" ", "")
         assert "include_breadth=False" not in text, f"{rel} 关掉了宽度，外力会恒偏空"

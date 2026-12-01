@@ -248,3 +248,53 @@ def test_thermal_band_literal_rejects_sentiment_words():
     for word in ("冰点", "低迷", "常温", "活跃", "亢奋"):
         with pytest.raises(ValidationError):
             ThermalFacts(score=56.2, band=word)  # type: ignore[arg-type]
+
+
+def test_market_thermal_and_force_notes_pass_copy_guard():
+    """卡面两条 note 会落库、进组会、下一批要上屏 → 现在就过文案门禁。
+
+    体温的跌停必须写**家数**：18 家跌停 → 分项分 40，「跌停项 40」会被读成 40 家跌停。
+    """
+    from aistock_agent.agents.workers import rhythm_master as wm
+
+    thermal = wm._derive_thermal_from_breadth(
+        {"advance_ratio": 0.275, "limit_down_count": 18},
+        amount_ratio=1.15,
+        index_pct=-0.58,
+    )
+    note = wm._market_thermal_note(thermal, 18)
+    assert note == "上涨占比 27.5%、跌停 18 家、量价配合 50"
+    check_copy(note)
+
+    force = wm._derive_force_from_payload(
+        {
+            "net_yuan": -557.0 * 1e8,
+            "history_yuan": [
+                v * 1e8
+                for v in (
+                    -38.0, -490.0, 8.0, 1077.0, 482.0, -83.0, -200.0, 150.0, -320.0,
+                    60.0, -410.0, 90.0, -150.0, 220.0, -70.0, -260.0, 310.0, -120.0,
+                    40.0, -90.0,
+                )
+            ],
+        },
+        thermal_now=thermal.score,
+        thermal_prev=None,
+        thermal_band=thermal.band,
+    )
+    force_note = wm._force_note(force)
+    assert force_note == "主力 -557 亿（20 日 z -1.7）"
+    check_copy(force_note)
+
+    # 微小净额不得写成「-0 亿」（f"{-0.4:+.0f}" 会输出 -0，看着像笔误）
+    tiny = wm._derive_force_from_payload(
+        {"net_yuan": -0.4 * 1e8, "history_yuan": [-38.0] * 19 + [-90.0]},
+        thermal_now=None,
+        thermal_prev=None,
+        thermal_band=None,
+    )
+    assert (wm._force_note(tiny) or "").startswith("主力 0 亿")
+    # 体温算不出来时不写 note（不冒充中性）
+    assert wm._market_thermal_note(None, 18) is None
+    assert wm._market_thermal_note(thermal, None) is None
+
