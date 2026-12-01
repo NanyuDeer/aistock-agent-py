@@ -956,6 +956,9 @@ async def _compose_card(
             snapshot_missing = True
 
     stage_source: StageSource | None = None
+    # 前一日收盘卡（after_close 专用）：stage 继承分支会填它，lagged 分支复用它。
+    # 必须在分支外初始化——kline_short / basis_gate 路径不会进 else 分支。
+    prev_resp: object = None
     if kline_short:
         stage: Stage | None = None
         stage_reason = "指数K线不足20根，趋势/量能判定不可用"
@@ -969,7 +972,6 @@ async def _compose_card(
         # after_close 卡」的市场阶段传入；不改任何判据。
         # 作用域收口（controller 裁决）：仅 after_close 查询——morning/midday 已有同日 after_close
         # 沿用（下方 P0-2/G2 块），此处再查前一交易日会多一次取数并破坏既有 await 次数断言。
-        prev_resp: object = None
         prev_stage: Stage | None = None
         if slot == "after_close":
             prev_date = prev_trading_day(date_cls.fromisoformat(run_date)).isoformat()
@@ -1055,9 +1057,10 @@ async def _compose_card(
     # `basis_gate` 此前只把 stage 置 None，仓位照样重算 —— 故在档位层面单独兜一次。
     basis_lagged = basis_gate and slot == "after_close"
     # 前一日收盘卡：既用于 lagged 时沿用档位，也用于取试探仓跨日状态（spec §5.3）。
-    # after_close 每天只跑一次，多这一次请求可接受；失败不阻断出卡。
-    prev_close_report: object = None
-    if slot == "after_close":
+    # 非 lagged 路径复用 stage 继承已取的 prev_resp（不重复请求）；lagged 路径没走
+    # stage 分支、prev_resp 为空，此时才补一次请求。
+    prev_close_report: object = prev_resp if slot == "after_close" else None
+    if slot == "after_close" and prev_close_report is None and basis_lagged:
         try:
             prev_day = prev_trading_day(date_cls.fromisoformat(run_date)).isoformat()
             prev_close_report = await node_api.get_rhythm_report(prev_day, "after_close")
