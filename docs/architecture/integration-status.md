@@ -49,6 +49,7 @@
 | Langfuse | 代码 + compose 已接，默认关 | 生产开关与数据未核实 |
 | `flag_gate` | CLI 已接；支持 capability 枚举（off/shadow/active）与 ranking/briefing/dual-layer 确定性评分（P2） | 未进调度；`wind_leader`/`midday`/`broadcast_evening` 仍需 worker 冻结案例 |
 | relation selector | 已实现（`research/relation_selector.py`，P3）：按 §5.7 规则 10 确定性推导 relation | 待 worker 在产出 artifact 时调用；当前多数 worker 仍写固定 relation / 未写 |
+| lineage resolver | 已实现（`research/lineage.py`，P1.1）：只引用已落库上游，缺失/异常标 `parent_missing`；review/midday 已接入，`BriefingEnvelope` 补 `artifact_id/judgment_id/parent_status` | morning 仍硬编码 review/prediction 父 ID，待接入 |
 | insight deep lane | 未接线 | 只有 fast lane |
 | alert / stock / sector / wind / trend / hot_burst 契约/provenance | 未接线 | 1 档 Packet |
 | midday / broadcast 研究内核 | 未接线 | 2 档 Packet |

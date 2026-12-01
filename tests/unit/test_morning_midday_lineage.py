@@ -17,7 +17,10 @@ def test_morning_envelope_lineage() -> None:
         "prediction:2026-11-27:market",
     ]
     assert envelope.relation == "carry_forward"
-    assert envelope.lineage.judgment_id == "briefing_morning:2026-11-30"
+    # §5.7：judgment_id 是 morning:<date>，briefing_id 只是 artifact id
+    assert envelope.artifact_id == "briefing_morning:2026-11-30"
+    assert envelope.judgment_id == "morning:2026-11-30"
+    assert envelope.lineage.judgment_id == "morning:2026-11-30"
 
 
 def test_midday_lineage() -> None:
@@ -27,12 +30,12 @@ def test_midday_lineage() -> None:
         summary="盘中科技领涨",
         opportunities=[],
         risks=[],
-        parent_judgment_ids=["briefing_morning:2026-11-30"],
+        parent_judgment_ids=["morning:2026-11-30"],
+        parent_status="ok",
         relation="carry_forward",
     )
     payload = judgment.to_dict()
     assert payload["lineage"]["judgment_id"] == "midday:2026-11-30"
-    assert payload["lineage"]["parent_judgment_ids"] == [
-        "briefing_morning:2026-11-30"
-    ]
+    assert payload["lineage"]["parent_judgment_ids"] == ["morning:2026-11-30"]
+    assert payload["lineage"]["parent_status"] == "ok"
     assert payload["lineage"]["relation"] == "carry_forward"

@@ -23,7 +23,8 @@
   "expected": {
     "headline": "上午指数冲高回落，午后关注支撑位。",
     "invalidators": [],
-    "parent_judgment_ids": ["parent_missing"],
+    "parent_judgment_ids": [],
+    "parent_status": "parent_missing",
     "relation": null
   }
 }

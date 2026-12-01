@@ -23,7 +23,8 @@
         "extra": {"key_drivers": ["北向流入", "科技领涨"]},
         "lineage": {
           "judgment_id": "midday:2026-07-31",
-          "parent_judgment_ids": ["briefing_morning:2026-07-31"],
+          "parent_judgment_ids": ["morning:2026-07-31"],
+          "parent_status": "ok",
           "relation": "carry_forward"
         }
       }
@@ -32,7 +33,8 @@
   "expected": {
     "headline": "上午指数震荡上行，午后关注量能能否延续。",
     "invalidators": [],
-    "parent_judgment_ids": ["briefing_morning:2026-07-31"],
+    "parent_judgment_ids": ["morning:2026-07-31"],
+    "parent_status": "ok",
     "relation": "carry_forward"
   }
 }

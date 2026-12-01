@@ -96,7 +96,8 @@ def _shadow_report() -> dict[str, object]:
         "extra": {"key_drivers": ["量能回升"]},
         "lineage": {
             "judgment_id": "midday:2026-08-24",
-            "parent_judgment_ids": ["briefing_morning:2026-08-24"],
+            "parent_judgment_ids": ["morning:2026-08-24"],
+            "parent_status": "ok",
             "relation": "carry_forward",
         },
     }

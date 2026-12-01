@@ -11,6 +11,7 @@ from datetime import date, datetime
 from typing import cast
 from zoneinfo import ZoneInfo
 
+from aistock_agent.research.contracts.artifact import ParentStatus
 from aistock_agent.research.contracts.briefing import (
     BriefingEnvelope,
     BriefingRelation,
@@ -20,8 +21,6 @@ from aistock_agent.research.contracts.briefing import (
 _SH = ZoneInfo("Asia/Shanghai")
 _HEADLINE_MAX_CHARS = 80
 _HEADLINE_FALLBACK = "盘中数据不足"
-#: 父判断缺失时的显式标记（§5.7 规则 3）：禁止留空，也禁止编造真实 ID。
-PARENT_MISSING = "parent_missing"
 
 _VALID_RELATIONS: frozenset[str] = frozenset(
     {"confirm", "weaken", "revise", "reverse", "explain", "verify", "carry_forward"}
@@ -65,18 +64,27 @@ def _headline(summary: str) -> str:
     return first_line[:_HEADLINE_MAX_CHARS]
 
 
-def _lineage(report: dict[str, object]) -> tuple[list[str], BriefingRelation | None]:
-    """从 midday_judgment.lineage 取父判断与关系；缺失标 parent_missing。"""
+def _lineage(
+    report: dict[str, object],
+) -> tuple[list[str], ParentStatus, BriefingRelation | None]:
+    """从 midday_judgment.lineage 取父判断/状态/关系。
+
+    §5.7 规则 9：父判断缺失时用 ``parent_status=parent_missing`` 表达，
+    ``parent_judgment_ids`` 保持空列表，不写占位字符串。
+    """
     judgment = _mapping(report.get("midday_judgment"))
     lineage = _mapping(judgment.get("lineage"))
     parents = _string_items(lineage.get("parent_judgment_ids"))
     if not parents:
-        return [PARENT_MISSING], None
+        return [], "parent_missing", None
+    parent_status: ParentStatus = (
+        "parent_missing" if lineage.get("parent_status") == "parent_missing" else "ok"
+    )
     raw_relation = lineage.get("relation")
     relation: BriefingRelation | None = None
     if isinstance(raw_relation, str) and raw_relation in _VALID_RELATIONS:
         relation = cast(BriefingRelation, raw_relation)
-    return parents, relation
+    return parents, parent_status, relation
 
 
 def build_midday_envelope(
@@ -88,18 +96,21 @@ def build_midday_envelope(
     extra = _mapping(judgment.get("extra"))
     summary = _text(display.get("summary"))
     risks = _string_items(display.get("risks"))
-    parents, relation = _lineage(report)
+    parents, parent_status, relation = _lineage(report)
     day = date.fromisoformat(report_date)
     as_of = datetime(day.year, day.month, day.day, 12, 5, tzinfo=_SH)
 
     return BriefingEnvelope(
         briefing_id=f"briefing_midday:{report_date}",
+        artifact_id=f"briefing_midday:{report_date}",
+        judgment_id=f"midday:{report_date}",
         trading_date=day,
         profile="briefing_midday",
         as_of=as_of,
         data_cutoff=as_of,
         run_id=f"midday:{report_date}",
         parent_judgment_ids=parents,
+        parent_status=parent_status,
         relation=relation,
         headline=_headline(summary),
         summary=summary,
