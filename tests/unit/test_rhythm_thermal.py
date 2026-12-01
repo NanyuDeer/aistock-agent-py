@@ -55,6 +55,16 @@ def test_missing_breadth_makes_thermal_none():
     assert "breadth_ratio" in facts.missing
 
 
+def test_missing_limit_down_makes_thermal_none():
+    """跌停缺失 → 体温 None（25% 权重的分项不能用 50 顶替，见 spec §3.5）。"""
+    facts = derive_thermal(
+        breadth_ratio=0.275, limit_down=None, amount_ratio=1.15, index_pct=-0.58
+    )
+    assert facts.score is None
+    assert facts.band is None
+    assert "limit_down" in facts.missing
+
+
 def test_missing_amount_ratio_only_degrades_volume_part():
     """量能缺失 → 量价项取 50，体温仍可算。"""
     facts = derive_thermal(

@@ -86,20 +86,18 @@ def derive_thermal(
 ) -> ThermalFacts:
     """由四项盘中数据合成体温。
 
-    宽度缺失 → 整体 None（主项缺失不给结论）；跌停缺失按中性 50 处理并留痕；
-    量能或指数涨跌缺失 → 量价项 50。
+    宽度或跌停缺失 → 整体 None（两项都是 25%+ 的实质分项，不能用中性值顶替）；
+    量能或指数涨跌缺失 → 量价项 50（该分项本就是配合项，缺量能不等于缺结论）。
     """
     missing: list[str] = []
     if breadth_ratio is None:
-        return ThermalFacts(
-            missing=["breadth_ratio"], threshold_version=threshold_version
-        )
-
+        missing.append("breadth_ratio")
     if limit_down is None:
         missing.append("limit_down")
-        limit_part = 50.0
-    else:
-        limit_part = _limit_down_score(limit_down)
+    if missing:
+        return ThermalFacts(missing=missing, threshold_version=threshold_version)
+
+    limit_part = _limit_down_score(limit_down)
 
     if amount_ratio is None or index_pct is None:
         if amount_ratio is None:
@@ -110,14 +108,15 @@ def derive_thermal(
     else:
         vp_part = _volume_price_score(amount_ratio, index_pct)
 
-    breadth_part = round1(max(0.0, min(1.0, breadth_ratio)) * 100)
+    # 宽度分只在展示时进位；加权用未舍入值，避免中间双重舍入把最终分抬 0.05
+    breadth_raw = max(0.0, min(1.0, breadth_ratio)) * 100
     parts = {
-        "breadth": breadth_part,
+        "breadth": round1(breadth_raw),
         "limit_down": limit_part,
         "volume_price": vp_part,
     }
     score = round1(
-        W_BREADTH * breadth_part
+        W_BREADTH * breadth_raw
         + W_LIMIT_DOWN * limit_part
         + W_VOLUME_PRICE * vp_part
     )
