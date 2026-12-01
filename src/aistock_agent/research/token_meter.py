@@ -22,6 +22,8 @@ from typing import Any
 import structlog
 from langchain_core.callbacks import BaseCallbackHandler
 
+from aistock_agent.observability.langfuse_tracing import with_langfuse_callbacks
+
 logger = structlog.get_logger()
 
 #: 允许在预算的 1.2 倍内浮动（与 P12 一致：硬上限是护栏，不是精确值）
@@ -117,6 +119,10 @@ class TokenMeter:
     def unknown_calls(self) -> int:
         return sum(usage.unknown_calls for usage in self.phases.values())
 
+    @property
+    def current_phase(self) -> str:
+        return self._current_phase
+
     def usage(self, phase: str | None = None) -> PhaseUsage:
         key = phase or self._current_phase
         return self.phases.setdefault(key, PhaseUsage())
@@ -192,6 +198,8 @@ def meter_config() -> dict[str, object]:
     meter = _current.get()
     if meter is None:
         return {}
+    # mypy 不会把外层 Optional 收窄带进嵌套类方法体，显式绑定非空引用。
+    active_meter = meter
 
     class _MeterCallback(BaseCallbackHandler):
         """只实现 on_llm_end 的轻量回调。
@@ -204,13 +212,24 @@ def meter_config() -> dict[str, object]:
         """
 
         def on_llm_end(self, response: Any, **_: Any) -> None:
-            meter.record(response)
-            meter.check_budget()
+            active_meter.record(response)
+            active_meter.check_budget()
 
         # LangChain 回调协议要求 raise_error 才让异常穿透管理器
         raise_error = True
 
-    return {"callbacks": [_MeterCallback()]}
+    # Langfuse 只是叠加观测 handler：关闭时原样返回单元素列表，预算逻辑零改动。
+    # 为什么必须在这里合并：研究 agent / 直调 LLM 都显式传 config["callbacks"]，
+    # 会覆盖 run 入口写入的 ContextVar（langchain ensure_config 语义）。
+    callbacks = with_langfuse_callbacks([_MeterCallback()])
+    config: dict[str, object] = {"callbacks": callbacks}
+    # handler 已叠加（列表由 1 变 2）才追加阶段名：Langfuse 的 LangChain handler 用
+    # run.name 作 observation 名，带上阶段后 dashboard 能直接按「研究/合成」看 token。
+    if len(callbacks) > 1:
+        phase = active_meter.current_phase
+        config["run_name"] = f"{active_meter.name}.{phase}"
+        config["metadata"] = {"phase": phase, "meter": active_meter.name}
+    return config
 
 
 @contextmanager
