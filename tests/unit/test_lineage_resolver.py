@@ -13,7 +13,9 @@ def _fetch_from(present: set[str], *, errors: set[str] | None = None):
     async def _fetch(report_type: str, report_date: str) -> object | None:
         if errors and report_type in errors:
             raise RuntimeError(f"{report_type} read failed")
-        return {"report_type": report_type} if report_type in present else None
+        if report_type not in present:
+            return None
+        return {"content": {"judgment_id": f"{report_type}:{report_date}"}}
 
     return _fetch
 
@@ -71,3 +73,46 @@ async def test_read_error_marks_parent_missing_and_keeps_others() -> None:
 
     assert resolution.parent_judgment_ids == (f"morning:{DATE}",)
     assert resolution.parent_status == "parent_missing"
+
+
+@pytest.mark.asyncio
+async def test_report_without_judgment_id_is_not_persisted() -> None:
+    """报告存在但没写 judgment_id → 不能当作已落库。"""
+
+    async def _fetch(report_type: str, report_date: str) -> object | None:
+        return {"content": {"display_report": {"summary": "旧报告"}}}
+
+    resolution = await resolve_persisted_parents(
+        DATE, [ParentSpec("morning", "morning")], fetch=_fetch
+    )
+
+    assert resolution.parent_judgment_ids == ()
+    assert resolution.parent_status == "parent_missing"
+
+
+@pytest.mark.asyncio
+async def test_judgment_id_mismatch_is_not_persisted() -> None:
+    async def _fetch(report_type: str, report_date: str) -> object | None:
+        return {"content": {"judgment_id": f"other:{report_date}"}}
+
+    resolution = await resolve_persisted_parents(
+        DATE, [ParentSpec("morning", "morning")], fetch=_fetch
+    )
+
+    assert resolution.parent_judgment_ids == ()
+    assert resolution.parent_status == "parent_missing"
+
+
+@pytest.mark.asyncio
+async def test_nested_midday_lineage_judgment_id_is_accepted() -> None:
+    async def _fetch(report_type: str, report_date: str) -> object | None:
+        return {
+            "content": {"midday_judgment": {"lineage": {"judgment_id": f"midday:{report_date}"}}}
+        }
+
+    resolution = await resolve_persisted_parents(
+        DATE, [ParentSpec("midday", "midday")], fetch=_fetch
+    )
+
+    assert resolution.parent_judgment_ids == (f"midday:{DATE}",)
+    assert resolution.parent_status == "ok"

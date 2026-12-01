@@ -28,7 +28,12 @@ def test_judgment_lineage_supports_parent_status() -> None:
 @pytest.mark.asyncio
 async def test_resolve_parents_both_reports_present(monkeypatch: pytest.MonkeyPatch) -> None:
     """morning / midday 都已落库 → 引用规范定义的确定性 ID，状态 ok。"""
-    reads = AsyncMock(side_effect=[{"content": {"judgment_id": "ignored"}}, {"content": {}}])
+    reads = AsyncMock(
+        side_effect=[
+            {"content": {"judgment_id": "morning:2026-12-01"}},
+            {"content": {"midday_judgment": {"lineage": {"judgment_id": "midday:2026-12-01"}}}},
+        ]
+    )
     monkeypatch.setattr(review_module.node_api, "get_analysis_report_quiet", reads)
 
     parents, parent_status = await review_module._resolve_review_parents("2026-12-01")
@@ -42,7 +47,7 @@ async def test_resolve_parents_missing_one_marks_parent_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """只有 morning 落库 → 只引用 morning，并显式标 parent_missing。"""
-    reads = AsyncMock(side_effect=[{"content": {}}, None])
+    reads = AsyncMock(side_effect=[{"content": {"judgment_id": "morning:2026-12-01"}}, None])
     monkeypatch.setattr(review_module.node_api, "get_analysis_report_quiet", reads)
 
     parents, parent_status = await review_module._resolve_review_parents("2026-12-01")
@@ -88,7 +93,12 @@ async def test_ensure_lineage_attached_before_cache(monkeypatch: pytest.MonkeyPa
         trace_summary="s",
         sectors=[],
     )
-    reads = AsyncMock(side_effect=[{"content": {}}, {"content": {}}])
+    reads = AsyncMock(
+        side_effect=[
+            {"content": {"judgment_id": "morning:2026-12-01"}},
+            {"content": {"judgment_id": "midday:2026-12-01"}},
+        ]
+    )
     monkeypatch.setattr(review_module.node_api, "get_analysis_report_quiet", reads)
 
     await review_module._ensure_review_lineage(artifact, "2026-12-01")

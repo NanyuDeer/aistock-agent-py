@@ -276,6 +276,7 @@ async def run_research_profile(
 13. **judgment_id 与 artifact_id 分离**：`briefing_id` 是 artifact id（`briefing_<profile>:<date>`、`DualLayerScript:<date>:<slot>`），`judgment_id` 固定 `<profile>:<date>`；两个字段都要写，下游按 `judgment_id` 聚合血缘。
 14. **无结构化父快照时**：用 `select_relation(intent=..., parent_available=True)` 表达「父已落库但只有 ID」；禁止构造空 `JudgmentSnapshot` 占位来绕过校验。
 15. **PIT/血缘断言不可删**：测试失败先判定是代码缺陷还是测试漂移；禁止删除或弱化 PIT、`captured_at<=as_of`、`parent_status`、退化保护类断言来让测试转绿。
+16. **报告存在 ≠ judgment 已落库**：`resolve_persisted_parents` 必须从落库报告内读出与规范一致的 `judgment_id` 才可引用；报告存在但 ID 缺失/不匹配一律按 `parent_missing` 处理（即使 0 个父）。morning 生产落库报告必须写 `judgment_id="morning:<date>"` + `artifact_id="briefing_morning:<date>"`；ID 只写入落库副本，不得污染缓存/影子用的内存报告。
 
 ---
 

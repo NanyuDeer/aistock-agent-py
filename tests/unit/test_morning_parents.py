@@ -39,9 +39,27 @@ def _normal_report() -> dict[str, object]:
 
 
 def _patch_writer():
-    return patch.object(
-        morning, "write_run_archive", MagicMock(return_value=Path("archive.json"))
-    )
+    return patch.object(morning, "write_run_archive", MagicMock(return_value=Path("archive.json")))
+
+
+def test_attach_persist_ids_adds_canonical_ids_without_touching_display() -> None:
+    report: dict[str, object] = {"display_report": {"summary": "早报"}}
+
+    out = morning._attach_persist_ids(report, REPORT_DATE)
+
+    assert out["judgment_id"] == f"morning:{REPORT_DATE}"
+    assert out["artifact_id"] == f"briefing_morning:{REPORT_DATE}"
+    assert out["display_report"] == {"summary": "早报"}
+    # 持久化元数据只进落库副本，不改内存报告（缓存/影子基线保持原样）
+    assert "judgment_id" not in report
+
+
+def test_attach_persist_ids_keeps_existing_values() -> None:
+    report = {"judgment_id": "morning:custom"}
+
+    out = morning._attach_persist_ids(report, REPORT_DATE)
+
+    assert out["judgment_id"] == "morning:custom"
 
 
 @pytest.mark.asyncio
@@ -51,16 +69,16 @@ async def test_contract_shadow_uses_persisted_parents(
     """review 已落库 + prediction 可读 → 规范父 ID、ok、carry_forward。"""
     monkeypatch.setattr(settings, "morning_judgment_shadow", True)
     writer = MagicMock(return_value=Path("archive.json"))
-    resolve = AsyncMock(
-        return_value=ParentResolution((f"review:{PREV_DATE}",), "ok")
-    )
+    resolve = AsyncMock(return_value=ParentResolution((f"review:{PREV_DATE}",), "ok"))
 
     with (
         patch.object(morning, "resolve_persisted_parents", resolve),
         patch.object(
             morning.node_api,
             "get_analysis_report_quiet",
-            new=AsyncMock(return_value={"id": 1}),
+            new=AsyncMock(
+                return_value={"content": {"judgment_id": f"prediction:{PREV_DATE}:market"}}
+            ),
         ),
         patch.object(morning, "write_run_archive", writer),
     ):
@@ -123,9 +141,7 @@ async def test_prediction_read_error_is_unverified(
     """prediction 读取异常 → 不引用该父、标 parent_missing 并记录 UNVERIFIED。"""
     monkeypatch.setattr(settings, "morning_judgment_shadow", True)
     writer = MagicMock(return_value=Path("archive.json"))
-    resolve = AsyncMock(
-        return_value=ParentResolution((f"review:{PREV_DATE}",), "ok")
-    )
+    resolve = AsyncMock(return_value=ParentResolution((f"review:{PREV_DATE}",), "ok"))
 
     with (
         patch.object(morning, "resolve_persisted_parents", resolve),
@@ -140,18 +156,14 @@ async def test_prediction_read_error_is_unverified(
             _normal_report(), {"analysis_reports": {}}, REPORT_DATE, []
         )
 
-    container = ShadowComparisonEnvelope.model_validate(
-        writer.call_args.kwargs["payload"]
-    )
+    container = ShadowComparisonEnvelope.model_validate(writer.call_args.kwargs["payload"])
     candidate = container.candidate.content
     assert isinstance(candidate, dict)
     assert candidate["parent_judgment_ids"] == [f"review:{PREV_DATE}"]
     assert candidate["parent_status"] == "parent_missing"
     assert candidate["relation"] == "carry_forward"
     assert container.comparison is not None
-    assert container.comparison["parent_unverified"] == [
-        f"prediction:{PREV_DATE}:market"
-    ]
+    assert container.comparison["parent_unverified"] == [f"prediction:{PREV_DATE}:market"]
 
 
 def _t1_result() -> MorningT1Result:
@@ -165,9 +177,7 @@ def _t1_result() -> MorningT1Result:
     )
     return MorningT1Result(
         status="ok",
-        envelope=build_morning_envelope(
-            report=_normal_report(), report_date=REPORT_DATE
-        ),
+        envelope=build_morning_envelope(report=_normal_report(), report_date=REPORT_DATE),
         state=state,
         error=None,
         tokens={"meter": "morning_t1", "budget": 0, "total_tokens": 0, "phases": {}},
@@ -180,9 +190,7 @@ async def test_t1_shadow_receives_resolved_parents(
 ) -> None:
     """T1 影子不得再硬编码父 ID：resolved parents/status/relation 透传给 runner。"""
     monkeypatch.setattr(settings, "morning_t1_shadow", True)
-    resolve = AsyncMock(
-        return_value=ParentResolution((f"review:{PREV_DATE}",), "ok")
-    )
+    resolve = AsyncMock(return_value=ParentResolution((f"review:{PREV_DATE}",), "ok"))
     run_t1 = AsyncMock(return_value=_t1_result())
 
     with (
@@ -190,17 +198,15 @@ async def test_t1_shadow_receives_resolved_parents(
         patch.object(
             morning.node_api,
             "get_analysis_report_quiet",
-            new=AsyncMock(return_value={"id": 1}),
+            new=AsyncMock(
+                return_value={"content": {"judgment_id": f"prediction:{PREV_DATE}:market"}}
+            ),
         ),
         patch.object(morning, "run_morning_t1", run_t1),
-        patch.object(
-            morning, "_load_morning_t1_overnight_text", new=AsyncMock(return_value="")
-        ),
+        patch.object(morning, "_load_morning_t1_overnight_text", new=AsyncMock(return_value="")),
         patch.object(morning, "write_run_archive", MagicMock(return_value=Path("a.json"))),
     ):
-        await morning._maybe_archive_morning_t1_shadow(
-            _normal_report(), REPORT_DATE, [], []
-        )
+        await morning._maybe_archive_morning_t1_shadow(_normal_report(), REPORT_DATE, [], [])
 
     kwargs = run_t1.await_args.kwargs
     assert kwargs["parent_judgment_ids"] == [

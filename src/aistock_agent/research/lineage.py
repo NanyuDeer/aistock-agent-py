@@ -7,12 +7,39 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
+
+import structlog
 
 from aistock_agent.research.contracts.artifact import ParentStatus
 
+logger = structlog.get_logger()
+
 FetchReport = Callable[[str, str], Awaitable[object | None]]
+
+#: 报告对象里可能承载 judgment_id 的路径（按优先级）；覆盖 review 顶层、
+#: briefing/midday 外层与 midday_judgment.lineage 嵌套三种既有形状。
+_JUDGMENT_ID_PATHS: tuple[tuple[str, ...], ...] = (
+    ("judgment_id",),
+    ("content", "judgment_id"),
+    ("content", "lineage", "judgment_id"),
+    ("content", "midday_judgment", "lineage", "judgment_id"),
+    ("content", "judgment", "judgment_id"),
+)
+
+
+def extract_judgment_id(report: object) -> str | None:
+    """从落库报告对象提取 judgment_id；缺失/类型不符返回 None。"""
+    if not isinstance(report, Mapping):
+        return None
+    for path in _JUDGMENT_ID_PATHS:
+        value: object = report
+        for key in path:
+            value = value.get(key) if isinstance(value, Mapping) else None
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
 
 
 @dataclass(frozen=True)
@@ -47,7 +74,10 @@ async def resolve_persisted_parents(
     *,
     fetch: FetchReport | None = None,
 ) -> ParentResolution:
-    """按「上游是否已落库」解析父判断。
+    """按「上游 judgment 是否真已落库」解析父判断。
+
+    「报告存在」不等于「judgment 已落库」：必须能从报告里读到与规范一致的
+    ``judgment_id`` 才引用；缺失/不匹配一律按缺失处理（§5.7 规则 3）。
 
     - 全部落库 → 全部规范 ID + ``ok``；
     - 部分落库 → 只返回已落库 ID + ``parent_missing``；
@@ -57,8 +87,10 @@ async def resolve_persisted_parents(
     fetch_fn = fetch or _default_fetch
     parents: list[str] = []
     missing = False
+    invalid = False
     errored = False
     for spec in specs:
+        expected = spec.judgment_id(report_date)
         try:
             report = await fetch_fn(spec.report_type, report_date)
         except Exception:  # noqa: BLE001 - 血缘是附加动作，读取失败不得阻断主流程
@@ -67,10 +99,22 @@ async def resolve_persisted_parents(
         if report is None:
             missing = True
             continue
-        parents.append(spec.judgment_id(report_date))
+        found = extract_judgment_id(report)
+        if found != expected:
+            logger.warning(
+                "lineage_parent_judgment_unavailable",
+                report_type=spec.report_type,
+                report_date=report_date,
+                expected=expected,
+                found=found,
+            )
+            invalid = True
+            continue
+        parents.append(expected)
 
-    if errored:
+    if errored or invalid:
         return ParentResolution(tuple(parents), "parent_missing")
     if not parents:
+        # 所有上游都确实不存在（非“存在但无 judgment_id”）：无父可比
         return ParentResolution((), None)
     return ParentResolution(tuple(parents), "parent_missing" if missing else "ok")

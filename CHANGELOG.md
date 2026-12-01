@@ -1,5 +1,29 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/lineage-persisted-id] 2026-12-01 — morning 血关闭环：judgment_id 落库 + resolver 严格校验
+
+**开发者**: Aria
+
+### 修复
+
+- `research/lineage.py`：新增 `extract_judgment_id`（兼容 review 顶层 / briefing 外层 / midday 嵌套）；`resolve_persisted_parents` 从「报告存在」收紧为「报告内 `judgment_id` 与规范 ID 一致」，报告存在但 ID 缺失/不匹配/读取异常 → `parent_missing`，禁止伪造。
+- `morning.py`：两处 `persist_morning_report` 前加性写入 `judgment_id="morning:<date>"` + `artifact_id="briefing_morning:<date>"`（只写落库副本，不污染缓存/影子基线）；`_resolve_morning_parents` 的 prediction 父按 `extract_judgment_id == prediction:<prev>:market` 判定。
+
+### 新增
+
+- `tests/unit/test_lineage_resolver.py`：报告无 ID / ID 不匹配 / midday 嵌套三个严格用例。
+- `tests/unit/test_morning_parents.py`：`_attach_persist_ids` 2 例；review/prediction mock 补真实 `judgment_id`。
+
+### 验证
+
+- 目标集 **76 passed**；全量 unit **5665 passed / 1 skipped / 0 failed**；`ruff check` clean；`mypy --no-incremental --python-version 3.12` 两个源文件无问题。
+
+### 文档
+
+- 规范 §5.7 新增规则 16（报告存在 ≠ judgment 已落库）；`integration-status.md` morning / lineage 行更新。
+
+---
+
 ## [feat/morning-lineage-unify] 2026-12-01 — morning 父判断接入统一 lineage resolver + 契约影子统一信封
 
 **开发者**: Aria
