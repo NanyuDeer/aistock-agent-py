@@ -174,6 +174,15 @@ class Settings(BaseSettings):
     langsmith_api_key: str | None = None
     langsmith_project: str = "aistock-agent"
 
+    # ===== Langfuse 观测（2026-12-01，默认关闭）=====
+    # 第三套计量：只做 trace/成本归因观测，不参与 TokenMeter 预算与 chat 计费。
+    # 服务器自托管，只绑内网端口；看板经 SSH 隧道访问。
+    # 关闭时 observability/langfuse_tracing 是严格 no-op（零回归）。
+    langfuse_enabled: bool = False
+    langfuse_host: str = "http://127.0.0.1:3020"
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+
     # LangGraph checkpointer 后端（memory / sqlite / redis）
     # memory=MemorySaver（开发默认，已可用）；sqlite/redis 需安装对应
     # langgraph-checkpoint 子包，未安装时 get_checkpointer 优雅降级到 MemorySaver
