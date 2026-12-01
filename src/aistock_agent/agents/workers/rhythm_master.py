@@ -93,6 +93,14 @@ logger = logging.getLogger(__name__)
 
 REFRESH_SLOTS = ("after_close", "morning", "midday", "tail")
 
+# `_compose_card` 的第 6 项：随批次增长的可选事实包（键集不固定，取用一律 cast）。
+# 单独起别名是为了让这串联合只写一次——上一批往 extra 加键时漏改返回注解，mypy 于是
+# 常驻两条「返回 6 项 / 注解 5 项」，而错误信息本身长到没人愿意读，两条真错就被淹了。
+ComposeExtra = dict[
+    str,
+    ReversalFacts | PolicyCatalyst | dict[str, Any] | ThermalFacts | ForceFacts | str | None,
+]
+
 # sentiment 归档目录（settings 值 + 仓库根解析，不依赖 CWD；测试可覆写）
 sentiment_archive_dir = project_root() / settings.sentiment_output_dir
 
@@ -851,8 +859,9 @@ async def _compose_card(
     EventWindow,
     str | None,
     IntradayFactors | None,
+    ComposeExtra,
 ]:
-    """三时点证据流水线：返回 (MasterRhythmCard, rows, win, position_source, 盘中因子)。
+    """三时点证据流水线：返回 (MasterRhythmCard, rows, win, position_source, 盘中因子, 可选事实包)。
 
     `run_date` 为运行时日期（scheduler 传入的 shanghai_today）；卡片 `basis_date`
     对外表示**证据日**（K 线末日），`target_date` 按 slot 由运行日推导（P1-6/G9）。
@@ -1958,10 +1967,10 @@ async def run(state: AgentState) -> dict[str, object]:
                 delta_payload=delta_payload,
                 delta_narrative=narrative_text,
                 basis_status=basis_status,
-                position_kind=extra.get("position_kind"),
-                reversal_facts=extra.get("reversal"),
-                policy_catalyst=extra.get("policy_catalyst"),
-                intraday_signal=extra.get("intraday_signal"),
+                position_kind=cast("str | None", extra.get("position_kind")),
+                reversal_facts=cast("ReversalFacts | None", extra.get("reversal")),
+                policy_catalyst=cast("PolicyCatalyst | None", extra.get("policy_catalyst")),
+                intraday_signal=cast("dict[str, Any] | None", extra.get("intraday_signal")),
                 thermal_facts=cast("ThermalFacts | None", extra.get("thermal_facts")),
                 force_facts=cast("ForceFacts | None", extra.get("force_facts")),
             ),
