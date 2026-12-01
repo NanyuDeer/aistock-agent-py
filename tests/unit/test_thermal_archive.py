@@ -42,6 +42,16 @@ def test_load_previous_score_skips_null_and_broken_files(tmp_path):
     assert thermal_archive.load_previous_score(tmp_path, "2026-12-01") == 42.5
 
 
+def test_load_previous_score_tolerates_non_object_json(tmp_path):
+    # 合法 JSON 但不是对象（如 []）应与坏 JSON 同等降级，而不是 AttributeError。
+    # 脏文件放在最新位置，确保加载器真的会读到它（否则合法的旧文件会先返回）。
+    (tmp_path / "2026-11-29.json").write_text("[]", encoding="utf-8")
+    (tmp_path / "2026-11-28.json").write_text(
+        json.dumps({"score": 42.5}), encoding="utf-8"
+    )
+    assert thermal_archive.load_previous_score(tmp_path, "2026-12-01") == 42.5
+
+
 def _write_intraday(base, date_str, amount):
     base.mkdir(parents=True, exist_ok=True)
     (base / f"{date_str}-1225.json").write_text(
@@ -83,3 +93,31 @@ def test_same_slot_amount_avg_ignores_missing_amount(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     assert arch.load_same_slot_amount_avg("2026-12-01") is None
+
+
+def test_same_slot_amount_avg_takes_most_recent_days(tmp_path, monkeypatch):
+    # 6 天、金额互异：必须取最近 5 天（110..150 → 130），而非最旧 5 天（100..140 → 120）
+    monkeypatch.setattr(arch, "archive_dir", tmp_path)
+    for i, day in enumerate(
+        [
+            "2026-11-23",
+            "2026-11-24",
+            "2026-11-25",
+            "2026-11-26",
+            "2026-11-27",
+            "2026-11-28",
+        ]
+    ):
+        _write_intraday(tmp_path, day, 100.0 + i * 10)
+    assert arch.load_same_slot_amount_avg("2026-12-01") == 130.0
+
+
+def test_same_slot_amount_avg_tolerates_non_object_json(tmp_path, monkeypatch):
+    # 合法 JSON 但不是对象（如 []）应与坏 JSON 同等降级，而不是 AttributeError
+    monkeypatch.setattr(arch, "archive_dir", tmp_path)
+    for i, day in enumerate(
+        ["2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28"]
+    ):
+        _write_intraday(tmp_path, day, 100.0 + i)
+    (tmp_path / "2026-11-29-1225.json").write_text("[]", encoding="utf-8")
+    assert arch.load_same_slot_amount_avg("2026-12-01") == 102.0

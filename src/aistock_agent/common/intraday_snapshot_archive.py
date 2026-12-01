@@ -180,6 +180,9 @@ def load_same_slot_amount_avg(
             payload = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
+        # 合法 JSON 但不是对象（如 []）：与坏 JSON 同等降级，不能让一条脏文件炸掉整条链
+        if not isinstance(payload, dict):
+            continue
         raw = payload.get("raw")
         breadth = raw.get("breadth") if isinstance(raw, dict) else None
         amount = breadth.get("total_amount_yuan") if isinstance(breadth, dict) else None

@@ -57,6 +57,9 @@ def load_previous_score(root: Path | str, before_date: str) -> float | None:
             payload = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
+        # 合法 JSON 但不是对象（如 []）：与坏 JSON 同等降级，不能让一条脏文件炸掉整条链
+        if not isinstance(payload, dict):
+            continue
         score = payload.get("score")
         if isinstance(score, int | float) and not isinstance(score, bool):
             return float(score)
