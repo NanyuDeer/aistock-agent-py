@@ -696,6 +696,40 @@ def _temperature_note(series: list[dict[str, Any]]) -> str | None:
     return f"情绪温度 {scores[-1]:.1f}（近 {len(scores)} 日 {delta:+.1f}）"
 
 
+def _num_or_none(value: object) -> float | None:
+    """数值化；bool / 字符串 / None 一律视为缺失（不准让 str 进算术）。
+
+    比 ``cast`` 多一层：Node 侧字段类型漂移（如把 0.275 吐成 "0.275"）时，cast 只是
+    骗过类型检查器，字符串会一路进到 `derive_thermal` 的比较与乘加里抛 TypeError，
+    整张 midday 卡降级；这里降级为「缺这一项」，按 §3.5 的口径出 None。
+    """
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value)
+
+
+def _derive_thermal_from_breadth(
+    breadth: dict[str, Any],
+    *,
+    amount_ratio: float | None,
+    index_pct: float | None,
+    threshold_version: str,
+) -> ThermalFacts:
+    """由快照的 breadth 块合成体温（spec §3.6）。
+
+    宽度与跌停先过 `_num_or_none`：这两项任一缺失都会让体温整体为 None（25%+ 的实质
+    分项不能用中性值顶替），所以类型漂移只会降级、不会抛。
+    """
+    limit_down = _num_or_none(breadth.get("limit_down_count"))
+    return derive_thermal(
+        breadth_ratio=_num_or_none(breadth.get("advance_ratio")),
+        limit_down=int(limit_down) if limit_down is not None else None,
+        amount_ratio=amount_ratio,
+        index_pct=index_pct,
+        threshold_version=threshold_version,
+    )
+
+
 def _thermal_note(facts: ThermalFacts | None) -> str | None:
     """卡面市场体温一行（spec §5.4.3 / §5.4.5）：只给数字与事实，不出现工程词。
 
@@ -1170,7 +1204,7 @@ async def _compose_card(
             raw = raw if isinstance(raw, dict) else snapshot_payload
             breadth_raw = raw.get("breadth")
             breadth_raw = breadth_raw if isinstance(breadth_raw, dict) else {}
-            current_amount = breadth_raw.get("total_amount_yuan")
+            current_amount = _num_or_none(breadth_raw.get("total_amount_yuan"))
             avg_amount = intraday_archive.load_same_slot_amount_avg(
                 target_date,
                 intraday_archive.SNAPSHOT_SUFFIX_TAIL
@@ -1179,15 +1213,10 @@ async def _compose_card(
             )
             # 量能比必须比「同时点」（11:30 的半日额不能除全日均值，spec §3.1）
             amount_ratio: float | None = None
-            if (
-                isinstance(current_amount, int | float)
-                and not isinstance(current_amount, bool)
-                and avg_amount
-            ):
-                amount_ratio = float(current_amount) / avg_amount
-            thermal_facts = derive_thermal(
-                breadth_ratio=cast("float | None", breadth_raw.get("advance_ratio")),
-                limit_down=cast("int | None", breadth_raw.get("limit_down_count")),
+            if current_amount is not None and avg_amount:
+                amount_ratio = current_amount / avg_amount
+            thermal_facts = _derive_thermal_from_breadth(
+                breadth_raw,
                 amount_ratio=amount_ratio,
                 index_pct=intraday_factors.intr_pct,
                 threshold_version=settings.rhythm_intraday_thresholds_version,

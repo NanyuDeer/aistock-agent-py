@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from aistock_agent.agents.workers import rhythm_master as wm
 from aistock_agent.domain.rhythm import rhythm_engine as engine
 
 
@@ -34,3 +35,43 @@ def test_main_force_is_converted_to_yi_at_the_boundary():
     )
     assert "/ 1e8" in text
     assert "main_force_net_yi" in text
+
+
+def test_string_typed_breadth_degrades_instead_of_raising():
+    """Node 吐字符串时体温降级为 None（missing 点名该项），不准让 str 进算术拖垮整卡。
+
+    `cast` 只会骗过 mypy：字符串会一路进到 derive_thermal 的比较与乘加里抛 TypeError，
+    整张 midday 卡降级成兜底文案——比「体温缺失」严重得多。
+    """
+    facts = wm._derive_thermal_from_breadth(
+        {"advance_ratio": "0.275", "limit_down_count": 18},
+        amount_ratio=1.0,
+        index_pct=-0.5,
+        threshold_version="t",
+    )
+    assert facts.score is None
+    assert facts.band is None
+    assert "breadth_ratio" in facts.missing
+
+    # 跌停项同理：字符串 → 缺失，不是 0（0 家跌停会被当成 90 分的极端偏热）
+    facts = wm._derive_thermal_from_breadth(
+        {"advance_ratio": 0.275, "limit_down_count": "18"},
+        amount_ratio=1.0,
+        index_pct=-0.5,
+        threshold_version="t",
+    )
+    assert facts.score is None
+    assert "limit_down" in facts.missing
+
+    # 正常数值仍照常出分（守卫不是把整条链路关掉）
+    ok = wm._derive_thermal_from_breadth(
+        {"advance_ratio": 0.275, "limit_down_count": 18},
+        amount_ratio=1.0,
+        index_pct=-0.5,
+        threshold_version="t",
+    )
+    assert ok.score == 36.3 and ok.band == "偏冷"
+    assert wm._num_or_none(True) is None  # bool 不是数
+    assert wm._num_or_none(None) is None
+    assert wm._num_or_none("123") is None
+
