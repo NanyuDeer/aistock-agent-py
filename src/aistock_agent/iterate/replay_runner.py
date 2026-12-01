@@ -116,6 +116,11 @@ async def run_once(agent_id: str, case_id: str, variant_hash: str) -> dict[str, 
     # A-5 N2：结构化结果回传（review 返回 sectors），evaluator 提取优先级
     # structured > 文本；无结构化键的 agent（如 event）保持原样。
     structured: dict[str, object] = {}
+    # 通用透传：worker 自行产出的 structured dict 原样回传（如 wind_leader 的
+    # RankingArtifact items，供 flag_gate.evaluate_ranking 读取）。
+    passthrough = result.get("structured")
+    if isinstance(passthrough, dict):
+        structured.update(passthrough)
     sectors = result.get("sectors")
     if isinstance(sectors, list):
         structured["sectors"] = sectors

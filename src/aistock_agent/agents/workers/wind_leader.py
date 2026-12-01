@@ -18,6 +18,7 @@ from aistock_agent.agents.rollout import resolve_capability
 from aistock_agent.agents.workers.wind_leader_ranking import (
     build_wind_leader_ranking_artifact,
 )
+from aistock_agent.common.replay_mode import is_replay_mode
 from aistock_agent.common.run_archive import write_run_archive
 from aistock_agent.config import settings
 from aistock_agent.memory.state.schema import AgentState
@@ -67,6 +68,31 @@ def _shadow_run_id(report_date: str, seed: str) -> str:
     """同日不同内容使用不同 run_id，避免影子档案互相覆盖。"""
     digest = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:8]
     return f"wind_leader:{report_date}:{digest}"
+
+
+async def _build_replay_structured(
+    *, report_date: str, dual_layer_content: dict[str, object] | None
+) -> dict[str, object]:
+    """回放态结构化回传：payload → RankingArtifact（不依赖 LLM 与影子 flag）。
+
+    只读切片数据；榜单缺失时返回 ``{"status": "insufficient"}``，让
+    ``flag_gate`` 的退化证据保护 fail-closed，绝不用空榜单骗分。
+    """
+    payload: dict[str, object] | None = None
+    try:
+        payload = await node_api.get("/internal/wind-leaders")
+    except Exception:  # noqa: BLE001 — 回放取数失败按缺失处理
+        logger.warning("wind_leader_replay_payload_failed", exc_info=True)
+    artifact = build_wind_leader_ranking_artifact(
+        payload=payload,
+        dual_layer_content=dual_layer_content,
+        report_date=report_date,
+        run_started_at=shanghai_now(),
+        run_id=f"wind_leader:{report_date}:replay",
+    )
+    if artifact is None:
+        return {"status": "insufficient"}
+    return artifact.model_dump(mode="json")
 
 
 async def _maybe_archive_wind_leader_shadow(
@@ -182,6 +208,7 @@ async def _maybe_archive_wind_leader_shadow(
 
 async def run(state: AgentState) -> dict[str, object]:
     """风口龙头分析：长短线热门板块 + 龙头股"""
+    report_date = state.get("report_date") or shanghai_today().isoformat()
     try:
         # 预检：确保风口龙头数据可用（scheduler 触发时，最多重试3次）
         # 用户实时请求不预检（避免等待），工具本身有空数据降级处理
@@ -196,13 +223,19 @@ async def run(state: AgentState) -> dict[str, object]:
             ]
             if not await ensure_data_available(checks):
                 logger.warning("wind_leader_data_unavailable_after_retries")
+                degraded = "风口龙头分析暂时不可用：后端数据源为空，请稍后重试"
                 await _maybe_archive_wind_leader_shadow(
-                    final_response="风口龙头分析暂时不可用：后端数据源为空，请稍后重试",
+                    final_response=degraded,
                     dual_layer_content=None,
-                    report_date=state.get("report_date") or shanghai_today().isoformat(),
+                    report_date=report_date,
                     insufficient=True,
                 )
-                return {"final_response": "风口龙头分析暂时不可用：后端数据源为空，请稍后重试"}
+                response: dict[str, object] = {"final_response": degraded}
+                if is_replay_mode():
+                    response["structured"] = await _build_replay_structured(
+                        report_date=report_date, dual_layer_content=None
+                    )
+                return response
 
         llm = get_deep_think()
         tools = get_tools("wind_leader", capabilities=TOOL_CAPABILITIES)
@@ -222,10 +255,9 @@ async def run(state: AgentState) -> dict[str, object]:
         final_response = extract_final_ai_response(result.get("messages", []))
 
         # 归档到文件（供后续复盘分析使用）
+        dual_layer_content: dict[str, object] | None = None
         if final_response:
             _archive_wind_leader(final_response)
-            report_date = state.get("report_date") or shanghai_today().isoformat()
-            dual_layer_content: dict[str, object] | None = None
             dual_layer_degraded = False
             # 持久化到数据库（scheduler 触发时，供 broadcast_agent 等下游读取）
             if state.get("trigger_source") == "scheduler":
@@ -266,22 +298,35 @@ async def run(state: AgentState) -> dict[str, object]:
             )
 
         # 写入 analysis_reports 供 broadcast_agent 使用
-        return {
+        response = {
             "final_response": final_response,
             "analysis_reports": {
                 **state.get("analysis_reports", {}),
                 "wind_leader": final_response,
             },
         }
+        if is_replay_mode():
+            # D2 门控：回放态把契约 items 结构化回传（evaluate_ranking 消费）
+            response["structured"] = await _build_replay_structured(
+                report_date=report_date,
+                dual_layer_content=dual_layer_content,
+            )
+        return response
     except Exception as e:
         logger.error("agent_run_failed", agent="wind_leader", error=str(e), exc_info=True)
+        degraded = "风口龙头分析暂时不可用，请稍后重试"
         await _maybe_archive_wind_leader_shadow(
-            final_response="风口龙头分析暂时不可用，请稍后重试",
+            final_response=degraded,
             dual_layer_content=None,
-            report_date=state.get("report_date") or shanghai_today().isoformat(),
+            report_date=report_date,
             insufficient=True,
         )
-        return {"final_response": "风口龙头分析暂时不可用，请稍后重试"}
+        response = {"final_response": degraded}
+        if is_replay_mode():
+            response["structured"] = await _build_replay_structured(
+                report_date=report_date, dual_layer_content=None
+            )
+        return response
 
 
 def _archive_wind_leader(content: str) -> None:

@@ -6,12 +6,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from aistock_agent.research.contracts.artifact import ArtifactStatus
+from aistock_agent.research.contracts.artifact import ArtifactStatus, ParentStatus
 from aistock_agent.research.contracts.ranking import RankingArtifact, RankingItem
+from aistock_agent.research.relation_selector import (
+    JudgmentSnapshot,
+    RelationIntent,
+    select_relation,
+)
 from aistock_agent.utils.report_parser import is_dual_layer_valid
 
 _SH = ZoneInfo("Asia/Shanghai")
@@ -107,8 +112,19 @@ def build_wind_leader_ranking_artifact(
     run_started_at: datetime,
     run_id: str,
     dual_layer_degraded: bool = False,
+    parent_judgment_ids: Sequence[str] = (),
+    parent_snapshot: JudgmentSnapshot | None = None,
+    current_snapshot: JudgmentSnapshot | None = None,
+    relation_intent: RelationIntent | None = None,
 ) -> RankingArtifact | None:
     """payload + 旧链双层输出 → RankingArtifact。
+
+    Args:
+        parent_judgment_ids: 可选上游（sector/event）；wind 无强制父。
+        parent_snapshot/current_snapshot/relation_intent: 有父时交给
+            ``select_relation`` 确定性推导 relation；无父一律空列表 + relation=None，
+            不伪造 ``parent_missing``（§5.7 规则 9）。
+        dual_layer_degraded: 旧链结构 repair 失败降级标记（→ status=partial）。
 
     Returns:
         无可用板块时返回 None（调用方写 candidate.status=insufficient，
@@ -150,8 +166,22 @@ def build_wind_leader_ranking_artifact(
     )
     status: ArtifactStatus = "ok" if dual_layer_ok and update_time is not None else "partial"
 
+    # 可选父：有父才走 select_relation（禁止自写规则）；无父保持空列表 + None
+    parents = [pid for pid in parent_judgment_ids if pid]
+    parent_status: ParentStatus = "ok"
+    relation = None
+    if parents:
+        decision = select_relation(
+            parent_judgment_ids=parents,
+            current=current_snapshot or JudgmentSnapshot(),
+            parent=parent_snapshot,
+            intent=relation_intent,
+        )
+        parent_status = decision.parent_status
+        relation = decision.relation
+
     return RankingArtifact(
-        artifact_id=f"wind_leader_artifact:{day.isoformat()}",
+        artifact_id=f"ranking_wind_leader:{day.isoformat()}",
         profile="wind_leader",
         report_date=day,
         as_of=as_of,
@@ -162,6 +192,9 @@ def build_wind_leader_ranking_artifact(
         evidence_ids=[],
         render_targets=["list", "card"],
         judgment_id=f"wind_leader:{day.isoformat()}",
+        parent_judgment_ids=parents,
+        parent_status=parent_status,
+        relation=relation,
         method=METHOD,
         match_source="crawler",
         items=items,
