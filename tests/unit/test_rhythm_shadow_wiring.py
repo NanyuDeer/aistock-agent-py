@@ -122,7 +122,7 @@ def test_main_force_evidence_is_in_yi_not_yuan():
     assert short.score is None
     assert "main_force_history" in short.missing
 
-    # main_force 整块缺失（Node 侧 include_breadth=false）→ 缺失留痕，不伪造 0
+    # main_force 整块缺失（fflow 取不到 / 旧归档没有该块）→ 缺失留痕，不伪造 0
     empty = wm._derive_force_from_payload(
         {},
         thermal_now=None,
