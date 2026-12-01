@@ -503,9 +503,9 @@ async def _resolve_morning_parents(
     """解析晨报父判断，返回 ``(parent_ids, parent_status, unverified)``。
 
     - review：只引用前一交易日已落库报告，判定统一在 ``research/lineage.py``；
-    - prediction：``get_analysis_report_quiet('prediction', date)`` 目前无写入方，
-      读不到就不引用并标 ``parent_missing``；读取异常额外记 UNVERIFIED（诊断，
-      不阻断晨报）；
+    - prediction：读 ``/internal/predictions?source_id=review:<prev>`` 的 prediction
+      记录，校验 ``lineage.judgment_id``；读不到/不一致就不引用并标
+      ``parent_missing``；读取异常额外记 UNVERIFIED（诊断，不阻断晨报）；
     - 全部缺失 → 空列表 + ``parent_missing``（§5.7 规则 9，不写占位字符串）。
     """
     prev_date = prev_trading_day(date.fromisoformat(report_date)).isoformat()
@@ -516,13 +516,15 @@ async def _resolve_morning_parents(
     prediction_id = f"prediction:{prev_date}:market"
     unverified: list[str] = []
     try:
-        prediction_report = await node_api.get_analysis_report_quiet("prediction", prev_date)
+        # prediction 落 prediction_records（/internal/predictions），不在 analysis-reports；
+        # 按 source_id=review:<date> 读记录，再校验 lineage.judgment_id。
+        rows = await node_api.list_predictions(f"review:{prev_date}")
     except Exception:  # noqa: BLE001 - 血缘是附加动作，读取失败不得阻断主流程
-        prediction_report = None
+        rows = []
         unverified.append(prediction_id)
         logger.warning("morning_parent_unverified", parent=prediction_id, exc_info=True)
-    # 「报告存在」不等于 judgment 已落库：必须读到一致的 prediction judgment_id
-    if extract_judgment_id(prediction_report) == prediction_id:
+    # 「记录存在」不等于 judgment 已落库：必须读到一致的 prediction judgment_id
+    if any(extract_judgment_id(row) == prediction_id for row in rows):
         parents.append(prediction_id)
     else:
         status = "parent_missing"

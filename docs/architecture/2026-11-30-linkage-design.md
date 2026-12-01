@@ -74,7 +74,8 @@ morning 已有 ReAct 搜索，缺证据账本、多源核验、可证伪情景�
 
 - `parent_judgment_ids` 已由 morning / midday / evening / review / wind_leader 写入；`briefing_midday` 校验要求非空（`research/contracts/briefing.py`）。
 - `build_midday_judgment` 已写 `parent_judgment_ids`（`projection/midday.py`），由 `resolve_persisted_parents` 判定后传入。
-- `PredictionResult` 没有 `parent_prediction_ids` 字段；prediction 用 `parent_judgment_ids`，但父仍是硬编码、未走 resolver。
+- `PredictionResult` 没有 `parent_prediction_ids` 字段；prediction 用 `parent_judgment_ids`。大盘父改为校验已加载 review artifact 的 `lineage.judgment_id`；板块父改为读 sector_trace 落库 `judgment_ids`，缺失标 `parent_missing`。
+- `sector_trace` 已写 `judgment_ids: {板块: sector_trace:<date>:<板块>}` + review 父（`agents/workers/sector_trace.py:_attach_sector_trace_lineage`）。
 - `SectorChainResult` 已有 `confidence`（`schemas/sector_trace.py`，`derive_sector_confidence`）。
 - `SectorTraceConsumer` 级联 `predict_sector` 的置信度门仍需复核。
 - `memory/facts.py` 的 `list_facts_by_source` 已被 review 跨期回查消费（#224，默认关）。

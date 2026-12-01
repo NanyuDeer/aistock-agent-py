@@ -2090,6 +2090,13 @@
          "kind": "function",
          "responsibility": "iterate/事件链 run(state) 入口：从 state 取 report_date/sector",
          "wired": true
+        },
+        {
+         "name": "_attach_sector_trace_lineage",
+         "line": 406,
+         "kind": "function",
+         "responsibility": "sector_trace 落库写板块 judgment_ids + review 父",
+         "wired": true
         }
        ]
       },
@@ -6237,6 +6244,13 @@
         {
          "name": "render_prediction_markdown",
          "line": 2256,
+         "kind": "function",
+         "responsibility": "predict_stock 仅经 iterate 字符串派发（iterate_enabled 默认 False，config.py:233）",
+         "wired": true
+        },
+        {
+         "name": "extract_sector_trace_judgment_id",
+         "line": 1271,
          "kind": "function",
          "responsibility": "predict_stock 仅经 iterate 字符串派发（iterate_enabled 默认 False，config.py:233）",
          "wired": true
