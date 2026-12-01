@@ -1,5 +1,33 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [docs/team-tasks-forecast-20261202] 2026-12-02 — 团队任务表/归属同步 + 回放口径 + 预见 forecast worker 设计先行
+**开发者**: Aria
+
+### 新增
+
+- `docs/planning/2026-12-02-team-worker-tasks.md`：团队任务表（16 worker 归属、D1/D2 口径、T01–T22、D2 案例/GT 模板、预见 forecast worker 落地清单、新旧链对比、AI 必读 5 份、工作台启动与建议任务）。
+- `docs/brain-v4/packets/.gitkeep`：补文档地图引用的红区执行包目录，修复 `check_docs.py` 的目录缺失。
+
+### 修复
+
+- `domain/event/event_origin.py`：`_DOMESTIC_MARKERS` 增加「中基协 / 基金业协会 / 公募基金 / 私募基金」，修复 12-01 复盘影子中基协新规被误判 peripheral → `domestic_macro_policy` 引用被拒；新增回归测试。
+- `integration-status.md` / 规范 §5.8.1 / §5.9：同步 PR #227 后回放状态（morning/midday/broadcast_evening 回放 ✅，D1）；`brief_evening` 命名统一；切片 producer 缺口如实保留。
+- `docs/项目工作台.html`：接入矩阵「回放三件套」「flag_gate」行同步为已接线/可评缺案例；N01 改为预见 forecast worker（独立 agent）。
+
+### 文档
+
+- 归属：review → 尹辰；trend_score → 林晓研；预见 forecast worker → 王昌泽；个股详情页（含前端）→ 高婧雯。
+- 预见 forecast worker 明确为**独立 agent、不占 16 worker 名单**，本轮先重新设计并评审，评审通过后再接新链（任务表 N01/T10/§6/§7、worker-ownership、AGENTS、文档地图）。
+- 工作台/评测台统一服务器 8899 + SSH 隧道：规范 §8.5、worker-integration-entry、integration-status、部署说明、工作台页面、PR 模板同步。
+- `AGENTS.md` 补充工作台/评测台跨会话入口与 worker 归属要点；`review.manifest.yaml` 的 `research_kernel` 由 `a2` 调整为 `full`（3 档口径），同步 manifest 测试。
+
+### 测试
+
+- 目标单测：`test_review_manifest / test_worker_manifest / test_rollout_resolver / test_review_origin_consumption / test_event_origin / test_review_on_demand_search` → **81 passed**。
+- `scripts/render_docs.py` 重渲染 5 份 HTML；`scripts/check_docs.py` → **文档检查通过**。
+
+---
+
 ## [feat/replay-wave1] 2026-12-02 — §5.9 回放就绪波次 1：morning / midday / broadcast_evening
 **开发者**: Aria
 
