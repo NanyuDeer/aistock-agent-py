@@ -1,5 +1,29 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/review-batch-read-rounds] 2026-12-01 — P0 修复：iterate 回放恢复静默失败（补丁留盘污染）
+
+**开发者**: Aria
+
+### 修复（P0，潜伏 bug）
+
+- **`iterate/adapters.py`**：prediction / sector_prediction / stock_prediction 三处 `workflow_files` 由已删的 `src/aistock_agent/services/prediction_service.py` 修正为 `src/aistock_agent/domain/prediction/prediction_service.py`。
+- **`iterate/variant_engine.py::restore_baseline`**：先过滤不存在的 pathspec 再 `git checkout`（原实现一条坏路径即整体 exit=1，有效文件一并不恢复）；缺失路径与恢复失败均由 `warning` 升为 `error` 级日志，不再静默。
+- **`iterate/run_case.py`**：整段 round 循环包进 `try/finally`，循环结束后统一 `restore_baseline(extra_files=last_written)`。原实现仅在每轮开头恢复，最后一轮变体补丁会留盘（含 `break`/异常退出路径），污染 `prompts/workers/prediction.py`。
+
+### 影响
+
+`iterate_enabled` 当前默认关，属潜伏 bug；一旦开启回放，上述缺陷会导致代码不回滚、跨轮变体叠加、回归闸门基线不干净。修复后任何退出路径均恢复基线。
+
+### 测试（TDD：先红后绿）
+
+- 新增 `test_restore_baseline_skips_missing_pathspec`（坏 pathspec 不阻断有效恢复）。
+- 新增 `test_prediction_adapters_workflow_files_exist`（锁死声明路径必须真实存在）。
+- 新增 `test_run_case_restores_last_variant_after_loop`（循环结束后最后一轮变体已恢复为基线）。
+- 验证：3 个新测试全绿；`pytest tests -k iterate` 260 passed；ruff 全绿。
+- 备注：mypy 有 1 个**既有**错误（`variant_engine.py:29` 从 evaluator 导入 `VerificationScore`，源于 2026-11-28 至 `research/verification/verification_score.py` 的剥离），HEAD 版本即存在，非本次引入。
+
+---
+
 ## [feat/review-batch-read-rounds] 2026-12-01 — 文档整理：归档历史方案、清理 7-10 月过期文档、建立文档地图
 
 **开发者**: Aria

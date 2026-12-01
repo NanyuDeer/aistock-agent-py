@@ -465,8 +465,31 @@ def restore_baseline(
     extra_files：上一轮 apply_variant 实际写过的相对路径（如 data_source_diff
     改动 tools/config 文件，不在 adapter 声明内），一并恢复，防止跨轮残留。
     非 git 目录（如测试 tmp_path）git checkout 失败仅告警，不阻塞。
+
+    P0 修复（2026-12-01）：``git checkout --`` 只要有一条 pathspec 不存在就
+    整体 exit=1，**有效文件一并不恢复**。历史事故：prediction 系 adapter 的
+    workflow_files 指向已删的 ``services/prediction_service.py``，导致每次
+    restore 都失败、回放后代码不回滚（且原实现仅 warning 静默）。
+    现改为先过滤不存在的 pathspec（并记 error 级日志），再用有效路径 checkout。
     """
-    files = list(adapter.prompt_files) + list(adapter.workflow_files) + list(extra_files)
+    declared = list(adapter.prompt_files) + list(adapter.workflow_files) + list(extra_files)
+    if not declared:
+        return
+    # 过滤不存在的路径：避免一条坏 pathspec 让整个 checkout 失败。
+    files: list[str] = []
+    missing: list[str] = []
+    for rel in declared:
+        if (repo_root / rel).exists():
+            files.append(rel)
+        else:
+            missing.append(rel)
+    if missing:
+        # 升级为 error：声明了却不存在 = 配置漂移，必须可见（不再静默）。
+        logger.error(
+            "iterate_restore_baseline_missing_pathspec",
+            missing=missing,
+            root=str(repo_root),
+        )
     if not files:
         return
     try:
@@ -481,7 +504,8 @@ def restore_baseline(
         logger.warning("iterate_restore_baseline_git_missing", root=str(repo_root))
         return
     if result.returncode != 0:
-        logger.warning("iterate_restore_baseline_failed", stderr=result.stderr.strip())
+        # 恢复失败意味着回放后代码未回到基线（会污染后续轮次/交付），必须 error。
+        logger.error("iterate_restore_baseline_failed", stderr=result.stderr.strip())
 
 
 async def run_experiment_round(

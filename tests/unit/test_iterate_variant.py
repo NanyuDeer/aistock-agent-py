@@ -1138,3 +1138,58 @@ async def test_run_experiment_round_verification_parse_failed_is_failure(
     assert record["is_failure"] is True
     assert record["score"] == 0.0
     assert "parse_failed" in str(record["gap_analysis"])
+
+
+# ============================================================================
+# P0 修复（2026-12-01）：restore_baseline 坏 pathspec 静默失败 → 回放后代码不恢复
+# ============================================================================
+
+
+def test_restore_baseline_skips_missing_pathspec(tmp_path: Path) -> None:
+    """P0 回归：workflow_files 指向已删文件时，不得阻断有效文件恢复。
+
+    根因：``git checkout --`` 只要一条 pathspec 不匹配就整体 exit=1，
+    有效 prompt 一并不恢复，且原实现仅 ``logger.warning`` 静默。
+    线上后果：iterate 回放跑完最后一轮变体后代码回到基线失败，
+    ``prompts/workers/prediction.py`` 被持续污染。
+    """
+    import dataclasses
+
+    repo = tmp_path
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    prompt = repo / "src/aistock_agent/prompts/workers/review.py"
+    prompt.parent.mkdir(parents=True, exist_ok=True)
+    prompt.write_text('REVIEW_PROMPT = "baseline"\n', encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base"],
+        cwd=repo,
+        check=True,
+    )
+    prompt.write_text('REVIEW_PROMPT = "mutated"\n', encoding="utf-8")
+
+    # 模拟 prediction 系 adapter 的现状：workflow_files 指向已删除的 services/
+    broken = dataclasses.replace(
+        get_adapter("review"),
+        workflow_files=("src/aistock_agent/services/prediction_service.py",),
+    )
+    restore_baseline(broken, repo)
+
+    # 坏 pathspec 被跳过，有效 prompt 仍恢复为基线
+    assert "baseline" in prompt.read_text(encoding="utf-8")
+
+
+def test_prediction_adapters_workflow_files_exist() -> None:
+    """P0 契约：prediction 系 adapter 的 workflow_files 必须指向真实文件。
+
+    根因（2026-12-01）：曾指向已删的 ``src/aistock_agent/services/prediction_service.py``，
+    使 ``restore_baseline`` 整体失败（静默），回放后代码不恢复。
+    本测试锁死"声明路径必须真实存在"，防止再次漂移。
+    """
+    repo_root = Path(__file__).resolve().parents[2]
+    for agent_id in ("prediction", "sector_prediction", "stock_prediction"):
+        adapter = get_adapter(agent_id)
+        for rel in adapter.workflow_files:
+            assert (repo_root / rel).exists(), (
+                f"{agent_id}.workflow_files 指向不存在的文件: {rel}"
+            )

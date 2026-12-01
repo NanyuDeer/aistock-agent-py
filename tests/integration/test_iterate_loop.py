@@ -804,3 +804,66 @@ async def test_stale_experiment_records_cleaned_before_run(
     if best_path.exists():
         best = json.loads(best_path.read_text(encoding="utf-8"))
         assert best["score"] != 0.9  # 不含残留高分
+
+
+@pytest.mark.asyncio
+async def test_run_case_restores_last_variant_after_loop(
+    iterate_data_dir: object, tmp_path: Path
+) -> None:
+    """P0 回归（2026-12-01）：run_case 循环结束后必须恢复最后一轮变体写盘。
+
+    修复前：``restore_baseline`` 仅在每轮开头调用，最后一轮 ``apply_variant``
+    写的补丁留在工作区（污染 ``prompts/workers/prediction.py``）。
+    修复后：try/finally 保证无论正常结束 / break / 异常都恢复。
+    """
+    import subprocess
+
+    case, _gt = _write_case_fixture(iterate_data_dir)
+
+    # 沙盒 git 仓库：预置 review prompt 基线并提交（git checkout 只能恢复已跟踪文件）
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    prompt = tmp_path / "src/aistock_agent/prompts/workers/review.py"
+    prompt.parent.mkdir(parents=True, exist_ok=True)
+    prompt.write_text('REVIEW_PROMPT = "baseline"\n', encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    subprocess.run(
+        ["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base"],
+        cwd=tmp_path,
+        check=True,
+    )
+
+    def _write_variant(_variant: object, _root: Path) -> list[Path]:
+        # 模拟变体真写入 prompt 文件（盘上被改写）
+        prompt.write_text('REVIEW_PROMPT = "mutated-by-variant"\n', encoding="utf-8")
+        return [prompt]
+
+    plan = VariantPlan(
+        type="prompt_diff",
+        files=["src/aistock_agent/prompts/workers/review.py"],
+        instructions="模拟变体",
+    )
+    llm_payload = {"direction": "bearish", "drivers": [], "sectors": []}
+    with patch("aistock_agent.model.llm.get_deep_think") as factory:
+        factory.return_value.ainvoke = AsyncMock(
+            return_value=type("R", (), {"content": json.dumps(llm_payload)})()
+        )
+        with patch(
+            "aistock_agent.iterate.variant_engine._run_replay_subprocess",
+            AsyncMock(return_value={"final_response": "看空"}),
+        ), patch(
+            "aistock_agent.iterate.run_case.generate_variant",
+            AsyncMock(return_value=plan),
+        ), patch(
+            "aistock_agent.iterate.run_case.apply_variant",
+            side_effect=_write_variant,
+        ), patch(
+            "aistock_agent.iterate.run_case.restore_baseline",
+            side_effect=lambda *a, **k: _real_restore(*a, **k),
+        ):
+            await run_case(
+                "review", str(case["case_id"]), max_rounds=2, repo_root=str(tmp_path)
+            )
+
+    # 循环结束后最后一轮变体已被恢复为基线
+    assert "baseline" in prompt.read_text(encoding="utf-8")
+    assert "mutated-by-variant" not in prompt.read_text(encoding="utf-8")
