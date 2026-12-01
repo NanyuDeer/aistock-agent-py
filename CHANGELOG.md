@@ -1,5 +1,32 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [main] 2026-12-01 — MIDDAY-01 / BROADCAST-EVENING-01 1 档-A 契约影子接入（D1）
+
+**开发者**: Aria
+
+### 新增
+
+- `agents/workers/midday_briefing.py`：午报 dict → `BriefingEnvelope(MiddayBody)` 确定性适配器；只做字段映射，不调 LLM；父判断取 `midday_judgment.lineage`，缺失标 `parent_missing` 且不写 relation。
+- `agents/workers/broadcast_dual_layer.py`：晚报播报 dialogue/brief.v1/audio → `DualLayerScript`；brief 缺失或 degraded → `insufficient`，音频应有却缺失 → `partial`；父 `evening:<date>` 只在 brief 工件显式落库时引用。
+- `agents/workers/midday.manifest.yaml`、`agents/workers/broadcast.manifest.yaml`：档位、triggers、contracts、capability 枚举与调用方声明。
+- `tests/fixtures/d2/midday/`、`tests/fixtures/d2/broadcast_evening/`：各 3 份 D2 冻结案例（与适配器口径有测试锁定）。
+
+### 改进
+
+- `agents/workers/midday.py`：新增 `BRIEFING_CONTRACT_MODE=shadow` 下的影子归档（`ShadowComparisonEnvelope`，`content_type=briefing_v1`、`slot=mid`）；降级报告候选标 `insufficient`；归档异常只告警，旧链输出与落库不变。
+- `agents/workers/broadcast.py`：仅 `brief_type=evening` 分支写影子归档（`content_type=dual_layer`、`slot=post`）；morning 分支有「零归档」测试兜底。
+
+### 测试
+
+- 新增 `tests/unit/test_midday_briefing_adapter.py`、`tests/unit/test_broadcast_dual_layer_adapter.py`；扩写 `tests/unit/test_midday_agent.py`、`tests/integration/test_broadcast_agent.py`。
+- 目标集 48 passed；`-k "midday or broadcast or manifest or rollout"` 167 passed；ruff 全绿；mypy `--no-incremental` 4 个源文件 0 error。
+
+### 文档
+
+- D2 未完成：生产 shadow ≥3 交易日观察、`flag_gate` 回放证据待补；`active` 档未切换；`evening:<date>` writer 仍未实现。
+
+---
+
 ## [main] 2026-12-01 — 影子报告对比统一结构：外层信封 + 评测台生成器 + 落库自动刷新
 
 **开发者**: Aria

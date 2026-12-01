@@ -16,6 +16,11 @@ from collections.abc import Mapping
 
 import structlog
 
+from aistock_agent.agents.manifest import load_manifest
+from aistock_agent.agents.rollout import resolve_capability
+from aistock_agent.agents.workers.midday_briefing import build_midday_envelope
+from aistock_agent.common.run_archive import write_run_archive
+from aistock_agent.config import settings
 from aistock_agent.domain.briefing.midday_persister import (
     _is_degraded_report,
     persist_midday_report,
@@ -30,6 +35,7 @@ from aistock_agent.projection.midday import (
     extract_midday_risk_opportunities,
 )
 from aistock_agent.prompts.workers.midday import MIDDAY_PROMPT
+from aistock_agent.research.contracts.shadow import ShadowComparisonEnvelope, ShadowSide
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.utils.date import is_trading_day, shanghai_today
@@ -40,6 +46,97 @@ logger = structlog.get_logger()
 
 # C11 阶段 2：盘中报复用 morning category，但独立声明所需能力（新闻 + 外盘行情）
 TOOL_CAPABILITIES: tuple[str, ...] = ("news", "quote")
+
+
+def _briefing_contract_mode() -> str:
+    """读取 capability 枚举（§6.3）：manifest 缺失/非法一律 off（fail-closed）。"""
+    try:
+        manifest = load_manifest("midday")
+    except (FileNotFoundError, ValueError, OSError):
+        return "off"
+    return resolve_capability(settings, "midday", "briefing_contract", manifest)
+
+
+def _shadow_run_id(report_date: str, seed: str) -> str:
+    """同日不同内容使用不同 run_id，避免影子档案互相覆盖。"""
+    import hashlib
+
+    digest = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:8]
+    return f"midday:{report_date}:{digest}"
+
+
+def _maybe_archive_midday_shadow(
+    report: dict[str, object],
+    report_date: str,
+    *,
+    degraded: bool,
+) -> None:
+    """MIDDAY-01 影子归档：仅 capability=shadow 时写统一影子信封。
+
+    只写审计 JSON（baseline=旧链 dict / candidate=BriefingEnvelope），不改变返回给
+    用户的内容、不写数据库；任何异常只告警，绝不阻断午报主流程。
+    """
+    if _briefing_contract_mode() != "shadow":
+        return
+    try:
+        seed = json.dumps(report, ensure_ascii=False, sort_keys=True)
+        run_id = _shadow_run_id(report_date, seed)
+        notes: list[str] = []
+
+        if degraded:
+            candidate = ShadowSide(
+                variant="midday_briefing_v1",
+                content_type="briefing_v1",
+                content=None,
+                status="insufficient",
+            )
+            as_of = None
+            evidence_count = 0
+            notes.append("insufficient: degraded report")
+        else:
+            envelope = build_midday_envelope(report=report, report_date=report_date)
+            candidate = ShadowSide(
+                variant="midday_briefing_v1",
+                content_type="briefing_v1",
+                content=envelope.model_dump(mode="json"),
+                status="valid",
+            )
+            as_of = envelope.as_of.isoformat()
+            evidence_count = len(envelope.evidence_ids)
+            notes.append(f"parent={','.join(envelope.parent_judgment_ids)}")
+            notes.append(f"relation={envelope.relation or 'none'}")
+
+        container = ShadowComparisonEnvelope(
+            feature_id="midday",
+            report_date=report_date,
+            slot="mid",
+            run_id=run_id,
+            profile="midday",
+            as_of=as_of,
+            baseline=ShadowSide(
+                variant="legacy_midday",
+                content_type="json",
+                content=report,
+            ),
+            candidate=candidate,
+            token=None,
+            timings=None,
+            evidence_count=evidence_count,
+            comparison={"changed": True, "notes": notes},
+        )
+        path = write_run_archive(
+            profile="midday",
+            run_id=run_id,
+            report_date=report_date,
+            payload=container.model_dump(mode="json"),
+        )
+        logger.info("midday_judgment_shadow", path=str(path), report_date=report_date)
+    except Exception:  # noqa: BLE001 — 影子失败不得影响业务
+        logger.warning(
+            "midday_judgment_shadow_failed",
+            report_date=report_date,
+            exc_info=True,
+        )
 
 
 def _attach_midday_judgment(
@@ -272,6 +369,12 @@ async def run(state: AgentState) -> dict[str, object]:
             midday_persisted = await persist_midday_report(report, report_date)
         else:
             logger.warning("midday_report_degraded_skip_persist", date=report_date)
+
+        # MIDDAY-01：契约影子（默认 off；active 本阶段不切换正式产物，见 Packet U11）
+        mode = _briefing_contract_mode()
+        if mode == "active":
+            logger.warning("midday_briefing_contract_active_unsupported", date=report_date)
+        _maybe_archive_midday_shadow(report, report_date, degraded=degraded)
 
         report_json = json.dumps(report, ensure_ascii=False)
         return {

@@ -1,0 +1,20 @@
+{
+  "case_id": "broadcast_evening_brief_missing_2026-08-03",
+  "profile": "broadcast_evening",
+  "notes": "brief_evening 缺失：旧链标记 degraded=True，影子候对应标 insufficient",
+  "inputs": {
+    "report_date": "2026-08-03",
+    "audio_expected": true,
+    "dialogue_text": "主持人：晚报事实输入暂不可用，请谨慎判断。",
+    "dialogue": [
+      {"role": "host", "content": "晚报事实输入暂不可用，请谨慎判断。"}
+    ],
+    "audio_path": null,
+    "brief_report": null
+  },
+  "expected": {
+    "status": "insufficient",
+    "parent_status": "parent_missing",
+    "keywords": ["暂不可用"]
+  }
+}
