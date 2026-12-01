@@ -1,0 +1,36 @@
+id: evening
+owner: 尹辰
+entry: aistock_agent.projection.briefing:build_and_persist_brief
+status: legacy
+triggers:
+  - type: cron
+    job: _run_evening_chain_task
+  - type: event
+    event: broadcast
+  - type: manual
+contracts:
+  input: review.v1
+  output: BriefingEnvelope.v1
+  profile: briefing_evening
+  judgment_profile: evening
+capabilities:
+  briefing_contract: BRIEFING_CONTRACT_MODE
+  shadow_archive: SHADOW_ARCHIVE_MODE
+rollout:
+  mode_flag: BRIEFING_CONTRACT_MODE
+  override_key: evening
+flags: {}
+research_kernel: none
+depends_on:
+  - research.contracts
+  - projection.briefing
+legacy:
+  adapter: legacy_evening_brief
+  callers:
+    - domain.jobs._run_evening_chain_task
+    - domain.event.event_consumers.BroadcastConsumer
+    - projection.qa_briefing.run_qa_brief_chain
+  delete_when: D4
+degradation:
+  research_failure: legacy
+  contract_invalid: insufficient

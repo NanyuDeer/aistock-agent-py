@@ -29,6 +29,32 @@
 
 ---
 
+## [feat/evening-envelope] 2026-12-01 — evening 血缘与 BriefingEnvelope 接入（1 档-A 契约/投影）
+
+**开发者**: Aria
+
+### 新增
+
+- `agents/workers/evening_briefing.py`：`build_evening_envelope`（brief + review → `BriefingEnvelope(briefing_evening, EveningBody)`）+ `evening_body_missing_fields`；父/ID 由 `attach_evening_lineage` 传入，adapter 不解析父；必填缺失用空串/空列表 + 显式缺失列表，不编造。
+- `agents/workers/evening.manifest.yaml`：1 档-A（契约/投影），`research_kernel: none`、`BRIEFING_CONTRACT_MODE`、override_key=evening、triggers cron/event/manual。
+- 测试：`test_evening_briefing_adapter.py`（8 例）、`test_evening_shadow.py`（6 例）、`test_evening_manifest.py`（3 例）、`test_evening_lineage.py`（8 例）。
+
+### 修复
+
+- `projection/briefing.py`：`attach_evening_lineage` 落库写 `judgment_id="evening:<date>"`、`artifact_id="briefing_evening:<date>"`、`parent_judgment_ids`、`parent_status`、`relation`；父必填，resolver 缺失归一 `parent_missing` 并把 brief `degraded=true`，不伪造 `missing_sources`。
+- `projection/briefing.py`：新增 `_briefing_contract_mode()` + `maybe_archive_evening_shadow`（`ShadowComparisonEnvelope(feature_id=evening, slot=post, briefing_v1)`，baseline=旧链 brief.v1、candidate=envelope，默认 off、异常只告警）。
+- `projection/qa_briefing.py`：QA 链复用同一血缘/影子 helper，防止覆盖抹掉主链 ID。
+
+### 验证
+
+- 目标集 62 passed；全量 unit 5690 passed / 1 skipped / 0 failed；`ruff check` clean；`mypy --no-incremental` 3 个源文件无问题。
+
+### 文档
+
+- `integration-status.md` 新增 evening 行；`§5.7` 规则 11 补 adapter 出处；修正「brief_evening 不携带 lineage」为「content 顶层携带、item 不携带」（与现行 linkage §6 对齐）。
+
+---
+
 ## [feat/lineage-persisted-id] 2026-12-01 — morning 血关闭环：judgment_id 落库 + resolver 严格校验
 
 **开发者**: Aria
