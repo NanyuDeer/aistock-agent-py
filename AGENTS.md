@@ -586,6 +586,12 @@ src/aistock_agent/
 > 完整规范见 [AGENT_STANDARDS.md](./AGENT_STANDARDS.md)。以下为速览，新增 Agent / Tool
 > 时以 AGENT_STANDARDS.md 为准。
 
+### 接入新架构（worker 开发入口，2026-12-01）
+- 开发 agent 只读 `docs/architecture/worker-integration-entry.md`，按其中流程先出 Execution Packet，不要读整个仓库。
+- 档位/契约/ID/flag/manifest 的权威定义在团队接入规范 §11.0 / §5.6 / §5.7 / §6.3 / §7.2；状态只看 `docs/architecture/integration-status.md`。
+- **prompt 里不要重复规范细节**：只指定 worker 和档位（缺省按 §11.0），细节由入口文档承担。
+- 红区改动（`research/`、`graph/`）必须另开平台 Packet；先 Packet 后 TDD。
+
 ### Langfuse 观测（2026-12-01，默认关闭）
 - **定位**：第三套计量，只做 trace / token / 时段归因；**不替代** `research/token_meter`（review 预算）与 `model/token_usage`（chat 计费），二者逻辑零改动。
 - **开关**：`.env.production` 设 `LANGFUSE_ENABLED=true` + `LANGFUSE_HOST/PUBLIC_KEY/SECRET_KEY`；缺 key 自动降级关闭并告警一次（不打断业务）。
@@ -860,7 +866,7 @@ content = {
   - `registry.py`：`get_projector(form, **deps)`；未知形态抛 `KeyError`。
 - **flag**：`PROJECTION_LAYER_ENABLED`（默认 `False`）。关闭时 review 仍走 `judgment_writer`（零回归）；开启后 review 经注册中心取 `long_form` 投影器，两条路径输出逐字节一致。
 - **边界**：投影层只做表达转换，不改判断；`MarketTraceResult` schema 不动。
-- **阶段 3 收口（2026-11-29）**：review 走 `get_projector`；morning 复用 `projection.dual_layer`、alert 复用 `projection.reasoning_stream`（投影 helper，不是三形态接口）；**midday / event 已落「附加 judgment」**——`content.midday_judgment`（同一次 LLM 输出追加 market_view/primary_cause/key_drivers/confidence/next_steps，opportunities/risks 由代码注入）与 `analysis_reports.event_judgment`（从 investment + counter + transmission 确定性归一化，反证透出），既有报告与 `final_response` 不变；`judgment-first`（报告由 judgment 投影）列为后续阶段，见 `docs/superpowers/specs/2026-11-29-c13-projection-layer-spec.md` §8 与 gap-inventory C13。
+- **阶段 3 收口（2026-11-29）**：review 走 `get_projector`；morning 复用 `projection.dual_layer`、alert 复用 `projection.reasoning_stream`（投影 helper，不是三形态接口）；**midday / event 已落「附加 judgment」**——`content.midday_judgment`（同一次 LLM 输出追加 market_view/primary_cause/key_drivers/confidence/next_steps，opportunities/risks 由代码注入）与 `analysis_reports.event_judgment`（从 investment + counter + transmission 确定性归一化，反证透出），既有报告与 `final_response` 不变；`judgment-first`（报告由 judgment 投影）列为后续阶段，见 `docs/archive/2026-11/specs/2026-11-29-c13-projection-layer-spec.md` §8 与 gap-inventory C13。
 - **测试**：`tests/unit/test_projection_layer.py`（契约 / 注册 / 逐字节等价 / flag 接线）、`tests/unit/test_projection_forms.py`（同一 trace 三形态 / 确定性 / 空字段降级）。
 
 ### iterate（迭代 Agent 自动闭环）

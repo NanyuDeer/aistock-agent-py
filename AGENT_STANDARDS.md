@@ -5,7 +5,7 @@
 > 非前瞻性建议。新增 Agent / Tool 前请先阅读本文件对应章节。
 >
 > 配套文档：`README.md`（项目概述、架构、API、环境变量）、`AGENTS.md`（AI 开发入口地图、
-> 目录结构、异常降级规范）、`docs/refactor-plan.md`（重构设计与分阶段计划）、
+> 目录结构、异常降级规范）、`docs/00-文档地图.md`（文档真源与归档地图）、
 > `docs/architecture/2026-11-30-team-integration-spec.md`（接入规范）、
 > `docs/architecture/2026-11-30-worker-ownership.md`（负责人表）。
 >
@@ -1576,9 +1576,11 @@ aistock-agent-py/
 ├── AGENTS.md                         # AI 开发入口地图
 ├── README.md                         # 项目概述、架构、API、环境变量
 ├── docs/
-│   ├── refactor-plan.md              # 重构设计文档
+│   ├── 00-文档地图.md                # 文档真源与归档地图
+│   ├── architecture/                 # 现行架构规范 / 审计
+│   ├── archive/                      # 历史方案归档
 │   ├── agent-outputs/morning/        # 晨报测试输出归档
-│   └── superpowers/plans/            # 实施计划归档
+│   └── superpowers/plans/            # 现行执行包
 ├── scripts/
 │   └── run_morning_test.py           # 晨报生成并落盘
 └── src/

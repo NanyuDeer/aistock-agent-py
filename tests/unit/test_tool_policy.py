@@ -1,6 +1,6 @@
 """C11 阶段 3：工具权限硬门禁（policy gate）测试。
 
-spec：``docs/superpowers/specs/2026-11-29-c11-tool-capability-tags-spec.md`` §9。
+spec：``docs/archive/2026-11/specs/2026-11-29-c11-tool-capability-tags-spec.md`` §9。
 
 原则（默认拒绝 / fail-closed）：
 - ``AGENT_TOOL_POLICY`` 是「agent × 精确工具名」白名单，不再声明即拒绝；
