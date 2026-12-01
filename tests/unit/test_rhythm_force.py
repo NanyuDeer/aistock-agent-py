@@ -147,3 +147,20 @@ def test_score_from_z_boundaries(z, validated, thermal, expected):
 def test_thermal_validated_boundaries(now, prev, expected):
     """Δ=+3 恰好算升温；无前值时 60 恰好算偏热；体温缺失返回 None。"""
     assert thermal_validated(now, prev) == expected
+
+
+def test_happy_path_has_no_missing_and_inflow():
+    """完整且强证据的输入：无 missing、direction=inflow、z 有值、evidence 键齐全。"""
+    facts = derive_force(
+        main_force_net_yi=1200.0,
+        main_force_history_yi=HISTORY,
+        thermal_now=73.8,
+        thermal_prev=60.0,
+        thermal_band="偏热",
+    )
+    assert facts.score == 2
+    assert facts.direction == "inflow"
+    assert facts.missing == []
+    assert facts.z is not None
+    assert facts.evidence["main_force_net_yi"] == 1200.0
+    assert facts.evidence["thermal_now"] == 73.8
