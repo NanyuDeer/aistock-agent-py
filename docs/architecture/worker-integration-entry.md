@@ -26,7 +26,7 @@
 | 输出契约（`BriefingEnvelope` / `RankingArtifact` / `ScoreCard` / ...） | §5.6 |
 | `judgment_id` / parent / relation | §5.7；父判断用 `research/lineage.py:resolve_persisted_parents`，relation 用 `research/relation_selector.py:select_relation`，不要自己拼/自己挑 |
 | flag（用 capability 枚举，不新增 worker 布尔） | §6.3 |
-| manifest（tier / capabilities / rollout / triggers / contracts） | §7.2 |
+| manifest（capabilities / rollout / triggers / contracts / status） | §7.2 |
 
 ## 3. Packet 必须包含
 

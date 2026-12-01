@@ -18,6 +18,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+from aistock_agent.common.markdown_lite import render_markdown
 from aistock_agent.utils.paths import project_root
 
 # 默认归档根（相对仓库根）
@@ -74,6 +75,22 @@ pre{white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,SFMono-R
 .diff h4{margin:0 0 6px;font-size:12px;color:var(--muted)}
 .diff pre{max-height:200px}
 .empty{color:var(--muted);font-style:italic;font-size:13px;padding:20px;text-align:center}
+.md{font-size:13.5px;line-height:1.65;max-height:460px;overflow:auto;background:#fafbfc;border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+.md h3,.md h4,.md h5,.md h6{margin:14px 0 6px;line-height:1.45}
+.md h3{font-size:16px;padding-bottom:5px;border-bottom:1px solid var(--line)}
+.md h4{font-size:14.5px}.md h5{font-size:13.5px;color:#1f2937}.md h6{font-size:13px;color:#374151}
+.md p{margin:7px 0}
+.md ul{margin:5px 0 9px;padding-left:22px}.md ul ul{margin:3px 0}
+.md li{margin:3px 0}.md li::marker{color:#9ca3af}
+.md strong{color:#0f172a}
+.md code{padding:1px 5px;background:#f3f4f6;border-radius:4px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px}
+.md pre.code{padding:10px 12px;background:#f3f4f6;border-radius:6px;overflow:auto;margin:8px 0}
+.md pre.code code{padding:0;background:none}
+.md blockquote{margin:8px 0;padding:4px 12px;border-left:3px solid var(--line);color:var(--muted)}
+.md hr{margin:12px 0;border:0;border-top:1px solid var(--line)}
+.md table{border-collapse:collapse;width:100%;font-size:12.5px;margin:8px 0}
+.md th,.md td{border:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}
+.md th{background:#f3f4f6}
 @media(max-width:820px){.cols{grid-template-columns:1fr}}
 </style>
 </head>
@@ -103,7 +120,8 @@ function renderSide(side){
   const ct = side.content_type || 'json';
   const label = CONTENT_LABEL[ct] || ct;
   let body = '';
-  if(side.content == null){ body = '<pre>（无内容）</pre>'; }
+  if(side.html){ body = '<div class="md">'+side.html+'</div>'; }
+  else if(side.content == null){ body = '<pre>（无内容）</pre>'; }
   else if(typeof side.content === 'string'){ body = '<pre>'+esc(side.content)+'</pre>'; }
   else { body = '<pre>'+esc(JSON.stringify(side.content, null, 2))+'</pre>'; }
   return '<div class="ct">'+esc(label)+' · '+esc(side.variant||'')+'</div>'
@@ -166,10 +184,16 @@ def _extract_side(raw: object) -> dict[str, object]:
             content_type = "briefing_v1"
         else:
             content_type = "json"
+    html = (
+        render_markdown(content, heading_offset=3)
+        if content_type == "markdown" and isinstance(content, str)
+        else None
+    )
     return {
         "variant": side.get("variant", ""),
         "content_type": content_type,
         "content": content,
+        "html": html,
         "status": side.get("status"),
     }
 

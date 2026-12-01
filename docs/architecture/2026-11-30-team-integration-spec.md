@@ -88,7 +88,7 @@
 | 区域 | 目录 | 修改权限 | 合并门禁 |
 |---|---|---|---|
 | 红区 | `research/`、`graph/` | 平台 owner 主改 | 平台 owner + 跨层契约 review + 回放 |
-| 黄区 | `projection/`、`memory/`、`tools/`、`domain/`、`common/`、`prompts/shared` | capability owner 主改 | 平台联审 + 受影响 profile 回放 |
+| 黄区 | `projection/`、`memory/`、`tools/`、`domain/`、`common/`、`schemas/`、`prompts/shared` | capability owner 主改 | 平台联审 + 受影响 profile 回放 |
 | 绿区 | `agents/workers/<name>.py`、`prompts/workers/<name>.py`、该 worker tests、manifest | 功能 owner 自主 | 本功能契约、测试、降级、影子通过 |
 
 > `research/` 新增的 `kernel/` 子包属于红区；功能 owner 不得在 kernel 中塞 profile 专用逻辑。
@@ -270,6 +270,7 @@ async def run_research_profile(
     - 只解释上游 → `explain`；
     - 只做验证 → `verify`；
     - 跨期继承 → `carry_forward`。
+    - **统一实现**：`research/relation_selector.py:select_relation`；worker 不得自写 relation 规则。
 11. **ID 产出方**：morning/midday 由 briefing writer 产出；evening 由 `build_and_persist_brief` 的 evening writer 产出；review 由 review worker 产出；prediction 由 prediction service 产出；sector_trace/stock_trace 由 trace writer 产出；wind_leader/stock/sector/trend/hot_burst 由各自 adapter 产出。broadcast 只投影，不新增 judgment。
 
 ---
@@ -304,7 +305,7 @@ async def run_research_profile(
 
 禁止给每个 worker 的每个能力都加一个布尔；16 个 worker 接入后 env 会爆炸。按下面收敛：
 
-1. **manifest 是唯一真源**：每个 worker 在 `manifest.yaml` 声明 `tier`（0/1/1B/2/3/4）与 `capabilities`，代码读 manifest，不读逐 worker 布尔。
+1. **manifest 是唯一真源**：每个 worker 在 `manifest.yaml` 声明 `capabilities`、`rollout`、`status` 与契约；档位（0/1/1B/2/3/4）记录在 §11.0 与 `integration-status.md`，不写进 manifest（`WorkerManifest` 无 `tier` 字段且 `extra=forbid`，写了会校验失败）。代码读 manifest，不读逐 worker 布尔。
 2. **capability 级枚举，而不是 worker 级布尔**：
    - `RESEARCH_KERNEL_MODE=off|shadow|active`（2/3 档 worker）
    - `BRIEFING_CONTRACT_MODE=off|shadow|active`（morning/midday/evening）
@@ -379,6 +380,8 @@ degradation:
 - `research_kernel` 只能是 `none | t1 | a2 | full`。
 - `contracts.profile` 与 `judgment_profile` 可不同名；下游按 `judgment_profile` 聚合血缘。
 - `status=active` 时旧链必须只读；`status=retired` 时旧链文件必须可删除。
+- `status` 表达输出归属而非进度：D1（代码合并、flag 关）仍为 `legacy`，影子开启后改 `shadow`，正式 owner 才改 `active`。
+- `rollout.override_key` 必须等于 worker 调用 `resolve_capability(settings, <profile>, ...)` 时传入的 profile，否则 `AGENT_OVERRIDES_JSON` 静默失效。
 - 同一输出出口最多一个 active owner，最多一个 shadow owner。
 
 ---
@@ -441,7 +444,7 @@ docs/agent-outputs/runs/<date>/<profile>/<run_id>.json
 | 阶段 | 必须满足 | 证据 |
 |---|---|---|
 | **D1 接入完成** | 契约、provenance、单写者、正常/partial/insufficient/timeout 测试、flag 默认 false | 测试输出、contract diff |
-| **D2 影子通过** | ≥3 个冻结案例、影子归档、双栏对比、`flag_gate` exit 0 | archive 路径、gate 证据文件、HTML |
+| **D2 影子通过** | ≥3 个冻结案例（GT 人工签核）、影子归档、双栏对比、`flag_gate` exit 0；两臂同为 0 分 / insufficient 不算通过 | archive 路径、gate 证据文件、签核记录、HTML |
 | **D3 正式 owner** | 灰度 100%、旧链只读、回滚演练 | 灰度记录、回滚日志 |
 | **D4 旧链删除** | 稳定 N 个交易日、无调用方、cron/路由/adapter/测试删除 | 删除 PR、调用方搜索为空 |
 
@@ -918,7 +921,9 @@ P2 不再新增 `parent_prediction_ids` 等重复字段，避免两套父子口�
    - 所有影子归档写 `ShadowComparisonEnvelope`（外层强约束 + `content_type`），用 `write_run_archive`。
    - 旧 payload 先做兼容层；新 worker 不再写 `baseline.output/candidate.output` 裸结构。
 5. **D2 案例固定**
-   - 每个 1 档以上 profile 至少 3 个冻结案例（`data/cases/<profile>/` 或 `tests/fixtures/d2/<profile>/`）。
+   - adapter 单测夹具：`tests/fixtures/d2/<profile>/`，只校验契约/降级，**不能直接喂给 `flag_gate`**。
+   - `flag_gate` 案例：必须是 iterate 切片格式（`cases/<agent>/<case>.json` + `ground_truths/`），用 `--data-dir` 指定根目录。
+   - 每个 1 档以上 profile 至少 3 个冻结案例；GT 必须人工签核，机器猜的/低置信 GT 不得用于放行。
    - `flag_gate` 只跑固定案例；案例为空 fail-closed。
 6. **返回路径 / 观测 / PIT / 降级**
    - 缓存命中 + 全新生成 + 手工 trigger 三条路径都要归档/影子。
@@ -926,7 +931,7 @@ P2 不再新增 `parent_prediction_ids` 等重复字段，避免两套父子口�
 
 ### 18.2 新 worker 最小接入清单
 
-- [ ] manifest（tier/capabilities/triggers/contracts/flags）
+- [ ] manifest（capabilities/rollout/triggers/contracts/status）
 - [ ] 契约类型（§5.6）与 adapter
 - [ ] `judgment_id` / `parent_judgment_ids` / `relation`（§5.7）
 - [ ] 正常 / partial / insufficient / timeout / 降级测试
@@ -952,7 +957,9 @@ P2 不再新增 `parent_prediction_ids` 等重复字段，避免两套父子口�
 |---|---|---|
 | P0 capability resolver + manifest loader | `Settings.*_mode` 枚举、`AGENT_OVERRIDES_JSON`、`ALL_AGENT_ROLLOUT`、manifest 加载与校验 | Worker Packet 标 `BLOCKED-ON-PLATFORM` |
 | P1 契约补齐 | `RankingArtifact`、`DualLayerScript`；`BriefingEnvelope` 外层 `artifact_id/judgment_id/parent_status`；父判断统一走 `research/lineage.py:resolve_persisted_parents` | 对应 worker 只能先做 adapter，不能算 D1 |
-| P2 D2 门控适配 | ranking / briefing / dual-layer / attribution 评分器与 fixture 加载 | D2 标 `BLOCKED-ON-PLATFORM`，不得伪造 gate 证据 |
-| P3 关系选择器 | 按 §5.7 规则从父判断与当前结论确定性推导 `relation` | Packet 可写 `relation=UNSPECIFIED`，但不得自行挑值 |
+| P2 D2 门控适配 | adapter + `replay_runner._build_state` 分支 + 该 agent 的切片读取，三者缺一不可；ranking / briefing / dual-layer / attribution 评分器 | D2 标 `BLOCKED-ON-PLATFORM`，不得伪造 gate 证据 |
+| P3 关系选择器 | `research/relation_selector.py:select_relation`：按 §5.7 规则 10 确定性推导 `relation` | Packet 可写 `relation=UNSPECIFIED`，但不得自行挑值 |
+
+**门控退化保护**：两臂输出都是 insufficient / 空（典型原因：该 agent 的回放切片未接通）时，`flag_gate` 必须 fail-closed，不得因 `0 == 0` 给出“可开”结论。
 
 新 worker 的 Packet 必须显式写出依赖的前置 Packet；前置未合并时，只允许做只读调研或 adapter 草稿。

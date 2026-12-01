@@ -10,13 +10,16 @@
 
 | worker | 档位 | 接线状态 | 缺什么 / 证据 |
 |---|---|---|---|
-| review | 3 档 | D1 完成；研究链 + 影子 | D2 未观察（需生产 `review_research_shadow` ≥3 交易日） |
+| review | 3 档 | D1 完成；研究链 + 影子；manifest / flag 依赖 / judgment_id 血缘 / 影子信封已补齐（REVIEW-01~04，本地未提交） | D2 未观察（需服务器产 3 个冻结案例 + 人工 GT + 生产 `review_research_shadow` ≥3 交易日） |
 | morning | 2 档 | **T1 已在 `origin/main` 实现（#194）；当前分支未合入**；当前分支只有 `morning_judgment_shadow` 契约影子 | 合入 T1 或切到含 T1 的分支；D2 未观察 |
 | event | 2 档候选 | 自研 C+，未接研究内核 | 待评估是否接账本/PIT |
 | prediction（大盘） | 2→3 档候选 | 未接 | 历史预判检索、父子关系、账本 |
 | prediction（板块） | 1 档-A | 已接线级联 | confidence 门、统一契约/影子 |
-| midday / midday_broadcast / broadcast / rhythm_master | 1 档 | 未接统一契约/影子；`midday` / `broadcast_evening` 已登记 D2 门控 adapter（P2） | 契约、provenance、影子归档；冻结案例 |
-| stock / sector / wind_leader / trend_score / hot_burst | 1 档 | 未接统一契约；`wind_leader` 已登记 D2 门控 adapter（P2） | 契约、provenance、影子归档；冻结案例 |
+| midday | 1 档-A | **D1 完成**：`BriefingEnvelope(MiddayBody)` + `ShadowComparisonEnvelope(content_type=briefing_v1, slot=mid)` 影子已接，`BRIEFING_CONTRACT_MODE` 默认 off；`midday_judgment.lineage` 提供父判断（缺失标 `parent_missing`）；旧链输出/落库不变 | D2：3 个冻结案例已落 `tests/fixtures/d2/midday/`；还需生产 shadow ≥3 交易日 + `flag_gate` 回放证据 |
+| broadcast（evening 分支） | 1 档-A | **D1 完成**：`DualLayerScript` + `ShadowComparisonEnvelope(content_type=dual_layer, slot=post)` 影子已接，默认 off；`brief.v1` 缺失/degraded → `insufficient`，音频应有缺失 → `partial`；父 `evening:<date>` 仅引用 brief 工件显式落库值，否则 `parent_missing` | D2：3 个冻结案例已落 `tests/fixtures/d2/broadcast_evening/`；还需生产 shadow ≥3 交易日 + `flag_gate` 回放证据；`evening:<date>` writer 仍未实现（brief 聚合器不落 judgment_id） |
+| midday_broadcast / rhythm_master | 1 档 | 未接统一契约/影子；`midday` / `broadcast_evening` 已登记 D2 门控 adapter（P2） | 契约、provenance、影子归档；冻结案例 |
+| wind_leader | 1 档-A | **D1 完成（未提交）**：`RankingArtifact` + `ShadowComparisonEnvelope` 影子已接，`interactive_analysis_mode` 默认 off；旧链输出/落库不变 | D2：3 个冻结案例 + 生产 shadow ≥3 交易日 + `flag_gate` 证据；回放层需补 `/internal/wind-leaders` 切片读取 |
+| stock / sector / trend_score / hot_burst | 1 档 | 未接统一契约 | 契约、provenance、影子归档；冻结案例 |
 | alert / stock_trace / sector_trace | 1 档-B | 结构化归因代码在 | 未接统一契约/影子；需证据锚定、并行降级、硬截止 |
 | insight（自选股洞察） | 4 档 | fast lane 已有；deep lane 未接线 | deep lane + 两阶段写 + parent/relation |
 | iterate | 0 档 | `iterate_enabled=false` | 只登记 manifest |
