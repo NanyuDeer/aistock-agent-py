@@ -101,9 +101,15 @@ def test_main_force_evidence_is_in_yi_not_yuan():
     assert net_yi == -557.0
     # 两市主力净额历史极值约 ±2000 亿；到 1e5 说明存的是「元」（1e10 量级）
     assert abs(net_yi) < 1e5
-    assert facts.score is not None and facts.attribution is not None
+    # z 必须是按 HISTORY_YI 独立手算的值（mean=10.3、sd≈335.18 → (-557-10.3)/335.18）：
+    # 当日与 history 只要有一道除法漏了，z 就偏离，且 score 会从 -1 变成 0。
+    assert abs(facts.z - (-1.6925)) < 1e-3
+    assert facts.score == -1
+    assert facts.attribution == "全面撤退"
 
-    # 元/亿两套输入得到同一个 z（z 对量纲不变，这正是漏换算抓不到的原因）
+    # 元/亿两套输入得到同一个 z —— 这条只是**演示** z 对量纲不变，不能当守卫：
+    # 只漏 history 那道除法时，两边都会塌缩成 -mean/sd 而恰好仍然相等。真正守门的是
+    # 上面钉死的 z/score/attribution。
     same = wm._derive_force_from_payload(
         {"net_yuan": -557.0, "history_yuan": HISTORY_YI},
         thermal_now=36.3,
