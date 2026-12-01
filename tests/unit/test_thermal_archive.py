@@ -64,15 +64,25 @@ def test_load_previous_score_tolerates_non_object_json(tmp_path):
 
 
 def test_load_previous_score_ignores_other_scope(tmp_path):
-    """午间的前值不能取到尾盘/收盘的同日样本。"""
-    facts = derive_thermal(
+    """午间的前值不能取到尾盘/收盘的同日样本。
+
+    两个 scope 必须给**不同分数**：若都写同一个值，跨 scope 泄漏只能靠 eod→None 兜底，
+    midday 误读 tail 也不会红（两者同分）。
+    """
+    midday = derive_thermal(
         breadth_ratio=0.275, limit_down=18, amount_ratio=1.15, index_pct=-0.58
     )
-    thermal_archive.persist_thermal(tmp_path, "2026-11-28", facts, scope="midday")
-    thermal_archive.persist_thermal(tmp_path, "2026-11-28", facts, scope="tail")
+    tail = derive_thermal(
+        breadth_ratio=0.5, limit_down=5, amount_ratio=1.3, index_pct=0.8
+    )
+    thermal_archive.persist_thermal(tmp_path, "2026-11-28", midday, scope="midday")
+    thermal_archive.persist_thermal(tmp_path, "2026-11-28", tail, scope="tail")
     assert (
         thermal_archive.load_previous_score(tmp_path, "2026-12-01", scope="midday")
         == 36.3
+    )
+    assert (
+        thermal_archive.load_previous_score(tmp_path, "2026-12-01", scope="tail") == 61.3
     )
     assert thermal_archive.load_previous_score(tmp_path, "2026-12-01", scope="eod") is None
 
