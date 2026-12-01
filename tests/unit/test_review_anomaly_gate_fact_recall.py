@@ -3,7 +3,7 @@
 两个能力都由既有 flag 控制且默认关闭，关闭时必须逐字节保持改造前行为：
 - ``review_anomaly_gate_enabled``：no_phenomenon 前先做异动三态判定，
   未分类异动要继续归因而不是短路成 not_applicable；
-- ``review_fact_ledger_enabled``：研究上下文注入上一交易日 high/medium 质量 FACT。
+- ``review_facts_context_enabled``：研究上下文注入上一交易日 high/medium 质量 FACT。
 
 测试复用 ``tests/integration/test_review_agent.py`` 的 mock 模式（fixture 快照 +
 AsyncMock LLM + 缓存/归档打桩）。
@@ -169,7 +169,7 @@ def _capture_research_content(monkeypatch) -> dict[str, object]:
 @pytest.mark.asyncio
 async def test_fact_recall_off_injects_nothing(monkeypatch):
     """flag 关闭：上下文逐字节保持 research_view，且不读 FACT 账本。"""
-    monkeypatch.setattr(settings, "review_fact_ledger_enabled", False)
+    monkeypatch.setattr(settings, "review_facts_context_enabled", False)
 
     def boom(_date: str) -> list[FactEntry]:
         raise AssertionError("flag 关闭时不得读取 FACT 账本")
@@ -184,9 +184,13 @@ async def test_fact_recall_off_injects_nothing(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_fact_recall_on_filters_quality_and_pit(monkeypatch):
-    """flag 开启：只注入上一交易日 high/medium 且 captured_at<=as_of 的 FACT。"""
-    monkeypatch.setattr(settings, "review_fact_ledger_enabled", True)
+async def test_fact_recall_on_injects_high_medium_facts(monkeypatch):
+    """flag 开启：注入上一交易日 high/medium 质量 FACT，丢弃 low。
+
+    PIT 上界由「只读上一交易日账本文件」保证（``list_facts(prev)``）；本测试的
+    FUTURE 项只是同一文件内的伪造记录，生产不按 ``captured_at`` 二次过滤。
+    """
+    monkeypatch.setattr(settings, "review_facts_context_enabled", True)
     prev_date = prev_trading_day(date(2026, 7, 17)).isoformat()
     called: dict[str, str] = {}
 
@@ -227,17 +231,16 @@ async def test_fact_recall_on_filters_quality_and_pit(monkeypatch):
     assert called["date"] == prev_date
     content = captured["content"]
     assert isinstance(content, str)
-    assert "近一日事实回顾" in content
+    assert "长期事实账本" in content
     assert "央行公开市场净投放 2000 亿元" in content
     assert "半导体板块午后走强" in content
     assert "低质量传闻不应注入" not in content
-    assert "晚于 as_of 的事实不应注入" not in content
 
 
 @pytest.mark.asyncio
 async def test_fact_recall_error_degrades_to_zero_injection(monkeypatch):
     """读账本异常：降级为零注入，绝不阻断研究阶段。"""
-    monkeypatch.setattr(settings, "review_fact_ledger_enabled", True)
+    monkeypatch.setattr(settings, "review_facts_context_enabled", True)
 
     def boom(_date: str) -> list[FactEntry]:
         raise RuntimeError("ledger unavailable")
