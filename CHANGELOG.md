@@ -1,5 +1,20 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/review-batch-read-rounds] 2026-12-01 — 文档整理：归档历史方案、清理 7-10 月过期文档、建立文档地图
+
+**开发者**: Aria
+
+### 文档
+
+- 新增 `docs/00-文档地图.md`：现行真源、进行中执行包、归档区、产物与存放规则。
+- 现行架构文档迁入 `docs/architecture/`：总纲、分层地图、目录迁移、缺口清单、review runbook、review 影子全文；审计三件套迁入 `docs/architecture/audit/`。
+- 历史方案归档到 `docs/archive/2026-11/`：brain-v4 设计/试点/28 个执行包、2026-11-12~29 已执行 spec、已执行 plan、V3/V4 架构图与旧接入规范、旧链审计。
+- 删除 2026-07~10 过期文档 142 份：旧 plans/specs/debates/graphs/dosc、旧缺陷记录、旧周报、旧产物；保留 2 份被代码引用的旧 spec（`schemas/target.py`、`stock_info_prediction.py`）。
+- 删除根目录 `d:\aistock\docs` 的 11 月备份，仅保留未入仓的 `2026-11-30-p1-execution-plan.md`。
+- 修正文档指针：`README.md` vibecoding 链接、`AGENT_STANDARDS.md` 目录树、`AGENTS.md` / `docs/brain-v4/*` / `docs/未接线处理方案/*` 的归档路径，以及 4 处代码 docstring。
+
+---
+
 ## [feat/review-batch-read-rounds] 2026-12-01 — 影子报告对比统一结构：外层信封 + 评测台生成器 + 落库自动刷新
 
 **开发者**: Aria

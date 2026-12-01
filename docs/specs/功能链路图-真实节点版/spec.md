@@ -2,10 +2,10 @@
 
 ## 0. 决策摘要
 
-- 重写 `docs/智慧大脑-功能对照与链路说明.html` 的“改后分析链路”部分：用设计图 v1.3 的真实节点 ID（`T* / O1 / P* / R* / J* / C* / E* / U* / M* / TOOL`）为 5 个功能各画一张子图。
+- 重写 `docs/archive/2026-11/architecture-legacy/智慧大脑-功能对照与链路说明.html` 的“改后分析链路”部分：用设计图 v1.3 的真实节点 ID（`T* / O1 / P* / R* / J* / C* / E* / U* / M* / TOOL`）为 5 个功能各画一张子图。
 - 五张子图共用同一套「7 条纵向泳道 + GM 记忆带 + GX 工具带」骨架，只画该功能实际涉及的节点；未涉及的不画。
 - 同时修正上一版与代码不符的“改后”描述，每节增加“代码核实（2026-11-22）”事实框。
-- 不修改业务代码，只改 `docs/智慧大脑-功能对照与链路说明.html` 与 `changelog-pending.md`。
+- 不修改业务代码，只改 `docs/archive/2026-11/architecture-legacy/智慧大脑-功能对照与链路说明.html` 与 `changelog-pending.md`。
 
 ## 1. 背景与问题
 
@@ -20,7 +20,7 @@
 
 - `aistock-agent-py`：`StateGraph`，`START → supervisor → intent_router`，路由到 10 个可路由 worker：`morning / stock / sector / event / wind_leader / broadcast / general / hot_burst / alert / trend_score`，执行后 `END`；另有 5 个仅调度 worker：`review / rhythm_master / midday / midday_broadcast / iterate`（见 `agents/registry.py`）。
 - 一次对话只进一个 worker，不共享 evidence / judgment。
-- 目标架构真源：`docs/智慧大脑-系统结构设计图.html` v1.3 的 `TARGET`（47 节点 / 62 边）；契约真源：`docs/智慧大脑-架构与研判契约.md` v0.5。
+- 目标架构真源：`docs/archive/2026-11/architecture-legacy/智慧大脑-系统结构设计图.html` v1.3 的 `TARGET`（47 节点 / 62 边）；契约真源：`docs/archive/2026-11/architecture-legacy/智慧大脑-架构与研判契约.md` v0.5。
 
 ### 2.2 上一版错误描述与修正
 
@@ -38,7 +38,7 @@
 
 ## 3. 产物结构
 
-文件：`docs/智慧大脑-功能对照与链路说明.html`（单文件、无外部依赖）。
+文件：`docs/archive/2026-11/architecture-legacy/智慧大脑-功能对照与链路说明.html`（单文件、无外部依赖）。
 
 1. 顶部：标题、版本 v2、设计图 v1.3 / 契约 v0.5 / 代码核对 2026-11-22。
 2. `01 怎么读`：
@@ -115,7 +115,7 @@
 
 ### 5.1 文件
 
-- 重写：`docs/智慧大脑-功能对照与链路说明.html`
+- 重写：`docs/archive/2026-11/architecture-legacy/智慧大脑-功能对照与链路说明.html`
 - 追加：`changelog-pending.md`
 - 不修改任何业务代码。
 

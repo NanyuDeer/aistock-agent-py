@@ -1,6 +1,6 @@
 """tools/policy.py — C11 阶段 3：agent × 工具「精确授权」的硬门禁（policy gate）
 
-设计依据：``docs/superpowers/specs/2026-11-29-c11-tool-capability-tags-spec.md`` §9。
+设计依据：``docs/archive/2026-11/specs/2026-11-29-c11-tool-capability-tags-spec.md`` §9。
 
 为什么是「精确工具名」而不是「能力类」授权：
     能力标签（C11 阶段 2）只做候选池。若按能力类授权，未来新增一个同样带 ``quote``
