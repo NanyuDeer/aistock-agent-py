@@ -271,7 +271,7 @@ async def run_research_profile(
     - 只做验证 → `verify`；
     - 跨期继承 → `carry_forward`。
     - **统一实现**：`research/relation_selector.py:select_relation`；worker 不得自写 relation 规则。
-11. **ID 产出方**：morning/midday 由 briefing writer 产出；evening 由 `build_and_persist_brief` 的 evening writer 产出；review 由 review worker 产出；prediction 由 prediction service 产出；sector_trace/stock_trace 由 trace writer 产出；wind_leader/stock/sector/trend/hot_burst 由各自 adapter 产出。broadcast 只投影，不新增 judgment。
+11. **ID 产出方**：morning/midday 由 briefing writer 产出；evening 由 `build_and_persist_brief` 的 evening writer 产出；review 由 review worker 产出；prediction 由 prediction service 产出；sector_trace/stock_trace 由 trace writer 产出；wind_leader/stock/sector/trend/hot_burst 由各自 adapter 产出。broadcast 只投影，不新增 judgment。其中 wind_leader 已在生产落库 content 副本中加性写入 `judgment_id=wind_leader:<date>`、`artifact_id=ranking_wind_leader:<date>` 与可选父（无父 `parent_status=ok` + `relation=None`，不伪造 `parent_missing`），实现见 §5.8。
 12. **morning 的 prediction 父是必需项**：`review:<prev>` 与 `prediction:<prev>:market` 都算上游；任一缺失/不可读 → `parent_status=parent_missing`，不得省略或伪造。prediction 当前无写入方时如实标缺失，写入方上线后自动恢复。
 13. **judgment_id 与 artifact_id 分离**：`briefing_id` 是 artifact id（`briefing_<profile>:<date>`、`DualLayerScript:<date>:<slot>`），`judgment_id` 固定 `<profile>:<date>`；两个字段都要写，下游按 `judgment_id` 聚合血缘。
 14. **无结构化父快照时**：用 `select_relation(intent=..., parent_available=True)` 表达「父已落库但只有 ID」；禁止构造空 `JudgmentSnapshot` 占位来绕过校验。

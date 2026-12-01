@@ -1,5 +1,25 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/wind-lineage] 2026-12-01 — wind_leader 血缘接入：生产落库写规范 ID + 可选父
+
+**开发者**: NanyuDeer
+
+### 新增
+
+- `agents/workers/wind_leader.py::_attach_wind_leader_lineage`：scheduler 落库前把 `judgment_id=wind_leader:<date>`、`artifact_id=ranking_wind_leader:<date>`、`parent_judgment_ids`、`parent_status`、`relation` 加性写入 content **副本**；`final_response`、`analysis_reports`、影子 baseline 用的 `dual_layer_content` 均不携带血缘字段。
+- `agents/workers/wind_leader.py::_resolve_wind_leader_lineage`：可选父统一走 `research/lineage.py:resolve_persisted_parents`；默认无上游 → 空列表 + `parent_status=ok` + `relation=None`（不伪造 `parent_missing`）；有父时由 `select_relation(intent="explain")` 推导 relation；上游 ID 缺失/不匹配/读取异常 → `parent_missing`，不阻断落库。
+
+### 测试
+
+- 新增 `tests/unit/test_wind_leader_lineage.py`（8 例）：落库副本 ID、`extract_judgment_id` 可读、无父 ok、有父 explain、报告无 ID / 读取异常 → parent_missing、影子基线无血缘键、晨报 `build_brief` 条目回归。
+- 目标集 46 passed；全量 unit **5677 passed / 1 skipped / 0 failed**；`ruff check` clean；`mypy --no-incremental --python-version 3.12` 无问题。
+
+### 文档
+
+- 规范 §5.7 规则 11 补充 wind_leader 生产落库口径；`integration-status.md` wind_leader 行更新。
+
+---
+
 ## [feat/lineage-persisted-id] 2026-12-01 — morning 血关闭环：judgment_id 落库 + resolver 严格校验
 
 **开发者**: Aria
