@@ -5,227 +5,114 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>统一报告对比评测台 · aistock</title>
 <style>
-  :root{
-    --bg:#f5f7fb; --card:#ffffff; --ink:#1f2937; --muted:#6b7280;
-    --brand:#4d7cfe; --brand-soft:#eef3ff;
-    --ok:#16a34a; --ok-bg:#e9f9ef;
-    --warn:#d97706; --warn-bg:#fdf3e4;
-    --bad:#dc2626; --bad-bg:#fdeaea;
-    --neutral:#64748b; --neutral-bg:#f1f5f9;
-    --line:#e5e7eb;
-  }
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--ink);
-    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
-    font-size:16px;line-height:1.6}
-  .wrap{max-width:1200px;margin:0 auto;padding:24px 20px 60px}
-  .banner{background:var(--warn-bg);border:1px solid #f3d9a4;color:#92400e;
-    padding:10px 14px;border-radius:8px;font-size:14px;margin-bottom:18px}
-  header h1{font-size:22px;margin:0 0 4px;font-weight:700}
-  header .sub{color:var(--muted);font-size:14px;margin-bottom:16px}
-  .stats{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:18px}
-  .stat{background:var(--card);border:1px solid var(--line);border-radius:10px;
-    padding:10px 16px;min-width:120px}
-  .stat .k{font-size:12px;color:var(--muted)}
-  .stat .v{font-size:22px;font-weight:700}
-  .tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
-  .tab{border:1px solid var(--line);background:var(--card);color:var(--muted);
-    padding:6px 14px;border-radius:999px;cursor:pointer;font-size:14px}
-  .tab.active{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;
-    margin-bottom:20px;overflow:hidden}
-  .card-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
-    padding:14px 18px;border-bottom:1px solid var(--line)}
-  .card-head .name{font-weight:700}
-  .card-head .meta{color:var(--muted);font-size:13px}
-  .badge{font-size:12px;font-weight:600;padding:2px 10px;border-radius:999px;white-space:nowrap}
-  .badge.paired{background:var(--ok-bg);color:var(--ok)}
-  .badge.date_only{background:var(--neutral-bg);color:var(--neutral)}
-  .badge.snapshot_mismatch{background:var(--warn-bg);color:var(--warn)}
-  .badge.legacy_only{background:var(--neutral-bg);color:var(--neutral)}
-  .badge.v4_only{background:var(--brand-soft);color:var(--brand)}
-  .cols{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line)}
-  .col{background:var(--card);padding:16px 18px;min-width:0}
-  .col h3{font-size:13px;margin:0 0 10px;text-transform:uppercase;letter-spacing:.5px}
-  .col.legacy h3{color:var(--muted)}
-  .col.candidate h3{color:var(--brand)}
-  .col .status{font-size:13px;margin-bottom:10px}
-  .md{white-space:pre-wrap;font-family:ui-monospace,"SF Mono",Consolas,monospace;
-    font-size:13px;color:#374151;background:#fafafa;border:1px solid var(--line);
-    border-radius:8px;padding:12px;max-height:420px;overflow:auto}
-  .empty{color:var(--muted);font-style:italic;font-size:14px}
-  .diff{border-top:1px solid var(--line);padding:14px 18px;background:#fcfcfd}
-  .diff h4{margin:0 0 8px;font-size:13px;color:var(--muted)}
-  .diff ul{margin:0;padding-left:20px;font-size:14px}
-  .kv{display:inline-block;background:var(--neutral-bg);border-radius:6px;
-    padding:2px 8px;font-size:12px;margin:2px 4px 2px 0;color:var(--neutral)}
-  @media(max-width:720px){.cols{grid-template-columns:1fr}}
+:root{--bg:#f5f7fb;--card:#fff;--ink:#1f2937;--muted:#6b7280;--line:#e5e7eb;
+--brand:#4d7cfe;--ok:#16a34a;--bad:#dc2626;--warn:#d97706;--neutral:#64748b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.notice{position:sticky;top:0;z-index:10;padding:9px 20px;background:#fff3cd;border-bottom:1px solid #f0d58c;color:#7a4b00;font-weight:700;font-size:13px}
+header{padding:16px 20px 12px;background:var(--card);border-bottom:1px solid var(--line)}
+header h1{margin:0 0 4px;font-size:20px}
+header .sub{color:var(--muted);font-size:13px}
+.toolbar{position:sticky;top:36px;z-index:9;display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:8px 20px;background:rgba(245,247,251,.96);border-bottom:1px solid var(--line)}
+.toolbar input{flex:0 0 220px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;font-size:14px;outline:none}
+.toolbar select{padding:6px 8px;border:1px solid var(--line);border-radius:8px;font-size:13px}
+.wrap{max-width:1180px;margin:0 auto;padding:16px 20px 60px}
+.stats{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px}
+.stat .k{font-size:11px;color:var(--muted)}
+.stat .v{font-size:20px;font-weight:700}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;margin-bottom:16px;overflow:hidden}
+.card-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line);cursor:pointer}
+.card-head .name{font-weight:700}
+.card-head .meta{color:var(--muted);font-size:12.5px}
+.badge{font-size:11px;font-weight:600;padding:1px 9px;border-radius:999px;white-space:nowrap}
+.b-valid{background:#e9f9ef;color:var(--ok)}.b-invalid{background:#fdeaea;color:var(--bad)}
+.b-insufficient{background:#f1f5f9;color:var(--neutral)}.b-unknown{background:#fdf3e4;color:var(--warn)}
+.b-pre{background:#eef3ff;color:var(--brand)}.b-mid{background:#e6f7fd;color:#0ea5e9}.b-post{background:#fdf3e4;color:var(--warn)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line)}
+.col{background:var(--card);padding:14px 16px;min-width:0}
+.col h3{font-size:12px;margin:0 0 8px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted)}
+.col .ct{font-size:11px;color:var(--brand);margin-bottom:6px}
+.col .status{margin-bottom:8px}
+pre{white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12.5px;line-height:1.5;color:#374151;background:#fafbfc;border:1px solid var(--line);border-radius:8px;padding:10px 12px;max-height:460px;overflow:auto;margin:0}
+.diff{border-top:1px solid var(--line);padding:12px 16px;background:#fcfcfd}
+.diff h4{margin:0 0 6px;font-size:12px;color:var(--muted)}
+.diff pre{max-height:200px}
+.empty{color:var(--muted);font-style:italic;font-size:13px;padding:20px;text-align:center}
+@media(max-width:820px){.cols{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
+<div class="notice">内部评测页 · 左栏旧链仅作对照，不是新链证据或正确答案</div>
+<header>
+  <h1>统一报告对比评测台</h1>
+  <div class="sub">所有出报告 Agent 的旧链 vs 新链单页并排对比 · 由 shadow_console 扫描 RunArchive 自动生成</div>
+</header>
+<div class="toolbar">
+  <input id="q" placeholder="搜索 feature / 日期 / run_id…">
+  <select id="sel"><option value="">全部类型</option></select>
+</div>
 <div class="wrap">
-  <div class="banner">内部评测页 · 旧链（左）仅作对照，不是新链证据或正确答案；新链（右）结论不得写入生产报告。</div>
-  <header>
-    <h1>统一报告对比评测台</h1>
-    <div class="sub">所有出报告的 Agent —— 旧链 vs 新链，单页并排对比（用于迭代，非用户报告）。</div>
-  </header>
   <div class="stats" id="stats"></div>
-  <div class="tabs" id="tabs"></div>
   <div id="list"></div>
 </div>
-
 <script>
-/* ============================================================
- * 数据模型（ComparisonEnvelope）
- * 本文件为单页查看器，COMPARISONS 由生成脚本内嵌真实数据后覆盖。
- * 结构：
- *   comparisons: [{
- *     feature_id,        // review | morning | midday | evening | event_conduction | wind_leader | trend_score | hot_burst | rhythm_master | ...
- *     report_date,       // 'YYYY-MM-DD'
- *     slot,              // 'pre'|'mid'|'post'|null（早/午/晚时段）
- *     pairing,           // PAIRED | DATE_ONLY | SNAPSHOT_MISMATCH | LEGACY_ONLY | V4_ONLY
- *     snapshot_sha,      // 快照指纹；不一致时标 SNAPSHOT_MISMATCH
- *     baseline: { variant, generated_at, markdown, meta:{} } | null,   // 旧链
- *     candidate:{ variant, status, generated_at, markdown, meta:{}, token:{}, evidence_count, gaps:[], revisions:[] } | null, // 新链
- *     diff: { same, summary }                                          // 差异摘要
- *   }]
- * ============================================================ */
-const COMPARISONS = [
-  {
-    feature_id: "review", report_date: "2026-11-28", slot: "post",
-    pairing: "PAIRED", snapshot_sha: "abc123",
-    baseline: { variant: "legacy_review", generated_at: "2026-11-28 18:30",
-      markdown: "# 大盘溯源（旧链）\n\n主因：科技成长主线延续，半导体设备走强。\n\n- 候选1：AI 算力需求（置信度 0.72）\n- 候选2：北向资金回流（置信度 0.55）\n- 候选3：政策预期（置信度 0.48）",
-      meta: { primary_cause: "AI 算力需求", status: "ok", confidence: 0.72 } },
-    candidate: { variant: "review_shadow_full", status: "valid", generated_at: "2026-11-28 18:35",
-      markdown: "# 大盘溯源（新链）\n\n主因：AI 算力需求（证据 3 条）\n\n- 假设 A：AI 算力需求 → 证据 SEARCH_01/02/03\n- 假设 B：北向资金 → 证据不足，降级\n- 缺口：缺少当日成交额分板块拆解，已补证 1 次\n- 回改：主因从「政策预期」修正为「AI 算力需求」",
-      meta: { primary_cause: "AI 算力需求", status: "ok", confidence: 0.81 },
-      token: { total: 18200 }, evidence_count: 3, gaps: ["成交额分板块拆解"], revisions: ["主因修正"] },
-    diff: { same: true, summary: "主因一致；新链置信度 +0.09，证据 3 条并完成 1 次补证" }
-  },
-  {
-    feature_id: "morning", report_date: "2026-11-28", slot: "pre",
-    pairing: "DATE_ONLY", snapshot_sha: null,
-    baseline: { variant: "legacy_morning", generated_at: "2026-11-28 08:51",
-      markdown: "# 晨报（旧链）\n\n展望：关注科技主线与外资动向，警惕高开低走。",
-      meta: { status: "ok" } },
-    candidate: null,
-    diff: { same: null, summary: "新链晨报尚未接入，仅旧链（DATE_ONLY）" }
-  },
-  {
-    feature_id: "midday", report_date: "2026-11-28", slot: "mid",
-    pairing: "V4_ONLY", snapshot_sha: "def456",
-    baseline: null,
-    candidate: { variant: "brain_v4_midday", status: "valid", generated_at: "2026-11-28 12:06",
-      markdown: "# 午报（新链）\n\n盘中研判：指数震荡，半导体方向占优。\n\n- 假设：板块轮动至半导体\n- 证据 2 条，无缺口",
-      meta: { status: "ok", confidence: 0.66 },
-      token: { total: 12400 }, evidence_count: 2, gaps: [], revisions: [] },
-    diff: { same: null, summary: "午报仅新链产出（V4_ONLY）" }
-  },
-  {
-    feature_id: "evening", report_date: "2026-11-28", slot: "post",
-    pairing: "SNAPSHOT_MISMATCH", snapshot_sha: "旧链无指纹",
-    baseline: { variant: "legacy_evening", generated_at: "2026-11-28 18:40",
-      markdown: "# 晚报（旧链）\n\n复盘：指数收涨，成交额缩量。",
-      meta: { status: "ok" } },
-    candidate: { variant: "brain_v4_evening", status: "valid", generated_at: "2026-11-28 18:45",
-      markdown: "# 晚报（新链）\n\n复盘：指数收涨，缩量上行，主因科技。",
-      meta: { status: "ok" },
-      token: { total: 20100 }, evidence_count: 4, gaps: [], revisions: [] },
-    diff: { same: null, summary: "快照指纹不一致，仅并列展示，不判改进/退步" }
-  },
-  {
-    feature_id: "event_conduction", report_date: "2026-11-28", slot: null,
-    pairing: "LEGACY_ONLY", snapshot_sha: null,
-    baseline: { variant: "legacy_event", generated_at: "2026-11-28 09:05",
-      markdown: "# 事件传导（旧链）\n\n事件：某政策发布 → 影响板块 A、B。",
-      meta: { status: "ok" } },
-    candidate: null,
-    diff: { same: null, summary: "事件传导新链未接入，仅旧链" }
-  }
-];
+const DATA = [];
+const CONTENT_LABEL = {"briefing_v1": "简报信封", "markdown": "溯源正文", "dual_layer": "双层（文字+音频）", "json": "结构化内容"};
 
-const FEATURES = {
-  review: "收盘溯源", morning: "晨报", midday: "午报", evening: "晚报",
-  event_conduction: "事件传导", wind_leader: "风口龙头", trend_score: "趋势股评分",
-  hot_burst: "机构调研", rhythm_master: "节奏大师", alert: "异动归因"
-};
+function esc(s){return (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function statusBadge(s){if(!s)return '<span class="badge b-unknown">未知</span>';const m={'valid':'b-valid','invalid':'b-invalid','insufficient':'b-insufficient'};return '<span class="badge '+(m[s]||'b-unknown')+'">'+esc(s)+'</span>';}
+function slotBadge(s){if(!s)return '';const m={'pre':'b-pre','mid':'b-mid','post':'b-post'};return '<span class="badge '+(m[s]||'')+'">'+esc(s)+'</span>';}
 
-const BADGE = {
-  PAIRED: ["paired","可比对照 PAIRED"],
-  DATE_ONLY: ["date_only","仅同日并列 DATE_ONLY"],
-  SNAPSHOT_MISMATCH: ["snapshot_mismatch","快照不一致 SNAPSHOT_MISMATCH"],
-  LEGACY_ONLY: ["legacy_only","仅旧链 LEGACY_ONLY"],
-  V4_ONLY: ["v4_only","仅新链 V4_ONLY"]
-};
-
-function esc(s){ return (s==null?"":String(s)).replace(/[&<>]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])); }
-
-function renderStats(){
-  const n = COMPARISONS.length;
-  const paired = COMPARISONS.filter(c=>c.pairing==="PAIRED").length;
-  const legacyOnly = COMPARISONS.filter(c=>c.pairing==="LEGACY_ONLY").length;
-  const v4Only = COMPARISONS.filter(c=>c.pairing==="V4_ONLY").length;
-  document.getElementById("stats").innerHTML = `
-    <div class="stat"><div class="k">对比总数</div><div class="v">${n}</div></div>
-    <div class="stat"><div class="k">可比对照</div><div class="v">${paired}</div></div>
-    <div class="stat"><div class="k">仅旧链</div><div class="v">${legacyOnly}</div></div>
-    <div class="stat"><div class="k">仅新链</div><div class="v">${v4Only}</div></div>`;
+function renderSide(side){
+  const ct = side.content_type || 'json';
+  const label = CONTENT_LABEL[ct] || ct;
+  let body = '';
+  if(side.content == null){ body = '<pre>（无内容）</pre>'; }
+  else if(typeof side.content === 'string'){ body = '<pre>'+esc(side.content)+'</pre>'; }
+  else { body = '<pre>'+esc(JSON.stringify(side.content, null, 2))+'</pre>'; }
+  return '<div class="ct">'+esc(label)+' · '+esc(side.variant||'')+'</div>'
+    + '<div class="status">'+statusBadge(side.status)+'</div>'
+    + body;
 }
 
-function renderTabs(){
-  const features = ["all", ...new Set(COMPARISONS.map(c=>c.feature_id))];
-  document.getElementById("tabs").innerHTML = features.map(f=>
-    `<div class="tab ${f==="all"?"active":""}" data-f="${f}">${f==="all"?"全部":(FEATURES[f]||f)}</div>`
-  ).join("");
-  document.querySelectorAll(".tab").forEach(t=>t.addEventListener("click",()=>{
-    document.querySelectorAll(".tab").forEach(x=>x.classList.remove("active"));
-    t.classList.add("active");
-    renderList(t.dataset.f);
-  }));
+function renderCard(d){
+  return '<div class="card" data-q="'+esc((d.feature_id+' '+d.report_date+' '+d.run_id+' '+d.profile).toLowerCase())+'" data-feature="'+esc(d.feature_id)+'">'
+    + '<div class="card-head">'
+    +   '<span class="name">'+esc(d.feature_id)+'</span>'
+    +   '<span class="meta">'+esc(d.report_date)+'</span>'
+    +   slotBadge(d.slot)
+    +   '<span class="meta">'+esc(d.profile)+'</span>'
+    +   '<span class="meta" style="margin-left:auto">'+esc(d.run_id)+'</span>'
+    + '</div>'
+    + '<div class="cols">'
+    +   '<div class="col"><h3>旧链 Baseline</h3>'+renderSide(d.baseline)+'</div>'
+    +   '<div class="col"><h3>新链 Candidate</h3>'+renderSide(d.candidate)+'</div>'
+    + '</div>'
+    + '<div class="diff"><h4>指标 / 差异</h4><pre>'+esc(JSON.stringify({token:d.token,timings:d.timings,evidence_count:d.evidence_count,comparison:d.comparison}, null, 2))+'</pre></div>'
+    + '</div>';
 }
 
-function colBlock(side, data){
-  if(!data) return `<div class="col ${side}"><h3>${side==="legacy"?"旧链 Baseline":"新链 Candidate"}</h3><div class="empty">（无数据）</div></div>`;
-  const status = data.status ? `<div class="status">状态：<b>${esc(data.status)}</b></div>` : "";
-  const meta = data.meta ? Object.entries(data.meta).filter(([k])=>k!=="status").map(([k,v])=>
-    `<span class="kv">${esc(k)}: ${esc(v)}</span>`).join("") : "";
-  const token = data.token ? `<span class="kv">token: ${esc(data.token.total)}</span>` : "";
-  const extra = data.evidence_count!=null ? `<span class="kv">证据: ${esc(data.evidence_count)}</span>` : "";
-  return `<div class="col ${side}">
-    <h3>${side==="legacy"?"旧链 Baseline":"新链 Candidate"}</h3>
-    <div class="status">${esc(data.variant||"")} · ${esc(data.generated_at||"")}</div>
-    ${status}
-    <div style="margin-bottom:8px">${meta}${token}${extra}</div>
-    <div class="md">${esc(data.markdown||"(无正文)")}</div>
-  </div>`;
+function render(){
+  const q = document.getElementById('q').value.trim().toLowerCase();
+  const feat = document.getElementById('sel').value;
+  const list = DATA.filter(d => {
+    const mq = !q || (d.feature_id+' '+d.report_date+' '+d.run_id+' '+d.profile).toLowerCase().includes(q);
+    const mf = !feat || d.feature_id === feat;
+    return mq && mf;
+  });
+  document.getElementById('stats').innerHTML =
+    '<div class="stat"><div class="k">对比总数</div><div class="v">'+DATA.length+'</div></div>'
+    +'<div class="stat"><div class="k">当前显示</div><div class="v">'+list.length+'</div></div>'
+    +'<div class="stat"><div class="k">feature 数</div><div class="v">'+new Set(DATA.map(d=>d.feature_id)).size+'</div></div>';
+  document.getElementById('list').innerHTML = list.length ? list.map(renderCard).join('') : '<div class="empty">无匹配（可能 runs 目录尚无影子归档）</div>';
 }
 
-function renderList(filter){
-  const list = COMPARISONS.filter(c=>filter==="all"||c.feature_id===filter);
-  document.getElementById("list").innerHTML = list.map(c=>{
-    const [cls,label] = BADGE[c.pairing]||["neutral",c.pairing];
-    const slot = c.slot ? `<span class="meta">时段 ${esc(c.slot)}</span>` : "";
-    const sha = c.snapshot_sha ? `<span class="meta">snapshot ${esc(c.snapshot_sha)}</span>` : "";
-    return `<div class="card">
-      <div class="card-head">
-        <span class="name">${esc(FEATURES[c.feature_id]||c.feature_id)}</span>
-        <span class="meta">${esc(c.report_date)}</span>
-        ${slot}${sha}
-        <span class="badge ${cls}">${label}</span>
-      </div>
-      <div class="cols">
-        ${colBlock("legacy", c.baseline)}
-        ${colBlock("candidate", c.candidate)}
-      </div>
-      <div class="diff"><h4>差异摘要</h4><ul>${(c.diff&&c.diff.summary)?`<li>${esc(c.diff.summary)}</li>`:`<li>无</li>`}</ul></div>
-    </div>`;
-  }).join("");
-}
-
-renderStats();
-renderTabs();
-renderList("all");
+document.getElementById('q').addEventListener('input', render);
+const feats = [...new Set(DATA.map(d=>d.feature_id))].sort();
+document.getElementById('sel').innerHTML = '<option value="">全部类型</option>' + feats.map(f=>'<option value="'+esc(f)+'">'+esc(f)+'</option>').join('');
+document.getElementById('sel').addEventListener('change', render);
+render();
 </script>
 </body>
 </html>

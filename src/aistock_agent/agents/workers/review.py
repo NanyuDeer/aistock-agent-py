@@ -1144,6 +1144,8 @@ def _archive_review_shadow(
         shadow_token_payload = generation.shadow_tokens or None
         as_of = snapshot.captured_at.isoformat()
         payload: dict[str, object] = {
+            "feature_id": "review",
+            "slot": None,
             "run_id": run_id,
             "profile": "review",
             "report_date": report_date,
