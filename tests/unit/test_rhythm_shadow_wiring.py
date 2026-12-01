@@ -11,23 +11,35 @@ from aistock_agent.tools.data.data_client import NodeApiClient
 
 def test_shadow_fields_do_not_change_position_index():
     """derive_position_index 的入参里不允许出现体温/外力，档位与影子字段无关。"""
-    closes = [3400 + i for i in range(70)]
+    # 刻意避开档位天花板：横盘 → 非多头非破位 base=2，established+strong 主线 +1 → 3。
+    # 若用连涨序列（base=3）会得 4 = LADDER_MAX，任何上漂都被 clamp 吃掉，变异抓不到。
+    closes = [3400.0 + (i % 2) for i in range(70)]
     mainline = {"state": "established", "strength": "strong", "breakdown": False}
     idx, _ = engine.derive_position_index(
         index_closes=closes, mainline=mainline, event_d=None, event_result=None
     )
     assert "thermal" not in engine.derive_position_index.__code__.co_varnames
     assert "force" not in engine.derive_position_index.__code__.co_varnames
-    assert idx == 4
+    assert idx == 3
 
 
 def test_card_carries_market_thermal_and_force_without_wiring():
-    """卡里两个字段必须存在、带 wired_to_position=False。"""
+    """卡里两个字段必须存在、**各自**带 wired_to_position=False。"""
     text = Path("src/aistock_agent/agents/workers/rhythm_master.py").read_text(
         encoding="utf-8"
     )
     assert '"market_thermal"' in text
-    assert '"wired_to_position": False' in text
+    # 两处都要有：只断言「出现过一次」时，删掉 force 那处照样绿
+    assert text.count('"wired_to_position": False') >= 2
+
+
+def test_thermal_scope_is_shared_between_write_and_previous_read():
+    """落库与读前值必须同一 scope：分叉会让 ΔT 恒为 0（同日）或跨口径（午间 vs 尾盘）。"""
+    text = Path("src/aistock_agent/agents/workers/rhythm_master.py").read_text(
+        encoding="utf-8"
+    )
+    assert text.count("scope=slot") >= 2
+
 
 
 def test_main_force_is_converted_to_yi_at_the_boundary():
