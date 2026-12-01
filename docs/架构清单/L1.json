@@ -8,93 +8,465 @@
         {
           "path": "src/aistock_agent/api/routes.py",
           "symbols": [
-            {"kind": "function", "name": "chat_message", "line": 138, "responsibility": "非流式对话入口（已标 deprecated，仍注册 /chat/message）", "wired": true},
-            {"kind": "function", "name": "chat_stream_messages", "line": 387, "responsibility": "SSE 文本流（/chat/stream/messages），首次连接触发 graph 执行", "wired": true},
-            {"kind": "function", "name": "chat_stream_updates", "line": 425, "responsibility": "SSE 工具/进度流（/chat/stream/updates），只读 update 队列", "wired": true},
-            {"kind": "function", "name": "delete_chat_thread", "line": 448, "responsibility": "删除 chat checkpointer thread（DELETE /internal/chat/threads/{session_id}）", "wired": true},
-            {"kind": "function", "name": "morning_briefing", "line": 478, "responsibility": "晨报 SSE（GET /briefing/morning，走旧图 compile_graph）", "wired": true},
-            {"kind": "function", "name": "trigger_morning_briefing", "line": 502, "responsibility": "手动触发晨报（POST /briefing/morning/trigger，直接调 morning.run）", "wired": true},
-            {"kind": "function", "name": "trigger_event_briefing", "line": 619, "responsibility": "手动触发事件传导（POST /briefing/event/trigger）", "wired": true},
-            {"kind": "function", "name": "trigger_event_scrape", "line": 704, "responsibility": "手动触发统一事件抓取（POST /briefing/event-scrape/trigger）", "wired": true},
-            {"kind": "function", "name": "trigger_rhythm_master", "line": 759, "responsibility": "手动触发节奏大师卡（POST /briefing/rhythm-master/trigger）", "wired": true},
-            {"kind": "function", "name": "event_scrape_list", "line": 874, "responsibility": "按日期查询抓取事件（GET /event/scrape-list）", "wired": true},
-            {"kind": "function", "name": "event_scrape_by_symbol", "line": 889, "responsibility": "按标的查询抓取事件（GET /event/scrape-by-symbol/{symbol}）", "wired": true},
-            {"kind": "function", "name": "trigger_review_briefing", "line": 916, "responsibility": "手动触发复盘溯源（POST /briefing/review/trigger）", "wired": true},
-            {"kind": "function", "name": "trigger_broadcast_chain", "line": 981, "responsibility": "手动触发完整播报链路（POST /briefing/broadcast/trigger）", "wired": true},
-            {"kind": "function", "name": "trigger_broadcast_only", "line": 1122, "responsibility": "仅重跑双人播报（POST /briefing/broadcast/only）", "wired": true},
-            {"kind": "function", "name": "trigger_wind_leader", "line": 1189, "responsibility": "手动触发风口龙头报告（POST /briefing/wind-leader/trigger）", "wired": true},
-            {"kind": "function", "name": "trigger_trend_score", "line": 1256, "responsibility": "手动触发趋势股评分报告（POST /briefing/trend-score/trigger）", "wired": true},
-            {"kind": "function", "name": "run_qa_briefing", "line": 1323, "responsibility": "隔离 QA 的 Brief→播报→音频（POST /qa/briefing/run）", "wired": false},
-            {"kind": "function", "name": "trigger_stock_trace", "line": 1352, "responsibility": "个股 Trace 触发（POST /trace/stock/trigger，Node 推送入口）", "wired": true},
-            {"kind": "function", "name": "alert_briefing", "line": 1441, "responsibility": "异动提醒 SSE（GET /briefing/alert）", "wired": true},
-            {"kind": "function", "name": "list_skills", "line": 1480, "responsibility": "已注册工具列表（GET /skills）", "wired": true},
-            {"kind": "function", "name": "list_reports", "line": 1502, "responsibility": "可用的已缓存报告列表（GET /reports/list）", "wired": true},
-            {"kind": "function", "name": "get_report", "line": 1515, "responsibility": "读取单个缓存报告（GET /report/{report_type}/{report_date}）", "wired": true},
-            {"kind": "function", "name": "get_stock_trace_observability", "line": 1533, "responsibility": "组装 stock_trace/search 指标与 Redis 实时 gauge", "wired": true},
-            {"kind": "function", "name": "metrics", "line": 1576, "responsibility": "GET /metrics 指标快照（health_router，根路径）", "wired": true},
-            {"kind": "function", "name": "liveness", "line": 1588, "responsibility": "GET /health 存活探针", "wired": true},
-            {"kind": "function", "name": "readiness", "line": 1599, "responsibility": "GET /health/ready 就绪探针（redis/node_api/llm/consumer/scheduler 心跳）", "wired": true},
-            {"kind": "class", "name": "ReviewFullTriggerBody", "line": 1697, "responsibility": "POST /admin/trigger/review_full 请求体（report_date/with_chain）", "wired": true},
-            {"kind": "class", "name": "ReviewQuickTriggerBody", "line": 1782, "responsibility": "POST /admin/trigger/review_quick 请求体（report_date/with_chain）", "wired": true},
-            {"kind": "function", "name": "trigger_review_quick", "line": 1794, "responsibility": "手动触发 quick review（POST /admin/trigger/review_quick）", "wired": true},
-            {"kind": "function", "name": "trigger_review_full", "line": 1851, "responsibility": "手动触发 full review（POST /admin/trigger/review_full）", "wired": true},
-            {"kind": "function", "name": "trigger_evening_chain", "line": 1908, "responsibility": "一键补跑晚间链路（POST /admin/trigger/evening_chain）", "wired": true},
-            {"kind": "function", "name": "trigger_midday", "line": 1951, "responsibility": "手动补跑盘中报（POST /admin/trigger/midday）", "wired": true},
-            {"kind": "function", "name": "replay_stock_trace_dlq", "line": 1996, "responsibility": "DLQ 死信重投（POST /admin/stock-trace/dlq/replay）", "wired": true},
-            {"kind": "function", "name": "trigger_predictions_from_trace", "line": 2031, "responsibility": "大盘溯源后接预测（POST /internal/predictions/from-trace）", "wired": true},
-            {"kind": "function", "name": "predictions_from_stock_info", "line": 2106, "responsibility": "个股情报转可验证预判落库（POST /internal/predictions/from-stock-info）", "wired": true},
-            {"kind": "function", "name": "qa_endpoint", "line": 2197, "responsibility": "CHAT QA SSE（POST /qa，evidence/token/insight/error/done）", "wired": true},
-            {"kind": "function", "name": "build_insight_report_sections", "line": 2281, "responsibility": "洞察报告章节模板构建（POST /insight-report/sections，无 LLM）", "wired": true}
+            {
+              "kind": "function",
+              "name": "chat_message",
+              "line": 138,
+              "responsibility": "非流式对话入口（已标 deprecated，仍注册 /chat/message）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "chat_stream_messages",
+              "line": 387,
+              "responsibility": "SSE 文本流（/chat/stream/messages），首次连接触发 graph 执行",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "chat_stream_updates",
+              "line": 425,
+              "responsibility": "SSE 工具/进度流（/chat/stream/updates），只读 update 队列",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "delete_chat_thread",
+              "line": 448,
+              "responsibility": "删除 chat checkpointer thread（DELETE /internal/chat/threads/{session_id}）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "morning_briefing",
+              "line": 478,
+              "responsibility": "晨报 SSE（GET /briefing/morning，走旧图 compile_graph）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "trigger_morning_briefing",
+              "line": 502,
+              "responsibility": "手动触发晨报（POST /briefing/morning/trigger，直接调 morning.run）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "trigger_event_briefing",
+              "line": 619,
+              "responsibility": "手动触发事件传导（POST /briefing/event/trigger）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "trigger_event_scrape",
+              "line": 704,
+              "responsibility": "手动触发统一事件抓取（POST /briefing/event-scrape/trigger）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "trigger_rhythm_master",
+              "line": 759,
+              "responsibility": "手动触发节奏大师卡（POST /briefing/rhythm-master/trigger）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "event_scrape_list",
+              "line": 874,
+              "responsibility": "按日期查询抓取事件（GET /event/scrape-list）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "event_scrape_by_symbol",
+              "line": 889,
+              "responsibility": "按标的查询抓取事件（GET /event/scrape-by-symbol/{symbol}）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "trigger_review_briefing",
+              "line": 916,
+              "responsibility": "手动触发复盘溯源（POST /briefing/review/trigger）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "trigger_broadcast_chain",
+              "line": 981,
+              "responsibility": "手动触发完整播报链路（POST /briefing/broadcast/trigger）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "trigger_broadcast_only",
+              "line": 1122,
+              "responsibility": "仅重跑双人播报（POST /briefing/broadcast/only）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "trigger_wind_leader",
+              "line": 1189,
+              "responsibility": "手动触发风口龙头报告（POST /briefing/wind-leader/trigger）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "trigger_trend_score",
+              "line": 1256,
+              "responsibility": "手动触发趋势股评分报告（POST /briefing/trend-score/trigger）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "run_qa_briefing",
+              "line": 1323,
+              "responsibility": "隔离 QA 的 Brief→播报→音频（POST /qa/briefing/run）",
+              "wired": false
+            },
+            {
+              "kind": "function",
+              "name": "trigger_stock_trace",
+              "line": 1352,
+              "responsibility": "个股 Trace 触发（POST /trace/stock/trigger，Node 推送入口）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "alert_briefing",
+              "line": 1441,
+              "responsibility": "异动提醒 SSE（GET /briefing/alert）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "list_skills",
+              "line": 1480,
+              "responsibility": "已注册工具列表（GET /skills）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "list_reports",
+              "line": 1502,
+              "responsibility": "可用的已缓存报告列表（GET /reports/list）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "get_report",
+              "line": 1515,
+              "responsibility": "读取单个缓存报告（GET /report/{report_type}/{report_date}）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "get_stock_trace_observability",
+              "line": 1533,
+              "responsibility": "组装 stock_trace/search 指标与 Redis 实时 gauge",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "metrics",
+              "line": 1576,
+              "responsibility": "GET /metrics 指标快照（health_router，根路径）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "liveness",
+              "line": 1588,
+              "responsibility": "GET /health 存活探针",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "readiness",
+              "line": 1599,
+              "responsibility": "GET /health/ready 就绪探针（redis/node_api/llm/consumer/scheduler 心跳）",
+              "wired": true
+            },
+            {
+              "kind": "class",
+              "name": "ReviewFullTriggerBody",
+              "line": 1697,
+              "responsibility": "POST /admin/trigger/review_full 请求体（report_date/with_chain）",
+              "wired": true
+            },
+            {
+              "kind": "class",
+              "name": "ReviewQuickTriggerBody",
+              "line": 1782,
+              "responsibility": "POST /admin/trigger/review_quick 请求体（report_date/with_chain）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "trigger_review_quick",
+              "line": 1794,
+              "responsibility": "手动触发 quick review（POST /admin/trigger/review_quick）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "trigger_review_full",
+              "line": 1851,
+              "responsibility": "手动触发 full review（POST /admin/trigger/review_full）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "trigger_evening_chain",
+              "line": 1908,
+              "responsibility": "一键补跑晚间链路（POST /admin/trigger/evening_chain）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "trigger_midday",
+              "line": 1951,
+              "responsibility": "手动补跑盘中报（POST /admin/trigger/midday）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "replay_stock_trace_dlq",
+              "line": 1996,
+              "responsibility": "DLQ 死信重投（POST /admin/stock-trace/dlq/replay）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "trigger_predictions_from_trace",
+              "line": 2031,
+              "responsibility": "大盘溯源后接预测（POST /internal/predictions/from-trace）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "predictions_from_stock_info",
+              "line": 2106,
+              "responsibility": "个股情报转可验证预判落库（POST /internal/predictions/from-stock-info）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "qa_endpoint",
+              "line": 2197,
+              "responsibility": "CHAT QA SSE（POST /qa，evidence/token/insight/error/done）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "build_insight_report_sections",
+              "line": 2281,
+              "responsibility": "洞察报告章节模板构建（POST /insight-report/sections，无 LLM）",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/api/ws.py",
           "symbols": [
-            {"kind": "class", "name": "ConfirmWaitResult", "line": 325, "responsibility": "交互式确认等待结果（choice/displaced/stopped 三态互斥）", "wired": true},
-            {"kind": "function", "name": "ws_chat", "line": 824, "responsibility": "WebSocket /ws/chat 主循环：resume/confirm_response/stop/普通消息分发", "wired": true}
+            {
+              "kind": "class",
+              "name": "ConfirmWaitResult",
+              "line": 325,
+              "responsibility": "交互式确认等待结果（choice/displaced/stopped 三态互斥）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "ws_chat",
+              "line": 824,
+              "responsibility": "WebSocket /ws/chat 主循环：resume/confirm_response/stop/普通消息分发",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/api/chat_task_manager.py",
           "symbols": [
-            {"kind": "class", "name": "ChatRunState", "line": 30, "responsibility": "单轮 run 状态（events/waiters/done/result/finalizing/cancelled）", "wired": true},
-            {"kind": "method", "name": "ChatRunState.notify", "line": 44, "responsibility": "唤醒全部转发协程", "wired": true},
-            {"kind": "method", "name": "ChatRunState.cancel", "line": 49, "responsibility": "置 cancelled 并取消后台 task", "wired": true},
-            {"kind": "class", "name": "ChatTaskManager", "line": 57, "responsibility": "session_id 到 ChatRunState 的后台任务管理器（模块级单例 chat_task_manager）", "wired": true},
-            {"kind": "method", "name": "ChatTaskManager.set_pending_confirm", "line": 66, "responsibility": "落 pending confirm 缓存（resume 后消费支撑）", "wired": true},
-            {"kind": "method", "name": "ChatTaskManager.get_pending_confirm", "line": 70, "responsibility": "读 pending confirm（含 TTL 过期清除）", "wired": true},
-            {"kind": "method", "name": "ChatTaskManager.clear_pending_confirm", "line": 79, "responsibility": "清 pending confirm", "wired": true},
-            {"kind": "method", "name": "ChatTaskManager.start", "line": 82, "responsibility": "启动后台 producer，同 session 活跃时返回 None 拒绝并发", "wired": true},
-            {"kind": "method", "name": "ChatTaskManager.get", "line": 150, "responsibility": "取状态（done 且超 TTL 惰性删除）", "wired": true},
-            {"kind": "method", "name": "ChatTaskManager.has_active", "line": 160, "responsibility": "是否存在活跃 run（并发防护）", "wired": true},
-            {"kind": "method", "name": "ChatTaskManager.cancel", "line": 164, "responsibility": "停止活跃 run，返回是否实际取消", "wired": true}
+            {
+              "kind": "class",
+              "name": "ChatRunState",
+              "line": 30,
+              "responsibility": "单轮 run 状态（events/waiters/done/result/finalizing/cancelled）",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "ChatRunState.notify",
+              "line": 44,
+              "responsibility": "唤醒全部转发协程",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "ChatRunState.cancel",
+              "line": 49,
+              "responsibility": "置 cancelled 并取消后台 task",
+              "wired": true
+            },
+            {
+              "kind": "class",
+              "name": "ChatTaskManager",
+              "line": 57,
+              "responsibility": "session_id 到 ChatRunState 的后台任务管理器（模块级单例 chat_task_manager）",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "ChatTaskManager.set_pending_confirm",
+              "line": 66,
+              "responsibility": "落 pending confirm 缓存（resume 后消费支撑）",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "ChatTaskManager.get_pending_confirm",
+              "line": 70,
+              "responsibility": "读 pending confirm（含 TTL 过期清除）",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "ChatTaskManager.clear_pending_confirm",
+              "line": 79,
+              "responsibility": "清 pending confirm",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "ChatTaskManager.start",
+              "line": 82,
+              "responsibility": "启动后台 producer，同 session 活跃时返回 None 拒绝并发",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "ChatTaskManager.get",
+              "line": 150,
+              "responsibility": "取状态（done 且超 TTL 惰性删除）",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "ChatTaskManager.has_active",
+              "line": 160,
+              "responsibility": "是否存在活跃 run（并发防护）",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "ChatTaskManager.cancel",
+              "line": 164,
+              "responsibility": "停止活跃 run，返回是否实际取消",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/api/deps.py",
           "symbols": [
-            {"kind": "function", "name": "verify_internal_token", "line": 25, "responsibility": "内网 X-Internal-Token 鉴权依赖（403 Forbidden）", "wired": true},
-            {"kind": "function", "name": "build_initial_state", "line": 37, "responsibility": "旧图（AgentState）初始状态构造", "wired": true},
-            {"kind": "function", "name": "build_chat_initial_state", "line": 68, "responsibility": "CHAT 子图（QuestionState）初始状态构造", "wired": true},
-            {"kind": "function", "name": "reset_transient_state", "line": 118, "responsibility": "每轮归零单轮 transient 路由信号", "wired": true},
-            {"kind": "function", "name": "get_redis_client", "line": 125, "responsibility": "从 RedisPool 取客户端（依赖注入用）", "wired": false}
+            {
+              "kind": "function",
+              "name": "verify_internal_token",
+              "line": 25,
+              "responsibility": "内网 X-Internal-Token 鉴权依赖（403 Forbidden）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "build_initial_state",
+              "line": 37,
+              "responsibility": "旧图（AgentState）初始状态构造",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "build_chat_initial_state",
+              "line": 68,
+              "responsibility": "CHAT 子图（QuestionState）初始状态构造",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "reset_transient_state",
+              "line": 118,
+              "responsibility": "每轮归零单轮 transient 路由信号",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "get_redis_client",
+              "line": 125,
+              "responsibility": "从 RedisPool 取客户端（依赖注入用）",
+              "wired": false
+            }
           ]
         },
         {
           "path": "src/aistock_agent/api/middleware.py",
           "symbols": [
-            {"kind": "function", "name": "request_id_middleware", "line": 49, "responsibility": "注入 X-Request-ID 到 structlog contextvar，兜底 500 JSON", "wired": true},
-            {"kind": "function", "name": "access_log_middleware", "line": 95, "responsibility": "结构化访问日志（method/path/status/duration）", "wired": true},
-            {"kind": "function", "name": "global_exception_handler", "line": 142, "responsibility": "防御性全局异常处理器（500 JSON）", "wired": true},
-            {"kind": "function", "name": "langfuse_trace_middleware", "line": 163, "responsibility": "按路径给 agent 入口打 Langfuse trace 归因（未命中纯透传）", "wired": true},
-            {"kind": "function", "name": "setup_middleware", "line": 191, "responsibility": "统一注册 CORS/Langfuse/访问日志/请求 ID 中间件与异常处理器", "wired": true}
+            {
+              "kind": "function",
+              "name": "request_id_middleware",
+              "line": 49,
+              "responsibility": "注入 X-Request-ID 到 structlog contextvar，兜底 500 JSON",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "access_log_middleware",
+              "line": 95,
+              "responsibility": "结构化访问日志（method/path/status/duration）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "global_exception_handler",
+              "line": 142,
+              "responsibility": "防御性全局异常处理器（500 JSON）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "langfuse_trace_middleware",
+              "line": 163,
+              "responsibility": "按路径给 agent 入口打 Langfuse trace 归因（未命中纯透传）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "setup_middleware",
+              "line": 191,
+              "responsibility": "统一注册 CORS/Langfuse/访问日志/请求 ID 中间件与异常处理器",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/api/tasks.py",
           "symbols": [
-            {"kind": "function", "name": "list_task_runs", "line": 28, "responsibility": "定时任务执行记录列表（GET /internal/tasks/runs）", "wired": true},
-            {"kind": "function", "name": "get_task_run", "line": 50, "responsibility": "单次执行详情（GET /internal/tasks/runs/{run_id}）", "wired": true}
+            {
+              "kind": "function",
+              "name": "list_task_runs",
+              "line": 28,
+              "responsibility": "定时任务执行记录列表（GET /internal/tasks/runs）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "get_task_run",
+              "line": 50,
+              "responsibility": "单次执行详情（GET /internal/tasks/runs/{run_id}）",
+              "wired": true
+            }
           ]
         },
         {
@@ -110,34 +482,142 @@
         {
           "path": "src/aistock_agent/consumers/stock_trace_consumer.py",
           "symbols": [
-            {"kind": "function", "name": "replay_dlq", "line": 50, "responsibility": "把 DLQ 中可重投死信 re-xadd 回主流并删除", "wired": true},
-            {"kind": "class", "name": "StockTraceConsumer", "line": 83, "responsibility": "stock-trace.jobs 消费者（至少一次消费 + 快照未就绪重试 + DLQ）", "wired": true},
-            {"kind": "method", "name": "StockTraceConsumer.ensure_group", "line": 98, "responsibility": "幂等创建消费组", "wired": true},
-            {"kind": "method", "name": "StockTraceConsumer.consume_once", "line": 105, "responsibility": "优先 xautoclaim pending，否则 xreadgroup 读一条", "wired": true},
-            {"kind": "method", "name": "StockTraceConsumer.run_forever", "line": 266, "responsibility": "常驻循环：心跳、DLQ 巡检回收与告警、消费", "wired": true},
-            {"kind": "function", "name": "main", "line": 304, "responsibility": "独立进程入口（python -m），初始化 Redis/Http 池后 run_forever", "wired": false}
+            {
+              "kind": "function",
+              "name": "replay_dlq",
+              "line": 50,
+              "responsibility": "把 DLQ 中可重投死信 re-xadd 回主流并删除",
+              "wired": true
+            },
+            {
+              "kind": "class",
+              "name": "StockTraceConsumer",
+              "line": 83,
+              "responsibility": "stock-trace.jobs 消费者（至少一次消费 + 快照未就绪重试 + DLQ）",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "StockTraceConsumer.ensure_group",
+              "line": 98,
+              "responsibility": "幂等创建消费组",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "StockTraceConsumer.consume_once",
+              "line": 105,
+              "responsibility": "优先 xautoclaim pending，否则 xreadgroup 读一条",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "StockTraceConsumer.run_forever",
+              "line": 266,
+              "responsibility": "常驻循环：心跳、DLQ 巡检回收与告警、消费",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "main",
+              "line": 304,
+              "responsibility": "独立进程入口（python -m），初始化 Redis/Http 池后 run_forever",
+              "wired": false
+            }
           ]
         },
         {
           "path": "src/aistock_agent/consumers/insight_consumer.py",
           "symbols": [
-            {"kind": "class", "name": "InsightWorkerOutcome", "line": 49, "responsibility": "Protocol 声明的 analyze 返回契约（retryable_snapshot_not_ready/result）", "wired": false},
-            {"kind": "class", "name": "InsightWorkerProtocol", "line": 56, "responsibility": "insight worker 接口协议（report_job/analyze/write_result）", "wired": true},
-            {"kind": "method", "name": "InsightWorkerProtocol.analyze", "line": 63, "responsibility": "归因分析协议方法，返回类型标注为 InsightWorkerOutcome", "wired": true},
-            {"kind": "class", "name": "InsightConsumer", "line": 68, "responsibility": "watchlist-insight.jobs 消费者（pending reclaim 优先 + 回写守卫 + DLQ）", "wired": true},
-            {"kind": "method", "name": "InsightConsumer.ensure_group", "line": 79, "responsibility": "幂等创建消费组", "wired": true},
-            {"kind": "method", "name": "InsightConsumer.consume_once", "line": 86, "responsibility": "消费最多一条（xautoclaim 优先，其次 xreadgroup）", "wired": true},
-            {"kind": "method", "name": "InsightConsumer.run_forever", "line": 176, "responsibility": "常驻消费循环（异常 sleep 1s 重试）", "wired": true}
+            {
+              "kind": "class",
+              "name": "InsightWorkerOutcome",
+              "line": 49,
+              "responsibility": "Protocol 声明的 analyze 返回契约（retryable_snapshot_not_ready/result）",
+              "wired": false
+            },
+            {
+              "kind": "class",
+              "name": "InsightWorkerProtocol",
+              "line": 56,
+              "responsibility": "insight worker 接口协议（report_job/analyze/write_result）",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "InsightWorkerProtocol.analyze",
+              "line": 63,
+              "responsibility": "归因分析协议方法，返回类型标注为 InsightWorkerOutcome",
+              "wired": true
+            },
+            {
+              "kind": "class",
+              "name": "InsightConsumer",
+              "line": 68,
+              "responsibility": "watchlist-insight.jobs 消费者（pending reclaim 优先 + 回写守卫 + DLQ）",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "InsightConsumer.ensure_group",
+              "line": 79,
+              "responsibility": "幂等创建消费组",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "InsightConsumer.consume_once",
+              "line": 86,
+              "responsibility": "消费最多一条（xautoclaim 优先，其次 xreadgroup）",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "InsightConsumer.run_forever",
+              "line": 176,
+              "responsibility": "常驻消费循环（异常 sleep 1s 重试）",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/consumers/insight_worker.py",
           "symbols": [
-            {"kind": "class", "name": "InsightOutcome", "line": 44, "responsibility": "真实 analyze 返回契约（result + retryable_snapshot_not_ready）", "wired": true},
-            {"kind": "class", "name": "InsightWorker", "line": 97, "responsibility": "自选股洞察归因 worker：候选抽取 + LLM 受约束选择 + 校验 + 规则兜底", "wired": true},
-            {"kind": "method", "name": "InsightWorker.analyze", "line": 103, "responsibility": "读事件上下文→候选→LLM→校验→兜底→注入身份字段，返回 InsightOutcome", "wired": true},
-            {"kind": "method", "name": "InsightWorker.write_result", "line": 284, "responsibility": "回传归因结果给 Node 持久化（None 触发 consumer 失败重试）", "wired": true},
-            {"kind": "method", "name": "InsightWorker.report_job", "line": 292, "responsibility": "更新 Job 状态并透传 Node 响应（attempt_count 判 DLQ）", "wired": true}
+            {
+              "kind": "class",
+              "name": "InsightOutcome",
+              "line": 44,
+              "responsibility": "真实 analyze 返回契约（result + retryable_snapshot_not_ready）",
+              "wired": true
+            },
+            {
+              "kind": "class",
+              "name": "InsightWorker",
+              "line": 97,
+              "responsibility": "自选股洞察归因 worker：候选抽取 + LLM 受约束选择 + 校验 + 规则兜底",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "InsightWorker.analyze",
+              "line": 103,
+              "responsibility": "读事件上下文→候选→LLM→校验→兜底→注入身份字段，返回 InsightOutcome",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "InsightWorker.write_result",
+              "line": 284,
+              "responsibility": "回传归因结果给 Node 持久化（None 触发 consumer 失败重试）",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "InsightWorker.report_job",
+              "line": 292,
+              "responsibility": "更新 Job 状态并透传 Node 响应（attempt_count 判 DLQ）",
+              "wired": true
+            }
           ]
         },
         {
@@ -153,113 +633,395 @@
         {
           "path": "src/aistock_agent/projection/base.py",
           "symbols": [
-            {"kind": "class", "name": "JudgmentView", "line": 19, "responsibility": "投影契约字段 Protocol（trade_date/card_title/primary_cause 等）", "wired": true},
-            {"kind": "class", "name": "Projector", "line": 51, "responsibility": "只读投影器 Protocol（form + render）", "wired": true},
-            {"kind": "method", "name": "Projector.render", "line": 56, "responsibility": "投影器渲染协议方法", "wired": true},
-            {"kind": "class", "name": "TraceProjector", "line": 59, "responsibility": "可回写投影器 Protocol（apply → MarketTraceResult）", "wired": true},
-            {"kind": "method", "name": "TraceProjector.apply", "line": 62, "responsibility": "回写投影协议方法", "wired": true}
+            {
+              "kind": "class",
+              "name": "JudgmentView",
+              "line": 19,
+              "responsibility": "投影契约字段 Protocol（trade_date/card_title/primary_cause 等）",
+              "wired": true
+            },
+            {
+              "kind": "class",
+              "name": "Projector",
+              "line": 51,
+              "responsibility": "只读投影器 Protocol（form + render）",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "Projector.render",
+              "line": 56,
+              "responsibility": "投影器渲染协议方法",
+              "wired": true
+            },
+            {
+              "kind": "class",
+              "name": "TraceProjector",
+              "line": 59,
+              "responsibility": "可回写投影器 Protocol（apply → MarketTraceResult）",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "TraceProjector.apply",
+              "line": 62,
+              "responsibility": "回写投影协议方法",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/projection/contract.py",
           "symbols": [
-            {"kind": "class", "name": "EvidenceRef", "line": 23, "responsibility": "来源引用四字段（source_id/provider/title/url）", "wired": true},
-            {"kind": "class", "name": "ProjectionSource", "line": 89, "responsibility": "投影唯一输入：MarketTraceResult + 冻结快照 + 可选检索登记表", "wired": true},
-            {"kind": "property", "name": "ProjectionSource.trade_date", "line": 97, "responsibility": "交易日期（取 snapshot）", "wired": true},
-            {"kind": "property", "name": "ProjectionSource.card_title", "line": 101, "responsibility": "卡片标题（review 语义固定）", "wired": true},
-            {"kind": "property", "name": "ProjectionSource.notification_prefix", "line": 106, "responsibility": "通知首行前缀", "wired": true},
-            {"kind": "property", "name": "ProjectionSource.status", "line": 111, "responsibility": "归因状态（透传 trace.attribution_status）", "wired": false},
-            {"kind": "property", "name": "ProjectionSource.confidence", "line": 115, "responsibility": "置信度", "wired": true},
-            {"kind": "property", "name": "ProjectionSource.summary", "line": 119, "responsibility": "一句话主因（空串视为未生成）", "wired": true},
-            {"kind": "property", "name": "ProjectionSource.primary_cause", "line": 125, "responsibility": "主因：summary → primary 候选 verdict → 首个 supported 候选", "wired": true},
-            {"kind": "property", "name": "ProjectionSource.counter_evidence", "line": 141, "responsibility": "所有候选反证并集（去重保序）", "wired": true},
-            {"kind": "property", "name": "ProjectionSource.sources", "line": 151, "responsibility": "支持证据 + 反证 + 链节点证据并集（主因优先）", "wired": true},
-            {"kind": "property", "name": "ProjectionSource.next_steps", "line": 163, "responsibility": "观察项 + 未解问题（去重保序）", "wired": true},
-            {"kind": "property", "name": "ProjectionSource.scenarios", "line": 170, "responsibility": "情景列表（仅被零调用的长文 render 读取）", "wired": false},
-            {"kind": "property", "name": "ProjectionSource.invalidation_conditions", "line": 174, "responsibility": "失效条件（仅被零调用的长文 render 读取）", "wired": false},
-            {"kind": "function", "name": "build_projection_source", "line": 182, "responsibility": "构造投影输入（检索登记表可选）", "wired": true}
+            {
+              "kind": "class",
+              "name": "EvidenceRef",
+              "line": 23,
+              "responsibility": "来源引用四字段（source_id/provider/title/url）",
+              "wired": true
+            },
+            {
+              "kind": "class",
+              "name": "ProjectionSource",
+              "line": 89,
+              "responsibility": "投影唯一输入：MarketTraceResult + 冻结快照 + 可选检索登记表",
+              "wired": true
+            },
+            {
+              "kind": "property",
+              "name": "ProjectionSource.trade_date",
+              "line": 97,
+              "responsibility": "交易日期（取 snapshot）",
+              "wired": true
+            },
+            {
+              "kind": "property",
+              "name": "ProjectionSource.card_title",
+              "line": 101,
+              "responsibility": "卡片标题（review 语义固定）",
+              "wired": true
+            },
+            {
+              "kind": "property",
+              "name": "ProjectionSource.notification_prefix",
+              "line": 106,
+              "responsibility": "通知首行前缀",
+              "wired": true
+            },
+            {
+              "kind": "property",
+              "name": "ProjectionSource.status",
+              "line": 111,
+              "responsibility": "归因状态（透传 trace.attribution_status）",
+              "wired": false
+            },
+            {
+              "kind": "property",
+              "name": "ProjectionSource.confidence",
+              "line": 115,
+              "responsibility": "置信度",
+              "wired": true
+            },
+            {
+              "kind": "property",
+              "name": "ProjectionSource.summary",
+              "line": 119,
+              "responsibility": "一句话主因（空串视为未生成）",
+              "wired": true
+            },
+            {
+              "kind": "property",
+              "name": "ProjectionSource.primary_cause",
+              "line": 125,
+              "responsibility": "主因：summary → primary 候选 verdict → 首个 supported 候选",
+              "wired": true
+            },
+            {
+              "kind": "property",
+              "name": "ProjectionSource.counter_evidence",
+              "line": 141,
+              "responsibility": "所有候选反证并集（去重保序）",
+              "wired": true
+            },
+            {
+              "kind": "property",
+              "name": "ProjectionSource.sources",
+              "line": 151,
+              "responsibility": "支持证据 + 反证 + 链节点证据并集（主因优先）",
+              "wired": true
+            },
+            {
+              "kind": "property",
+              "name": "ProjectionSource.next_steps",
+              "line": 163,
+              "responsibility": "观察项 + 未解问题（去重保序）",
+              "wired": true
+            },
+            {
+              "kind": "property",
+              "name": "ProjectionSource.scenarios",
+              "line": 170,
+              "responsibility": "情景列表（仅被零调用的长文 render 读取）",
+              "wired": false
+            },
+            {
+              "kind": "property",
+              "name": "ProjectionSource.invalidation_conditions",
+              "line": 174,
+              "responsibility": "失效条件（仅被零调用的长文 render 读取）",
+              "wired": false
+            },
+            {
+              "kind": "function",
+              "name": "build_projection_source",
+              "line": 182,
+              "responsibility": "构造投影输入（检索登记表可选）",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/projection/judgment.py",
           "symbols": [
-            {"kind": "function", "name": "evidence_to_dict", "line": 33, "responsibility": "EvidenceRef 转 JSON 可序列化 dict", "wired": true},
-            {"kind": "class", "name": "Judgment", "line": 44, "responsibility": "midday/event 附加判断（满足 JudgmentView 契约 + extra 扩展）", "wired": true},
-            {"kind": "method", "name": "Judgment.to_dict", "line": 59, "responsibility": "JSON 序列化 payload（保留键优先于 extra）", "wired": true}
+            {
+              "kind": "function",
+              "name": "evidence_to_dict",
+              "line": 33,
+              "responsibility": "EvidenceRef 转 JSON 可序列化 dict",
+              "wired": true
+            },
+            {
+              "kind": "class",
+              "name": "Judgment",
+              "line": 44,
+              "responsibility": "midday/event 附加判断（满足 JudgmentView 契约 + extra 扩展）",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "Judgment.to_dict",
+              "line": 59,
+              "responsibility": "JSON 序列化 payload（保留键优先于 extra）",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/projection/event.py",
           "symbols": [
-            {"kind": "function", "name": "build_event_judgment", "line": 55, "responsibility": "事件投资结论 + 传导反证收敛为 Judgment（字段缺失逐项降级）", "wired": true}
+            {
+              "kind": "function",
+              "name": "build_event_judgment",
+              "line": 55,
+              "responsibility": "事件投资结论 + 传导反证收敛为 Judgment（字段缺失逐项降级）",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/projection/midday.py",
           "symbols": [
-            {"kind": "function", "name": "extract_midday_risk_opportunities", "line": 46, "responsibility": "从已组装 report 取午后前瞻机会与 display_report.risks", "wired": true},
-            {"kind": "function", "name": "build_midday_judgment", "line": 67, "responsibility": "构建 midday Judgment（缺失/非法字段逐项降级）", "wired": true}
+            {
+              "kind": "function",
+              "name": "extract_midday_risk_opportunities",
+              "line": 46,
+              "responsibility": "从已组装 report 取午后前瞻机会与 display_report.risks",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "build_midday_judgment",
+              "line": 67,
+              "responsibility": "构建 midday Judgment（缺失/非法字段逐项降级）",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/projection/card.py",
           "symbols": [
-            {"kind": "class", "name": "CardProjector", "line": 17, "responsibility": "卡片投影器（代码模板确定性渲染）", "wired": false},
-            {"kind": "method", "name": "CardProjector.render", "line": 22, "responsibility": "渲染短卡片（标题+主因+置信度+反证+下一步+来源）", "wired": false}
+            {
+              "kind": "class",
+              "name": "CardProjector",
+              "line": 17,
+              "responsibility": "卡片投影器（代码模板确定性渲染）",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "CardProjector.render",
+              "line": 22,
+              "responsibility": "渲染短卡片（标题+主因+置信度+反证+下一步+来源）",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/projection/notification.py",
           "symbols": [
-            {"kind": "class", "name": "NotificationProjector", "line": 16, "responsibility": "通知投影器（代码模板，≤5 行）", "wired": false},
-            {"kind": "method", "name": "NotificationProjector.render", "line": 21, "responsibility": "渲染推送通知", "wired": false}
+            {
+              "kind": "class",
+              "name": "NotificationProjector",
+              "line": 16,
+              "responsibility": "通知投影器（代码模板，≤5 行）",
+              "wired": false
+            },
+            {
+              "kind": "method",
+              "name": "NotificationProjector.render",
+              "line": 21,
+              "responsibility": "渲染推送通知",
+              "wired": false
+            }
           ]
         },
         {
           "path": "src/aistock_agent/projection/long_form.py",
           "symbols": [
-            {"kind": "class", "name": "LongFormProjector", "line": 31, "responsibility": "长文投影器（可回写 narrative + 投影层三字段）", "wired": true},
-            {"kind": "method", "name": "LongFormProjector.apply", "line": 40, "responsibility": "委托 research.render_long_form_narrative 回写 trace", "wired": true},
-            {"kind": "method", "name": "LongFormProjector.render", "line": 48, "responsibility": "渲染长文 view（只接受 ProjectionSource）", "wired": false}
+            {
+              "kind": "class",
+              "name": "LongFormProjector",
+              "line": 31,
+              "responsibility": "长文投影器（可回写 narrative + 投影层三字段）",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "LongFormProjector.apply",
+              "line": 40,
+              "responsibility": "委托 research.render_long_form_narrative 回写 trace",
+              "wired": true
+            },
+            {
+              "kind": "method",
+              "name": "LongFormProjector.render",
+              "line": 48,
+              "responsibility": "渲染长文 view（只接受 ProjectionSource）",
+              "wired": false
+            }
           ]
         },
         {
           "path": "src/aistock_agent/projection/registry.py",
           "symbols": [
-            {"kind": "function", "name": "register_projector", "line": 20, "responsibility": "注册某形态的投影器工厂", "wired": true},
-            {"kind": "function", "name": "get_projector", "line": 25, "responsibility": "按形态取投影器（未注册抛 KeyError 带清单）", "wired": true}
+            {
+              "kind": "function",
+              "name": "register_projector",
+              "line": 20,
+              "responsibility": "注册某形态的投影器工厂",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "get_projector",
+              "line": 25,
+              "responsibility": "按形态取投影器（未注册抛 KeyError 带清单）",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/projection/briefing.py",
           "symbols": [
-            {"kind": "class", "name": "BriefingClient", "line": 37, "responsibility": "Brief 聚合所需的报告读写协议（default 为 node_api）", "wired": true},
-            {"kind": "function", "name": "build_brief", "line": 280, "responsibility": "仅从指定交易日持久化报告构造可追溯 Brief v1", "wired": true},
-            {"kind": "function", "name": "build_and_persist_brief", "line": 336, "responsibility": "聚合并持久化 brief_{type} 供公开读取与播报消费", "wired": true}
+            {
+              "kind": "class",
+              "name": "BriefingClient",
+              "line": 37,
+              "responsibility": "Brief 聚合所需的报告读写协议（default 为 node_api）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "build_brief",
+              "line": 280,
+              "responsibility": "仅从指定交易日持久化报告构造可追溯 Brief v1",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "build_and_persist_brief",
+              "line": 336,
+              "responsibility": "聚合并持久化 brief_{type} 供公开读取与播报消费",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/projection/qa_briefing.py",
           "symbols": [
-            {"kind": "class", "name": "QaBriefingPrerequisiteError", "line": 14, "responsibility": "指定日期审核上游报告不完整或不可追溯（→409）", "wired": true},
-            {"kind": "class", "name": "QaBriefingRunError", "line": 18, "responsibility": "Brief 已校验但持久化/播报/音频未完成（→502）", "wired": true},
-            {"kind": "function", "name": "run_qa_brief_chain", "line": 22, "responsibility": "固定日期真实工件执行 Brief→Broadcast→Audio", "wired": true}
+            {
+              "kind": "class",
+              "name": "QaBriefingPrerequisiteError",
+              "line": 14,
+              "responsibility": "指定日期审核上游报告不完整或不可追溯（→409）",
+              "wired": true
+            },
+            {
+              "kind": "class",
+              "name": "QaBriefingRunError",
+              "line": 18,
+              "responsibility": "Brief 已校验但持久化/播报/音频未完成（→502）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "run_qa_brief_chain",
+              "line": 22,
+              "responsibility": "固定日期真实工件执行 Brief→Broadcast→Audio",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/projection/dual_layer.py",
           "symbols": [
-            {"kind": "function", "name": "ensure_dual_layer", "line": 24, "responsibility": "确保缓存/存储报告为双层结构（兼容 schema 1.0）", "wired": true},
-            {"kind": "function", "name": "report_details", "line": 74, "responsibility": "从标准化报告安全提取展示正文", "wired": true},
-            {"kind": "function", "name": "validate_podcast_brief", "line": 83, "responsibility": "校验播报摘要字数：截断或降级文案", "wired": true},
-            {"kind": "function", "name": "build_dual_layer_report", "line": 126, "responsibility": "由解析结果构建双层报告（失败降级 schema 1.0）", "wired": true},
-            {"kind": "function", "name": "is_degraded_report", "line": 169, "responsibility": "检测报告是否为 LLM 解析失败降级内容", "wired": true}
+            {
+              "kind": "function",
+              "name": "ensure_dual_layer",
+              "line": 24,
+              "responsibility": "确保缓存/存储报告为双层结构（兼容 schema 1.0）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "report_details",
+              "line": 74,
+              "responsibility": "从标准化报告安全提取展示正文",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "validate_podcast_brief",
+              "line": 83,
+              "responsibility": "校验播报摘要字数：截断或降级文案",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "build_dual_layer_report",
+              "line": 126,
+              "responsibility": "由解析结果构建双层报告（失败降级 schema 1.0）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "is_degraded_report",
+              "line": 169,
+              "responsibility": "检测报告是否为 LLM 解析失败降级内容",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/projection/reasoning_stream.py",
           "symbols": [
-            {"kind": "function", "name": "stream_reasoning_text", "line": 23, "responsibility": "通用 reasoning 解说流：LLM 流式 + 超时 + 静态兜底 + 不计费", "wired": true}
+            {
+              "kind": "function",
+              "name": "stream_reasoning_text",
+              "line": 23,
+              "responsibility": "通用 reasoning 解说流：LLM 流式 + 超时 + 静态兜底 + 不计费",
+              "wired": true
+            }
           ]
         },
         {
@@ -275,14 +1037,32 @@
         {
           "path": "src/aistock_agent/agents/general/chat.py",
           "symbols": [
-            {"kind": "function", "name": "run_science", "line": 37, "responsibility": "科普模式：单次 quick_think 动态回答（无搜索/无工具）", "wired": true},
-            {"kind": "function", "name": "run_gap", "line": 49, "responsibility": "缺口模式：ReAct + tavily_finance_search 自由搜索回答", "wired": true}
+            {
+              "kind": "function",
+              "name": "run_science",
+              "line": 37,
+              "responsibility": "科普模式：单次 quick_think 动态回答（无搜索/无工具）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "run_gap",
+              "line": 49,
+              "responsibility": "缺口模式：ReAct + tavily_finance_search 自由搜索回答",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/agents/general/node.py",
           "symbols": [
-            {"kind": "function", "name": "run", "line": 25, "responsibility": "旧图兜底节点：quick_think + get_quote/业绩工具 ReAct 回答", "wired": true}
+            {
+              "kind": "function",
+              "name": "run",
+              "line": 25,
+              "responsibility": "旧图兜底节点：quick_think + get_quote/业绩工具 ReAct 回答",
+              "wired": true
+            }
           ]
         },
         {
@@ -293,72 +1073,369 @@
     }
   ],
   "edges": [
-    {"from": "main.py", "to": "api/middleware.py", "kind": "call", "evidence": "main.py:230 setup_middleware(app)"},
-    {"from": "main.py", "to": "api/routes.py", "kind": "call", "evidence": "main.py:233 api_router / main.py:237 health_router include_router"},
-    {"from": "main.py", "to": "api/tasks.py", "kind": "call", "evidence": "main.py:234 tasks_router include_router"},
-    {"from": "main.py", "to": "api/ws.py", "kind": "call", "evidence": "main.py:235 ws_router include_router"},
-    {"from": "main.py", "to": "consumers/stock_trace_consumer.py", "kind": "call", "evidence": "main.py:140-141 StockTraceConsumer(redis_client).run_forever()"},
-    {"from": "main.py", "to": "consumers/insight_consumer.py", "kind": "call", "evidence": "main.py:165-168 InsightConsumer(insight_redis, InsightWorker()).run_forever()"},
-    {"from": "main.py", "to": "consumers/insight_worker.py", "kind": "call", "evidence": "main.py:159,166 注入 InsightWorker，注释 type ignore[arg-type]"},
-    {"from": "api/ws.py", "to": "api/routes.py", "kind": "call", "evidence": "ws.py:16 导入私有 _select_graph，ws.py:649,706 调用"},
-    {"from": "api/ws.py", "to": "api/chat_task_manager.py", "kind": "call", "evidence": "ws.py:14 导入 ChatRunState/chat_task_manager；ws.py:508,668,771 调用"},
-    {"from": "api/ws.py", "to": "api/deps.py", "kind": "call", "evidence": "ws.py:15,610,639 build_chat_initial_state/reset_transient_state"},
-    {"from": "api/ws.py", "to": "graph/nodes/_reasoning.py", "kind": "call", "evidence": "ws.py:18,161 stream_reasoning 逐节点解说"},
-    {"from": "api/routes.py", "to": "api/deps.py", "kind": "call", "evidence": "routes.py:20-25 依赖注入与 state 构造"},
-    {"from": "api/routes.py", "to": "graph/builder.py", "kind": "call", "evidence": "routes.py:30 compile_graph；routes.py:484 旧图入口"},
-    {"from": "api/routes.py", "to": "graph/chat_builder.py", "kind": "call", "evidence": "routes.py:31 compile_chat_graph；routes.py:61,2221"},
-    {"from": "api/routes.py", "to": "graph/nodes/qa_router.py", "kind": "call", "evidence": "routes.py:32,182,297 导入私有 _STOCK_SYMBOL_CLARIFICATION"},
-    {"from": "api/routes.py", "to": "projection/briefing.py", "kind": "call", "evidence": "routes.py:39,1085 build_and_persist_brief('morning', today)"},
-    {"from": "api/routes.py", "to": "projection/qa_briefing.py", "kind": "call", "evidence": "routes.py:40-44,1344 run_qa_brief_chain"},
-    {"from": "api/routes.py", "to": "consumers/stock_trace_consumer.py", "kind": "call", "evidence": "routes.py:1540 导入 STREAM/DLQ_STREAM；routes.py:2009 replay_dlq"},
-    {"from": "api/routes.py", "to": "consumers/stock_trace_consumer.py", "kind": "call", "evidence": "routes.py:1645-1652 读 _stock_trace_consumer_enabled/_last_heartbeat 做 readiness"},
-    {"from": "api/routes.py", "to": "memory/checkpointer.py", "kind": "call", "evidence": "routes.py:34,468 delete_thread(session_id)"},
-    {"from": "api/routes.py", "to": "agents/workers/morning.py", "kind": "call", "evidence": "routes.py:518,541 morning_agent.run(state)"},
-    {"from": "api/routes.py", "to": "agents/workers/review.py", "kind": "call", "evidence": "routes.py:926,950,1805,1862 run_review/run"},
-    {"from": "api/routes.py", "to": "agents/workers/alert.py", "kind": "call", "evidence": "routes.py:1361,1389,1451,1468 alert_agent.run/stream"},
-    {"from": "api/routes.py", "to": "domain/jobs.py", "kind": "call", "evidence": "routes.py:788 _dispatch_rhythm_master；routes.py:1918,1962 _run_evening_chain_task/_run_midday_task"},
-    {"from": "api/routes.py", "to": "observability/metrics.py", "kind": "call", "evidence": "routes.py:38,69,1541-1543 get_metrics_collector/get_metrics"},
-    {"from": "api/tasks.py", "to": "api/deps.py", "kind": "call", "evidence": "tasks.py:18,26 Depends(verify_internal_token)"},
-    {"from": "api/middleware.py", "to": "observability/langfuse_tracing.py", "kind": "call", "evidence": "middleware.py:37-41,176-188 feature_from_path/is_enabled/run_scope"},
-    {"from": "consumers/stock_trace_consumer.py", "to": "agents/workers/stock_trace.py", "kind": "call", "evidence": "stock_trace_consumer.py:13,94 StockTraceWorker(self._node_client)"},
-    {"from": "consumers/stock_trace_consumer.py", "to": "memory/cache/redis_pool.py", "kind": "call", "evidence": "stock_trace_consumer.py:17,305 RedisPool.init/get_client（仅 CLI main）"},
-    {"from": "consumers/insight_worker.py", "to": "agents/workers/stock_trace.py", "kind": "call", "evidence": "insight_worker.py:19-22 导入私有 _first_json_object/_recover_tool_payload"},
-    {"from": "consumers/insight_worker.py", "to": "domain/insight/insight_client.py", "kind": "call", "evidence": "insight_worker.py:29,101,113,290 InsightNodeClient"},
-    {"from": "agents/workers/midday.py", "to": "projection/midday.py", "kind": "call", "evidence": "midday.py:28-30,53-54 extract_midday_risk_opportunities/build_midday_judgment"},
-    {"from": "agents/workers/event.py", "to": "projection/event.py", "kind": "call", "evidence": "event.py:28,1088-1093 build_event_judgment().to_dict()"},
-    {"from": "agents/workers/review.py", "to": "projection/registry.py", "kind": "call", "evidence": "review.py:42,1422 get_projector('long_form', llm=..., adjudicate=...)"},
-    {"from": "agents/workers/review.py", "to": "projection/contract.py", "kind": "call", "evidence": "review.py:41,1424 build_projection_source(trace, snapshot)"},
-    {"from": "agents/workers/review.py", "to": "projection/base.py", "kind": "call", "evidence": "review.py:40,1420-1421 cast TraceProjector 后 projector.apply"},
-    {"from": "agents/workers/morning.py", "to": "projection/dual_layer.py", "kind": "call", "evidence": "morning.py:42-46,100,121 ensure_dual_layer/report_details/is_degraded_report/build_dual_layer_report"},
-    {"from": "domain/briefing/morning_persister.py", "to": "projection/dual_layer.py", "kind": "call", "evidence": "morning_persister.py:42-44 is_degraded_report"},
-    {"from": "agents/workers/alert.py", "to": "projection/reasoning_stream.py", "kind": "call", "evidence": "alert.py:30,258,358 stream_reasoning_text"},
-    {"from": "graph/nodes/_reasoning.py", "to": "projection/reasoning_stream.py", "kind": "call", "evidence": "_reasoning.py:11,33,42,47 stream_reasoning_text"},
-    {"from": "graph/nodes/general_fallback.py", "to": "agents/general/chat.py", "kind": "call", "evidence": "general_fallback.py:14,43,45 run_science/run_gap"},
-    {"from": "agents/registry.py", "to": "agents/general/node.py", "kind": "call", "evidence": "registry.py:51,71-79 general_agent 注册为 AgentSpec.run"},
-    {"from": "domain/jobs.py", "to": "projection/briefing.py", "kind": "call", "evidence": "jobs.py:32 build_and_persist_brief"},
-    {"from": "domain/event/event_consumers.py", "to": "projection/briefing.py", "kind": "call", "evidence": "event_consumers.py:55 build_and_persist_brief"},
-    {"from": "projection/long_form.py", "to": "research/judgment_writer.py", "kind": "call", "evidence": "long_form.py:13-17,40-61 render_long_form_narrative/generate_adjudication_fields（投影层依赖 research，反向禁止）"},
-    {"from": "projection/briefing.py", "to": "tools/data/data_client.py", "kind": "call", "evidence": "briefing.py:8,284 api=node_api 默认依赖"},
-    {"from": "projection/qa_briefing.py", "to": "agents/workers/broadcast.py", "kind": "call", "evidence": "qa_briefing.py:59-62 惰性导入 internal_broadcast_runner"},
-    {"from": "projection/qa_briefing.py", "to": "projection/briefing.py", "kind": "call", "evidence": "qa_briefing.py:8,40 build_brief"},
-    {"from": "projection/reasoning_stream.py", "to": "model/llm.py", "kind": "call", "evidence": "reasoning_stream.py:15,49 get_quick_think(observe=False)"},
-    {"from": "agents/general/chat.py", "to": "tools/search_tools.py", "kind": "call", "evidence": "chat.py:19,53 tavily_finance_search"},
-    {"from": "agents/general/node.py", "to": "tools/performance_tools.py", "kind": "call", "evidence": "node.py:14-17,29 get_performance_report/get_latest_performance_reports"}
+    {
+      "from": "main.py",
+      "to": "api/middleware.py",
+      "kind": "call",
+      "evidence": "main.py:230 setup_middleware(app)"
+    },
+    {
+      "from": "main.py",
+      "to": "api/routes.py",
+      "kind": "call",
+      "evidence": "main.py:233 api_router / main.py:237 health_router include_router"
+    },
+    {
+      "from": "main.py",
+      "to": "api/tasks.py",
+      "kind": "call",
+      "evidence": "main.py:234 tasks_router include_router"
+    },
+    {
+      "from": "main.py",
+      "to": "api/ws.py",
+      "kind": "call",
+      "evidence": "main.py:235 ws_router include_router"
+    },
+    {
+      "from": "main.py",
+      "to": "consumers/stock_trace_consumer.py",
+      "kind": "call",
+      "evidence": "main.py:140-141 StockTraceConsumer(redis_client).run_forever()"
+    },
+    {
+      "from": "main.py",
+      "to": "consumers/insight_consumer.py",
+      "kind": "call",
+      "evidence": "main.py:165-168 InsightConsumer(insight_redis, InsightWorker()).run_forever()"
+    },
+    {
+      "from": "main.py",
+      "to": "consumers/insight_worker.py",
+      "kind": "call",
+      "evidence": "main.py:159,166 注入 InsightWorker，注释 type ignore[arg-type]"
+    },
+    {
+      "from": "api/ws.py",
+      "to": "api/routes.py",
+      "kind": "call",
+      "evidence": "ws.py:16 导入私有 _select_graph，ws.py:649,706 调用"
+    },
+    {
+      "from": "api/ws.py",
+      "to": "api/chat_task_manager.py",
+      "kind": "call",
+      "evidence": "ws.py:14 导入 ChatRunState/chat_task_manager；ws.py:508,668,771 调用"
+    },
+    {
+      "from": "api/ws.py",
+      "to": "api/deps.py",
+      "kind": "call",
+      "evidence": "ws.py:15,610,639 build_chat_initial_state/reset_transient_state"
+    },
+    {
+      "from": "api/ws.py",
+      "to": "graph/nodes/_reasoning.py",
+      "kind": "call",
+      "evidence": "ws.py:18,161 stream_reasoning 逐节点解说"
+    },
+    {
+      "from": "api/routes.py",
+      "to": "api/deps.py",
+      "kind": "call",
+      "evidence": "routes.py:20-25 依赖注入与 state 构造"
+    },
+    {
+      "from": "api/routes.py",
+      "to": "graph/builder.py",
+      "kind": "call",
+      "evidence": "routes.py:30 compile_graph；routes.py:484 旧图入口"
+    },
+    {
+      "from": "api/routes.py",
+      "to": "graph/chat_builder.py",
+      "kind": "call",
+      "evidence": "routes.py:31 compile_chat_graph；routes.py:61,2221"
+    },
+    {
+      "from": "api/routes.py",
+      "to": "graph/nodes/qa_router.py",
+      "kind": "call",
+      "evidence": "routes.py:32,182,297 导入私有 _STOCK_SYMBOL_CLARIFICATION"
+    },
+    {
+      "from": "api/routes.py",
+      "to": "projection/briefing.py",
+      "kind": "call",
+      "evidence": "routes.py:39,1085 build_and_persist_brief('morning', today)"
+    },
+    {
+      "from": "api/routes.py",
+      "to": "projection/qa_briefing.py",
+      "kind": "call",
+      "evidence": "routes.py:40-44,1344 run_qa_brief_chain"
+    },
+    {
+      "from": "api/routes.py",
+      "to": "consumers/stock_trace_consumer.py",
+      "kind": "call",
+      "evidence": "routes.py:1540 导入 STREAM/DLQ_STREAM；routes.py:2009 replay_dlq"
+    },
+    {
+      "from": "api/routes.py",
+      "to": "consumers/stock_trace_consumer.py",
+      "kind": "call",
+      "evidence": "routes.py:1645-1652 读 _stock_trace_consumer_enabled/_last_heartbeat 做 readiness"
+    },
+    {
+      "from": "api/routes.py",
+      "to": "memory/checkpointer.py",
+      "kind": "call",
+      "evidence": "routes.py:34,468 delete_thread(session_id)"
+    },
+    {
+      "from": "api/routes.py",
+      "to": "agents/workers/morning.py",
+      "kind": "call",
+      "evidence": "routes.py:518,541 morning_agent.run(state)"
+    },
+    {
+      "from": "api/routes.py",
+      "to": "agents/workers/review.py",
+      "kind": "call",
+      "evidence": "routes.py:926,950,1805,1862 run_review/run"
+    },
+    {
+      "from": "api/routes.py",
+      "to": "agents/workers/alert.py",
+      "kind": "call",
+      "evidence": "routes.py:1361,1389,1451,1468 alert_agent.run/stream"
+    },
+    {
+      "from": "api/routes.py",
+      "to": "domain/jobs.py",
+      "kind": "call",
+      "evidence": "routes.py:788 _dispatch_rhythm_master；routes.py:1918,1962 _run_evening_chain_task/_run_midday_task"
+    },
+    {
+      "from": "api/routes.py",
+      "to": "observability/metrics.py",
+      "kind": "call",
+      "evidence": "routes.py:38,69,1541-1543 get_metrics_collector/get_metrics"
+    },
+    {
+      "from": "api/tasks.py",
+      "to": "api/deps.py",
+      "kind": "call",
+      "evidence": "tasks.py:18,26 Depends(verify_internal_token)"
+    },
+    {
+      "from": "api/middleware.py",
+      "to": "observability/langfuse_tracing.py",
+      "kind": "call",
+      "evidence": "middleware.py:37-41,176-188 feature_from_path/is_enabled/run_scope"
+    },
+    {
+      "from": "consumers/stock_trace_consumer.py",
+      "to": "agents/workers/stock_trace.py",
+      "kind": "call",
+      "evidence": "stock_trace_consumer.py:13,94 StockTraceWorker(self._node_client)"
+    },
+    {
+      "from": "consumers/stock_trace_consumer.py",
+      "to": "memory/cache/redis_pool.py",
+      "kind": "call",
+      "evidence": "stock_trace_consumer.py:17,305 RedisPool.init/get_client（仅 CLI main）"
+    },
+    {
+      "from": "consumers/insight_worker.py",
+      "to": "agents/workers/stock_trace.py",
+      "kind": "call",
+      "evidence": "insight_worker.py:19-22 导入私有 _first_json_object/_recover_tool_payload"
+    },
+    {
+      "from": "consumers/insight_worker.py",
+      "to": "domain/insight/insight_client.py",
+      "kind": "call",
+      "evidence": "insight_worker.py:29,101,113,290 InsightNodeClient"
+    },
+    {
+      "from": "agents/workers/midday.py",
+      "to": "projection/midday.py",
+      "kind": "call",
+      "evidence": "midday.py:28-30,53-54 extract_midday_risk_opportunities/build_midday_judgment"
+    },
+    {
+      "from": "agents/workers/event.py",
+      "to": "projection/event.py",
+      "kind": "call",
+      "evidence": "event.py:28,1088-1093 build_event_judgment().to_dict()"
+    },
+    {
+      "from": "agents/workers/review.py",
+      "to": "projection/registry.py",
+      "kind": "call",
+      "evidence": "review.py:42,1422 get_projector('long_form', llm=..., adjudicate=...)"
+    },
+    {
+      "from": "agents/workers/review.py",
+      "to": "projection/contract.py",
+      "kind": "call",
+      "evidence": "review.py:41,1424 build_projection_source(trace, snapshot)"
+    },
+    {
+      "from": "agents/workers/review.py",
+      "to": "projection/base.py",
+      "kind": "call",
+      "evidence": "review.py:40,1420-1421 cast TraceProjector 后 projector.apply"
+    },
+    {
+      "from": "agents/workers/morning.py",
+      "to": "projection/dual_layer.py",
+      "kind": "call",
+      "evidence": "morning.py:42-46,100,121 ensure_dual_layer/report_details/is_degraded_report/build_dual_layer_report"
+    },
+    {
+      "from": "domain/briefing/morning_persister.py",
+      "to": "projection/dual_layer.py",
+      "kind": "call",
+      "evidence": "morning_persister.py:42-44 is_degraded_report"
+    },
+    {
+      "from": "agents/workers/alert.py",
+      "to": "projection/reasoning_stream.py",
+      "kind": "call",
+      "evidence": "alert.py:30,258,358 stream_reasoning_text"
+    },
+    {
+      "from": "graph/nodes/_reasoning.py",
+      "to": "projection/reasoning_stream.py",
+      "kind": "call",
+      "evidence": "_reasoning.py:11,33,42,47 stream_reasoning_text"
+    },
+    {
+      "from": "graph/nodes/general_fallback.py",
+      "to": "agents/general/chat.py",
+      "kind": "call",
+      "evidence": "general_fallback.py:14,43,45 run_science/run_gap"
+    },
+    {
+      "from": "agents/registry.py",
+      "to": "agents/general/node.py",
+      "kind": "call",
+      "evidence": "registry.py:51,71-79 general_agent 注册为 AgentSpec.run"
+    },
+    {
+      "from": "domain/jobs.py",
+      "to": "projection/briefing.py",
+      "kind": "call",
+      "evidence": "jobs.py:32 build_and_persist_brief"
+    },
+    {
+      "from": "domain/event/event_consumers.py",
+      "to": "projection/briefing.py",
+      "kind": "call",
+      "evidence": "event_consumers.py:55 build_and_persist_brief"
+    },
+    {
+      "from": "projection/long_form.py",
+      "to": "research/judgment_writer.py",
+      "kind": "call",
+      "evidence": "long_form.py:13-17,40-61 render_long_form_narrative/generate_adjudication_fields（投影层依赖 research，反向禁止）"
+    },
+    {
+      "from": "projection/briefing.py",
+      "to": "tools/data/data_client.py",
+      "kind": "call",
+      "evidence": "briefing.py:8,284 api=node_api 默认依赖"
+    },
+    {
+      "from": "projection/qa_briefing.py",
+      "to": "agents/workers/broadcast.py",
+      "kind": "call",
+      "evidence": "qa_briefing.py:59-62 惰性导入 internal_broadcast_runner"
+    },
+    {
+      "from": "projection/qa_briefing.py",
+      "to": "projection/briefing.py",
+      "kind": "call",
+      "evidence": "qa_briefing.py:8,40 build_brief"
+    },
+    {
+      "from": "projection/reasoning_stream.py",
+      "to": "model/llm.py",
+      "kind": "call",
+      "evidence": "reasoning_stream.py:15,49 get_quick_think(observe=False)"
+    },
+    {
+      "from": "agents/general/chat.py",
+      "to": "tools/search_tools.py",
+      "kind": "call",
+      "evidence": "chat.py:19,53 tavily_finance_search"
+    },
+    {
+      "from": "agents/general/node.py",
+      "to": "tools/performance_tools.py",
+      "kind": "call",
+      "evidence": "node.py:14-17,29 get_performance_report/get_latest_performance_reports"
+    }
   ],
   "unwired": [
-    {"symbol": "get_redis_client", "location": "api/deps.py:125", "reason": "零调用"},
-    {"symbol": "InsightWorkerOutcome", "location": "consumers/insight_consumer.py:49", "reason": "零调用"},
-    {"symbol": "EventSink", "location": "api/chat_task_manager.py:26", "reason": "零调用"},
-    {"symbol": "CardProjector", "location": "projection/card.py:17", "reason": "零调用"},
-    {"symbol": "CardProjector.render", "location": "projection/card.py:22", "reason": "零调用"},
-    {"symbol": "NotificationProjector", "location": "projection/notification.py:16", "reason": "零调用"},
-    {"symbol": "NotificationProjector.render", "location": "projection/notification.py:21", "reason": "零调用"},
-    {"symbol": "LongFormProjector.render", "location": "projection/long_form.py:48", "reason": "零调用"},
-    {"symbol": "ProjectionSource.status", "location": "projection/contract.py:111", "reason": "零调用"},
-    {"symbol": "ProjectionSource.scenarios", "location": "projection/contract.py:170", "reason": "零调用"},
-    {"symbol": "ProjectionSource.invalidation_conditions", "location": "projection/contract.py:174", "reason": "零调用"},
-    {"symbol": "run_qa_briefing (/qa/briefing/run)", "location": "api/routes.py:1323", "reason": "flag默认关"},
-    {"symbol": "main", "location": "consumers/stock_trace_consumer.py:304", "reason": "仅CLI"}
+    {
+      "symbol": "get_redis_client",
+      "location": "api/deps.py:125",
+      "reason": "零调用"
+    },
+    {
+      "symbol": "InsightWorkerOutcome",
+      "location": "consumers/insight_consumer.py:49",
+      "reason": "零调用"
+    },
+    {
+      "symbol": "EventSink",
+      "location": "api/chat_task_manager.py:26",
+      "reason": "零调用"
+    },
+    {
+      "symbol": "NotificationProjector",
+      "location": "projection/notification.py:16",
+      "reason": "零调用"
+    },
+    {
+      "symbol": "NotificationProjector.render",
+      "location": "projection/notification.py:21",
+      "reason": "零调用"
+    },
+    {
+      "symbol": "LongFormProjector.render",
+      "location": "projection/long_form.py:48",
+      "reason": "零调用"
+    },
+    {
+      "symbol": "ProjectionSource.status",
+      "location": "projection/contract.py:111",
+      "reason": "零调用"
+    },
+    {
+      "symbol": "ProjectionSource.scenarios",
+      "location": "projection/contract.py:170",
+      "reason": "零调用"
+    },
+    {
+      "symbol": "ProjectionSource.invalidation_conditions",
+      "location": "projection/contract.py:174",
+      "reason": "零调用"
+    },
+    {
+      "symbol": "run_qa_briefing (/qa/briefing/run)",
+      "location": "api/routes.py:1323",
+      "reason": "flag默认关"
+    },
+    {
+      "symbol": "main",
+      "location": "consumers/stock_trace_consumer.py:304",
+      "reason": "仅CLI"
+    }
   ],
   "verified": [
     {

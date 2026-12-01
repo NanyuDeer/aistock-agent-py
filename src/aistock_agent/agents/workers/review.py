@@ -39,6 +39,7 @@ from aistock_agent.memory.facts import (
     FactEntry,
     facts_from_evidence_ledger,
     list_facts,
+    list_facts_by_source,
 )
 from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.model.llm import get_deep_think
@@ -177,11 +178,7 @@ def attach_review_lineage(
     不影响 lineage 的 id/parent/relation。
     """
     raw_confidence = getattr(trace, "confidence", None)
-    confidence = (
-        raw_confidence
-        if raw_confidence in {"high", "medium", "low"}
-        else None
-    )
+    confidence = raw_confidence if raw_confidence in {"high", "medium", "low"} else None
     parents = list(parent_judgment_ids)
     if parent_status == "parent_missing":
         # 上游缺失（含部分缺失）：不声明关系，避免伪造 verify。
@@ -522,12 +519,9 @@ def format_facts_context(facts: Sequence[FactEntry], *, max_facts: int = 20) -> 
     最多 ``max_facts`` 条；每条正文截断 200 字符。空列表返回空串。
     """
     ordered = sorted(facts, key=lambda fact: fact.occurred_at, reverse=True)
-    kept = [
-        fact for fact in ordered if fact.quality in {"high", "medium"}
-    ][:max_facts]
+    kept = [fact for fact in ordered if fact.quality in {"high", "medium"}][:max_facts]
     return "\n".join(
-        f"- [{fact.quality}] {fact.occurred_at.isoformat()} {fact.provider}"
-        f"｜{fact.content[:200]}"
+        f"- [{fact.quality}] {fact.occurred_at.isoformat()} {fact.provider}｜{fact.content[:200]}"
         for fact in kept
     )
 
@@ -560,6 +554,75 @@ def _build_research_content(
     if not block:
         return base
     return f"{base}\n\n[长期事实账本 {prev}]\n{block}"
+
+
+def _trace_evidence_ids(trace: MarketTraceResult) -> set[str]:
+    """收集 trace 引用的全部证据 id（支持/反证/链节点），用于跨期回查。"""
+    ids: set[str] = set()
+    for candidate in trace.candidates:
+        ids.update(candidate.supporting_evidence_ids)
+        ids.update(candidate.counter_evidence_ids)
+        if candidate.chain is not None:
+            for node in candidate.chain.nodes:
+                ids.update(node.evidence_ids)
+    return ids
+
+
+def _fact_to_source_record(fact: FactEntry) -> SourceRecord:
+    """把长期事实转成校验器可识别的 SourceRecord（无 title/url 字段时降级）。"""
+    if fact.source_level == "primary":
+        level: Literal["primary", "reporting", "market_data"] = "primary"
+    elif fact.source_level == "market_data":
+        level = "market_data"
+    else:
+        level = "reporting"
+    return SourceRecord(
+        source_id=fact.source_id,
+        kind="event_evidence",
+        provider=fact.provider,
+        title=fact.content[:80],
+        content=fact.content,
+        url=None,
+        occurred_at=fact.occurred_at,
+        captured_at=fact.captured_at,
+        source_level=level,
+        quality=fact.quality,
+    )
+
+
+def _cross_period_fact_sources(
+    trace: MarketTraceResult,
+    snapshot: MarketTraceSnapshot,
+    known_sources: Mapping[str, SourceRecord],
+) -> dict[str, SourceRecord]:
+    """回改阶段跨期来源回查（B2）：补齐当前快照/账本里缺失的历史证据。
+
+    只读长期 FACT 账本；与 FACT 注入共用 ``review_facts_context_enabled``，
+    默认关时零行为变化。必须遵守 PIT：只接受 ``captured_at <= snapshot.captured_at``
+    的事实，防止未来证据回灌。
+    """
+    if not settings.review_facts_context_enabled:
+        return {}
+
+    found: dict[str, SourceRecord] = {}
+    for source_id in _trace_evidence_ids(trace):
+        if source_id in known_sources:
+            continue
+        try:
+            facts = list_facts_by_source(source_id)
+        except Exception as exc:  # noqa: BLE001 - 回查是加分项，失败不阻断回改
+            logger.warning(
+                "review_cross_period_fact_lookup_failed",
+                source_id=source_id,
+                error=str(exc),
+            )
+            continue
+        eligible = [fact for fact in facts if fact.captured_at <= snapshot.captured_at]
+        if not eligible:
+            continue
+        latest = max(eligible, key=lambda fact: fact.captured_at)
+        found[source_id] = _fact_to_source_record(latest)
+    return found
 
 
 async def _run_review_research(
@@ -1539,6 +1602,15 @@ class _ReviewRevisionStage:
         card = _stage_card(context)
         revision_sink = _stage_revision_sink(context)
         try:
+            # B2：回改前对当前快照/账本缺失的证据做跨期 FACT 回查
+            # （PIT 过滤在 helper 内；回查失败也只影响本次回改，不阻断主链）
+            cross_period = _cross_period_fact_sources(
+                trace,
+                snapshot,
+                {**snapshot.sources, **(extra_sources or {})},
+            )
+            if cross_period:
+                extra_sources = {**(extra_sources or {}), **cross_period}
             outcome = await apply_local_revision(
                 trace,
                 snapshot,
@@ -2680,7 +2752,20 @@ def _extract_review_sectors(markdown: str) -> list[str]:
     return []
 
 
-def _build_review_report(artifact: ReviewArtifact) -> dict[str, object]:
+async def _render_review_card(artifact: ReviewArtifact) -> str | None:
+    """B5：确定性卡片投影，写入 ``display_report.card``。
+
+    只读 trace/snapshot，不调 LLM、不改判断；投影失败不阻断复盘落库。
+    """
+    try:
+        projector = get_projector("card")
+        return await projector.render(build_projection_source(artifact.trace, artifact.snapshot))
+    except Exception:  # noqa: BLE001 - 卡片是附加形态，失败降级为无卡片
+        logger.warning("review_card_projection_failed", exc_info=True)
+        return None
+
+
+def _build_review_report(artifact: ReviewArtifact, *, card: str | None = None) -> dict[str, object]:
     """把已验证的 ReviewArtifact 封装成 schema v2 的持久化结构。
 
     schema v2：display_report 提供前端直接消费的字段，details 保留原始 markdown，
@@ -2688,27 +2773,29 @@ def _build_review_report(artifact: ReviewArtifact) -> dict[str, object]:
     不触发任何 LLM 调用——所有摘要/板块均从 artifact 中直接取值。
     REVIEW-03：lineage 同时镜像到 content 顶层，下游无需深入
     ``market_trace.trace.lineage`` 即可取到 judgment_id / parent。
+    B5：``card`` 非空时加性写入 ``display_report.card``，旧字段不变。
     """
     lineage = artifact.trace.lineage
     artifact_id = artifact.artifact_id or (
         f"review_artifact:{lineage.trade_date}" if lineage is not None else None
     )
+    display_report: dict[str, object] = {
+        "summary": artifact.trace_summary,
+        "details": artifact.markdown,
+        "stocks": [],
+        "sectors": artifact.sectors,
+        "risks": artifact.trace.unresolved_questions,
+    }
+    if card:
+        display_report["card"] = card
     content: dict[str, object] = {
-        "display_report": {
-            "summary": artifact.trace_summary,
-            "details": artifact.markdown,
-            "stocks": [],
-            "sectors": artifact.sectors,
-            "risks": artifact.trace.unresolved_questions,
-        },
+        "display_report": display_report,
         "podcast_brief": "",
         "schema_version": "2.0",
         "snapshot_id": artifact.snapshot.snapshot_id,
         "judgment_id": lineage.judgment_id if lineage is not None else None,
         "artifact_id": artifact_id,
-        "parent_judgment_ids": (
-            list(lineage.parent_judgment_ids) if lineage is not None else []
-        ),
+        "parent_judgment_ids": (list(lineage.parent_judgment_ids) if lineage is not None else []),
         "relation": lineage.relation if lineage is not None else None,
         "parent_status": lineage.parent_status if lineage is not None else None,
         "market_trace": {
@@ -2736,7 +2823,8 @@ async def _persist_review_report(
     晚报因此读不到 review，降级为空壳）。
     """
     await _ensure_review_lineage(artifact, report_date)
-    content = _build_review_report(artifact)
+    card = await _render_review_card(artifact)
+    content = _build_review_report(artifact, card=card)
     for attempt in range(1, _REVIEW_PERSIST_ATTEMPTS + 1):
         try:
             saved = await node_api.save_analysis_report(

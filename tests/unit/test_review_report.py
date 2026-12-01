@@ -9,6 +9,8 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
 from aistock_agent.agents.workers import review
 from aistock_agent.schemas.market_trace import (
     DataReadiness,
@@ -67,6 +69,40 @@ def test_build_review_report_uses_schema_v2_and_keeps_markdown():
     assert report["snapshot_id"] == "trace-20260717"
     assert "snapshot" in report["market_trace"]
     assert "trace" in report["market_trace"]
+
+
+def test_build_review_report_includes_card_when_provided():
+    artifact = ReviewArtifact(
+        schema_version="1.1",
+        snapshot=_RENDER_SNAPSHOT,
+        trace=_make_render_trace(),
+        markdown=REVIEW_MARKDOWN,
+        trace_summary="市场风险偏好改善，科技板块领涨。",
+        sectors=["半导体", "AI算力"],
+    )
+    report = review._build_review_report(artifact, card="【A股收盘溯源】2026-07-17")
+
+    assert report["display_report"]["card"] == "【A股收盘溯源】2026-07-17"
+    # 旧字段保持不变
+    assert report["display_report"]["summary"] == "市场风险偏好改善，科技板块领涨。"
+
+
+@pytest.mark.asyncio
+async def test_render_review_card_is_deterministic():
+    artifact = ReviewArtifact(
+        schema_version="1.1",
+        snapshot=_RENDER_SNAPSHOT,
+        trace=_make_render_trace(),
+        markdown=REVIEW_MARKDOWN,
+        trace_summary="市场风险偏好改善，科技板块领涨。",
+        sectors=["半导体", "AI算力"],
+    )
+
+    card = await review._render_review_card(artifact)
+
+    assert card is not None
+    assert "A股收盘溯源" in card
+    assert "2026-07-17" in card
 
 
 def test_extract_review_sectors_falls_back_to_appendix_b_fixture():

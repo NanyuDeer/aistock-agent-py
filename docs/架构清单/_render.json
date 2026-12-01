@@ -849,14 +849,14 @@
          "line": 17,
          "kind": "class",
          "responsibility": "卡片投影器（代码模板确定性渲染）",
-         "wired": false
+         "wired": true
         },
         {
          "name": "CardProjector.render",
          "line": 22,
          "kind": "method",
          "responsibility": "渲染短卡片（标题+主因+置信度+反证+下一步+来源）",
-         "wired": false
+         "wired": true
         }
        ]
       },
@@ -1400,18 +1400,6 @@
     {
      "symbol": "EventSink",
      "location": "api/chat_task_manager.py:26",
-     "reason": "零调用",
-     "flag": ""
-    },
-    {
-     "symbol": "CardProjector",
-     "location": "projection/card.py:17",
-     "reason": "零调用",
-     "flag": ""
-    },
-    {
-     "symbol": "CardProjector.render",
-     "location": "projection/card.py:22",
      "reason": "零调用",
      "flag": ""
     },
@@ -8791,12 +8779,6 @@
      "flag": ""
     },
     {
-     "symbol": "evaluate_method_card",
-     "location": "research/methods/evaluator.py",
-     "reason": "仅 tests/unit/test_research_kernel_p4.py:33,210 使用；iterate 只 import compare_method_ab/candidate_from_error_*/promote_after_ab",
-     "flag": ""
-    },
-    {
      "symbol": "包门面（含 verify_judgment/Verifier 桥）",
      "location": "research/verification/__init__.py",
      "reason": "src 无 `research.verification import`；iterate 直接 import 子模块",
@@ -8806,12 +8788,6 @@
      "symbol": "memory_status / landed_memory_kinds / planned_memory_kinds",
      "location": "research/verification/memory_kinds.py",
      "reason": "src 无 import",
-     "flag": ""
-    },
-    {
-     "symbol": "assess_anomaly / AnomalyAssessment",
-     "location": "domain/market/anomaly_detection.py",
-     "reason": "仅 tests/unit/test_anomaly_detection.py:5,29；src 零 import",
      "flag": ""
     },
     {
@@ -8842,18 +8818,6 @@
      "symbol": "load_earnings_density",
      "location": "domain/event/event_calendar.py",
      "reason": "零调用（文件其余 load_event_window/split_analysis_window 已接线）",
-     "flag": ""
-    },
-    {
-     "symbol": "scan_active_pending / update_trigger_state",
-     "location": "domain/prediction/prediction_invalidation.py",
-     "reason": "src 无 import，无 cron；prediction_records 到期失效扫描未接线",
-     "flag": ""
-    },
-    {
-     "symbol": "dense_band",
-     "location": "domain/rhythm/rhythm_dense_band.py",
-     "reason": "src 无 import（rhythm_engine.py:1049 仅注释）",
      "flag": ""
     },
     {
@@ -11228,18 +11192,6 @@
      "flag": ""
     },
     {
-     "symbol": "facts.list_facts",
-     "location": "src/aistock_agent/memory/facts.py:280",
-     "reason": "src 零调用；仅 tests/unit/test_fact_ledger_query.py:70 与文档引用",
-     "flag": ""
-    },
-    {
-     "symbol": "facts.list_facts_by_source",
-     "location": "src/aistock_agent/memory/facts.py:297",
-     "reason": "src 零调用；仅 tests/unit/test_fact_ledger_query.py:144 与文档引用",
-     "flag": ""
-    },
-    {
      "symbol": "cache.set_cached_market_push_sent",
      "location": "src/aistock_agent/memory/cache/cache.py:227",
      "reason": "src 零调用；仅 tests/unit/test_market_event_push.py:234",
@@ -11652,21 +11604,9 @@
      "flag": ""
     },
     {
-     "symbol": "evaluate_method_card",
-     "location": "src/aistock_agent/research/methods/evaluator.py:75",
-     "reason": "零调用：仅定义+__all__导出，无调用点",
-     "flag": ""
-    },
-    {
      "symbol": "candidate_from_error_tags",
      "location": "src/aistock_agent/research/methods/evaluator.py:210",
      "reason": "零调用：旧标签链路保留兼容，新链路走 candidate_from_error_axes",
-     "flag": ""
-    },
-    {
-     "symbol": "retrieve_method_candidates",
-     "location": "src/aistock_agent/research/verification/error_retrieval.py:169",
-     "reason": "零调用：仅 __init__ 导出，src 内无调用点",
      "flag": ""
     },
     {
@@ -11679,12 +11619,6 @@
      "symbol": "ordered_tags",
      "location": "src/aistock_agent/verification/error_tags.py:80",
      "reason": "零调用：仅 __init__/research 桥接导出，src 内无调用点",
-     "flag": ""
-    },
-    {
-     "symbol": "freeze_golden_set",
-     "location": "src/aistock_agent/iterate/regression_golden.py:57",
-     "reason": "零调用：src 内仅定义与文档提及，无调用点（疑似一次性 CLI/脚本用途）",
      "flag": ""
     },
     {
@@ -11715,12 +11649,6 @@
      "symbol": "method_learning 周任务全链",
      "location": "src/aistock_agent/iterate/scheduler.py:56",
      "reason": "flag 默认关：method_learning_enabled 默认 False(config.py:644)、.env.example:112 false；flag 关时 job 根本不注册(scheduler.py:56)",
-     "flag": ""
-    },
-    {
-     "symbol": "adapters.workflow_files (prediction/sector_prediction/stock_prediction)",
-     "location": "src/aistock_agent/iterate/adapters.py:90,125,147",
-     "reason": "已删路径残留：声明 'src/aistock_agent/services/prediction_service.py'，但 services/ 目录已不存在（实际在 domain/prediction/prediction_service.py）；被 restore_baseline(variant_engine.py:469) git checkout 消费，路径不存在→告警不阻塞",
      "flag": ""
     },
     {
@@ -12222,7 +12150,7 @@
          "line": 57,
          "kind": "function",
          "responsibility": "分层抽样冻结金标准集",
-         "wired": false
+         "wired": true
         },
         {
          "name": "golden_set_for",
@@ -12875,7 +12803,7 @@
          "line": 169,
          "kind": "function",
          "responsibility": "双路召回方法卡",
-         "wired": false
+         "wired": true
         },
         {
          "name": "generate_diagnosis",
@@ -12940,7 +12868,7 @@
          "line": 75,
          "kind": "function",
          "responsibility": "方法卡结构完整评测",
-         "wired": false
+         "wired": true
         },
         {
          "name": "ABComparison",
@@ -13190,21 +13118,9 @@
      "flag": ""
     },
     {
-     "symbol": "evaluate_method_card",
-     "location": "src/aistock_agent/research/methods/evaluator.py:75",
-     "reason": "零调用：仅定义+__all__导出，无调用点",
-     "flag": ""
-    },
-    {
      "symbol": "candidate_from_error_tags",
      "location": "src/aistock_agent/research/methods/evaluator.py:210",
      "reason": "零调用：旧标签链路保留兼容，新链路走 candidate_from_error_axes",
-     "flag": ""
-    },
-    {
-     "symbol": "retrieve_method_candidates",
-     "location": "src/aistock_agent/research/verification/error_retrieval.py:169",
-     "reason": "零调用：仅 __init__ 导出，src 内无调用点",
      "flag": ""
     },
     {
@@ -13217,12 +13133,6 @@
      "symbol": "ordered_tags",
      "location": "src/aistock_agent/verification/error_tags.py:80",
      "reason": "零调用：仅 __init__/research 桥接导出，src 内无调用点",
-     "flag": ""
-    },
-    {
-     "symbol": "freeze_golden_set",
-     "location": "src/aistock_agent/iterate/regression_golden.py:57",
-     "reason": "零调用：src 内仅定义与文档提及，无调用点（疑似一次性 CLI/脚本用途）",
      "flag": ""
     },
     {
@@ -13253,12 +13163,6 @@
      "symbol": "method_learning 周任务全链",
      "location": "src/aistock_agent/iterate/scheduler.py:56",
      "reason": "flag 默认关：method_learning_enabled 默认 False(config.py:644)、.env.example:112 false；flag 关时 job 根本不注册(scheduler.py:56)",
-     "flag": ""
-    },
-    {
-     "symbol": "adapters.workflow_files (prediction/sector_prediction/stock_prediction)",
-     "location": "src/aistock_agent/iterate/adapters.py:90,125,147",
-     "reason": "已删路径残留：声明 'src/aistock_agent/services/prediction_service.py'，但 services/ 目录已不存在（实际在 domain/prediction/prediction_service.py）；被 restore_baseline(variant_engine.py:469) git checkout 消费，路径不存在→告警不阻塞",
      "flag": ""
     },
     {
@@ -13315,246 +13219,6 @@
    "id": "app-api",
    "title": "app-api 跨仓（Node/TS）",
    "modules": [
-    {
-     "name": "影子归档",
-     "responsibility": "V4 run 影子写 + 只读审计（archiveRun/getBriefing/listRuns/getComparison/archiveComparison），全部 is_shadow=TRUE，只写 brain_v4_runs / brain_v4_comparisons",
-     "files": [
-      {
-       "path": "src/modules/brain-v4/BrainV4ArchiveService.ts",
-       "symbols": [
-        {
-         "name": "briefingProfileForSlot",
-         "line": 136,
-         "kind": "function",
-         "responsibility": "简报 slot(pre/mid/midday/post)→V4 profile 映射",
-         "wired": true
-        },
-        {
-         "name": "BrainV4ArchiveService",
-         "line": 140,
-         "kind": "class",
-         "responsibility": "影子归档服务类，可注入 SqlExecutor",
-         "wired": true
-        },
-        {
-         "name": "archiveRun",
-         "line": 144,
-         "kind": "method",
-         "responsibility": "幂等 upsert 影子 run，强制 is_shadow=TRUE",
-         "wired": true
-        },
-        {
-         "name": "getRun",
-         "line": 200,
-         "kind": "method",
-         "responsibility": "按 v4_run_id 读取单条影子 run（is_shadow=TRUE）",
-         "wired": true
-        },
-        {
-         "name": "getBriefing",
-         "line": 215,
-         "kind": "method",
-         "responsibility": "按日+slot 读最新 shadow 简报行（payload 含 briefing_v1）",
-         "wired": true
-        },
-        {
-         "name": "listRuns",
-         "line": 250,
-         "kind": "method",
-         "responsibility": "按 feature/profile/date 列出影子 run",
-         "wired": true
-        },
-        {
-         "name": "getComparison",
-         "line": 273,
-         "kind": "method",
-         "responsibility": "按 comparison_id 读取只读对比",
-         "wired": true
-        },
-        {
-         "name": "archiveComparison",
-         "line": 285,
-         "kind": "method",
-         "responsibility": "落库 comparison，要求两 run snapshot_sha 一致，否则 409",
-         "wired": true
-        },
-        {
-         "name": "brainV4ArchiveService",
-         "line": 343,
-         "kind": "const",
-         "responsibility": "默认单例（生产 PG 执行器）",
-         "wired": true
-        }
-       ]
-      },
-      {
-       "path": "src/modules/brain-v4/internalRouter.ts",
-       "symbols": [
-        {
-         "name": "verifyInternalToken",
-         "line": 50,
-         "kind": "function",
-         "responsibility": "本地 X-Internal-Token 校验（缺失401/错误403）",
-         "wired": true
-        },
-        {
-         "name": "createBrainV4InternalRouter",
-         "line": 98,
-         "kind": "function",
-         "responsibility": "构造 V4 归档/审计路由（可注入 service）",
-         "wired": true
-        },
-        {
-         "name": "POST /internal/brain-v4/archive",
-         "line": 110,
-         "kind": "route",
-         "responsibility": "写归档（run 或 comparison），强制影子",
-         "wired": false
-        },
-        {
-         "name": "GET /internal/brain-v4/briefings",
-         "line": 125,
-         "kind": "route",
-         "responsibility": "只读简报审计出口（date 必填、slot 校验）",
-         "wired": false
-        },
-        {
-         "name": "GET /internal/brain-v4/runs",
-         "line": 148,
-         "kind": "route",
-         "responsibility": "只读影子 run 列表（feature/profile/date 过滤）",
-         "wired": false
-        },
-        {
-         "name": "GET /internal/brain-v4/runs/:v4RunId",
-         "line": 161,
-         "kind": "route",
-         "responsibility": "只读单条影子 run",
-         "wired": false
-        },
-        {
-         "name": "GET /internal/brain-v4/comparisons/:comparisonId",
-         "line": 179,
-         "kind": "route",
-         "responsibility": "只读对比",
-         "wired": false
-        },
-        {
-         "name": "brainV4InternalRouter",
-         "line": 200,
-         "kind": "const",
-         "responsibility": "默认单例路由",
-         "wired": true
-        }
-       ]
-      },
-      {
-       "path": "src/db/migrations/037_brain_v4_shadow.sql",
-       "symbols": [
-        {
-         "name": "brain_v4_runs",
-         "line": 11,
-         "kind": "table",
-         "responsibility": "V4 影子运行归档，CHECK(is_shadow=TRUE)",
-         "wired": true
-        },
-        {
-         "name": "brain_v4_comparisons",
-         "line": 46,
-         "kind": "table",
-         "responsibility": "旧链/V4 同快照配对对比（只读），CHECK(is_shadow=TRUE)",
-         "wired": true
-        }
-       ]
-      }
-     ]
-    },
-    {
-     "name": "冻结快照",
-     "responsibility": "V4 冻结快照纯逻辑（规范化/SHA-256/无上游回放）+ Express handler；进程内 Map 存储，不持久化",
-     "files": [
-      {
-       "path": "src/modules/brain-v4/snapshotService.ts",
-       "symbols": [
-        {
-         "name": "canonicalJson",
-         "line": 68,
-         "kind": "function",
-         "responsibility": "递归键排序规范化 JSON",
-         "wired": true
-        },
-        {
-         "name": "computeSha256",
-         "line": 72,
-         "kind": "function",
-         "responsibility": "SHA-256 摘要",
-         "wired": true
-        },
-        {
-         "name": "recordSnapshot",
-         "line": 91,
-         "kind": "function",
-         "responsibility": "串行取数生成稳定 manifest + SHA",
-         "wired": true
-        },
-        {
-         "name": "replaySnapshot",
-         "line": 124,
-         "kind": "function",
-         "responsibility": "只读 manifest 回放，不触达上游",
-         "wired": true
-        },
-        {
-         "name": "createSnapshotStore",
-         "line": 140,
-         "kind": "function",
-         "responsibility": "进程内 Map 存储（非持久化）",
-         "wired": true
-        }
-       ]
-      },
-      {
-       "path": "src/modules/brain-v4/snapshotController.ts",
-       "symbols": [
-        {
-         "name": "registerSnapshotFetcher",
-         "line": 36,
-         "kind": "function",
-         "responsibility": "注册生产 fetcher（工具名→取数函数）",
-         "wired": false
-        },
-        {
-         "name": "createSnapshotHandlers",
-         "line": 76,
-         "kind": "function",
-         "responsibility": "构造 record/get handler，可注入 fetcher/store",
-         "wired": true
-        },
-        {
-         "name": "record",
-         "line": 81,
-         "kind": "method",
-         "responsibility": "POST 处理：校验 as_of/requests 后 recordSnapshot+store.save",
-         "wired": true
-        },
-        {
-         "name": "get",
-         "line": 114,
-         "kind": "method",
-         "responsibility": "GET 处理：从 store 读冻结 manifest 回放",
-         "wired": true
-        },
-        {
-         "name": "snapshotHandlers",
-         "line": 141,
-         "kind": "const",
-         "responsibility": "生产默认 handler（进程内 store + 未注册 fetcher 的 defaultFetcher）",
-         "wired": true
-        }
-       ]
-      }
-     ]
-    },
     {
      "name": "报告读接口",
      "responsibility": "旧链报告读写 agent_analysis_reports；内部只读接口 + 公开 briefing/report 统一出口（briefing.v1 信封）",
@@ -13806,90 +13470,6 @@
      "evidence": "index.ts:679"
     },
     {
-     "from": "src/index.ts app.use('/internal/brain-v4', brainV4InternalRouter)",
-     "to": "brain-v4/internalRouter.ts",
-     "kind": "route",
-     "evidence": "index.ts:692（注释要求挂在 /internal 之后）"
-    },
-    {
-     "from": "internalRouter.ts POST /archive",
-     "to": "BrainV4ArchiveService.archiveRun",
-     "kind": "call",
-     "evidence": "internalRouter.ts:116"
-    },
-    {
-     "from": "internalRouter.ts POST /archive",
-     "to": "BrainV4ArchiveService.archiveComparison",
-     "kind": "call",
-     "evidence": "internalRouter.ts:115"
-    },
-    {
-     "from": "internalRouter.ts GET /briefings",
-     "to": "BrainV4ArchiveService.getBriefing",
-     "kind": "call",
-     "evidence": "internalRouter.ts:141"
-    },
-    {
-     "from": "internalRouter.ts GET /runs",
-     "to": "BrainV4ArchiveService.listRuns",
-     "kind": "call",
-     "evidence": "internalRouter.ts:154"
-    },
-    {
-     "from": "internalRouter.ts GET /runs/:v4RunId",
-     "to": "BrainV4ArchiveService.getRun",
-     "kind": "call",
-     "evidence": "internalRouter.ts:168"
-    },
-    {
-     "from": "internalRouter.ts GET /comparisons/:comparisonId",
-     "to": "BrainV4ArchiveService.getComparison",
-     "kind": "call",
-     "evidence": "internalRouter.ts:186"
-    },
-    {
-     "from": "BrainV4ArchiveService.archiveRun",
-     "to": "table brain_v4_runs",
-     "kind": "call",
-     "evidence": "BrainV4ArchiveService.ts:150 (INSERT ON CONFLICT)"
-    },
-    {
-     "from": "BrainV4ArchiveService.getRun/getBriefing/listRuns",
-     "to": "table brain_v4_runs",
-     "kind": "call",
-     "evidence": "BrainV4ArchiveService.ts:202/221/267"
-    },
-    {
-     "from": "BrainV4ArchiveService.archiveComparison",
-     "to": "table brain_v4_comparisons",
-     "kind": "call",
-     "evidence": "BrainV4ArchiveService.ts:306"
-    },
-    {
-     "from": "core/routes/internal.ts POST /internal/brain-v4/snapshots",
-     "to": "snapshotController.snapshotHandlers.record",
-     "kind": "call",
-     "evidence": "internal.ts:3673"
-    },
-    {
-     "from": "core/routes/internal.ts GET /internal/brain-v4/snapshots/:snapshotId",
-     "to": "snapshotController.snapshotHandlers.get",
-     "kind": "call",
-     "evidence": "internal.ts:3679"
-    },
-    {
-     "from": "snapshotHandlers.record",
-     "to": "snapshotService.recordSnapshot",
-     "kind": "call",
-     "evidence": "snapshotController.ts:103"
-    },
-    {
-     "from": "snapshotHandlers.get",
-     "to": "snapshotService.replaySnapshot",
-     "kind": "call",
-     "evidence": "snapshotController.ts:133"
-    },
-    {
      "from": "core/routes/internal.ts GET /market/close-snapshot",
      "to": "MarketSnapshotService.getCloseSnapshotByDate / getTodayCloseSnapshot",
      "kind": "call",
@@ -13986,64 +13566,11 @@
      "evidence": "data_client.py:1109; 消费方 tools/data/trace_loader.py:48"
     }
    ],
-   "unwired": [
-    {
-     "symbol": "registerSnapshotFetcher",
-     "location": "src/modules/brain-v4/snapshotController.ts:36",
-     "reason": "全仓仅定义 + AGENTS.md 文档提及，零调用；生产 defaultFetcher 无任何已注册工具，POST /snapshots 实际取数会抛 'no production fetcher registered' → 502，快照录制生产取数未接线",
-     "flag": ""
-    },
-    {
-     "symbol": "POST /internal/brain-v4/archive",
-     "location": "src/modules/brain-v4/internalRouter.ts:110",
-     "reason": "app-api src 与 agent-py src 均无调用方，仅测试/文档出现；V4 影子 run 无生产写入源",
-     "flag": ""
-    },
-    {
-     "symbol": "POST /internal/brain-v4/snapshots",
-     "location": "src/core/routes/internal.ts:3673",
-     "reason": "无生产调用方；且 fetcher 零注册，即使被调用也 502",
-     "flag": ""
-    },
-    {
-     "symbol": "GET /internal/brain-v4/briefings",
-     "location": "src/modules/brain-v4/internalRouter.ts:125",
-     "reason": "app-api 内无消费者（仅 __tests__），agent-py src 也无调用",
-     "flag": ""
-    },
-    {
-     "symbol": "GET /internal/brain-v4/runs, /runs/:v4RunId, /comparisons/:comparisonId",
-     "location": "src/modules/brain-v4/internalRouter.ts:148/161/179",
-     "reason": "无生产调用方，仅测试覆盖",
-     "flag": ""
-    },
-    {
-     "symbol": "brain_run_archives",
-     "location": "src/db/migrations/037_brain_v4_shadow.sql:4",
-     "reason": "全仓零读写 SQL，仅注释/文档/测试断言提及，表视为已废弃",
-     "flag": ""
-    }
-   ],
+   "unwired": [],
    "verified": [
     {
      "item": "get_review_analysis_report 是否属 agent-py 侧函数",
      "conclusion": "是。定义为 agent-py data_client.py:1109，走 GET /internal/analysis-reports/review/{date}；app-api 全仓 grep 零匹配，不属 app-api"
-    },
-    {
-     "item": "registerSnapshotFetcher 是否真零调用 → 快照录制生产取数是否未接线",
-     "conclusion": "确认零调用（snapshotController.ts:36 仅定义 + AGENTS.md:18 文档）。生产取数未接线：defaultFetcher 对任何 tool 均抛错，POST /snapshots 无法真正录制"
-    },
-    {
-     "item": "brain_run_archives 表是否真零读写",
-     "conclusion": "确认零读写。仅 037 迁移注释、BrainV4ArchiveService 头注释、AGENTS.md、internalRouter.spec.ts 断言提及，无任何 SELECT/INSERT/UPDATE 语句"
-    },
-    {
-     "item": "V4 影子数据是否有正式读链开关（公开 briefing/report 是否只读 agent_analysis_reports）",
-     "conclusion": "无正式读链开关。公开 GET /api/agent/briefing 与 /report 均经 getAnalysisReport/getLatestAnalysisReport（internal.ts:2120/2146）只查 agent_analysis_reports（user_id IS NULL），未读 brain_v4_runs"
-    },
-    {
-     "item": "/internal/brain-v4/briefings 是否有 app-api 内消费者",
-     "conclusion": "无。app-api src 内无调用，仅 internalRouter.spec.ts 测试；agent-py src 也无调用，消费端缺失"
     }
    ]
   }
