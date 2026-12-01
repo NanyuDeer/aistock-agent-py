@@ -14,6 +14,7 @@ profile 的影子对比（review / morning / 后续接入的 agent）聚合到**
 
 from __future__ import annotations
 
+import html
 import json
 from datetime import datetime
 from pathlib import Path
@@ -91,6 +92,7 @@ pre{white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,SFMono-R
 .md table{border-collapse:collapse;width:100%;font-size:12.5px;margin:8px 0}
 .md th,.md td{border:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}
 .md th{background:#f3f4f6}
+.bf-meta{color:var(--muted);font-size:12px;margin:6px 0 0}
 @media(max-width:820px){.cols{grid-template-columns:1fr}}
 </style>
 </head>
@@ -171,6 +173,95 @@ render();
 </html>"""
 
 
+def _esc(value: object) -> str:
+    """HTML 转义（含引号）。"""
+    return html.escape(str(value), quote=True)
+
+
+def _text_items(value: object) -> list[str]:
+    """列表 → 非空字符串列表；非列表按空处理。"""
+    if not isinstance(value, list):
+        return []
+    return [str(item).strip() for item in value if str(item).strip()]
+
+
+def _render_briefing(content: dict[str, object]) -> str | None:
+    """把 briefing 契约信封 / 旧晨报 output 渲染成可读 HTML；无法识别返回 None。
+
+    旧晨报（legacy_morning）的真实报告在 ``display_report.details`` markdown；
+    契约信封（morning_contract_v1）的结构在 headline/body。两者都直接展示关键
+    字段，避免评测台只看到一大坨 JSON。
+    """
+    blocks: list[str] = []
+
+    display = content.get("display_report")
+    if isinstance(display, dict):
+        summary = display.get("summary")
+        details = display.get("details")
+        if isinstance(summary, str) and summary.strip():
+            blocks.append(f"<p><strong>摘要：</strong>{_esc(summary.strip())}</p>")
+        if isinstance(details, str) and details.strip():
+            blocks.append(render_markdown(details, heading_offset=3))
+
+    headline = content.get("headline")
+    summary = content.get("summary")
+    if isinstance(headline, str) and headline.strip():
+        blocks.append(f"<p><strong>标题：</strong>{_esc(headline.strip())}</p>")
+    elif isinstance(summary, str) and summary.strip():
+        blocks.append(f"<p><strong>摘要：</strong>{_esc(summary.strip())}</p>")
+
+    body = content.get("body")
+    body_dict = body if isinstance(body, dict) else {}
+
+    scenarios = body_dict.get("scenarios")
+    if isinstance(scenarios, list):
+        items: list[str] = []
+        for scenario in scenarios:
+            if not isinstance(scenario, dict):
+                continue
+            label = scenario.get("label") or scenario.get("scenario_id") or "情景"
+            trigger = "、".join(_text_items(scenario.get("trigger_conditions")))
+            expected = scenario.get("expected_path")
+            invalidator = scenario.get("invalidator")
+            parts = [f"<strong>{_esc(label)}</strong>"]
+            if trigger:
+                parts.append(f"触发：{_esc(trigger)}")
+            if isinstance(expected, str) and expected.strip():
+                parts.append(f"路径：{_esc(expected.strip())}")
+            if isinstance(invalidator, str) and invalidator.strip():
+                parts.append(f"失效：{_esc(invalidator.strip())}")
+            items.append("<li>" + "；".join(parts) + "</li>")
+        if items:
+            blocks.append("<h4>情景</h4><ul>" + "".join(items) + "</ul>")
+
+    risks = content.get("risk_flags")
+    if not isinstance(risks, list):
+        risks = body_dict.get("risk_flags")
+    risk_items = _text_items(risks)
+    if risk_items:
+        blocks.append(
+            "<h4>风险</h4>"
+            + "<ul>"
+            + "".join(f"<li>{_esc(item)}</li>" for item in risk_items)
+            + "</ul>"
+        )
+
+    insufficient = _text_items(body_dict.get("insufficient_evidence"))
+    if insufficient:
+        blocks.append(
+            "<h4>证据不足</h4>"
+            + "<ul>"
+            + "".join(f"<li>{_esc(item)}</li>" for item in insufficient)
+            + "</ul>"
+        )
+
+    event_ids = _text_items(body_dict.get("key_event_ids"))
+    if event_ids:
+        blocks.append(f'<p class="bf-meta">关键事件：{len(event_ids)} 条</p>')
+
+    return "\n".join(blocks) if blocks else None
+
+
 def _extract_side(raw: object) -> dict[str, object]:
     """宽松提取单侧（baseline/candidate），兼容旧归档缺字段。"""
     side = raw if isinstance(raw, dict) else {}
@@ -184,16 +275,16 @@ def _extract_side(raw: object) -> dict[str, object]:
             content_type = "briefing_v1"
         else:
             content_type = "json"
-    html = (
-        render_markdown(content, heading_offset=3)
-        if content_type == "markdown" and isinstance(content, str)
-        else None
-    )
+    rendered_html: str | None = None
+    if content_type == "markdown" and isinstance(content, str):
+        rendered_html = render_markdown(content, heading_offset=3)
+    elif content_type == "briefing_v1" and isinstance(content, dict):
+        rendered_html = _render_briefing(content)
     return {
         "variant": side.get("variant", ""),
         "content_type": content_type,
         "content": content,
-        "html": html,
+        "html": rendered_html,
         "status": side.get("status"),
     }
 
