@@ -22,6 +22,8 @@ FetchReport = Callable[[str, str], Awaitable[object | None]]
 #: briefing/midday 外层与 midday_judgment.lineage 嵌套三种既有形状。
 _JUDGMENT_ID_PATHS: tuple[tuple[str, ...], ...] = (
     ("judgment_id",),
+    ("lineage", "judgment_id"),
+    ("prediction", "lineage", "judgment_id"),
     ("content", "judgment_id"),
     ("content", "lineage", "judgment_id"),
     ("content", "midday_judgment", "lineage", "judgment_id"),

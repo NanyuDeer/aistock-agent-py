@@ -12,8 +12,14 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from aistock_agent.domain.sector.sector_trace_snapshot import build_sector_snapshot
 from aistock_agent.model.llm import get_deep_think
 from aistock_agent.prompts.workers.sector_trace import _GENERATE_SECTOR_PROMPT
+from aistock_agent.research.contracts.artifact import ArtifactRelation, ParentStatus
+from aistock_agent.research.lineage import FetchReport, ParentSpec, resolve_persisted_parents
+from aistock_agent.research.relation_selector import JudgmentSnapshot, select_relation
 from aistock_agent.schemas.sector_trace import SectorChainResult, validate_sector_chain
 from aistock_agent.tools.data.data_client import node_api
+
+#: sector_trace 的规范上游（§5.7）：父 judgment_id 固定 ``review:<date>``。
+_SECTOR_TRACE_REVIEW_PARENT = ParentSpec("review", "review")
 
 # 板块提取来源标记（Task 9.1 三级兜底）：仅 primary_claim 为主链命中（正常依据），
 # 其余为弱依据——归因链与级联预判据此标注，不把兜底当主因。
@@ -289,6 +295,7 @@ async def run_sector_trace(
     sector_row: dict[str, object] | None,
     parent_trace_ref: dict[str, object] | None = None,  # P1：大盘归因父链引用
     persist_report: bool = True,
+    parent_fetch: FetchReport | None = None,
 ) -> SectorTraceRunResult:
     """单板块溯源（板块级事件层归因）。
 
@@ -310,7 +317,7 @@ async def run_sector_trace(
     )
     trace_result = await _generate_sector_trace_with_retry(snapshot, captured_at=report_date)
     if persist_report:
-        content = {
+        content: dict[str, object] = {
             "display_report": {"summary": "", "sectors": [sector_name], "risks": []},
             "schema_version": "2.1",
             "market_trace": {
@@ -320,6 +327,9 @@ async def run_sector_trace(
         }
         if parent_trace_ref:
             content["attribution_parent"] = parent_trace_ref
+        content = await _attach_sector_trace_lineage(
+            content, report_date, parent_fetch=parent_fetch
+        )
         await node_api.save_analysis_report(
             report_type="sector_trace",
             report_date=report_date,
@@ -393,11 +403,53 @@ def build_sector_trace_report_content(
     return content
 
 
+async def _attach_sector_trace_lineage(
+    content: dict[str, object],
+    report_date: str,
+    *,
+    parent_fetch: FetchReport | None = None,
+) -> dict[str, object]:
+    """落库前写 sector_trace 规范 ID 与 review 父（§5.7/§5.8）。
+
+    sector_trace 一天一份、包含多个板块，无法用单个顶层 ``judgment_id`` 表达；
+    因此写 ``judgment_ids: {板块名: sector_trace:<date>:<板块>}``。父固定
+    ``review:<date>``，只引用已落库且 ID 一致的 review；缺失/读取异常 →
+    ``parent_missing``，不阻断报告写入。
+    """
+    resolution = await resolve_persisted_parents(
+        report_date, (_SECTOR_TRACE_REVIEW_PARENT,), fetch=parent_fetch
+    )
+    parents = list(resolution.parent_judgment_ids)
+    parent_status: ParentStatus = resolution.parent_status or "parent_missing"
+    relation: ArtifactRelation | None = None
+    if parents and parent_status == "ok":
+        relation = select_relation(
+            parent_judgment_ids=parents,
+            current=JudgmentSnapshot(),
+            parent=None,
+            intent="explain",
+            parent_available=True,
+        ).relation
+
+    persisted = dict(content)
+    display = persisted.get("display_report")
+    sectors = display.get("sectors") if isinstance(display, dict) else None
+    names = [str(name) for name in sectors] if isinstance(sectors, list) else []
+    persisted["judgment_ids"] = {
+        name: f"sector_trace:{report_date}:{name}" for name in names if name
+    }
+    persisted["parent_judgment_ids"] = parents
+    persisted["parent_status"] = parent_status
+    persisted["relation"] = relation
+    return persisted
+
+
 async def save_sector_trace_report(
     *,
     report_date: str,
     results: Sequence[SectorTraceRunResult],
     parent_trace_ref: dict[str, object] | None = None,
+    parent_fetch: FetchReport | None = None,
 ) -> list[str]:
     """聚合写入当天 sector_trace 报告（一天一份，含全部**成功**溯源板块）。
 
@@ -408,6 +460,9 @@ async def save_sector_trace_report(
     content = build_sector_trace_report_content(results, parent_trace_ref=parent_trace_ref)
     if content is None:
         return []
+    content = await _attach_sector_trace_lineage(
+        content, report_date, parent_fetch=parent_fetch
+    )
     await node_api.save_analysis_report(
         report_type="sector_trace",
         report_date=report_date,

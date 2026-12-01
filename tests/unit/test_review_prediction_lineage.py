@@ -1,5 +1,8 @@
 from aistock_agent.agents.workers.review import attach_review_lineage
-from aistock_agent.domain.prediction.prediction_service import attach_prediction_lineage
+from aistock_agent.domain.prediction.prediction_service import (
+    attach_prediction_lineage,
+    extract_sector_trace_judgment_id,
+)
 from aistock_agent.schemas.market_trace import MarketTraceResult
 from aistock_agent.schemas.prediction import PredictionResult
 
@@ -42,5 +45,42 @@ def test_sector_prediction_lineage() -> None:
         parent_judgment_ids=["sector_trace:2026-11-30:半导体"],
         relation="explain",
         scope="sector:半导体",
+        parent_status="ok",
     )
     assert prediction.lineage.judgment_id == "prediction:2026-11-30:sector:半导体"
+    assert prediction.lineage.parent_status == "ok"
+
+
+def test_extract_sector_trace_judgment_id_prefers_map() -> None:
+    report = {
+        "content": {
+            "judgment_ids": {"半导体": "sector_trace:2026-11-30:半导体"},
+            "display_report": {
+                "sector_traces": {
+                    "半导体": {"judgment_id": "sector_trace:2026-11-30:旧值"},
+                }
+            },
+        }
+    }
+    assert (
+        extract_sector_trace_judgment_id(report, ["半导体"])
+        == "sector_trace:2026-11-30:半导体"
+    )
+
+
+def test_extract_sector_trace_judgment_id_legacy_trace_and_missing() -> None:
+    legacy = {
+        "content": {
+            "display_report": {
+                "sector_traces": {
+                    "半导体": {"judgment_id": "sector_trace:2026-11-30:半导体"},
+                }
+            }
+        }
+    }
+    assert (
+        extract_sector_trace_judgment_id(legacy, ["半导体"])
+        == "sector_trace:2026-11-30:半导体"
+    )
+    assert extract_sector_trace_judgment_id({"content": {}}, ["半导体"]) is None
+    assert extract_sector_trace_judgment_id(None, ["半导体"]) is None

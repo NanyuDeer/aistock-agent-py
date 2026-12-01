@@ -50,7 +50,7 @@
 | Langfuse | 代码 + compose 已接，默认关 | 生产开关与数据未核实 |
 | `flag_gate` | CLI 已接；支持 capability 枚举与 ranking/briefing/dual-layer 评分（P2）；P2.1 增加退化证据保护（两臂全 0 → fail-closed）与 replay readiness（未接线 agent 直接 `replay_unsupported`）；通用透传 worker `structured`（wind_leader 已回传 `RankingArtifact.items`） | 未进调度；midday/broadcast 回放未接线；三家都需 iterate 格式案例 |
 | relation selector | 已实现（`research/relation_selector.py`，P3）：按 §5.7 规则 10 确定性推导 relation | morning/midday/evening/review/wind_leader 已调用；prediction 仍硬编码父与 relation |
-| lineage resolver | 已实现（`research/lineage.py`，P1.1）：只引用已落库上游，且必须校验报告内 `judgment_id` 与规范 ID 一致（规则 16），缺失/不匹配/异常一律 `parent_missing`；morning/review/midday/evening 已接入，wind_leader 父可选接入；`BriefingEnvelope` 补 `artifact_id/judgment_id/parent_status` | prediction 记录不在 analysis-report，morning 的 prediction 父仍如实 `parent_missing`；prediction（板块）父 ID 无落库写者 |
+| lineage resolver | 已实现（`research/lineage.py`，P1.1）：只引用已落库上游，且必须校验报告内 `judgment_id` 与规范 ID 一致（规则 16），缺失/不匹配/异常一律 `parent_missing`；morning/review/midday/evening/wind_leader 已接入；prediction 读 prediction_records 的 `lineage.judgment_id`，板块 prediction 读 sector_trace 落库 `judgment_ids`；`BriefingEnvelope` 补 `artifact_id/judgment_id/parent_status` | prediction 不写 analysis-report（morning 已改读 records）；其余 worker 仍无 judgment writer |
 | insight deep lane | 未接线 | 只有 fast lane |
 | alert / stock / sector / trend / hot_burst 契约/provenance | 未接线 | 1 档 Packet（wind_leader 已接，见上表） |
 | midday / broadcast 研究内核 | 未接线 | 2 档 Packet |

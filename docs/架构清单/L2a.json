@@ -189,7 +189,8 @@
             {"kind": "function", "name": "run_sector_trace", "line": 285, "responsibility": "单板块溯源：建快照→受限 LLM→校验→按需落库", "wired": true},
             {"kind": "function", "name": "build_sector_trace_report_content", "line": 338, "responsibility": "多板块聚合报告 content 构造", "wired": true},
             {"kind": "function", "name": "save_sector_trace_report", "line": 396, "responsibility": "多板块 gather 后一次性写当天 sector_trace 报告", "wired": true},
-            {"kind": "function", "name": "run", "line": 422, "responsibility": "iterate/事件链 run(state) 入口：从 state 取 report_date/sector", "wired": true}
+            {"kind": "function", "name": "run", "line": 422, "responsibility": "iterate/事件链 run(state) 入口：从 state 取 report_date/sector", "wired": true},
+            {"kind": "function", "name": "_attach_sector_trace_lineage", "line": 406, "responsibility": "sector_trace 落库写板块 judgment_ids + review 父", "wired": true}
           ]
         },
         {

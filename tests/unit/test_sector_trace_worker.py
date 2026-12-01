@@ -447,6 +447,52 @@ async def test_save_sector_trace_report_skips_write_without_successful_sector() 
     mock_save.assert_not_called()
 
 
+async def _review_fetch(report_type: str, report_date: str) -> object | None:
+    return {"content": {"judgment_id": f"{report_type}:{report_date}"}}
+
+
+@pytest.mark.asyncio
+async def test_sector_trace_writes_per_sector_judgment_ids_and_review_parent() -> None:
+    """§5.7：多板块报告写 judgment_ids 映射 + 已落库 review 父。"""
+    from aistock_agent.agents.workers import sector_trace as st
+
+    with patch.object(st.node_api, "save_analysis_report", AsyncMock(return_value={})) as mock_save:
+        await st.save_sector_trace_report(
+            report_date="2026-07-16",
+            results=[_run_result("玉米", "a"), _run_result("先进封装", "b")],
+            parent_fetch=_review_fetch,
+        )
+    content = mock_save.await_args.kwargs["content"]
+    assert content["judgment_ids"] == {
+        "玉米": "sector_trace:2026-07-16:玉米",
+        "先进封装": "sector_trace:2026-07-16:先进封装",
+    }
+    assert content["parent_judgment_ids"] == ["review:2026-07-16"]
+    assert content["parent_status"] == "ok"
+    assert content["relation"] == "explain"
+
+
+@pytest.mark.asyncio
+async def test_sector_trace_missing_review_parent_marks_parent_missing() -> None:
+    """review 未落库/ID 不匹配 → parent_missing + 空父，不伪造父 ID。"""
+    from aistock_agent.agents.workers import sector_trace as st
+
+    async def _missing(report_type: str, report_date: str) -> object | None:
+        return None
+
+    with patch.object(st.node_api, "save_analysis_report", AsyncMock(return_value={})) as mock_save:
+        await st.save_sector_trace_report(
+            report_date="2026-07-16",
+            results=[_run_result("玉米", "a")],
+            parent_fetch=_missing,
+        )
+    content = mock_save.await_args.kwargs["content"]
+    assert content["judgment_ids"] == {"玉米": "sector_trace:2026-07-16:玉米"}
+    assert content["parent_judgment_ids"] == []
+    assert content["parent_status"] == "parent_missing"
+    assert content["relation"] is None
+
+
 # --- validate_sector_chain（T3 review 补测：#1 日期比较 + 降级契约） ---
 
 

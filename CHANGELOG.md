@@ -1,5 +1,30 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/prediction-lineage] 2026-12-01 — 补齐 prediction / sector_trace 血缘缺口
+
+**开发者**: Aria
+
+### 修复
+
+- `sector_trace.py`：新增 `_attach_sector_trace_lineage`，落库 content 写 `judgment_ids: {板块: sector_trace:<date>:<板块>}` + review 父 resolver + `parent_status` / `relation`；单板块与多板块落库路径共用。
+- `prediction_service.py`：
+  - 大盘 prediction 父不再硬编码：校验已加载 review artifact 的 `lineage.judgment_id`，缺失/不匹配标 `parent_missing`。
+  - 板块 prediction 父不再引用不存在的 ID：读 sector_trace 落库 `judgment_ids`，只引用真实存在的板块 ID。
+  - `attach_prediction_lineage` 增加 `parent_status`。
+- `morning.py`：prediction 父改读 `prediction_records`（`GET /internal/predictions?source_id=review:<date>`），校验 `lineage.judgment_id`，不再读不存在的 analysis-report。
+- `lineage.py`：`extract_judgment_id` 增加 `lineage.judgment_id` 与 `prediction.lineage.judgment_id` 路径。
+
+### 测试
+
+- 新增 sector_trace 多板块 ID/父、review 缺失；prediction 大盘父 ok/missing；板块 ID 提取 map/legacy/缺失；morning 改读 records。
+- 目标集 118 passed；`-k "sector_trace or prediction or morning or lineage"` 898 passed；全量 unit 5713 passed / 1 skipped / 0 failed；`ruff check`、`mypy --no-incremental` 干净。
+
+### 文档
+
+- §5.8.1 状态表：prediction / sector_trace 缺口关闭；`integration-status.md` / `linkage-design.md` 同步。
+
+---
+
 ## [docs/arch-status-sync] 2026-12-01 — 接线状态表恢复 + 状态文档/架构图同步
 
 **开发者**: Aria

@@ -1527,7 +1527,7 @@
     },
     {
      "p": "domain/prediction/prediction_service.py",
-     "n": 2291,
+     "n": 2413,
      "s": [
       "TraceUnavailableError(88)",
       "PredictionRunResult(93)",
@@ -1540,7 +1540,8 @@
       "run_chat_prediction(1595)",
       "predict_sector(1929)",
       "predict_stock(2190)",
-      "render_prediction_markdown(2256)"
+      "render_prediction_markdown(2256)",
+      "extract_sector_trace_judgment_id(1271)"
      ],
      "w": true,
      "k": "call",

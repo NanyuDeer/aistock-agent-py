@@ -75,9 +75,15 @@ async def test_contract_shadow_uses_persisted_parents(
         patch.object(morning, "resolve_persisted_parents", resolve),
         patch.object(
             morning.node_api,
-            "get_analysis_report_quiet",
+            "list_predictions",
             new=AsyncMock(
-                return_value={"content": {"judgment_id": f"prediction:{PREV_DATE}:market"}}
+                return_value=[
+                    {
+                        "prediction": {
+                            "lineage": {"judgment_id": f"prediction:{PREV_DATE}:market"}
+                        }
+                    }
+                ]
             ),
         ),
         patch.object(morning, "write_run_archive", writer),
@@ -197,9 +203,15 @@ async def test_t1_shadow_receives_resolved_parents(
         patch.object(morning, "resolve_persisted_parents", resolve),
         patch.object(
             morning.node_api,
-            "get_analysis_report_quiet",
+            "list_predictions",
             new=AsyncMock(
-                return_value={"content": {"judgment_id": f"prediction:{PREV_DATE}:market"}}
+                return_value=[
+                    {
+                        "prediction": {
+                            "lineage": {"judgment_id": f"prediction:{PREV_DATE}:market"}
+                        }
+                    }
+                ]
             ),
         ),
         patch.object(morning, "run_morning_t1", run_t1),
