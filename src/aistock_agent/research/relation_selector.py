@@ -63,12 +63,18 @@ def select_relation(
     current: JudgmentSnapshot,
     parent: JudgmentSnapshot | None,
     intent: RelationIntent | None = None,
+    parent_available: bool | None = None,
     confidence_eps: float = 0.05,
 ) -> RelationDecision:
     """按 §5.7 规则 10 推导 relation；无法比较时保守降级。
 
+    ``parent_available`` 用于「父判断已落库、但下游只有 judgment_id 没有结构化
+    快照」的场景（review/morning/broadcast 等）：显式传 ``True`` + ``intent``，
+    不要构造空 ``JudgmentSnapshot`` 占位。默认 ``None`` 表示按 ``parent`` 是否为
+    None 判断（兼容旧调用）。
+
     优先级（高 → 低）：
-    1. 无父 ID 或父快照缺失 → ``parent_missing``（不猜 relation）；
+    1. 无父 ID 或父快照缺失（且未显式声明 parent_available）→ ``parent_missing``；
     2. 显式 ``intent``（explain / verify / carry_forward，跨期继承无法数值判定）；
     3. 方向反转 → ``reverse``；
     4. 方向弱化（有方向 → neutral）→ ``weaken``；无方向 → 有方向 → ``revise``；
@@ -77,7 +83,11 @@ def select_relation(
     7. 其余同向无修正 → ``confirm``；
     8. 任一侧无方向、又未显式指定 intent → ``explain``（只解释，不改结论）。
     """
-    if not parent_judgment_ids or parent is None:
+    if not parent_judgment_ids or parent_available is False:
+        return RelationDecision(
+            parent_status="parent_missing", relation=None, reason="no_parent"
+        )
+    if parent is None and parent_available is not True:
         return RelationDecision(
             parent_status="parent_missing", relation=None, reason="no_parent"
         )
@@ -85,6 +95,12 @@ def select_relation(
     if intent is not None:
         return RelationDecision(
             parent_status="ok", relation=intent, reason=f"intent:{intent}"
+        )
+
+    if parent is None:
+        # 父已落库但无结构化快照、又未指定 intent：只能做解释，不能猜方向
+        return RelationDecision(
+            parent_status="ok", relation="explain", reason="no_parent_snapshot"
         )
 
     if current.direction is None or parent.direction is None:

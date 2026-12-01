@@ -82,8 +82,9 @@ def _parent(
     decision = select_relation(
         parent_judgment_ids=[expected],
         current=JudgmentSnapshot(),
-        parent=JudgmentSnapshot(),
+        parent=None,
         intent="explain",
+        parent_available=True,
     )
     return [expected], decision.parent_status, decision.relation
 

@@ -48,6 +48,45 @@ def test_parent_ids_without_snapshot_is_parent_missing() -> None:
     assert decision.relation is None
 
 
+def test_parent_available_with_intent_avoids_dummy_snapshot() -> None:
+    """父已落库但只有 ID：显式 parent_available + intent 即 ok，不用空快照占位。"""
+    decision = select_relation(
+        parent_judgment_ids=["review:2026-11-28"],
+        current=JudgmentSnapshot(),
+        parent=None,
+        intent="verify",
+        parent_available=True,
+    )
+
+    assert decision.parent_status == "ok"
+    assert decision.relation == "verify"
+
+
+def test_parent_available_true_without_snapshot_or_intent_falls_back_to_explain() -> None:
+    decision = select_relation(
+        parent_judgment_ids=["review:2026-11-28"],
+        current=_snapshot(),
+        parent=None,
+        parent_available=True,
+    )
+
+    assert decision.parent_status == "ok"
+    assert decision.relation == "explain"
+    assert decision.reason == "no_parent_snapshot"
+
+
+def test_parent_available_false_forces_parent_missing() -> None:
+    decision = select_relation(
+        parent_judgment_ids=["review:2026-11-28"],
+        current=_snapshot(),
+        parent=_snapshot(),
+        parent_available=False,
+    )
+
+    assert decision.parent_status == "parent_missing"
+    assert decision.relation is None
+
+
 @pytest.mark.parametrize("intent", ["explain", "verify", "carry_forward"])
 def test_explicit_intent_wins(intent: str) -> None:
     decision = select_relation(

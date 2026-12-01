@@ -45,12 +45,28 @@
 - 禁止裸 `display_report` dict；1 档起必须选 §5.6 的契约。
 - 禁止新增 worker 级布尔 flag；用 §6.3 的 capability 枚举或 `AGENT_OVERRIDES_JSON`。
 - 禁止伪造 `parent_judgment_ids` / `market_trace_judgment_id`；缺失标 `parent_missing`。
+- **morning 的 prediction 父是必需项**：`review` + `prediction` 任一缺失/不可读 → `parent_missing`，不得省略（§5.7 规则 12）。
 - 影子归档必须用 `ShadowComparisonEnvelope` + `content_type`。
 - 至少 3 个 D2 冻结案例；案例为空时 `flag_gate` fail-closed。
+- **禁止删除/弱化 PIT、`captured_at<=as_of`、血缘、退化保护断言**；测试失败先判定代码缺陷还是测试漂移。
 - 规范未定义处标 `UNSPECIFIED`，给最小补充建议；**不要猜**。
 - 平台前置 Packet 未完成时（capability resolver / manifest loader / 契约 / D2 适配器），Worker Packet 标 `BLOCKED-ON-PLATFORM`，不要伪造 gate 证据。
 
-## 5. 交付格式
+## 5. 并行接入（必须）
+
+多个 worker 会话同时开发时：
+
+1. **不得在主工作区切分支**；每个会话用独立 worktree：
+   ```bash
+   cd d:\aistock\aistock-agent-py
+   git fetch origin main
+   git worktree add .worktrees/<worker> -b feat/<worker>-<task> origin/main
+   cd .worktrees/<worker>
+   ```
+2. 只改 Packet 的 `allowed_files`；**共享文档**（`integration-status.md`、`00-文档地图.md`、`CHANGELOG.md`）由平台统一合并，worker 只改自己那一行。
+3. 完成后 push 分支 + 开 PR；不要删除主工作区或别人的 worktree。
+
+## 6. 交付格式
 
 1. Execution Packet（§14.5）。
 2. 规范适用性报告：

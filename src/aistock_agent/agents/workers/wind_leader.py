@@ -209,6 +209,15 @@ async def _maybe_archive_wind_leader_shadow(
 async def run(state: AgentState) -> dict[str, object]:
     """风口龙头分析：长短线热门板块 + 龙头股"""
     report_date = state.get("report_date") or shanghai_today().isoformat()
+    if is_replay_mode():
+        # D2 回放：只读切片 + 确定性适配，不跑 LLM（省 token、结果可重复）
+        structured = await _build_replay_structured(
+            report_date=report_date, dual_layer_content=None
+        )
+        return {
+            "final_response": f"[replay] {json.dumps(structured, ensure_ascii=False)}",
+            "structured": structured,
+        }
     try:
         # 预检：确保风口龙头数据可用（scheduler 触发时，最多重试3次）
         # 用户实时请求不预检（避免等待），工具本身有空数据降级处理
@@ -230,12 +239,7 @@ async def run(state: AgentState) -> dict[str, object]:
                     report_date=report_date,
                     insufficient=True,
                 )
-                response: dict[str, object] = {"final_response": degraded}
-                if is_replay_mode():
-                    response["structured"] = await _build_replay_structured(
-                        report_date=report_date, dual_layer_content=None
-                    )
-                return response
+                return {"final_response": degraded}
 
         llm = get_deep_think()
         tools = get_tools("wind_leader", capabilities=TOOL_CAPABILITIES)
@@ -298,20 +302,13 @@ async def run(state: AgentState) -> dict[str, object]:
             )
 
         # 写入 analysis_reports 供 broadcast_agent 使用
-        response = {
+        return {
             "final_response": final_response,
             "analysis_reports": {
                 **state.get("analysis_reports", {}),
                 "wind_leader": final_response,
             },
         }
-        if is_replay_mode():
-            # D2 门控：回放态把契约 items 结构化回传（evaluate_ranking 消费）
-            response["structured"] = await _build_replay_structured(
-                report_date=report_date,
-                dual_layer_content=dual_layer_content,
-            )
-        return response
     except Exception as e:
         logger.error("agent_run_failed", agent="wind_leader", error=str(e), exc_info=True)
         degraded = "风口龙头分析暂时不可用，请稍后重试"
@@ -321,12 +318,7 @@ async def run(state: AgentState) -> dict[str, object]:
             report_date=report_date,
             insufficient=True,
         )
-        response = {"final_response": degraded}
-        if is_replay_mode():
-            response["structured"] = await _build_replay_structured(
-                report_date=report_date, dual_layer_content=None
-            )
-        return response
+        return {"final_response": degraded}
 
 
 def _archive_wind_leader(content: str) -> None:

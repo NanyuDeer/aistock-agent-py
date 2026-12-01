@@ -536,8 +536,9 @@ def _morning_relation(
     decision = select_relation(
         parent_judgment_ids=parents,
         current=JudgmentSnapshot(),
-        parent=JudgmentSnapshot() if parents else None,
+        parent=None,
         intent="carry_forward",
+        parent_available=bool(parents),
     )
     return decision.parent_status, decision.relation
 
