@@ -1,5 +1,34 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/review-b2-b5-docs] 2026-12-01 — B2/B5 接线 + agent-py 行为规范与架构图增量同步
+
+**开发者**: Aria
+
+### 修复
+
+- B2：`review.py` 新增 `_cross_period_fact_sources`，回改阶段用 `list_facts_by_source` 对当前快照/账本缺失的证据做跨期回查；PIT 过滤 `captured_at <= snapshot.captured_at`；复用 `review_facts_context_enabled`（默认关，零回归）。
+- B5：`review.py` 新增 `_render_review_card`，落库时加性写 `display_report.card`；投影失败降级为无卡片，不阻断复盘落库。
+- B7：核实 `scripts/freeze_regression_golden.py` 已存在（CLI 封装 `freeze_golden_set`），状态由 ⏳ 更正为 ✅；实际冻结仍需按 runbook 运行。
+
+### 新增
+
+- `tests/unit/test_review_facts_context.py`：跨期回查 3 例（命中 / PIT 过滤 / flag 关闭）。
+- `tests/unit/test_review_report.py`：`display_report.card` 写入 + `_render_review_card` 确定性各 1 例。
+- `aistock-agent-py/AGENTS.md`：补齐 spec-driven + 大白话五段式 + 验证/门禁/优先级/分支/反模式行为规范。
+
+### 文档
+
+- `docs/00-文档地图.md`：补充 MD/HTML 同步规则、层 JSON 增量修正口径。
+- `docs/未接线处理方案/00-总览.md`：B1–B8 全部标记完成；剩余纯删除批次与完整六层重审。
+- `docs/planning/2026-12-01-架构可观测与开发规范规划.md/.html`：状态改为 ✅ 已完成；§7 补服务器复核证据。
+- `docs/智慧大脑-完整架构图.html`：增量同步已完成项，去重未接线 87→83；重新生成 301KB。
+
+### 验证
+
+- 目标集 51 passed；全量 unit 5681 passed / 1 skipped / 0 failed；`ruff check` clean；`mypy --no-incremental --python-version 3.12 review.py` 无问题。
+
+---
+
 ## [feat/lineage-persisted-id] 2026-12-01 — morning 血关闭环：judgment_id 落库 + resolver 严格校验
 
 **开发者**: Aria

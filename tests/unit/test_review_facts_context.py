@@ -16,7 +16,9 @@ from aistock_agent.config import settings
 from aistock_agent.memory.facts import FactEntry
 from aistock_agent.research.on_demand_search import as_of_date
 from aistock_agent.schemas.market_trace import (
+    CandidateExplanation,
     DataReadiness,
+    MarketTraceResult,
     MarketTraceSnapshot,
     PhenomenonDiscoveryResult,
 )
@@ -83,9 +85,7 @@ def test_format_facts_context_filters_quality_and_sorts() -> None:
     assert lines[0].startswith(
         "- [medium] 2026-07-16T09:00:00+08:00 search:tavily_finance_search｜"
     )
-    assert lines[1].startswith(
-        "- [high] 2026-07-15T10:00:00+08:00 search:tavily_finance_search｜"
-    )
+    assert lines[1].startswith("- [high] 2026-07-15T10:00:00+08:00 search:tavily_finance_search｜")
 
 
 def test_format_facts_context_caps_max_facts() -> None:
@@ -97,6 +97,58 @@ def test_format_facts_context_caps_max_facts() -> None:
     block = review.format_facts_context(facts, max_facts=2)
 
     assert len(block.splitlines()) == 2
+
+
+def _trace_with_source(source_id: str) -> MarketTraceResult:
+    """最小 trace：一个候选引用指定证据 id，用于跨期回查。"""
+    return MarketTraceResult.model_construct(
+        candidates=[
+            CandidateExplanation.model_construct(
+                id="c1",
+                category="domestic_macro_policy",
+                verdict="降准支撑银行",
+                status="supported",
+                supporting_evidence_ids=[source_id],
+                counter_evidence_ids=[],
+                chain=None,
+            )
+        ]
+    )
+
+
+def test_cross_period_fact_sources_fills_missing_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "review_facts_context_enabled", True)
+    fact = _fact("F1")
+    with patch.object(review, "list_facts_by_source", return_value=[fact]) as lookup:
+        out = review._cross_period_fact_sources(_trace_with_source("SEARCH_01_01"), _snapshot(), {})
+
+    lookup.assert_called_once_with("SEARCH_01_01")
+    assert out["SEARCH_01_01"].provider == fact.provider
+    assert out["SEARCH_01_01"].content == fact.content
+
+
+def test_cross_period_fact_sources_respects_pit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "review_facts_context_enabled", True)
+    future = _fact("F2", occurred_at="2026-07-18T10:00:00+08:00")
+    with patch.object(review, "list_facts_by_source", return_value=[future]):
+        out = review._cross_period_fact_sources(_trace_with_source("SEARCH_01_01"), _snapshot(), {})
+
+    assert out == {}
+
+
+def test_cross_period_fact_sources_flag_off_skips_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "review_facts_context_enabled", False)
+    with patch.object(review, "list_facts_by_source") as lookup:
+        out = review._cross_period_fact_sources(_trace_with_source("SEARCH_01_01"), _snapshot(), {})
+
+    assert out == {}
+    lookup.assert_not_called()
 
 
 def test_build_research_content_flag_off_is_byte_identical(
@@ -123,12 +175,9 @@ def test_build_research_content_injects_prev_day_facts(
     list_facts.assert_called_once_with(_PREV)
     assert f"[长期事实账本 {_PREV}]" in content
     assert (
-        "- [high] 2026-07-16T10:00:00+08:00 search:tavily_finance_search｜"
-        "央行宣布降准0.5个百分点"
+        "- [high] 2026-07-16T10:00:00+08:00 search:tavily_finance_search｜央行宣布降准0.5个百分点"
     ) in content
-    assert content.startswith(
-        json.dumps(snapshot.research_view(), ensure_ascii=False, indent=2)
-    )
+    assert content.startswith(json.dumps(snapshot.research_view(), ensure_ascii=False, indent=2))
 
 
 def test_build_research_content_list_facts_failure_returns_base(

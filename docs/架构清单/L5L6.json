@@ -10,9 +10,27 @@
         {
           "path": "src/aistock_agent/model/llm.py",
           "symbols": [
-            {"kind": "function", "name": "get_quick_think", "line": 84, "responsibility": "快速模型（意图分类/路由），observe 控制计费回调", "wired": true},
-            {"kind": "function", "name": "get_deep_think", "line": 125, "responsibility": "深度模型（分析/归因/预判），支持独立 API 配置", "wired": true},
-            {"kind": "function", "name": "with_chat_structured_output", "line": 162, "responsibility": "CHAT 链路固定 json_mode 结构化输出（绕 deepseek thinking tool_choice 限制）", "wired": true}
+            {
+              "kind": "function",
+              "name": "get_quick_think",
+              "line": 84,
+              "responsibility": "快速模型（意图分类/路由），observe 控制计费回调",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "get_deep_think",
+              "line": 125,
+              "responsibility": "深度模型（分析/归因/预判），支持独立 API 配置",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "with_chat_structured_output",
+              "line": 162,
+              "responsibility": "CHAT 链路固定 json_mode 结构化输出（绕 deepseek thinking tool_choice 限制）",
+              "wired": true
+            }
           ]
         }
       ]
@@ -24,11 +42,41 @@
         {
           "path": "src/aistock_agent/model/token_usage.py",
           "symbols": [
-            {"kind": "class", "name": "TokenUsageAccumulator", "line": 19, "responsibility": "单轮 token 累加器（add/snapshot）", "wired": true},
-            {"kind": "class", "name": "TokenUsageContext", "line": 48, "responsibility": "contextvar 访问点（reset/get/record）", "wired": true},
-            {"kind": "function", "name": "reset_token_usage", "line": 74, "responsibility": "按轮重置采集（ws/routes 入口）", "wired": true},
-            {"kind": "function", "name": "get_token_usage", "line": 75, "responsibility": "读取快照（synth_answer/ws 展示）", "wired": true},
-            {"kind": "function", "name": "record_token_usage", "line": 76, "responsibility": "record 一次调用（observability callback 写入）", "wired": true}
+            {
+              "kind": "class",
+              "name": "TokenUsageAccumulator",
+              "line": 19,
+              "responsibility": "单轮 token 累加器（add/snapshot）",
+              "wired": true
+            },
+            {
+              "kind": "class",
+              "name": "TokenUsageContext",
+              "line": 48,
+              "responsibility": "contextvar 访问点（reset/get/record）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "reset_token_usage",
+              "line": 74,
+              "responsibility": "按轮重置采集（ws/routes 入口）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "get_token_usage",
+              "line": 75,
+              "responsibility": "读取快照（synth_answer/ws 展示）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "record_token_usage",
+              "line": 76,
+              "responsibility": "record 一次调用（observability callback 写入）",
+              "wired": true
+            }
           ]
         }
       ]
@@ -40,18 +88,60 @@
         {
           "path": "src/aistock_agent/iterate/scheduler.py",
           "symbols": [
-            {"kind": "function", "name": "register_iterate_jobs", "line": 28, "responsibility": "注册 iterate_case_build(16:30)+iterate_daily(17:00)，method_learning 仅 flag 开时注册", "wired": true},
-            {"kind": "function", "name": "produce_cases_daily", "line": 116, "responsibility": "按 ITERABLE_AGENTS 循环产片", "wired": true},
-            {"kind": "function", "name": "main", "line": 233, "responsibility": "--once [--date] 手动触发/补发", "wired": true}
+            {
+              "kind": "function",
+              "name": "register_iterate_jobs",
+              "line": 28,
+              "responsibility": "注册 iterate_case_build(16:30)+iterate_daily(17:00)，method_learning 仅 flag 开时注册",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "produce_cases_daily",
+              "line": 116,
+              "responsibility": "按 ITERABLE_AGENTS 循环产片",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "main",
+              "line": 233,
+              "responsibility": "--once [--date] 手动触发/补发",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/iterate/adapters.py",
           "symbols": [
-            {"kind": "class", "name": "CaseSourceSpec", "line": 11, "responsibility": "产片源声明（provider+params）", "wired": true},
-            {"kind": "class", "name": "IterableAgentAdapter", "line": 23, "responsibility": "可迭代 agent 统一描述（模块/提示词/数据依赖/评分器类型/产片源）", "wired": true},
-            {"kind": "function", "name": "get_adapter", "line": 161, "responsibility": "按 agent_id 取 adapter（未知 KeyError）", "wired": true},
-            {"kind": "function", "name": "iterable_agent_ids", "line": 166, "responsibility": "已注册 agent 列表", "wired": true}
+            {
+              "kind": "class",
+              "name": "CaseSourceSpec",
+              "line": 11,
+              "responsibility": "产片源声明（provider+params）",
+              "wired": true
+            },
+            {
+              "kind": "class",
+              "name": "IterableAgentAdapter",
+              "line": 23,
+              "responsibility": "可迭代 agent 统一描述（模块/提示词/数据依赖/评分器类型/产片源）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "get_adapter",
+              "line": 161,
+              "responsibility": "按 agent_id 取 adapter（未知 KeyError）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "iterable_agent_ids",
+              "line": 166,
+              "responsibility": "已注册 agent 列表",
+              "wired": true
+            }
           ]
         }
       ]
@@ -63,58 +153,220 @@
         {
           "path": "src/aistock_agent/iterate/case_builder.py",
           "symbols": [
-            {"kind": "function", "name": "get_data_dir", "line": 24, "responsibility": "iterate 数据根目录", "wired": true},
-            {"kind": "function", "name": "case_path", "line": 35, "responsibility": "切片文件路径", "wired": true},
-            {"kind": "function", "name": "build_case", "line": 56, "responsibility": "把候选固化为 T 时刻快照切片", "wired": true},
-            {"kind": "function", "name": "load_case", "line": 161, "responsibility": "读取切片", "wired": true},
-            {"kind": "function", "name": "list_cases", "line": 167, "responsibility": "列出切片", "wired": true},
-            {"kind": "function", "name": "list_pending_cases", "line": 184, "responsibility": "列出未迭代切片（FIFO 消费源）", "wired": true},
-            {"kind": "function", "name": "is_iterated", "line": 221, "responsibility": "是否已迭代标记", "wired": true},
-            {"kind": "function", "name": "mark_iterated", "line": 239, "responsibility": "写已迭代标记", "wired": true},
-            {"kind": "function", "name": "mark_failed", "line": 274, "responsibility": "写失败标记", "wired": true},
-            {"kind": "function", "name": "migrate_iterated_marks", "line": 311, "responsibility": "旧前缀→标记文件幂等迁移", "wired": true}
+            {
+              "kind": "function",
+              "name": "get_data_dir",
+              "line": 24,
+              "responsibility": "iterate 数据根目录",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "case_path",
+              "line": 35,
+              "responsibility": "切片文件路径",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "build_case",
+              "line": 56,
+              "responsibility": "把候选固化为 T 时刻快照切片",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "load_case",
+              "line": 161,
+              "responsibility": "读取切片",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "list_cases",
+              "line": 167,
+              "responsibility": "列出切片",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "list_pending_cases",
+              "line": 184,
+              "responsibility": "列出未迭代切片（FIFO 消费源）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "is_iterated",
+              "line": 221,
+              "responsibility": "是否已迭代标记",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "mark_iterated",
+              "line": 239,
+              "responsibility": "写已迭代标记",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "mark_failed",
+              "line": 274,
+              "responsibility": "写失败标记",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "migrate_iterated_marks",
+              "line": 311,
+              "responsibility": "旧前缀→标记文件幂等迁移",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/iterate/case_pipeline.py",
           "symbols": [
-            {"kind": "function", "name": "candidate_to_case_inputs", "line": 33, "responsibility": "候选转 build_case 输入", "wired": true},
-            {"kind": "function", "name": "build_cases_for_adapter", "line": 58, "responsibility": "产片唯一入口：sourcing→build→GT→校验→回滚", "wired": true}
+            {
+              "kind": "function",
+              "name": "candidate_to_case_inputs",
+              "line": 33,
+              "responsibility": "候选转 build_case 输入",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "build_cases_for_adapter",
+              "line": 58,
+              "responsibility": "产片唯一入口：sourcing→build→GT→校验→回滚",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/iterate/case_scanner.py",
           "symbols": [
-            {"kind": "function", "name": "find_recent_trading_day", "line": 37, "responsibility": "最近交易日发现", "wired": true},
-            {"kind": "function", "name": "scan_major_events", "line": 62, "responsibility": "电报关键词+时间窗聚类重大事件", "wired": true}
+            {
+              "kind": "function",
+              "name": "find_recent_trading_day",
+              "line": 37,
+              "responsibility": "最近交易日发现",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "scan_major_events",
+              "line": 62,
+              "responsibility": "电报关键词+时间窗聚类重大事件",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/iterate/case_sourcers.py",
           "symbols": [
-            {"kind": "class", "name": "CaseCandidate", "line": 43, "responsibility": "候选切片输入", "wired": true},
-            {"kind": "class", "name": "SourceContext", "line": 53, "responsibility": "产片源上下文", "wired": true},
-            {"kind": "function", "name": "market_close_snapshot", "line": 60, "responsibility": "review 收盘快照源", "wired": true},
-            {"kind": "function", "name": "sector_close_snapshot", "line": 133, "responsibility": "sector_trace 板块收盘源", "wired": true},
-            {"kind": "function", "name": "telegraph_keyword_scan", "line": 196, "responsibility": "电报关键词源", "wired": true},
-            {"kind": "function", "name": "prediction_verified_scan", "line": 213, "responsibility": "已验证 prediction 切历史案例（验证驱动）", "wired": true},
-            {"kind": "function", "name": "event_store_scan", "line": 323, "responsibility": "事件库扫描源", "wired": true},
-            {"kind": "function", "name": "source_cases", "line": 399, "responsibility": "按 adapter.case_sources 采集候选（注册表分派）", "wired": true}
+            {
+              "kind": "class",
+              "name": "CaseCandidate",
+              "line": 43,
+              "responsibility": "候选切片输入",
+              "wired": true
+            },
+            {
+              "kind": "class",
+              "name": "SourceContext",
+              "line": 53,
+              "responsibility": "产片源上下文",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "market_close_snapshot",
+              "line": 60,
+              "responsibility": "review 收盘快照源",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "sector_close_snapshot",
+              "line": 133,
+              "responsibility": "sector_trace 板块收盘源",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "telegraph_keyword_scan",
+              "line": 196,
+              "responsibility": "电报关键词源",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "prediction_verified_scan",
+              "line": 213,
+              "responsibility": "已验证 prediction 切历史案例（验证驱动）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "event_store_scan",
+              "line": 323,
+              "responsibility": "事件库扫描源",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "source_cases",
+              "line": 399,
+              "responsibility": "按 adapter.case_sources 采集候选（注册表分派）",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/iterate/ground_truth.py",
           "symbols": [
-            {"kind": "function", "name": "load_ground_truth", "line": 20, "responsibility": "读取标准答案", "wired": true},
-            {"kind": "function", "name": "list_pending_review", "line": 27, "responsibility": "待人工标注清单", "wired": true},
-            {"kind": "function", "name": "generate_data_constrained_gt", "line": 143, "responsibility": "数据约束推导 GT（调 deep_think）", "wired": true}
+            {
+              "kind": "function",
+              "name": "load_ground_truth",
+              "line": 20,
+              "responsibility": "读取标准答案",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "list_pending_review",
+              "line": 27,
+              "responsibility": "待人工标注清单",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "generate_data_constrained_gt",
+              "line": 143,
+              "responsibility": "数据约束推导 GT（调 deep_think）",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/iterate/gt_validator.py",
           "symbols": [
-            {"kind": "function", "name": "validate_gt_against_case", "line": 18, "responsibility": "GT 与切片一致性三规则校验", "wired": true},
-            {"kind": "function", "name": "direction_desc", "line": 156, "responsibility": "方向描述文案", "wired": true}
+            {
+              "kind": "function",
+              "name": "validate_gt_against_case",
+              "line": 18,
+              "responsibility": "GT 与切片一致性三规则校验",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "direction_desc",
+              "line": 156,
+              "responsibility": "方向描述文案",
+              "wired": true
+            }
           ]
         }
       ]
@@ -126,33 +378,105 @@
         {
           "path": "src/aistock_agent/iterate/run_case.py",
           "symbols": [
-            {"kind": "function", "name": "run_case", "line": 35, "responsibility": "单案例多轮迭代闭环（基线+evaluator 变体+晋升）", "wired": true},
-            {"kind": "function", "name": "main", "line": 528, "responsibility": "CLI 单案例入口", "wired": true}
+            {
+              "kind": "function",
+              "name": "run_case",
+              "line": 35,
+              "responsibility": "单案例多轮迭代闭环（基线+evaluator 变体+晋升）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "main",
+              "line": 528,
+              "responsibility": "CLI 单案例入口",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/iterate/variant_engine.py",
           "symbols": [
-            {"kind": "class", "name": "VariantPlan", "line": 248, "responsibility": "变体计划结构", "wired": true},
-            {"kind": "function", "name": "generate_variant", "line": 258, "responsibility": "LLM 生成提示词/工作流变体", "wired": true},
-            {"kind": "function", "name": "apply_variant", "line": 328, "responsibility": "写变体文件", "wired": true},
-            {"kind": "function", "name": "restore_baseline", "line": 458, "responsibility": "git checkout 恢复 adapter 声明文件（消费 prompt_files+workflow_files）", "wired": true},
-            {"kind": "function", "name": "run_experiment_round", "line": 487, "responsibility": "应用变体→子进程回放→评分→落盘", "wired": true}
+            {
+              "kind": "class",
+              "name": "VariantPlan",
+              "line": 248,
+              "responsibility": "变体计划结构",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "generate_variant",
+              "line": 258,
+              "responsibility": "LLM 生成提示词/工作流变体",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "apply_variant",
+              "line": 328,
+              "responsibility": "写变体文件",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "restore_baseline",
+              "line": 458,
+              "responsibility": "git checkout 恢复 adapter 声明文件（消费 prompt_files+workflow_files）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "run_experiment_round",
+              "line": 487,
+              "responsibility": "应用变体→子进程回放→评分→落盘",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/iterate/replay_runner.py",
           "symbols": [
-            {"kind": "function", "name": "run_once", "line": 21, "responsibility": "子进程回放：建 state→apply_replay_patches→agent run", "wired": true},
-            {"kind": "function", "name": "main", "line": 200, "responsibility": "回放子进程 CLI 入口", "wired": true}
+            {
+              "kind": "function",
+              "name": "run_once",
+              "line": 21,
+              "responsibility": "子进程回放：建 state→apply_replay_patches→agent run",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "main",
+              "line": 200,
+              "responsibility": "回放子进程 CLI 入口",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/iterate/replay_layer.py",
           "symbols": [
-            {"kind": "function", "name": "load_replay_snapshot", "line": 267, "responsibility": "加载切片快照", "wired": true},
-            {"kind": "function", "name": "apply_replay_patches", "line": 281, "responsibility": "monkeypatch 数据读取+副作用 no-op", "wired": true},
-            {"kind": "function", "name": "remove_replay_patches", "line": 350, "responsibility": "撤销 patch（依赖进程退出）", "wired": false}
+            {
+              "kind": "function",
+              "name": "load_replay_snapshot",
+              "line": 267,
+              "responsibility": "加载切片快照",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "apply_replay_patches",
+              "line": 281,
+              "responsibility": "monkeypatch 数据读取+副作用 no-op",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "remove_replay_patches",
+              "line": 350,
+              "responsibility": "撤销 patch（依赖进程退出）",
+              "wired": false
+            }
           ]
         }
       ]
@@ -164,46 +488,166 @@
         {
           "path": "src/aistock_agent/iterate/evaluator.py",
           "symbols": [
-            {"kind": "class", "name": "ScoreDetail", "line": 84, "responsibility": "评分明细（方向/驱动/板块/错误标签/轴）", "wired": true},
-            {"kind": "function", "name": "extract_agent_attribution", "line": 99, "responsibility": "抽取 agent 归因结构化", "wired": true},
-            {"kind": "function", "name": "evaluate_attribution", "line": 111, "responsibility": "对照 GT 的归因相似度评分（LLM judge）", "wired": true},
-            {"kind": "function", "name": "score_detail_payload", "line": 365, "responsibility": "评分展开为 payload", "wired": true}
+            {
+              "kind": "class",
+              "name": "ScoreDetail",
+              "line": 84,
+              "responsibility": "评分明细（方向/驱动/板块/错误标签/轴）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "extract_agent_attribution",
+              "line": 99,
+              "responsibility": "抽取 agent 归因结构化",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "evaluate_attribution",
+              "line": 111,
+              "responsibility": "对照 GT 的归因相似度评分（LLM judge）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "score_detail_payload",
+              "line": 365,
+              "responsibility": "评分展开为 payload",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/iterate/regression_golden.py",
           "symbols": [
-            {"kind": "function", "name": "freeze_golden_set", "line": 57, "responsibility": "分层抽样冻结金标准集", "wired": false},
-            {"kind": "function", "name": "golden_set_for", "line": 110, "responsibility": "读取某层冻结样本", "wired": true},
-            {"kind": "function", "name": "list_all_golden", "line": 115, "responsibility": "列出全部冻结样本", "wired": true},
-            {"kind": "function", "name": "regression_gate", "line": 160, "responsibility": "冻结集新旧 prompt 分层不降才 pass", "wired": true},
-            {"kind": "function", "name": "gate_case_variant", "line": 220, "responsibility": "run_case 晋升接入点", "wired": true}
+            {
+              "kind": "function",
+              "name": "freeze_golden_set",
+              "line": 57,
+              "responsibility": "分层抽样冻结金标准集",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "golden_set_for",
+              "line": 110,
+              "responsibility": "读取某层冻结样本",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "list_all_golden",
+              "line": 115,
+              "responsibility": "列出全部冻结样本",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "regression_gate",
+              "line": 160,
+              "responsibility": "冻结集新旧 prompt 分层不降才 pass",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "gate_case_variant",
+              "line": 220,
+              "responsibility": "run_case 晋升接入点",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/iterate/reporter.py",
           "symbols": [
-            {"kind": "function", "name": "build_daily_report", "line": 22, "responsibility": "构建每日汇总 Markdown", "wired": true},
-            {"kind": "function", "name": "send_report_via_smtp", "line": 51, "responsibility": "SMTP 发送报告", "wired": true},
-            {"kind": "function", "name": "run_daily_report", "line": 65, "responsibility": "构建+发送报告入口", "wired": true}
+            {
+              "kind": "function",
+              "name": "build_daily_report",
+              "line": 22,
+              "responsibility": "构建每日汇总 Markdown",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "send_report_via_smtp",
+              "line": 51,
+              "responsibility": "SMTP 发送报告",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "run_daily_report",
+              "line": 65,
+              "responsibility": "构建+发送报告入口",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/iterate/flag_gate.py",
           "symbols": [
-            {"kind": "class", "name": "GateCase", "line": 55, "responsibility": "冻结案例+标准答案", "wired": true},
-            {"kind": "class", "name": "FlagGateRun", "line": 64, "responsibility": "门控结果（safe_to_enable fail-closed）", "wired": true},
-            {"kind": "function", "name": "flag_env_name", "line": 103, "responsibility": "Settings bool 字段→env 名", "wired": true},
-            {"kind": "function", "name": "run_flag_gate", "line": 187, "responsibility": "flag 关/开两臂回放+不退化判定", "wired": false},
-            {"kind": "function", "name": "main", "line": 316, "responsibility": "CLI gate 子命令", "wired": false}
+            {
+              "kind": "class",
+              "name": "GateCase",
+              "line": 55,
+              "responsibility": "冻结案例+标准答案",
+              "wired": true
+            },
+            {
+              "kind": "class",
+              "name": "FlagGateRun",
+              "line": 64,
+              "responsibility": "门控结果（safe_to_enable fail-closed）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "flag_env_name",
+              "line": 103,
+              "responsibility": "Settings bool 字段→env 名",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "run_flag_gate",
+              "line": 187,
+              "responsibility": "flag 关/开两臂回放+不退化判定",
+              "wired": false
+            },
+            {
+              "kind": "function",
+              "name": "main",
+              "line": 316,
+              "responsibility": "CLI gate 子命令",
+              "wired": false
+            }
           ]
         },
         {
           "path": "src/aistock_agent/iterate/calibration.py",
           "symbols": [
-            {"kind": "class", "name": "CalibrationItem", "line": 18, "responsibility": "校准样例结构", "wired": true},
-            {"kind": "function", "name": "run_calibration_static", "line": 57, "responsibility": "静态规则方向判定命中率", "wired": false},
-            {"kind": "function", "name": "calibration_passed", "line": 69, "responsibility": "judge 上线校准闸门", "wired": false}
+            {
+              "kind": "class",
+              "name": "CalibrationItem",
+              "line": 18,
+              "responsibility": "校准样例结构",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "run_calibration_static",
+              "line": 57,
+              "responsibility": "静态规则方向判定命中率",
+              "wired": false
+            },
+            {
+              "kind": "function",
+              "name": "calibration_passed",
+              "line": 69,
+              "responsibility": "judge 上线校准闸门",
+              "wired": false
+            }
           ]
         }
       ]
@@ -215,41 +659,191 @@
         {
           "path": "src/aistock_agent/iterate/candidates.py",
           "symbols": [
-            {"kind": "class", "name": "CandidateTransitionError", "line": 25, "responsibility": "状态推进异常", "wired": true},
-            {"kind": "class", "name": "MethodCandidate", "line": 29, "responsibility": "方法候选（draft 恒真/applied 恒假）", "wired": true},
-            {"kind": "function", "name": "create_candidate", "line": 54, "responsibility": "创建草稿候选", "wired": true},
-            {"kind": "function", "name": "record_replay", "line": 75, "responsibility": "draft→replay_passed", "wired": true},
-            {"kind": "function", "name": "record_ab", "line": 93, "responsibility": "replay_passed→ab_passed", "wired": true},
-            {"kind": "function", "name": "reject_candidate", "line": 111, "responsibility": "人工否决保留证据", "wired": true}
+            {
+              "kind": "class",
+              "name": "CandidateTransitionError",
+              "line": 25,
+              "responsibility": "状态推进异常",
+              "wired": true
+            },
+            {
+              "kind": "class",
+              "name": "MethodCandidate",
+              "line": 29,
+              "responsibility": "方法候选（draft 恒真/applied 恒假）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "create_candidate",
+              "line": 54,
+              "responsibility": "创建草稿候选",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "record_replay",
+              "line": 75,
+              "responsibility": "draft→replay_passed",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "record_ab",
+              "line": 93,
+              "responsibility": "replay_passed→ab_passed",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "reject_candidate",
+              "line": 111,
+              "responsibility": "人工否决保留证据",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/iterate/method_learning.py",
           "symbols": [
-            {"kind": "class", "name": "ErrorAxisCluster", "line": 89, "responsibility": "错误轴聚簇", "wired": true},
-            {"kind": "function", "name": "record_axes", "line": 110, "responsibility": "记录提取轴", "wired": true},
-            {"kind": "function", "name": "aggregate_error_axes", "line": 130, "responsibility": "按轴+周窗口聚合达阈值", "wired": true},
-            {"kind": "function", "name": "load_experiment_records", "line": 209, "responsibility": "读取实验记录", "wired": true},
-            {"kind": "function", "name": "candidate_from_cluster", "line": 232, "responsibility": "聚簇→draft 候选", "wired": true},
-            {"kind": "function", "name": "diagnose_cluster", "line": 291, "responsibility": "AI 自由诊断", "wired": true},
-            {"kind": "function", "name": "synthesize_candidate_card", "line": 341, "responsibility": "合成候选卡", "wired": true},
-            {"kind": "function", "name": "bump_version", "line": 363, "responsibility": "版本号推进", "wired": true},
-            {"kind": "class", "name": "MethodAbRun", "line": 382, "responsibility": "A/B 运行结果", "wired": true},
-            {"kind": "function", "name": "run_method_ab", "line": 467, "responsibility": "固定案例集新旧两臂回放", "wired": true},
-            {"kind": "class", "name": "InjectionCheck", "line": 540, "responsibility": "注入自证结果", "wired": true},
-            {"kind": "function", "name": "run_injection_selfcheck", "line": 558, "responsibility": "注入自证门禁", "wired": true},
-            {"kind": "function", "name": "run_method_learning", "line": 647, "responsibility": "周闭环总入口（聚合+诊断+A/B+晋级）", "wired": true},
-            {"kind": "function", "name": "load_persisted_candidates", "line": 751, "responsibility": "读取已落盘候选", "wired": true},
-            {"kind": "function", "name": "pending_promotions", "line": 764, "responsibility": "待人工复核晋升", "wired": true}
+            {
+              "kind": "class",
+              "name": "ErrorAxisCluster",
+              "line": 89,
+              "responsibility": "错误轴聚簇",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "record_axes",
+              "line": 110,
+              "responsibility": "记录提取轴",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "aggregate_error_axes",
+              "line": 130,
+              "responsibility": "按轴+周窗口聚合达阈值",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "load_experiment_records",
+              "line": 209,
+              "responsibility": "读取实验记录",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "candidate_from_cluster",
+              "line": 232,
+              "responsibility": "聚簇→draft 候选",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "diagnose_cluster",
+              "line": 291,
+              "responsibility": "AI 自由诊断",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "synthesize_candidate_card",
+              "line": 341,
+              "responsibility": "合成候选卡",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "bump_version",
+              "line": 363,
+              "responsibility": "版本号推进",
+              "wired": true
+            },
+            {
+              "kind": "class",
+              "name": "MethodAbRun",
+              "line": 382,
+              "responsibility": "A/B 运行结果",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "run_method_ab",
+              "line": 467,
+              "responsibility": "固定案例集新旧两臂回放",
+              "wired": true
+            },
+            {
+              "kind": "class",
+              "name": "InjectionCheck",
+              "line": 540,
+              "responsibility": "注入自证结果",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "run_injection_selfcheck",
+              "line": 558,
+              "responsibility": "注入自证门禁",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "run_method_learning",
+              "line": 647,
+              "responsibility": "周闭环总入口（聚合+诊断+A/B+晋级）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "load_persisted_candidates",
+              "line": 751,
+              "responsibility": "读取已落盘候选",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "pending_promotions",
+              "line": 764,
+              "responsibility": "待人工复核晋升",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/iterate/method_learning_cli.py",
           "symbols": [
-            {"kind": "class", "name": "AbCase", "line": 52, "responsibility": "A/B 案例", "wired": true},
-            {"kind": "function", "name": "available_ab_cases", "line": 69, "responsibility": "列出可做配对 A/B 案例", "wired": true},
-            {"kind": "function", "name": "select_balanced", "line": 120, "responsibility": "分组建平衡样本", "wired": true},
-            {"kind": "function", "name": "main", "line": 233, "responsibility": "CLI（list-ab-cases/selfcheck/run/pending）", "wired": true}
+            {
+              "kind": "class",
+              "name": "AbCase",
+              "line": 52,
+              "responsibility": "A/B 案例",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "available_ab_cases",
+              "line": 69,
+              "responsibility": "列出可做配对 A/B 案例",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "select_balanced",
+              "line": 120,
+              "responsibility": "分组建平衡样本",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "main",
+              "line": 233,
+              "responsibility": "CLI（list-ab-cases/selfcheck/run/pending）",
+              "wired": true
+            }
           ]
         }
       ]
@@ -261,61 +855,241 @@
         {
           "path": "src/aistock_agent/verification/prediction_validator.py",
           "symbols": [
-            {"kind": "function", "name": "run_once", "line": 1023, "responsibility": "到期验证主入口（16:00 job 调用）", "wired": true},
-            {"kind": "function", "name": "backfill_no_data", "line": 762, "responsibility": "存量 no_data 回补", "wired": true},
-            {"kind": "function", "name": "backfill_condition_met", "line": 860, "responsibility": "存量 condition_met 回补", "wired": true},
-            {"kind": "class", "name": "BackfillConditionMetStats", "line": 819, "responsibility": "回补统计", "wired": true}
+            {
+              "kind": "function",
+              "name": "run_once",
+              "line": 1023,
+              "responsibility": "到期验证主入口（16:00 job 调用）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "backfill_no_data",
+              "line": 762,
+              "responsibility": "存量 no_data 回补",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "backfill_condition_met",
+              "line": 860,
+              "responsibility": "存量 condition_met 回补",
+              "wired": true
+            },
+            {
+              "kind": "class",
+              "name": "BackfillConditionMetStats",
+              "line": 819,
+              "responsibility": "回补统计",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/verification/prediction_stats.py",
           "symbols": [
-            {"kind": "function", "name": "wilson_ci", "line": 20, "responsibility": "Wilson 95% 置信区间", "wired": true},
-            {"kind": "function", "name": "hit_rate_summary", "line": 281, "responsibility": "命中率汇总", "wired": true},
-            {"kind": "function", "name": "bucket_summary", "line": 309, "responsibility": "方向/档位分桶统计", "wired": true},
-            {"kind": "function", "name": "baseline_neutral_summary", "line": 341, "responsibility": "恒中性 baseline 对照", "wired": true},
-            {"kind": "function", "name": "baseline_compare", "line": 365, "responsibility": "llm vs baseline 对比", "wired": true},
-            {"kind": "function", "name": "build_scenario_harvest", "line": 398, "responsibility": "场景收割", "wired": true},
-            {"kind": "function", "name": "build_validation_profile", "line": 413, "responsibility": "验证画像构建（每日 16:00 缓存）", "wired": true},
-            {"kind": "function", "name": "clamp_confidence_by_bucket", "line": 509, "responsibility": "按桶置信度上限", "wired": true}
+            {
+              "kind": "function",
+              "name": "wilson_ci",
+              "line": 20,
+              "responsibility": "Wilson 95% 置信区间",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "hit_rate_summary",
+              "line": 281,
+              "responsibility": "命中率汇总",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "bucket_summary",
+              "line": 309,
+              "responsibility": "方向/档位分桶统计",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "baseline_neutral_summary",
+              "line": 341,
+              "responsibility": "恒中性 baseline 对照",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "baseline_compare",
+              "line": 365,
+              "responsibility": "llm vs baseline 对比",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "build_scenario_harvest",
+              "line": 398,
+              "responsibility": "场景收割",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "build_validation_profile",
+              "line": 413,
+              "responsibility": "验证画像构建（每日 16:00 缓存）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "clamp_confidence_by_bucket",
+              "line": 509,
+              "responsibility": "按桶置信度上限",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/verification/condition_met_judge.py",
           "symbols": [
-            {"kind": "function", "name": "classify_condition_domain", "line": 187, "responsibility": "条件领域分类", "wired": true},
-            {"kind": "function", "name": "split_condition_clauses", "line": 210, "responsibility": "条件从句拆分", "wired": true},
-            {"kind": "function", "name": "is_dir_verb_pct_ambiguous", "line": 235, "responsibility": "方向动词/百分比歧义判定", "wired": true},
-            {"kind": "function", "name": "has_or_connector", "line": 254, "responsibility": "或连接符检测", "wired": true},
-            {"kind": "function", "name": "infer_condition_class", "line": 264, "responsibility": "条件类型推断（禁新增字段）", "wired": true},
-            {"kind": "function", "name": "judge_condition_met_state", "line": 582, "responsibility": "三值判定（True/False/None）", "wired": true},
-            {"kind": "function", "name": "explain_unjudgeable_reason", "line": 669, "responsibility": "无法判定原因", "wired": true},
-            {"kind": "function", "name": "judge_condition_met", "line": 709, "responsibility": "两值判定（True/None 折叠）", "wired": true}
+            {
+              "kind": "function",
+              "name": "classify_condition_domain",
+              "line": 187,
+              "responsibility": "条件领域分类",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "split_condition_clauses",
+              "line": 210,
+              "responsibility": "条件从句拆分",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "is_dir_verb_pct_ambiguous",
+              "line": 235,
+              "responsibility": "方向动词/百分比歧义判定",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "has_or_connector",
+              "line": 254,
+              "responsibility": "或连接符检测",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "infer_condition_class",
+              "line": 264,
+              "responsibility": "条件类型推断（禁新增字段）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "judge_condition_met_state",
+              "line": 582,
+              "responsibility": "三值判定（True/False/None）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "explain_unjudgeable_reason",
+              "line": 669,
+              "responsibility": "无法判定原因",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "judge_condition_met",
+              "line": 709,
+              "responsibility": "两值判定（True/None 折叠）",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/verification/iterate_analyzer.py",
           "symbols": [
-            {"kind": "function", "name": "check_thresholds", "line": 31, "responsibility": "4 维硬编码阈值判断", "wired": true},
-            {"kind": "function", "name": "build_scorecard", "line": 92, "responsibility": "评分卡构建", "wired": true},
-            {"kind": "function", "name": "analyze", "line": 266, "responsibility": "完整迭代分析流水线（agents/workers/iterate 调用）", "wired": true}
+            {
+              "kind": "function",
+              "name": "check_thresholds",
+              "line": 31,
+              "responsibility": "4 维硬编码阈值判断",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "build_scorecard",
+              "line": 92,
+              "responsibility": "评分卡构建",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "analyze",
+              "line": 266,
+              "responsibility": "完整迭代分析流水线（agents/workers/iterate 调用）",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/verification/error_tags.py",
           "symbols": [
-            {"kind": "class", "name": "ErrorTag", "line": 18, "responsibility": "7 类固定错误标签 Literal", "wired": true},
-            {"kind": "function", "name": "classify_error", "line": 40, "responsibility": "确定性错误标签分类", "wired": true},
-            {"kind": "function", "name": "ordered_tags", "line": 80, "responsibility": "标签归一固定顺序", "wired": false}
+            {
+              "kind": "class",
+              "name": "ErrorTag",
+              "line": 18,
+              "responsibility": "7 类固定错误标签 Literal",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "classify_error",
+              "line": 40,
+              "responsibility": "确定性错误标签分类",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "ordered_tags",
+              "line": 80,
+              "responsibility": "标签归一固定顺序",
+              "wired": false
+            }
           ]
         },
         {
           "path": "src/aistock_agent/verification/verifier.py",
           "symbols": [
-            {"kind": "class", "name": "ObservedOutcome", "line": 26, "responsibility": "事后观测真实方向/主因", "wired": true},
-            {"kind": "class", "name": "VerificationRecord", "line": 34, "responsibility": "不可变验证记录", "wired": true},
-            {"kind": "function", "name": "verify_judgment", "line": 76, "responsibility": "到期判定单条 judgment（只读）", "wired": false},
-            {"kind": "class", "name": "Verifier", "line": 135, "responsibility": "append-only 验证器（verify 141 / records 170）", "wired": false}
+            {
+              "kind": "class",
+              "name": "ObservedOutcome",
+              "line": 26,
+              "responsibility": "事后观测真实方向/主因",
+              "wired": true
+            },
+            {
+              "kind": "class",
+              "name": "VerificationRecord",
+              "line": 34,
+              "responsibility": "不可变验证记录",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "verify_judgment",
+              "line": 76,
+              "responsibility": "到期判定单条 judgment（只读）",
+              "wired": false
+            },
+            {
+              "kind": "class",
+              "name": "Verifier",
+              "line": 135,
+              "responsibility": "append-only 验证器（verify 141 / records 170）",
+              "wired": false
+            }
           ]
         }
       ]
@@ -327,36 +1101,126 @@
         {
           "path": "src/aistock_agent/research/verification/verification_score.py",
           "symbols": [
-            {"kind": "class", "name": "VerificationScore", "line": 26, "responsibility": "验证评分结构", "wired": true},
-            {"kind": "function", "name": "evaluate_verification", "line": 142, "responsibility": "确定性 outcome 评分（禁 LLM）", "wired": true},
-            {"kind": "function", "name": "verification_gt_from_case", "line": 254, "responsibility": "切片→验证 GT entries", "wired": true}
+            {
+              "kind": "class",
+              "name": "VerificationScore",
+              "line": 26,
+              "responsibility": "验证评分结构",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "evaluate_verification",
+              "line": 142,
+              "responsibility": "确定性 outcome 评分（禁 LLM）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "verification_gt_from_case",
+              "line": 254,
+              "responsibility": "切片→验证 GT entries",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/research/verification/error_tags.py",
           "symbols": [
-            {"kind": "function", "name": "classify_attribution_errors", "line": 43, "responsibility": "归因评分→3 核心错误标签", "wired": true},
-            {"kind": "function", "name": "classify_error_axes", "line": 111, "responsibility": "确定性信号→方向轴", "wired": true}
+            {
+              "kind": "function",
+              "name": "classify_attribution_errors",
+              "line": 43,
+              "responsibility": "归因评分→3 核心错误标签",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "classify_error_axes",
+              "line": 111,
+              "responsibility": "确定性信号→方向轴",
+              "wired": true
+            }
           ]
         },
         {
           "path": "src/aistock_agent/research/verification/error_retrieval.py",
           "symbols": [
-            {"kind": "class", "name": "ErrorDiagnosis", "line": 61, "responsibility": "错误诊断结构", "wired": true},
-            {"kind": "class", "name": "MethodCardHit", "line": 75, "responsibility": "方法卡召回命中", "wired": true},
-            {"kind": "function", "name": "axis_match_score", "line": 128, "responsibility": "轴精确匹配分", "wired": true},
-            {"kind": "function", "name": "text_match_score", "line": 145, "responsibility": "诊断文本语义匹配分", "wired": true},
-            {"kind": "function", "name": "retrieve_method_candidates", "line": 169, "responsibility": "双路召回方法卡", "wired": false},
-            {"kind": "function", "name": "generate_diagnosis", "line": 226, "responsibility": "AI 自由诊断（LLM 可选）", "wired": true},
-            {"kind": "function", "name": "filter_applicable", "line": 261, "responsibility": "LLM 适用性过滤", "wired": false}
+            {
+              "kind": "class",
+              "name": "ErrorDiagnosis",
+              "line": 61,
+              "responsibility": "错误诊断结构",
+              "wired": true
+            },
+            {
+              "kind": "class",
+              "name": "MethodCardHit",
+              "line": 75,
+              "responsibility": "方法卡召回命中",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "axis_match_score",
+              "line": 128,
+              "responsibility": "轴精确匹配分",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "text_match_score",
+              "line": 145,
+              "responsibility": "诊断文本语义匹配分",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "retrieve_method_candidates",
+              "line": 169,
+              "responsibility": "双路召回方法卡",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "generate_diagnosis",
+              "line": 226,
+              "responsibility": "AI 自由诊断（LLM 可选）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "filter_applicable",
+              "line": 261,
+              "responsibility": "LLM 适用性过滤",
+              "wired": false
+            }
           ]
         },
         {
           "path": "src/aistock_agent/research/verification/memory_kinds.py",
           "symbols": [
-            {"kind": "function", "name": "memory_status", "line": 37, "responsibility": "记忆类型落地状态", "wired": false},
-            {"kind": "function", "name": "landed_memory_kinds", "line": 42, "responsibility": "已落地记忆类型", "wired": false},
-            {"kind": "function", "name": "planned_memory_kinds", "line": 47, "responsibility": "规划记忆类型", "wired": false}
+            {
+              "kind": "function",
+              "name": "memory_status",
+              "line": 37,
+              "responsibility": "记忆类型落地状态",
+              "wired": false
+            },
+            {
+              "kind": "function",
+              "name": "landed_memory_kinds",
+              "line": 42,
+              "responsibility": "已落地记忆类型",
+              "wired": false
+            },
+            {
+              "kind": "function",
+              "name": "planned_memory_kinds",
+              "line": 47,
+              "responsibility": "规划记忆类型",
+              "wired": false
+            }
           ]
         }
       ]
@@ -368,79 +1232,349 @@
         {
           "path": "src/aistock_agent/research/methods/evaluator.py",
           "symbols": [
-            {"kind": "class", "name": "MethodCardEvaluation", "line": 59, "responsibility": "方法卡完整性评测结果", "wired": true},
-            {"kind": "function", "name": "evaluate_method_card", "line": 75, "responsibility": "方法卡结构完整评测", "wired": false},
-            {"kind": "class", "name": "ABComparison", "line": 105, "responsibility": "配对 A/B 结果", "wired": true},
-            {"kind": "function", "name": "compare_method_ab", "line": 122, "responsibility": "新卡不劣于旧卡才晋级", "wired": true},
-            {"kind": "function", "name": "candidate_from_error_tags", "line": 210, "responsibility": "错误标签→候选（旧链路，保留兼容）", "wired": false},
-            {"kind": "function", "name": "candidate_from_error_axes", "line": 243, "responsibility": "方向轴+诊断→候选", "wired": true},
-            {"kind": "function", "name": "promote_after_ab", "line": 289, "responsibility": "A/B 达标→ab_passed / 否则 rejected", "wired": true}
+            {
+              "kind": "class",
+              "name": "MethodCardEvaluation",
+              "line": 59,
+              "responsibility": "方法卡完整性评测结果",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "evaluate_method_card",
+              "line": 75,
+              "responsibility": "方法卡结构完整评测",
+              "wired": true
+            },
+            {
+              "kind": "class",
+              "name": "ABComparison",
+              "line": 105,
+              "responsibility": "配对 A/B 结果",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "compare_method_ab",
+              "line": 122,
+              "responsibility": "新卡不劣于旧卡才晋级",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "candidate_from_error_tags",
+              "line": 210,
+              "responsibility": "错误标签→候选（旧链路，保留兼容）",
+              "wired": false
+            },
+            {
+              "kind": "function",
+              "name": "candidate_from_error_axes",
+              "line": 243,
+              "responsibility": "方向轴+诊断→候选",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "promote_after_ab",
+              "line": 289,
+              "responsibility": "A/B 达标→ab_passed / 否则 rejected",
+              "wired": true
+            }
           ]
         }
       ]
     }
   ],
   "edges": [
-    {"from": "domain/jobs.register_all_jobs", "to": "iterate/scheduler.register_iterate_jobs", "kind": "call", "evidence": "src/aistock_agent/domain/jobs.py:1444-1447 (gated by settings.iterate_enabled 默认 False, config.py:233)"},
-    {"from": "iterate/scheduler._run_iterate_build_task", "to": "iterate/scheduler.produce_cases_daily", "kind": "schedule", "evidence": "scheduler.py:34-43 cron 30 16 * * 0-4 (config.py:239)"},
-    {"from": "iterate/scheduler.produce_cases_daily", "to": "iterate/case_pipeline.build_cases_for_adapter", "kind": "call", "evidence": "scheduler.py:132-134"},
-    {"from": "iterate/scheduler._run_iterate_daily_task", "to": "iterate/run_case.run_case", "kind": "schedule", "evidence": "scheduler.py:44-53 cron 0 17 * * 0-4 (config.py:237); run_case at scheduler.py:177"},
-    {"from": "iterate/scheduler._run_iterate_daily_task", "to": "iterate/reporter.run_daily_report", "kind": "call", "evidence": "scheduler.py:182"},
-    {"from": "iterate/scheduler._run_method_learning_task", "to": "iterate/method_learning.run_method_learning", "kind": "schedule", "evidence": "scheduler.py:56-66 仅 method_learning_enabled 时注册（config.py:644 默认 False）; 调用 scheduler.py:195-198"},
-    {"from": "domain/jobs._run_prediction_validate_task", "to": "verification/prediction_validator.run_once", "kind": "schedule", "evidence": "jobs.py:1228-1233 id=prediction_validate, cron 0 16 * * 0-4 (config.py:275); 调用 jobs.py:1040-1043"},
-    {"from": "domain/jobs._run_prediction_stats_task", "to": "verification/prediction_validator._report_stats", "kind": "schedule", "evidence": "jobs.py:1239-1244 id=prediction_stats cron 16:05; 调用 jobs.py:1054-1057"},
-    {"from": "iterate/run_case.run_case", "to": "iterate/variant_engine.run_experiment_round", "kind": "call", "evidence": "run_case.py:104-110 基线; 变体轮在 run_case.py:35 内"},
-    {"from": "iterate/run_case.run_case", "to": "iterate/regression_golden.gate_case_variant", "kind": "call", "evidence": "run_case.py:379"},
-    {"from": "iterate/regression_golden.gate_case_variant", "to": "iterate/regression_golden.regression_gate", "kind": "call", "evidence": "regression_golden.py:254"},
-    {"from": "iterate/run_case._run_baseline", "to": "iterate/variant_engine._run_replay_subprocess", "kind": "call", "evidence": "run_case.py:428-435"},
-    {"from": "iterate/variant_engine._run_replay_subprocess", "to": "iterate/replay_runner.run_once (subprocess)", "kind": "call", "evidence": "replay_runner.py:3-5 子进程; replay_runner.py:205 asyncio.run(run_once)"},
-    {"from": "iterate/replay_runner.run_once", "to": "iterate/replay_layer.apply_replay_patches", "kind": "call", "evidence": "replay_runner.py:36"},
-    {"from": "iterate/variant_engine.restore_baseline", "to": "iterate/adapters.IterableAgentAdapter.files", "kind": "call", "evidence": "variant_engine.py:469 消费 prompt_files+workflow_files"},
-    {"from": "iterate/flag_gate.run_flag_gate", "to": "research/methods/evaluator.compare_method_ab", "kind": "call", "evidence": "flag_gate.py:286"},
-    {"from": "iterate/flag_gate.run_flag_gate", "to": "iterate/evaluator.evaluate_attribution", "kind": "call", "evidence": "flag_gate.py:139"},
-    {"from": "iterate/flag_gate.run_flag_gate", "to": "research/verification/verification_score.evaluate_verification", "kind": "call", "evidence": "flag_gate.py:137"},
-    {"from": "iterate/method_learning.run_method_learning", "to": "iterate/method_learning.aggregate_error_axes", "kind": "call", "evidence": "method_learning.py:647-738 编排; 调用点 aggregate 内部"},
-    {"from": "iterate/method_learning.candidate_from_cluster", "to": "research/methods/evaluator.candidate_from_error_axes", "kind": "call", "evidence": "method_learning.py:250"},
-    {"from": "iterate/method_learning.run_method_ab", "to": "research/methods/evaluator.compare_method_ab", "kind": "call", "evidence": "method_learning.py:517"},
-    {"from": "iterate/method_learning.run_method_ab", "to": "research/methods/evaluator.promote_after_ab", "kind": "call", "evidence": "method_learning.py:522"},
-    {"from": "iterate/method_learning.diagnose_cluster", "to": "research/verification/error_retrieval.generate_diagnosis", "kind": "call", "evidence": "method_learning.py:278-281"},
-    {"from": "iterate/evaluator.evaluate_attribution", "to": "model/llm.get_deep_think", "kind": "call", "evidence": "evaluator.py:251"},
-    {"from": "iterate/evaluator.extract_agent_attribution", "to": "model/llm.get_deep_think", "kind": "call", "evidence": "evaluator.py:101"},
-    {"from": "iterate/ground_truth.generate_data_constrained_gt", "to": "model/llm.get_deep_think", "kind": "call", "evidence": "ground_truth.py:174"},
-    {"from": "verification/iterate_analyzer.analyze", "to": "model/llm.get_deep_think", "kind": "call", "evidence": "iterate_analyzer.py:319"},
-    {"from": "observability/callback.TokenUsageCallback.on_llm_end", "to": "model/token_usage.record_token_usage", "kind": "call", "evidence": "observability/callback.py:21,97"},
-    {"from": "api/ws + api/routes", "to": "model/token_usage.reset/get", "kind": "call", "evidence": "ws.py:240,645,709; routes.py:148,397; synth_answer.py:1267"},
-    {"from": "iterate/evaluator.evaluate_attribution", "to": "research/verification/error_tags.classify_error_axes", "kind": "call", "evidence": "evaluator.py:203"},
-    {"from": "iterate/evaluator.evaluate_attribution", "to": "research/verification/error_tags.classify_attribution_errors", "kind": "call", "evidence": "evaluator.py:195"}
+    {
+      "from": "domain/jobs.register_all_jobs",
+      "to": "iterate/scheduler.register_iterate_jobs",
+      "kind": "call",
+      "evidence": "src/aistock_agent/domain/jobs.py:1444-1447 (gated by settings.iterate_enabled 默认 False, config.py:233)"
+    },
+    {
+      "from": "iterate/scheduler._run_iterate_build_task",
+      "to": "iterate/scheduler.produce_cases_daily",
+      "kind": "schedule",
+      "evidence": "scheduler.py:34-43 cron 30 16 * * 0-4 (config.py:239)"
+    },
+    {
+      "from": "iterate/scheduler.produce_cases_daily",
+      "to": "iterate/case_pipeline.build_cases_for_adapter",
+      "kind": "call",
+      "evidence": "scheduler.py:132-134"
+    },
+    {
+      "from": "iterate/scheduler._run_iterate_daily_task",
+      "to": "iterate/run_case.run_case",
+      "kind": "schedule",
+      "evidence": "scheduler.py:44-53 cron 0 17 * * 0-4 (config.py:237); run_case at scheduler.py:177"
+    },
+    {
+      "from": "iterate/scheduler._run_iterate_daily_task",
+      "to": "iterate/reporter.run_daily_report",
+      "kind": "call",
+      "evidence": "scheduler.py:182"
+    },
+    {
+      "from": "iterate/scheduler._run_method_learning_task",
+      "to": "iterate/method_learning.run_method_learning",
+      "kind": "schedule",
+      "evidence": "scheduler.py:56-66 仅 method_learning_enabled 时注册（config.py:644 默认 False）; 调用 scheduler.py:195-198"
+    },
+    {
+      "from": "domain/jobs._run_prediction_validate_task",
+      "to": "verification/prediction_validator.run_once",
+      "kind": "schedule",
+      "evidence": "jobs.py:1228-1233 id=prediction_validate, cron 0 16 * * 0-4 (config.py:275); 调用 jobs.py:1040-1043"
+    },
+    {
+      "from": "domain/jobs._run_prediction_stats_task",
+      "to": "verification/prediction_validator._report_stats",
+      "kind": "schedule",
+      "evidence": "jobs.py:1239-1244 id=prediction_stats cron 16:05; 调用 jobs.py:1054-1057"
+    },
+    {
+      "from": "iterate/run_case.run_case",
+      "to": "iterate/variant_engine.run_experiment_round",
+      "kind": "call",
+      "evidence": "run_case.py:104-110 基线; 变体轮在 run_case.py:35 内"
+    },
+    {
+      "from": "iterate/run_case.run_case",
+      "to": "iterate/regression_golden.gate_case_variant",
+      "kind": "call",
+      "evidence": "run_case.py:379"
+    },
+    {
+      "from": "iterate/regression_golden.gate_case_variant",
+      "to": "iterate/regression_golden.regression_gate",
+      "kind": "call",
+      "evidence": "regression_golden.py:254"
+    },
+    {
+      "from": "iterate/run_case._run_baseline",
+      "to": "iterate/variant_engine._run_replay_subprocess",
+      "kind": "call",
+      "evidence": "run_case.py:428-435"
+    },
+    {
+      "from": "iterate/variant_engine._run_replay_subprocess",
+      "to": "iterate/replay_runner.run_once (subprocess)",
+      "kind": "call",
+      "evidence": "replay_runner.py:3-5 子进程; replay_runner.py:205 asyncio.run(run_once)"
+    },
+    {
+      "from": "iterate/replay_runner.run_once",
+      "to": "iterate/replay_layer.apply_replay_patches",
+      "kind": "call",
+      "evidence": "replay_runner.py:36"
+    },
+    {
+      "from": "iterate/variant_engine.restore_baseline",
+      "to": "iterate/adapters.IterableAgentAdapter.files",
+      "kind": "call",
+      "evidence": "variant_engine.py:469 消费 prompt_files+workflow_files"
+    },
+    {
+      "from": "iterate/flag_gate.run_flag_gate",
+      "to": "research/methods/evaluator.compare_method_ab",
+      "kind": "call",
+      "evidence": "flag_gate.py:286"
+    },
+    {
+      "from": "iterate/flag_gate.run_flag_gate",
+      "to": "iterate/evaluator.evaluate_attribution",
+      "kind": "call",
+      "evidence": "flag_gate.py:139"
+    },
+    {
+      "from": "iterate/flag_gate.run_flag_gate",
+      "to": "research/verification/verification_score.evaluate_verification",
+      "kind": "call",
+      "evidence": "flag_gate.py:137"
+    },
+    {
+      "from": "iterate/method_learning.run_method_learning",
+      "to": "iterate/method_learning.aggregate_error_axes",
+      "kind": "call",
+      "evidence": "method_learning.py:647-738 编排; 调用点 aggregate 内部"
+    },
+    {
+      "from": "iterate/method_learning.candidate_from_cluster",
+      "to": "research/methods/evaluator.candidate_from_error_axes",
+      "kind": "call",
+      "evidence": "method_learning.py:250"
+    },
+    {
+      "from": "iterate/method_learning.run_method_ab",
+      "to": "research/methods/evaluator.compare_method_ab",
+      "kind": "call",
+      "evidence": "method_learning.py:517"
+    },
+    {
+      "from": "iterate/method_learning.run_method_ab",
+      "to": "research/methods/evaluator.promote_after_ab",
+      "kind": "call",
+      "evidence": "method_learning.py:522"
+    },
+    {
+      "from": "iterate/method_learning.diagnose_cluster",
+      "to": "research/verification/error_retrieval.generate_diagnosis",
+      "kind": "call",
+      "evidence": "method_learning.py:278-281"
+    },
+    {
+      "from": "iterate/evaluator.evaluate_attribution",
+      "to": "model/llm.get_deep_think",
+      "kind": "call",
+      "evidence": "evaluator.py:251"
+    },
+    {
+      "from": "iterate/evaluator.extract_agent_attribution",
+      "to": "model/llm.get_deep_think",
+      "kind": "call",
+      "evidence": "evaluator.py:101"
+    },
+    {
+      "from": "iterate/ground_truth.generate_data_constrained_gt",
+      "to": "model/llm.get_deep_think",
+      "kind": "call",
+      "evidence": "ground_truth.py:174"
+    },
+    {
+      "from": "verification/iterate_analyzer.analyze",
+      "to": "model/llm.get_deep_think",
+      "kind": "call",
+      "evidence": "iterate_analyzer.py:319"
+    },
+    {
+      "from": "observability/callback.TokenUsageCallback.on_llm_end",
+      "to": "model/token_usage.record_token_usage",
+      "kind": "call",
+      "evidence": "observability/callback.py:21,97"
+    },
+    {
+      "from": "api/ws + api/routes",
+      "to": "model/token_usage.reset/get",
+      "kind": "call",
+      "evidence": "ws.py:240,645,709; routes.py:148,397; synth_answer.py:1267"
+    },
+    {
+      "from": "iterate/evaluator.evaluate_attribution",
+      "to": "research/verification/error_tags.classify_error_axes",
+      "kind": "call",
+      "evidence": "evaluator.py:203"
+    },
+    {
+      "from": "iterate/evaluator.evaluate_attribution",
+      "to": "research/verification/error_tags.classify_attribution_errors",
+      "kind": "call",
+      "evidence": "evaluator.py:195"
+    }
   ],
   "unwired": [
-    {"symbol": "verify_judgment / Verifier", "location": "src/aistock_agent/verification/verifier.py:76,135", "reason": "零调用：verify_judgment 仅被 Verifier.verify(155) 内部调用，而 Verifier 在 src 内无实例化，仅经 __init__ 导出；生产链路不可达"},
-    {"symbol": "calibration_passed", "location": "src/aistock_agent/iterate/calibration.py:69", "reason": "零调用：src 内仅 config.py:248 注释提及，无代码调用点"},
-    {"symbol": "run_calibration_static", "location": "src/aistock_agent/iterate/calibration.py:57", "reason": "零调用（传递性）：仅被 calibration_passed(73) 调用，而后者零调用"},
-    {"symbol": "evaluate_method_card", "location": "src/aistock_agent/research/methods/evaluator.py:75", "reason": "零调用：仅定义+__all__导出，无调用点"},
-    {"symbol": "candidate_from_error_tags", "location": "src/aistock_agent/research/methods/evaluator.py:210", "reason": "零调用：旧标签链路保留兼容，新链路走 candidate_from_error_axes"},
-    {"symbol": "retrieve_method_candidates", "location": "src/aistock_agent/research/verification/error_retrieval.py:169", "reason": "零调用：仅 __init__ 导出，src 内无调用点"},
-    {"symbol": "filter_applicable", "location": "src/aistock_agent/research/verification/error_retrieval.py:261", "reason": "零调用：仅 __init__ 导出，src 内无调用点"},
-    {"symbol": "ordered_tags", "location": "src/aistock_agent/verification/error_tags.py:80", "reason": "零调用：仅 __init__/research 桥接导出，src 内无调用点"},
-    {"symbol": "freeze_golden_set", "location": "src/aistock_agent/iterate/regression_golden.py:57", "reason": "零调用：src 内仅定义与文档提及，无调用点（疑似一次性 CLI/脚本用途）"},
-    {"symbol": "remove_replay_patches", "location": "src/aistock_agent/iterate/replay_layer.py:350", "reason": "零调用：依赖回放子进程退出清理，src 内无显式调用"},
-    {"symbol": "memory_status / landed_memory_kinds / planned_memory_kinds", "location": "src/aistock_agent/research/verification/memory_kinds.py:37,42,47", "reason": "零调用：仅口径常量模块，供引用但 src 内无调用点"},
-    {"symbol": "run_flag_gate / main", "location": "src/aistock_agent/iterate/flag_gate.py:187,316", "reason": "仅 CLI：无调度注册，main(339) 子命令 gate 手动触发，无生产调用边"},
-    {"symbol": "iterate 16:30/17:00 全链", "location": "src/aistock_agent/iterate/scheduler.py:28", "reason": "flag 默认关：register_iterate_jobs 仅经 iterate_enabled 注册，config.py:233 默认 False、.env.example:96 ITERATE_ENABLED=false；jobs.py:1444 才挂载"},
-    {"symbol": "method_learning 周任务全链", "location": "src/aistock_agent/iterate/scheduler.py:56", "reason": "flag 默认关：method_learning_enabled 默认 False(config.py:644)、.env.example:112 false；flag 关时 job 根本不注册(scheduler.py:56)"},
-    {"symbol": "adapters.workflow_files (prediction/sector_prediction/stock_prediction)", "location": "src/aistock_agent/iterate/adapters.py:90,125,147", "reason": "已删路径残留：声明 'src/aistock_agent/services/prediction_service.py'，但 services/ 目录已不存在（实际在 domain/prediction/prediction_service.py）；被 restore_baseline(variant_engine.py:469) git checkout 消费，路径不存在→告警不阻塞"},
-    {"symbol": "docstring stale: services/iterate_analyzer.py", "location": "src/aistock_agent/agents/workers/iterate.py:8,27", "reason": "已删路径残留（仅文档）：模块注释仍写 services/iterate_analyzer.py，实际 import 自 verification.iterate_analyzer"},
-    {"symbol": "docstring stale: services/mail_sender", "location": "src/aistock_agent/iterate/reporter.py:3", "reason": "已删路径残留（仅文档）：注释写 services/mail_sender，实际 import common.mail_sender（代码正确）"},
-    {"symbol": "docstring stale: services/llm.py", "location": "src/aistock_agent/model/token_usage.py:5", "reason": "已删路径残留（仅文档）：注释写 TokenUsageCallback 挂在 services/llm.py，实际在 model/llm.py"}
+    {
+      "symbol": "verify_judgment / Verifier",
+      "location": "src/aistock_agent/verification/verifier.py:76,135",
+      "reason": "零调用：verify_judgment 仅被 Verifier.verify(155) 内部调用，而 Verifier 在 src 内无实例化，仅经 __init__ 导出；生产链路不可达"
+    },
+    {
+      "symbol": "calibration_passed",
+      "location": "src/aistock_agent/iterate/calibration.py:69",
+      "reason": "零调用：src 内仅 config.py:248 注释提及，无代码调用点"
+    },
+    {
+      "symbol": "run_calibration_static",
+      "location": "src/aistock_agent/iterate/calibration.py:57",
+      "reason": "零调用（传递性）：仅被 calibration_passed(73) 调用，而后者零调用"
+    },
+    {
+      "symbol": "candidate_from_error_tags",
+      "location": "src/aistock_agent/research/methods/evaluator.py:210",
+      "reason": "零调用：旧标签链路保留兼容，新链路走 candidate_from_error_axes"
+    },
+    {
+      "symbol": "filter_applicable",
+      "location": "src/aistock_agent/research/verification/error_retrieval.py:261",
+      "reason": "零调用：仅 __init__ 导出，src 内无调用点"
+    },
+    {
+      "symbol": "ordered_tags",
+      "location": "src/aistock_agent/verification/error_tags.py:80",
+      "reason": "零调用：仅 __init__/research 桥接导出，src 内无调用点"
+    },
+    {
+      "symbol": "remove_replay_patches",
+      "location": "src/aistock_agent/iterate/replay_layer.py:350",
+      "reason": "零调用：依赖回放子进程退出清理，src 内无显式调用"
+    },
+    {
+      "symbol": "memory_status / landed_memory_kinds / planned_memory_kinds",
+      "location": "src/aistock_agent/research/verification/memory_kinds.py:37,42,47",
+      "reason": "零调用：仅口径常量模块，供引用但 src 内无调用点"
+    },
+    {
+      "symbol": "run_flag_gate / main",
+      "location": "src/aistock_agent/iterate/flag_gate.py:187,316",
+      "reason": "仅 CLI：无调度注册，main(339) 子命令 gate 手动触发，无生产调用边"
+    },
+    {
+      "symbol": "iterate 16:30/17:00 全链",
+      "location": "src/aistock_agent/iterate/scheduler.py:28",
+      "reason": "flag 默认关：register_iterate_jobs 仅经 iterate_enabled 注册，config.py:233 默认 False、.env.example:96 ITERATE_ENABLED=false；jobs.py:1444 才挂载"
+    },
+    {
+      "symbol": "method_learning 周任务全链",
+      "location": "src/aistock_agent/iterate/scheduler.py:56",
+      "reason": "flag 默认关：method_learning_enabled 默认 False(config.py:644)、.env.example:112 false；flag 关时 job 根本不注册(scheduler.py:56)"
+    },
+    {
+      "symbol": "docstring stale: services/iterate_analyzer.py",
+      "location": "src/aistock_agent/agents/workers/iterate.py:8,27",
+      "reason": "已删路径残留（仅文档）：模块注释仍写 services/iterate_analyzer.py，实际 import 自 verification.iterate_analyzer"
+    },
+    {
+      "symbol": "docstring stale: services/mail_sender",
+      "location": "src/aistock_agent/iterate/reporter.py:3",
+      "reason": "已删路径残留（仅文档）：注释写 services/mail_sender，实际 import common.mail_sender（代码正确）"
+    },
+    {
+      "symbol": "docstring stale: services/llm.py",
+      "location": "src/aistock_agent/model/token_usage.py:5",
+      "reason": "已删路径残留（仅文档）：注释写 TokenUsageCallback 挂在 services/llm.py，实际在 model/llm.py"
+    }
   ],
   "verified": [
-    {"item": "agents/workers/qa_router.py 内 get_quick_think 精确调用行号", "conclusion": "该文件不存在（agents/workers/ 下无 qa_router.py）。实际 qa_router 位于 graph/nodes/qa_router.py：第 1806 行 `llm = get_quick_think()`，第 1807 行 `structured_llm = with_chat_structured_output(llm, QARouterOutput)`。结论：上一轮路径写错，调用存在且在 graph/nodes/qa_router.py:1806。"},
-    {"item": "prediction_stats.py:34-38 注释的 Node 侧 publicRouter.CURRENT_METHODOLOGY_VERSION 是否真存在", "conclusion": "真实存在：aistock-app-api/src/modules/prediction/publicRouter.ts:17 `const CURRENT_METHODOLOGY_VERSION = '4.0'`（另 line 12 注释与 agent-py 对齐）。agent-py prediction_stats.py:38 为 '4.0'，两侧一致，注释准确。"},
-    {"item": "brain_v4 是否已物理删除", "conclusion": "已物理删除：src/aistock_agent/ 下有 21 个顶层目录，无 brain_v4；递归查找 brain_v4 目录返回空。仅 docstring/CHANGELOG 保留历史提及。"},
-    {"item": "iterate/adapters.py 的 prompt_files（prediction.py、sector_trace.py 等）路径是否真实存在", "conclusion": "prompt_files 全部存在：prompts/workers/{review,event,prediction,sector_trace}.py 均命中。但 workflow_files 中 prediction/sector_prediction/stock_prediction 指向的 src/aistock_agent/services/prediction_service.py 不存在（services/ 已删除）。"},
-    {"item": "verifier.verify_judgment 与 calibration.calibration_passed 是否真零调用", "conclusion": "verify_judgment：src 内唯一调用点是 Verifier.verify(verifier.py:155)，而 Verifier 无实例化，故生产不可达（等同零调用）。calibration_passed：确认真零调用，src 内仅 config.py:248 注释提及，无任何代码调用。"},
-    {"item": "token_usage（chat 计费）与 research/token_meter（review 预算）是否两套并行、非替代", "conclusion": "确认为两套并行独立系统：token_usage 用 ContextVar('chat_token_usage')，由 observability/callback.py:97 写入、ws/routes/synth_answer 读取；token_meter 用 ContextVar('review_token_meter')，经 meter_kwargs 注入 research/judgment_writer、debate_gate、local_revision、on_demand_search。互不替代。"},
-    {"item": "iterate 闭环 16:30/17:00 与 method_learning 周任务注册 gate", "conclusion": "16:30 产片 iterate_case_build、17:00 消费 iterate_daily 由 register_iterate_jobs 注册，但整组受 iterate_enabled 控制（jobs.py:1444），默认 False（config.py:233）；method_learning 周 job 再叠加 method_learning_enabled（默认 False config.py:644），flag 关时连 add_job 都不执行(scheduler.py:56)，cron 默认 0 18 * * 0。prediction_validate(16:00)/prediction_stats(16:05) 不受 iterate 开关影响，始终注册(jobs.py:1228-1244)。"}
+    {
+      "item": "agents/workers/qa_router.py 内 get_quick_think 精确调用行号",
+      "conclusion": "该文件不存在（agents/workers/ 下无 qa_router.py）。实际 qa_router 位于 graph/nodes/qa_router.py：第 1806 行 `llm = get_quick_think()`，第 1807 行 `structured_llm = with_chat_structured_output(llm, QARouterOutput)`。结论：上一轮路径写错，调用存在且在 graph/nodes/qa_router.py:1806。"
+    },
+    {
+      "item": "prediction_stats.py:34-38 注释的 Node 侧 publicRouter.CURRENT_METHODOLOGY_VERSION 是否真存在",
+      "conclusion": "真实存在：aistock-app-api/src/modules/prediction/publicRouter.ts:17 `const CURRENT_METHODOLOGY_VERSION = '4.0'`（另 line 12 注释与 agent-py 对齐）。agent-py prediction_stats.py:38 为 '4.0'，两侧一致，注释准确。"
+    },
+    {
+      "item": "brain_v4 是否已物理删除",
+      "conclusion": "已物理删除：src/aistock_agent/ 下有 21 个顶层目录，无 brain_v4；递归查找 brain_v4 目录返回空。仅 docstring/CHANGELOG 保留历史提及。"
+    },
+    {
+      "item": "iterate/adapters.py 的 prompt_files（prediction.py、sector_trace.py 等）路径是否真实存在",
+      "conclusion": "prompt_files 全部存在：prompts/workers/{review,event,prediction,sector_trace}.py 均命中。但 workflow_files 中 prediction/sector_prediction/stock_prediction 指向的 src/aistock_agent/services/prediction_service.py 不存在（services/ 已删除）。"
+    },
+    {
+      "item": "verifier.verify_judgment 与 calibration.calibration_passed 是否真零调用",
+      "conclusion": "verify_judgment：src 内唯一调用点是 Verifier.verify(verifier.py:155)，而 Verifier 无实例化，故生产不可达（等同零调用）。calibration_passed：确认真零调用，src 内仅 config.py:248 注释提及，无任何代码调用。"
+    },
+    {
+      "item": "token_usage（chat 计费）与 research/token_meter（review 预算）是否两套并行、非替代",
+      "conclusion": "确认为两套并行独立系统：token_usage 用 ContextVar('chat_token_usage')，由 observability/callback.py:97 写入、ws/routes/synth_answer 读取；token_meter 用 ContextVar('review_token_meter')，经 meter_kwargs 注入 research/judgment_writer、debate_gate、local_revision、on_demand_search。互不替代。"
+    },
+    {
+      "item": "iterate 闭环 16:30/17:00 与 method_learning 周任务注册 gate",
+      "conclusion": "16:30 产片 iterate_case_build、17:00 消费 iterate_daily 由 register_iterate_jobs 注册，但整组受 iterate_enabled 控制（jobs.py:1444），默认 False（config.py:233）；method_learning 周 job 再叠加 method_learning_enabled（默认 False config.py:644），flag 关时连 add_job 都不执行(scheduler.py:56)，cron 默认 0 18 * * 0。prediction_validate(16:00)/prediction_stats(16:05) 不受 iterate 开关影响，始终注册(jobs.py:1228-1244)。"
+    }
   ],
   "new_findings": [
     "iterate 全链默认关闭（ITERATE_ENABLED=false），因此 16:30/17:00 产片-消费-报告在默认配置下不运行；而 prediction_validate/prediction_stats 到期验证与统计始终运行，两套闭环开关相互独立。",
