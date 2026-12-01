@@ -976,20 +976,20 @@ owner 需用 <code>scripts/build_iterate_cases.py</code> / <code>build_case</cod
 <tr>
 <td><code>BriefingEnvelope(MorningBody)</code></td>
 <td>morning</td>
-<td><code>market_snapshot</code>、<code>cls_telegraph</code>、<code>global_markets</code>（事件库缺失须显式降级）</td>
-<td>待接线</td>
+<td><code>market_snapshot</code>、<code>cls_telegraph</code>、<code>global_markets</code>（事件库缺失须显式降级；global producer 待定）</td>
+<td>已接线（D1；<code>global_markets</code> producer 待定）</td>
 </tr>
 <tr>
 <td><code>BriefingEnvelope(MiddayBody)</code></td>
 <td>midday</td>
-<td><code>market_snapshot</code>、<code>morning_report</code>、<code>intraday_sectors</code></td>
-<td>待定义（后两个字段当前不存在）</td>
+<td><code>market_snapshot</code>、<code>morning_report</code>、<code>intraday_sectors</code>（后两者 producer 待定）</td>
+<td>已接线（D1；reader 按类型+日期命中，字段缺失 None）</td>
 </tr>
 <tr>
 <td><code>BriefingEnvelope(EveningBody)</code> / <code>DualLayerScript</code></td>
 <td>evening / broadcast_evening</td>
-<td><code>market_snapshot</code>、<code>evening_brief</code>（display/podcast 源）</td>
-<td>待定义</td>
+<td><code>market_snapshot</code>、<code>brief_evening</code>（与 <code>get_analysis_report("brief_evening")</code> 对齐；display/podcast 源，producer 待定）</td>
+<td>已接线（D1；<code>brief_evening</code> producer 待定）</td>
 </tr>
 <tr>
 <td><code>RankingArtifact</code></td>
@@ -1020,6 +1020,8 @@ owner 需用 <code>scripts/build_iterate_cases.py</code> / <code>build_case</cod
 <blockquote>
 <p>「待定义」不等于可以跳过：owner 在 Packet 里写 <code>slice_field: UNSPECIFIED</code>，先提交最小切片契约提案
 （字段名 + 数据来源 + 时间边界），由平台 owner 批准后再实现。<strong>不得用实时数据 / 生产缓存兜底回放。</strong></p>
+<p>2026-12-02 波次 1：morning / midday / broadcast_evening 的 reader 已接线，三者可进入 D1；
+切片字段的 producer 仍未落地，D2 前必须先补 producer 与案例/GT，不能把「已接线」写成「D2 已通过」。</p>
 </blockquote>
 <h4>5.9.4 归属与防冲突</h4>
 <ul>

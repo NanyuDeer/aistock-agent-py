@@ -53,8 +53,8 @@ _REPLAY_PATCH_TARGETS: dict[str, str] = {
 # 最终汇入服务层——NodeApiClient.get/get_list/post（data_client.py）与
 # TavilyService.search（tavily.py）。按类方法替换（实例调用同样命中，本代码库
 # 已用 NodeApiClient.save_analysis_report 验证）。值 = 替换实现 kind：
-# - "node_read"：get/get_list 通用回放读——path 含 news/telegraph/search 时返回
-#   切片 cls_telegraph 语料（与 news_tools 消费的响应形状一致），其余返回 None（隔离）；
+# - "node_read"：get/get_list 通用回放读——path 命中 news/telegraph/search 返回
+#   切片 cls_telegraph；命中 /internal/analysis-reports/ 返回报告切片；其余 None（隔离）；
 # - "node_noop"：post 写操作 no-op（返回 None，回放只读——None 让调用方走
 #   优雅降级路径，避免被误判为"写成功"）；
 # - "industry_chain"：get_industry_chain 返回 degraded 状态（IndustryChainReadResult
@@ -68,6 +68,10 @@ _REPLAY_PATCH_TARGETS: dict[str, str] = {
 #   （ReviewReportReadResult / HotBurstReadResult），调用方直接解引用
 #   .status（trace_loader.py:49 / hot_burst.py:136）→ 返回 ("unavailable")
 #   降级值，与真实实现失败路径语义一致；
+# - "analysis_report_read"：get_analysis_report 按 report_type + report_date 读
+#   window_before.morning_report / brief_evening；未命中返回 None（隔离）。
+# - "intraday_sectors_read"：get_intraday_sectors 直接 _get_dict → _request（绕过
+#   get），必须显式替换为切片读取；字段缺失返回 None，绝不触网。
 # - "tavily_search"：TavilyService.search 是同步静态方法（tavily_finance_search
 #   直接 `result = TavilyService.search(...)` 无 await），必须同步替换，
 #   返回切片语料（受限"可搜索"语料），不发网络请求。
@@ -81,6 +85,9 @@ _SERVICE_ISOLATION_TARGETS: dict[str, str] = {
     "aistock_agent.tools.data.data_client.NodeApiClient.get_analysis_report_quiet": "report_read",
     "aistock_agent.tools.data.data_client.NodeApiClient.get_review_analysis_report": "report_read",
     "aistock_agent.tools.data.data_client.NodeApiClient.get_hot_burst_data": "report_read",
+    # §5.9 回放就绪波次 1：共享报告/板块切片读取（按参数命中，未命中 None）。
+    "aistock_agent.tools.data.data_client.NodeApiClient.get_analysis_report": "analysis_report_read",
+    "aistock_agent.tools.data.data_client.NodeApiClient.get_intraday_sectors": "intraday_sectors_read",
     # 财联社全量电报（P26 V4 市场溯源预取新闻底稿）：直接 _get_dict → _request（不经
     # self.get），必须登记隔离；回放返回 None → 调用方记录缺失、绝不编造新闻。
     "aistock_agent.tools.data.data_client.NodeApiClient.get_news_telegraph": "node_read",
@@ -124,7 +131,6 @@ _ISOLATION_EXEMPT_METHODS: frozenset[str] = frozenset(
         "NodeApiClient.semantic_search_industries",
         "NodeApiClient.save_prediction",
         # 经 get 间接隔离（get → node_read 返回 None）
-        "NodeApiClient.get_analysis_report",
         "NodeApiClient.get_quick_snapshot",
         "NodeApiClient.get_last_close_snapshot",
         # 经 get 间接隔离（get → node_read 返回 None）：get_user_profile 内部
@@ -148,10 +154,6 @@ _ISOLATION_EXEMPT_METHODS: frozenset[str] = frozenset(
         # 内部循环调 list_pending_predictions + list_verified_predictions（均已在
         # 本豁免名单），无独立网络入口（D3 档位级扫描 2026-09-03；P0.5 批次补齐登记）
         "NodeApiClient.list_all_predictions",
-        # 经 get 间接隔离（get → node_read 返回 None）：get_intraday_sectors 内部
-        # `await self.get(f"/internal/market/sectors")`（data_client.py:885），无
-        # 独立网络入口（午间报板块快照 2026-09-04；P0.5 批次补齐登记）
-        "NodeApiClient.get_intraday_sectors",
         # 经 get_list 间接隔离（get_list → node_read 返回 None）
         "NodeApiClient.list_analysis_reports",
         "NodeApiClient.list_pending_predictions",
@@ -240,12 +242,21 @@ _ISOLATION_EXEMPT_METHODS: frozenset[str] = frozenset(
 _SYNC_SIDE_EFFECT_TARGETS: tuple[str, ...] = (
     "aistock_agent.agents.workers.review.archive_market_trace_snapshot",
     "aistock_agent.agents.workers.review.archive_review",
+    # §5.9 波次 1：morning/midday/broadcast 顶层 from-import 的归档/影子写入；
+    # 源模块 patch 拦不到绑定名，必须按 worker 模块名替换为同步 no-op。
+    "aistock_agent.agents.workers.morning.archive_morning",
+    "aistock_agent.agents.workers.morning.write_run_archive",
+    "aistock_agent.agents.workers.midday.write_run_archive",
+    "aistock_agent.agents.workers.broadcast.write_run_archive",
 )
 _ASYNC_SIDE_EFFECT_TARGETS: tuple[str, ...] = (
     "aistock_agent.agents.workers.review.set_cached_review",
     "aistock_agent.agents.workers.event.set_cached_event",
     "aistock_agent.tools.data.data_client.NodeApiClient.save_analysis_report",
     "aistock_agent.tools.data.data_client.NodeApiClient.save_token_usage",
+    # §5.9 波次 1：morning 顶层 from-import 的缓存写/推送预占；回放不写 Redis。
+    "aistock_agent.agents.workers.morning.set_cached_briefing",
+    "aistock_agent.agents.workers.morning.release_cached_market_push_sent",
 )
 
 # 缓存读隔离：回放必须强制走完整流水线。review.py:963 `await get_cached_review(report_date)`
@@ -259,6 +270,11 @@ _CACHE_READ_ISOLATION_TARGETS: tuple[str, ...] = (
     "aistock_agent.memory.cache.cache.get_cached_briefing",
     "aistock_agent.memory.cache.cache.get_cached_morning_forecast",
     "aistock_agent.memory.cache.report_cache.get_report",
+    # §5.9 波次 1：morning 顶层 from-import 绑定名（源模块 patch 拦不到）；
+    # 缓存 key 用 shanghai_today() 拼「今天」，回放历史案例必须返回 None。
+    "aistock_agent.agents.workers.morning.get_cached_briefing",
+    # sentiment latest.json 是「当前最新」文件，历史回放会泄漏 T 后情绪温度 → None。
+    "aistock_agent.agents.workers.morning.load_latest_sentiment",
 )
 
 _PATCHED_PATHS: set[str] = set()
@@ -325,6 +341,12 @@ def apply_replay_patches(adapter: IterableAgentAdapter) -> None:
                 _patch_async(target, _make_none_noop)
             else:
                 _patch_async(target, _make_report_read_degraded(target))
+        elif kind == "analysis_report_read":
+            # §5.9 波次 1：按 report_type + report_date 读切片；未命中返回 None。
+            _patch_async(target, _make_analysis_report_reader(snapshot))
+        elif kind == "intraday_sectors_read":
+            # §5.9 波次 1：修复 _get_dict 绕过 get 的触网面；字段缺失返回 None。
+            _patch_async(target, _make_intraday_sectors_reader(snapshot))
         else:  # tavily_search：同步替换（TavilyService.search 调用处无 await）
             _patch_sync(target, _make_tavily_search_reader(snapshot))
 
@@ -338,6 +360,13 @@ def apply_replay_patches(adapter: IterableAgentAdapter) -> None:
     # 否则 event.py:784 event_persisted 恒 True 与"回放未落库"事实矛盾。
     _patch_async(
         "aistock_agent.agents.workers.event.persist_event_report",
+        _make_false_noop,
+    )
+
+    # 市场事件推送预占（§5.9 波次 1）：回放不写 Redis；返回 False = 未获得发送权，
+    # 调用方 `_process_market_event_pushes` 直接跳过分发（不推送、不写库）。
+    _patch_async(
+        "aistock_agent.agents.workers.morning.try_set_cached_market_push_sent",
         _make_false_noop,
     )
 
@@ -535,6 +564,12 @@ _SEARCH_SYMBOL_PREFIX = "/internal/news/search/"
 _FULLTEXT_PREFIX = "/internal/news/fulltext/"
 #: 风口龙头榜单（P2.1）：精确路径，读取切片 window_before.wind_leaders
 _WIND_LEADERS_PATH = "/internal/wind-leaders"
+#: 分析报告切片（§5.9 波次 1）：report_type → window_before 字段名。
+_ANALYSIS_REPORT_SLICE_FIELDS: dict[str, str] = {
+    "morning": "morning_report",
+    "brief_evening": "brief_evening",
+}
+_ANALYSIS_REPORT_PATH_PREFIX = "/internal/analysis-reports/"
 
 
 def _is_wind_leaders_path(path: str) -> bool:
@@ -563,12 +598,90 @@ def _extract_news_id_from_path(path: str) -> str | None:
     return None
 
 
+def _extract_analysis_report_request(
+    path: str,
+) -> tuple[str, str, str | None] | None:
+    """解析 /internal/analysis-reports/{type}/{date}[/{user_id}]；不匹配返回 None。"""
+    clean = path.split("?", 1)[0]
+    if not clean.startswith(_ANALYSIS_REPORT_PATH_PREFIX):
+        return None
+    parts = clean[len(_ANALYSIS_REPORT_PATH_PREFIX):].split("/")
+    if len(parts) not in (2, 3) or any(not part for part in parts):
+        return None
+    user_id = parts[2] if len(parts) == 3 else None
+    return parts[0], parts[1], user_id
+
+
+def _analysis_report_from_snapshot(
+    snapshot: dict[str, object],
+    report_type: str,
+    report_date: str,
+    user_id: str | None = None,
+) -> dict[str, object] | None:
+    """按类型 + 日期读切片公共报告；用户报告/类型未登记/日期不符一律 None。"""
+    if user_id:
+        # 切片只冻结公共报告（user_id=None）；用户态报告不得用公共切片冒充。
+        return None
+    field = _ANALYSIS_REPORT_SLICE_FIELDS.get(report_type)
+    if field is None:
+        return None
+    payload = snapshot.get(field)
+    if not isinstance(payload, dict):
+        return None
+    sliced_date = payload.get("report_date")
+    if isinstance(sliced_date, str) and sliced_date and sliced_date != report_date:
+        # 切片是 T 日冻结报告；请求其他日期不得复用（防止跨日语义错配）。
+        return None
+    return dict(payload)
+
+
+def _make_analysis_report_reader(
+    snapshot: dict[str, object],
+) -> Callable[..., Awaitable[object]]:
+    """构造 get_analysis_report 的服务层回放读（实例方法：args[0]=self）。"""
+
+    async def reader(*args: object, **kwargs: object) -> object:
+        report_type = kwargs.get("report_type")
+        if report_type is None and len(args) >= 2:
+            report_type = args[1]
+        report_date = kwargs.get("report_date")
+        if report_date is None and len(args) >= 3:
+            report_date = args[2]
+        user_id = kwargs.get("user_id")
+        if user_id is None and len(args) >= 4:
+            user_id = args[3]
+        if not isinstance(report_type, str) or not isinstance(report_date, str):
+            return None
+        return _analysis_report_from_snapshot(
+            snapshot,
+            report_type,
+            report_date,
+            None if user_id is None else str(user_id),
+        )
+
+    return reader
+
+
+def _make_intraday_sectors_reader(
+    snapshot: dict[str, object],
+) -> Callable[..., Awaitable[object]]:
+    """构造 get_intraday_sectors 的服务层回放读；字段缺失返回 None（不触网）。"""
+
+    async def reader(*args: object, **kwargs: object) -> object:
+        payload = snapshot.get("intraday_sectors")
+        return dict(payload) if isinstance(payload, dict) else None
+
+    return reader
+
+
 def _make_service_node_reader(
     snapshot: dict[str, object],
 ) -> Callable[..., Awaitable[object]]:
     """构造 NodeApiClient.get/get_list 的服务层回放读（精确前缀 + 参数语义）。
 
     - 前缀命中 /internal/news/、/internal/telegraph、/internal/search/ 才返回切片语料；
+    - /internal/analysis-reports/{type}/{date}[/{user_id}]：按类型 + 日期读
+      window_before.morning_report / brief_evening（§5.9 波次 1，共享读取）；
     - search/{symbol}：按 symbol 精确过滤，无任何模糊兜底——空 symbol、无匹配、
       切片记录无 symbol 字段，一律 fail-loud 返回 None（绝不静默退化为全量，
       避免个股新闻=全市场电报的语义错配）；
@@ -591,6 +704,12 @@ def _make_service_node_reader(
             # wind_leader 的榜单只来自切片；缺失时 fail-closed（不返回空榜单）
             payload = snapshot.get("wind_leaders")
             return dict(payload) if isinstance(payload, dict) else None
+        report_request = _extract_analysis_report_request(path)
+        if report_request is not None:
+            report_type, report_date, user_id = report_request
+            return _analysis_report_from_snapshot(
+                snapshot, report_type, report_date, user_id
+            )
         if not _is_news_service_path(path):
             return None
         raw = snapshot.get("cls_telegraph")

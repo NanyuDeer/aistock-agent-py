@@ -190,6 +190,27 @@ ITERABLE_AGENTS: dict[str, IterableAgentAdapter] = {
         case_sources=(),
         description="晚报播报：DualLayerScript，display/podcast 字段 diff 评分",
     ),
+    # §5.9 回放就绪波次 1：morning 只接 D2 门控；产片方式见 Packet（手工 build_case，
+    # case_sources 暂空，scheduler 会跳过）。
+    "morning": IterableAgentAdapter(
+        agent_id="morning",
+        module_path="aistock_agent.agents.workers.morning",
+        run_entry="run",
+        prompt_files=("src/aistock_agent/prompts/workers/morning.py",),
+        workflow_files=("src/aistock_agent/agents/workers/morning.py",),
+        tool_categories=("morning",),
+        data_deps={
+            "news": "cls_telegraph",
+            "market": "market_snapshot",
+            "global": "global_markets",
+        },
+        ground_truth_kind="briefing",
+        case_sources=(),
+        description=(
+            "晨报：BriefingEnvelope，关键字段 diff 评分；"
+            "回放已接线（news 切片；global 字段 producer 待定）"
+        ),
+    ),
 }
 
 

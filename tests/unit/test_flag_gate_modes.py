@@ -175,8 +175,8 @@ async def test_default_score_ranking_for_wind_leader(tmp_path: Path) -> None:
 async def test_default_score_dual_layer_for_broadcast_evening() -> None:
     """晚报走 dual-layer 评分：两层文本都在且关键词命中。
 
-    broadcast_evening 回放尚未接线，因此这里只测评分分派（run_flag_gate 会
-    fail-closed 到 replay_unsupported）。
+    broadcast_evening 已在 §5.9 波次 1 接入回放；这里只测评分分派，
+    不回放真实 worker（D2 案例/GT 另补）。
     """
     from aistock_agent.iterate import flag_gate
 

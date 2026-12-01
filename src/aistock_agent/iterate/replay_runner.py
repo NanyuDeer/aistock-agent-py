@@ -28,6 +28,12 @@ REPLAY_READY_AGENTS: frozenset[str] = frozenset(
         "sector_prediction",
         "stock_prediction",
         "wind_leader",
+        # §5.9 回放就绪波次 1（morning/midday/broadcast_evening）：
+        # adapter + _build_state 分支 + 共享切片读取已齐；切片字段缺失时
+        # replay_layer 返回 None（离线降级），绝不回退实时数据。
+        "morning",
+        "midday",
+        "broadcast_evening",
     }
 )
 
@@ -213,6 +219,21 @@ def _build_state(agent_id: str, case: dict[str, object]) -> dict[str, object]:
         return {
             "report_date": _report_date_from_case(case),
             "trigger_source": "manual",
+        }
+    if agent_id == "morning":
+        # §5.9：晨报回放只依赖 report_date（T 日）；数据由 replay_layer 的
+        # news 切片 + 缓存/归档隔离提供，事件库缺失时 worker 自行显式降级。
+        return {"report_date": _report_date_from_case(case)}
+    if agent_id == "midday":
+        # §5.9：午报回放只依赖 report_date；morning_report / intraday_sectors
+        # 由共享切片读取提供，字段缺失返回 None（worker 走既有空串/空板块降级）。
+        return {"report_date": _report_date_from_case(case)}
+    if agent_id == "broadcast_evening":
+        # §5.9：晚报播报必须 brief_type=evening 才会走 evening 分支并读
+        # brief_evening；report_date 用于切片匹配与归档隔离。
+        return {
+            "brief_type": "evening",
+            "report_date": _report_date_from_case(case),
         }
     return {
         "messages": [{"role": "user", "content": str(case.get("event_title", ""))}]
