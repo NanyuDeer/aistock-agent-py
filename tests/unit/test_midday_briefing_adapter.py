@@ -85,6 +85,18 @@ def test_headline_clips_to_80_chars() -> None:
     assert envelope.headline == "一" * 80
 
 
+def test_parent_relation_uses_relation_selector_intent() -> None:
+    """父存在时 relation 由 select_relation(intent=carry_forward) 推导，不抄上游自报值。"""
+    report = _report()
+    report["midday_judgment"]["lineage"]["relation"] = "reverse"  # type: ignore[index]
+
+    envelope = build_midday_envelope(report=report, report_date=REPORT_DATE)
+
+    assert envelope.parent_judgment_ids == [f"morning:{REPORT_DATE}"]
+    assert envelope.parent_status == "ok"
+    assert envelope.relation == "carry_forward"
+
+
 def test_parent_missing_uses_status_not_marker_id() -> None:
     report = _report()
     report.pop("midday_judgment")

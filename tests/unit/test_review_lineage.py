@@ -120,6 +120,7 @@ def test_build_review_report_exposes_lineage_top_level() -> None:
         markdown="md",
         trace_summary="s",
         sectors=[],
+        artifact_id="review_artifact:2026-12-01",
     )
 
     content = review_module._build_review_report(artifact)
@@ -132,3 +133,62 @@ def test_build_review_report_exposes_lineage_top_level() -> None:
     ]
     assert content["relation"] == "verify"
     assert content["parent_status"] == "ok"
+
+
+def test_attach_with_ok_parents_uses_relation_selector() -> None:
+    """父判断齐备 → relation_selector(intent=verify) 推导出 verify。"""
+    trace = MarketTraceResult.model_construct(confidence="high")
+
+    review_module.attach_review_lineage(
+        trace,
+        "2026-12-01",
+        parent_judgment_ids=["morning:2026-12-01", "midday:2026-12-01"],
+        parent_status="ok",
+    )
+
+    assert trace.lineage is not None
+    assert trace.lineage.parent_status == "ok"
+    assert trace.lineage.relation == "verify"
+
+
+def test_attach_without_parents_marks_parent_missing() -> None:
+    """无父 → parent_missing + relation=None（不猜 relation）。"""
+    trace = MarketTraceResult.model_construct(confidence="high")
+
+    review_module.attach_review_lineage(trace, "2026-12-01", parent_status=None)
+
+    assert trace.lineage is not None
+    assert trace.lineage.parent_judgment_ids == []
+    assert trace.lineage.parent_status == "parent_missing"
+    assert trace.lineage.relation is None
+
+
+@pytest.mark.asyncio
+async def test_ensure_lineage_sets_artifact_id_even_when_lineage_exists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """artifact_id 是 §5.6 外层必填：旧缓存已有 lineage 时也要补齐。"""
+    snapshot = _make_valid_snapshot()
+    trace = MarketTraceResult.model_validate(_make_valid_trace().model_dump())
+    review_module.attach_review_lineage(
+        trace,
+        "2026-12-01",
+        parent_judgment_ids=["morning:2026-12-01"],
+        parent_status="ok",
+    )
+    artifact = ReviewArtifact(
+        schema_version="1.1",
+        snapshot=snapshot,
+        trace=trace,
+        markdown="md",
+        trace_summary="s",
+        sectors=[],
+    )
+    reads = AsyncMock(return_value=None)
+    monkeypatch.setattr(review_module.node_api, "get_analysis_report_quiet", reads)
+
+    await review_module._ensure_review_lineage(artifact, "2026-12-01")
+
+    assert artifact.artifact_id == "review_artifact:2026-12-01"
+    # lineage 已存在时不重复解析父。
+    reads.assert_not_awaited()

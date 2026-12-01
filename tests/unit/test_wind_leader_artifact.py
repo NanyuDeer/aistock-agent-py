@@ -24,11 +24,20 @@ from aistock_agent.agents.workers.wind_leader_ranking import (
     build_wind_leader_ranking_artifact,
 )
 from aistock_agent.config import settings
+from aistock_agent.iterate.artifact_scorers import evaluate_ranking
 from aistock_agent.research.contracts.shadow import ShadowComparisonEnvelope
+from aistock_agent.research.relation_selector import JudgmentSnapshot
 
 REPORT_DATE = "2026-12-01"
 SH = ZoneInfo("Asia/Shanghai")
 RUN_STARTED = datetime(2026, 12, 1, 9, 0, tzinfo=SH)
+
+
+@pytest.fixture(autouse=True)
+def _clear_replay_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """默认按非回放运行；回放用例自行 setenv。"""
+    monkeypatch.delenv("REPLAY_CASE_ID", raising=False)
+    monkeypatch.delenv("REPLAY_AGENT", raising=False)
 
 
 def _payload() -> dict[str, object]:
@@ -130,7 +139,7 @@ def test_build_artifact_maps_and_sorts_items() -> None:
 
     assert artifact.profile == "wind_leader"
     assert artifact.report_date == date(2026, 12, 1)
-    assert artifact.artifact_id == "wind_leader_artifact:2026-12-01"
+    assert artifact.artifact_id == "ranking_wind_leader:2026-12-01"
     assert artifact.judgment_id == "wind_leader:2026-12-01"
     assert artifact.run_id == "wind_leader:2026-12-01:deadbeef"
     assert artifact.method == "wind_leaders_payload"
@@ -179,6 +188,79 @@ def test_build_artifact_partial_when_update_time_missing() -> None:
     assert artifact is not None
     assert artifact.status == "partial"
     assert artifact.as_of == RUN_STARTED
+
+
+# ── adapter：父判断（可选）────────────────────────────────────
+
+
+def test_artifact_without_parent_keeps_empty_ids_and_no_relation() -> None:
+    """wind 父可选：无父 → 空列表 + relation=None，绝不伪造 parent_missing。"""
+    artifact = build_wind_leader_ranking_artifact(
+        payload=_payload(),
+        dual_layer_content=_dual_layer(),
+        report_date=REPORT_DATE,
+        run_started_at=RUN_STARTED,
+        run_id="wind_leader:2026-12-01:deadbeef",
+    )
+
+    assert artifact is not None
+    assert artifact.parent_judgment_ids == []
+    assert artifact.relation is None
+    assert artifact.parent_status == "ok"
+
+
+def test_artifact_with_parent_uses_select_relation() -> None:
+    """有父（sector/event）→ 由 select_relation 确定性推导 relation。"""
+    artifact = build_wind_leader_ranking_artifact(
+        payload=_payload(),
+        dual_layer_content=_dual_layer(),
+        report_date=REPORT_DATE,
+        run_started_at=RUN_STARTED,
+        run_id="wind_leader:2026-12-01:deadbeef",
+        parent_judgment_ids=["sector_trace:2026-12-01:白酒"],
+        parent_snapshot=JudgmentSnapshot(direction="bullish", confidence=0.6),
+        current_snapshot=JudgmentSnapshot(direction="bearish", confidence=0.6),
+    )
+
+    assert artifact is not None
+    assert artifact.parent_judgment_ids == ["sector_trace:2026-12-01:白酒"]
+    assert artifact.parent_status == "ok"
+    assert artifact.relation == "reverse"
+
+
+def test_artifact_with_parent_intent_uses_select_relation() -> None:
+    """无法数值比较的场景由 relation_intent 显式指定（如 explain）。"""
+    artifact = build_wind_leader_ranking_artifact(
+        payload=_payload(),
+        dual_layer_content=_dual_layer(),
+        report_date=REPORT_DATE,
+        run_started_at=RUN_STARTED,
+        run_id="wind_leader:2026-12-01:deadbeef",
+        parent_judgment_ids=["event:e1"],
+        parent_snapshot=JudgmentSnapshot(),
+        relation_intent="explain",
+    )
+
+    assert artifact is not None
+    assert artifact.parent_status == "ok"
+    assert artifact.relation == "explain"
+
+
+def test_artifact_claimed_parent_without_snapshot_marks_parent_missing() -> None:
+    """声称有父但快照缺失 → select_relation fail-closed 标 parent_missing。"""
+    artifact = build_wind_leader_ranking_artifact(
+        payload=_payload(),
+        dual_layer_content=_dual_layer(),
+        report_date=REPORT_DATE,
+        run_started_at=RUN_STARTED,
+        run_id="wind_leader:2026-12-01:deadbeef",
+        parent_judgment_ids=["event:e1"],
+        parent_snapshot=None,
+    )
+
+    assert artifact is not None
+    assert artifact.parent_status == "parent_missing"
+    assert artifact.relation is None
 
 
 # ── worker 影子归档 ─────────────────────────────────────────
@@ -353,6 +435,103 @@ async def test_run_archives_insufficient_on_agent_failure(
     envelope = ShadowComparisonEnvelope.model_validate(writer.call_args.kwargs["payload"])
     assert envelope.candidate.status == "insufficient"
     assert envelope.candidate.content is None
+
+
+# ── 回放态 structured（D2 门控）────────────────────────────
+
+
+def _enable_replay(monkeypatch: pytest.MonkeyPatch) -> None:
+    """开启回放模式；capability 保持 off（structured 与影子 flag 解耦）。"""
+    monkeypatch.setattr(settings, "interactive_analysis_mode", "off")
+    monkeypatch.setenv("REPLAY_CASE_ID", "case_w")
+    monkeypatch.setenv("REPLAY_AGENT", "wind_leader")
+
+
+@pytest.mark.asyncio
+async def test_replay_mode_returns_structured_items(monkeypatch: pytest.MonkeyPatch) -> None:
+    """回放态 run() 回传 RankingArtifact items，evaluate_ranking 能得正分。"""
+    _enable_replay(monkeypatch)
+    expected = json.dumps(_dual_layer(), ensure_ascii=False)
+
+    with (
+        patch.object(wind_leader_module, "get_deep_think", return_value=MagicMock()),
+        patch.object(wind_leader_module, "create_react_agent", return_value=_mock_agent(expected)),
+        patch.object(wind_leader_module, "_archive_wind_leader"),
+        patch.object(wind_leader_module, "node_api") as mock_api,
+    ):
+        mock_api.get = AsyncMock(return_value=_payload())
+        result = await wind_leader_module.run(
+            {"messages": [], "analysis_reports": {}, "report_date": REPORT_DATE}
+        )
+
+    structured = result["structured"]
+    assert isinstance(structured, dict)
+    assert [item["symbol"] for item in structured["items"]] == [
+        "885002",
+        "885525",
+        "885001",
+    ]
+    score = evaluate_ranking(
+        result,
+        {"items": [{"symbol": "885002"}, {"symbol": "885525"}]},
+    )
+    assert score > 0
+
+
+@pytest.mark.asyncio
+async def test_replay_mode_missing_slice_is_insufficient(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """切片缺失（回放取数 None）仍 insufficient，不拿空榜单骗分。"""
+    _enable_replay(monkeypatch)
+
+    with (
+        patch.object(wind_leader_module, "get_deep_think", side_effect=RuntimeError("boom")),
+        patch.object(wind_leader_module, "_archive_wind_leader"),
+        patch.object(wind_leader_module, "node_api") as mock_api,
+    ):
+        mock_api.get = AsyncMock(return_value=None)
+        result = await wind_leader_module.run(
+            {"messages": [], "analysis_reports": {}, "report_date": REPORT_DATE}
+        )
+
+    assert result["structured"] == {"status": "insufficient"}
+    assert evaluate_ranking(result, {"items": [{"symbol": "885002"}]}) == 0
+
+
+@pytest.mark.asyncio
+async def test_replay_runner_passes_structured_through(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """replay_runner.run_once 把 run() 的 structured dict 原样回传。"""
+    from types import SimpleNamespace
+
+    from aistock_agent.iterate import replay_runner
+
+    adapter = SimpleNamespace(
+        module_path="aistock_agent.agents.workers.wind_leader",
+        run_entry="run",
+        ground_truth_kind="ranking",
+    )
+    monkeypatch.setattr(replay_runner, "get_adapter", lambda _: adapter)
+    monkeypatch.setattr(
+        replay_runner, "_load_case", lambda _: {"case_id": "case_w", "meta": {}}
+    )
+    monkeypatch.setattr(replay_runner, "apply_replay_patches", lambda _: None)
+    monkeypatch.setattr(
+        wind_leader_module,
+        "run",
+        AsyncMock(
+            return_value={
+                "final_response": "x",
+                "structured": {"items": [{"symbol": "885002"}], "status": "ok"},
+            }
+        ),
+    )
+
+    out = await replay_runner.run_once("wind_leader", "case_w", "v")
+
+    assert out["structured"] == {"items": [{"symbol": "885002"}], "status": "ok"}
 
 
 # ── manifest ───────────────────────────────────────────────

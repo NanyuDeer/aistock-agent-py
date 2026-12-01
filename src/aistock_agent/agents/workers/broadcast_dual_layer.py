@@ -11,11 +11,13 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from aistock_agent.research.contracts.artifact import (
+    ArtifactRelation,
     ArtifactStatus,
     ConfidenceLevel,
     ParentStatus,
 )
 from aistock_agent.research.contracts.dual_layer import DualLayerScript
+from aistock_agent.research.relation_selector import JudgmentSnapshot, select_relation
 from aistock_agent.utils.brief_contract import validate_brief_v1
 
 _SH = ZoneInfo("Asia/Shanghai")
@@ -68,12 +70,22 @@ def _as_of(report_date: str, brief_content: dict[str, object]) -> datetime:
 
 def _parent(
     *, brief_content: dict[str, object], report_date: str
-) -> tuple[list[str], ParentStatus]:
-    """父判断只引用 brief 工件显式落库的 ``evening:<date>``。"""
+) -> tuple[list[str], ParentStatus, ArtifactRelation | None]:
+    """父判断只引用 brief 工件显式落库的 ``evening:<date>``。
+
+    父存在时 relation 由 ``select_relation(intent="explain")`` 推导（§5.7 规则 10）；
+    缺失时 ``parent_missing`` + 空列表 + relation=None。
+    """
     expected = f"evening:{report_date}"
-    if _text(brief_content.get("judgment_id")) == expected:
-        return [expected], "ok"
-    return [], "parent_missing"
+    if _text(brief_content.get("judgment_id")) != expected:
+        return [], "parent_missing", None
+    decision = select_relation(
+        parent_judgment_ids=[expected],
+        current=JudgmentSnapshot(),
+        parent=JudgmentSnapshot(),
+        intent="explain",
+    )
+    return [expected], decision.parent_status, decision.relation
 
 
 def build_evening_dual_layer(
@@ -106,11 +118,13 @@ def build_evening_dual_layer(
     text = _text(dialogue_text)
     display_report = rendered or text or _DISPLAY_FALLBACK
     podcast_brief = text or rendered or _DISPLAY_FALLBACK
-    parents, parent_status = _parent(brief_content=brief, report_date=report_date)
+    parents, parent_status, relation = _parent(
+        brief_content=brief, report_date=report_date
+    )
     as_of = _as_of(report_date, brief)
 
     return DualLayerScript(
-        artifact_id=f"broadcast_evening:{report_date}",
+        artifact_id=f"DualLayerScript:{report_date}:post",
         profile="broadcast_evening",
         report_date=date.fromisoformat(report_date),
         as_of=as_of,
@@ -123,7 +137,7 @@ def build_evening_dual_layer(
         schema_version="dual_layer.v1",
         parent_judgment_ids=parents,
         parent_status=parent_status,
-        relation=None,
+        relation=relation,
         display_report=display_report,
         podcast_brief=podcast_brief,
         audio_path=_text(audio_path) or None,

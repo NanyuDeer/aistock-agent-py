@@ -73,6 +73,7 @@ from aistock_agent.research.on_demand_search import (
     as_of_date,
     run_research_loop,
 )
+from aistock_agent.research.relation_selector import JudgmentSnapshot, select_relation
 from aistock_agent.research.risk_override import risk_override
 from aistock_agent.research.stop_check import stop_check
 from aistock_agent.research.token_meter import (
@@ -169,7 +170,8 @@ def attach_review_lineage(
     """写入复盘判断血缘：judgment_id 固定为 ``review:<date>``。
 
     REVIEW-03：父 ID 只能由 ``_resolve_review_parents`` 按「上游已落库」判定后传入，
-    禁止在这里硬编码；无父时不写 relation（§5.7 规则 5）。
+    禁止在这里硬编码；relation 由 ``relation_selector.select_relation`` 确定性推导，
+    不再固定写 ``verify``（§18.4 P3 / §5.7 规则 10）。
 
     测试/兼容 stub 可能没有 ``confidence`` 字段，缺失时 lineage.confidence 留空，
     不影响 lineage 的 id/parent/relation。
@@ -181,14 +183,31 @@ def attach_review_lineage(
         else None
     )
     parents = list(parent_judgment_ids)
+    if parent_status == "parent_missing":
+        # 上游缺失（含部分缺失）：不声明关系，避免伪造 verify。
+        resolved_status: Literal["ok", "parent_missing"] = "parent_missing"
+        relation = None
+    else:
+        # review 只拿到父 judgment_id，没有父判断的结构化方向/条件字段；
+        # relation 是 profile 语义（复盘用于验证盘前/盘中判断），显式传 intent。
+        # 父快照占位只用于通过 select_relation 的「父存在」门槛，不参与数值比较。
+        decision = select_relation(
+            parent_judgment_ids=parents,
+            current=JudgmentSnapshot(),
+            parent=JudgmentSnapshot() if parents else None,
+            intent="verify",
+        )
+        resolved_status = decision.parent_status
+        relation = decision.relation
+
     trace.lineage = JudgmentLineage(
         judgment_id=make_judgment_id("review", report_date),
         profile="review",
         trade_date=report_date,
         parent_judgment_ids=parents,
-        relation="verify" if parents else None,
+        relation=relation,
         confidence=confidence,
-        parent_status=parent_status,
+        parent_status=resolved_status,
     )
 
 
@@ -209,10 +228,14 @@ async def _resolve_review_parents(
 
 
 async def _ensure_review_lineage(artifact: ReviewArtifact, report_date: str) -> None:
-    """artifact 落缓存/落库前补齐 lineage（幂等；已有则不重复解析）。
+    """artifact 落缓存/落库前补齐 lineage 与 artifact_id（幂等）。
+
+    - ``artifact_id``：§5.6 外层必填，旧缓存/旧 artifact 可能没有，必须无条件补齐；
+    - lineage：已有则不重复解析父。
 
     用 ``getattr`` 兼容测试里的轻量 artifact 替身（无 lineage 属性）。
     """
+    artifact.artifact_id = f"review_artifact:{report_date}"
     if getattr(artifact.trace, "lineage", None) is not None:
         return
     parents, parent_status = await _resolve_review_parents(report_date)
@@ -529,6 +552,8 @@ def _build_research_content(
         # 事实账本只是加分项：读取失败回退原研究内容，不阻断研究链。
         logger.warning("review_facts_context_failed", fact_date=prev, error=str(exc))
         return base
+    # PIT 上界（§PIT）：即使账本文件里混入未来时间戳，也不得注入 as_of 之后的事实。
+    facts = [fact for fact in facts if fact.captured_at <= snapshot.captured_at]
 
     block = format_facts_context(facts)
     if not block:
@@ -2664,6 +2689,9 @@ def _build_review_report(artifact: ReviewArtifact) -> dict[str, object]:
     ``market_trace.trace.lineage`` 即可取到 judgment_id / parent。
     """
     lineage = artifact.trace.lineage
+    artifact_id = artifact.artifact_id or (
+        f"review_artifact:{lineage.trade_date}" if lineage is not None else None
+    )
     content: dict[str, object] = {
         "display_report": {
             "summary": artifact.trace_summary,
@@ -2676,9 +2704,7 @@ def _build_review_report(artifact: ReviewArtifact) -> dict[str, object]:
         "schema_version": "2.0",
         "snapshot_id": artifact.snapshot.snapshot_id,
         "judgment_id": lineage.judgment_id if lineage is not None else None,
-        "artifact_id": (
-            f"review_artifact:{lineage.trade_date}" if lineage is not None else None
-        ),
+        "artifact_id": artifact_id,
         "parent_judgment_ids": (
             list(lineage.parent_judgment_ids) if lineage is not None else []
         ),
