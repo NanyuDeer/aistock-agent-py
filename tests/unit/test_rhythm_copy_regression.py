@@ -286,14 +286,20 @@ def test_market_thermal_and_force_notes_pass_copy_guard():
     assert force_note == "主力 -557 亿（20 日 z -1.7）"
     check_copy(force_note)
 
-    # 微小净额不得写成「-0 亿」（f"{-0.4:+.0f}" 会输出 -0，看着像笔误）
-    tiny = wm._derive_force_from_payload(
-        {"net_yuan": -0.4 * 1e8, "history_yuan": [-38.0] * 19 + [-90.0]},
-        thermal_now=None,
-        thermal_prev=None,
-        thermal_band=None,
-    )
-    assert (wm._force_note(tiny) or "").startswith("主力 0 亿")
+    # 负零归一：`f"{-0.5:+.0f}"` 是 -0、`f"{0.5:+.0f}"` 是 +0（half-even 抹成 0 但留符号），
+    # 用 abs<0.5 判会漏掉恰好 ±0.5，所以这里把边界两个点都钉住。
+    for net_yi in (-0.5, 0.5, -0.4, -0.51):
+        tiny = wm._derive_force_from_payload(
+            {"net_yuan": net_yi * 1e8, "history_yuan": [-38.0] * 19 + [-90.0]},
+            thermal_now=None,
+            thermal_prev=None,
+            thermal_band=None,
+        )
+        note_tiny = wm._force_note(tiny) or ""
+        if abs(net_yi) <= 0.5:
+            assert note_tiny.startswith("主力 0 亿"), note_tiny
+        else:
+            assert note_tiny.startswith("主力 -1 亿"), note_tiny
     # 体温算不出来时不写 note（不冒充中性）
     assert wm._market_thermal_note(None, 18) is None
     assert wm._market_thermal_note(thermal, None) is None
