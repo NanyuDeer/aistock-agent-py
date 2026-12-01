@@ -1,5 +1,27 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/review-batch-read-rounds] 2026-12-01 — 架构可观测与开发规范：架构清单 + 可点击架构图 + 规范落库
+
+**开发者**: Aria
+
+### 文档 / 新增
+
+- **架构清单（只读重查）**：`docs/架构清单/` 下 7 个结构化 JSON（L1/L2a/L2b/L3/L4/L5L6/app-api），由 7 个只读子代理分六层 + app-api 逐文件重查代码产出；每个节点带 `file:行号` 证据，含 `modules/files/symbols/edges/unwired/verified`。共 57 模块 / 318 文件 / 1214 符号 / 441 边 / 119 未接线 / 49 核实。
+- **归一化与生成脚本（可重跑）**：`docs/架构清单/normalize.py`（统一 7 种子代理 JSON 结构、按六层+app-api 重组）与 `gen_html.py`（生成单文件自包含 HTML）。
+- **可点击架构图**：重绘 `docs/智慧大脑-完整架构图.html`（替代旧 SVG 静态图）——层框铺开、模块按职责分组（C4 Component 范式）、文件/函数折叠、点节点右边栏显示职责/位置/调用关系、搜索 / 只看未接线 / 缩放；浏览器验证 PASS。
+- **规划与规范**：`docs/2026-12-01-架构可观测与开发规范规划.md`、`docs/2026-12-01-架构图重绘执行规范.md`、`docs/统一报告对比评测台.html`、`docs/项目工作台.html`。
+- **跨工具开发规范**：`aistock-agent-py` / `aistock-app-api` / `aistock-app-frontend` / `aistock-frontend` 四仓库 `AGENTS.md` 增「开发智能体行为规范」（spec-driven 流程铁律 + 反模式）。
+
+### 核实结论（上一轮「未核实」项）
+
+- `get_review_analysis_report` 属 agent-py（`data_client.py:1109`）；`registerSnapshotFetcher` 零调用（app-api 快照录制生产取数未接线，POST /snapshots 走 502）；`brain_v4` 目录已物理删除；`workflow_files` 三处指向已删 `services/prediction_service.py`；`verify_judgment`/`calibration_passed` 生产不可达；RAG 双路召回未接入方法学习主链；review 主链走 `run_review`（`_run_review_task` 死代码）。
+
+### 说明
+
+- 纯文档产出，无生产代码改动（TDD 不适用）。旧图误标的一处「反向依赖」（`projection/long_form → research/judgment_writer`）经核实为正常方向，已在新图纠正。
+
+---
+
 ## [feat/p0-review-research-loop] 2026-11-30 — P1 runner 回迁 + morning 契约影子
 
 **开发者**: Aria
