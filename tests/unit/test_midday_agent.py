@@ -110,6 +110,29 @@ def _enable_shadow(monkeypatch) -> None:
     monkeypatch.setattr(settings, "briefing_contract_mode", "shadow")
 
 
+def test_attach_midday_judgment_uses_relation_selector(monkeypatch):
+    """父存在时 worker 必须委托 select_relation(intent=carry_forward)，不自写 relation。"""
+    from aistock_agent.research.relation_selector import RelationDecision
+
+    calls: dict[str, object] = {}
+
+    def fake_select_relation(**kwargs: object) -> RelationDecision:
+        calls.update(kwargs)
+        return RelationDecision(parent_status="ok", relation="verify", reason="test")
+
+    monkeypatch.setattr(midday_agent, "select_relation", fake_select_relation)
+    report = midday_agent._attach_midday_judgment(
+        _fake_report_dict(),
+        None,
+        "2026-08-24",
+        parent_judgment_ids=["morning:2026-08-24"],
+        parent_status="ok",
+    )
+
+    assert calls["intent"] == "carry_forward"
+    assert report["midday_judgment"]["lineage"]["relation"] == "verify"
+
+
 @pytest.mark.asyncio
 async def test_shadow_mode_off_skips_archive(base_state, monkeypatch):
     """capability off（默认）→ 不写影子档案，旧链输出不变。"""

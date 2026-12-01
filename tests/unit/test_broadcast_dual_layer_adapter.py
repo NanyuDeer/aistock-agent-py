@@ -78,7 +78,7 @@ def test_build_maps_dialogue_and_valid_brief() -> None:
     )
 
     assert isinstance(artifact, DualLayerScript)
-    assert artifact.artifact_id == f"broadcast_evening:{REPORT_DATE}"
+    assert artifact.artifact_id == f"DualLayerScript:{REPORT_DATE}:post"
     assert artifact.profile == "broadcast_evening"
     assert artifact.report_date == date(2026, 12, 1)
     assert artifact.as_of == datetime(2026, 12, 1, 18, 0, tzinfo=SH)
@@ -158,6 +158,8 @@ def test_parent_ok_when_brief_carries_evening_judgment_id() -> None:
 
     assert artifact.parent_judgment_ids == [f"evening:{REPORT_DATE}"]
     assert artifact.parent_status == "ok"
+    # 播报是投影：父存在时 relation 由 select_relation(intent=explain) 推导
+    assert artifact.relation == "explain"
 
 
 def test_empty_dialogue_returns_legal_artifact() -> None:
