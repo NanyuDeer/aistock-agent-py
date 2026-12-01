@@ -552,6 +552,8 @@ def _build_research_content(
         # 事实账本只是加分项：读取失败回退原研究内容，不阻断研究链。
         logger.warning("review_facts_context_failed", fact_date=prev, error=str(exc))
         return base
+    # PIT 上界（§PIT）：即使账本文件里混入未来时间戳，也不得注入 as_of 之后的事实。
+    facts = [fact for fact in facts if fact.captured_at <= snapshot.captured_at]
 
     block = format_facts_context(facts)
     if not block:

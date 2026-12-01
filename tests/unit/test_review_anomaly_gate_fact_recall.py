@@ -184,12 +184,8 @@ async def test_fact_recall_off_injects_nothing(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_fact_recall_on_injects_high_medium_facts(monkeypatch):
-    """flag 开启：注入上一交易日 high/medium 质量 FACT，丢弃 low。
-
-    PIT 上界由「只读上一交易日账本文件」保证（``list_facts(prev)``）；本测试的
-    FUTURE 项只是同一文件内的伪造记录，生产不按 ``captured_at`` 二次过滤。
-    """
+async def test_fact_recall_on_filters_quality_and_pit(monkeypatch):
+    """flag 开启：只注入上一交易日 high/medium 且 captured_at<=as_of 的 FACT。"""
     monkeypatch.setattr(settings, "review_facts_context_enabled", True)
     prev_date = prev_trading_day(date(2026, 7, 17)).isoformat()
     called: dict[str, str] = {}
@@ -235,6 +231,7 @@ async def test_fact_recall_on_injects_high_medium_facts(monkeypatch):
     assert "央行公开市场净投放 2000 亿元" in content
     assert "半导体板块午后走强" in content
     assert "低质量传闻不应注入" not in content
+    assert "晚于 as_of 的事实不应注入" not in content
 
 
 @pytest.mark.asyncio
