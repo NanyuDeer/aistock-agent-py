@@ -422,9 +422,9 @@ owner 需用 `scripts/build_iterate_cases.py` / `build_case` 手工产片，并�
 | `MarketTraceResult` | review | `market_snapshot`（完整 `MarketTraceSnapshot`）、`cls_telegraph`、`global_markets` | 已接线 |
 | `RankingArtifact` | wind_leader | `market_snapshot`（榜单由 `/internal/wind-leaders` 切片提供） | 已接线 |
 | `AttributionArtifact` | event_analyst / sector_trace | `cls_telegraph`、`market_snapshot`；event 另需 `meta.trade_date` | 已接线 |
-| `BriefingEnvelope(MorningBody)` | morning | `market_snapshot`、`cls_telegraph`、`global_markets`（事件库缺失须显式降级） | 待接线 |
-| `BriefingEnvelope(MiddayBody)` | midday | `market_snapshot`、`morning_report`、`intraday_sectors` | 待定义（后两个字段当前不存在） |
-| `BriefingEnvelope(EveningBody)` / `DualLayerScript` | evening / broadcast_evening | `market_snapshot`、`evening_brief`（display/podcast 源） | 待定义 |
+| `BriefingEnvelope(MorningBody)` | morning | `market_snapshot`、`cls_telegraph`、`global_markets`（事件库缺失须显式降级；global producer 待定） | 已接线（D1；`global_markets` producer 待定） |
+| `BriefingEnvelope(MiddayBody)` | midday | `market_snapshot`、`morning_report`、`intraday_sectors`（后两者 producer 待定） | 已接线（D1；reader 按类型+日期命中，字段缺失 None） |
+| `BriefingEnvelope(EveningBody)` / `DualLayerScript` | evening / broadcast_evening | `market_snapshot`、`brief_evening`（与 `get_analysis_report("brief_evening")` 对齐；display/podcast 源，producer 待定） | 已接线（D1；`brief_evening` producer 待定） |
 | `RankingArtifact` | hot_burst / trend_score | 榜单条目快照（`items` + `as_of`） | 待定义 |
 | `AttributionArtifact` | alert / stock_trace | 事件链（触发→传导→暴露→重定价）+ 快照 + 电报 | 待定义 |
 | `ScoreCard` | rhythm_master | 前一日节奏卡 + 当日快照 | 待定义 |
@@ -432,6 +432,9 @@ owner 需用 `scripts/build_iterate_cases.py` / `build_case` 手工产片，并�
 
 > 「待定义」不等于可以跳过：owner 在 Packet 里写 `slice_field: UNSPECIFIED`，先提交最小切片契约提案
 > （字段名 + 数据来源 + 时间边界），由平台 owner 批准后再实现。**不得用实时数据 / 生产缓存兜底回放。**
+>
+> 2026-12-02 波次 1：morning / midday / broadcast_evening 的 reader 已接线，三者可进入 D1；
+> 切片字段的 producer 仍未落地，D2 前必须先补 producer 与案例/GT，不能把「已接线」写成「D2 已通过」。
 
 #### 5.9.4 归属与防冲突
 

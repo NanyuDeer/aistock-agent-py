@@ -1,5 +1,31 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/replay-wave1] 2026-12-02 — §5.9 回放就绪波次 1：morning / midday / broadcast_evening
+**开发者**: Aria
+
+### 新增
+
+- `iterate/adapters.py`：新增 morning adapter（`module_path=aistock_agent.agents.workers.morning`、`run_entry=run`、`data_deps={news,market,global}`、`ground_truth_kind=briefing`、`case_sources=()`，手工产片）。
+- `iterate/replay_runner.py`：`_build_state` 新增 morning/midday/broadcast_evening 分支；三者加入 `REPLAY_READY_AGENTS`。
+- `iterate/replay_layer.py`：共享 `get`/`get_analysis_report` 按 path/参数读 `window_before.morning_report` / `brief_evening`；新增 `intraday_sectors` 切片读取；显式隔离 `get_intraday_sectors`（原 `_get_dict` 绕过 `get` 会触网）。
+
+### 修复
+
+- morning 回放隔离：`get_cached_briefing` / `set_cached_briefing` / `try_set_cached_market_push_sent` / `release_cached_market_push_sent` / `load_latest_sentiment` / `archive_morning` / `write_run_archive` 绑定名按 worker 模块 patch；midday/broadcast 的 `write_run_archive` 同步 no-op，回放不写 Redis/归档。
+
+### 测试
+
+- 新增 `tests/unit/test_replay_readiness.py` 10 例（state 分支、READY 集合、共享切片读取、无网络 spy、缓存/归档隔离）。
+- `test_iterate_adapters.py`：adapter 集合 10、gate-only 加 morning；`test_flag_gate.py`：fail-closed 用空集合保留覆盖；`test_flag_gate_modes.py` 更新过期描述。
+- 验收：`flag_gate --agent morning/midday/broadcast_evening --case-ids ""` → `skipped_reason=no_cases`；目标 pytest 81 passed；改动文件 `ruff check` 干净。
+
+### 文档
+
+- `2026-11-30-team-integration-spec.md` §5.9.3 更新 morning/midday/broadcast 状态与 `brief_evening` 字段名；`integration-status.md` 回放就绪行改为全 ✅（D1）。
+- UNSPECIFIED producer 仍待批准：morning `global_markets`、midday `morning_report`/`intraday_sectors`、broadcast `brief_evening`；D2 还缺案例/GT 与 scorer 对齐。
+
+---
+
 ## [main] 2026-12-02 — 新链文档同步 + §5.9 回放就绪/隔离规范
 **开发者**: Aria
 

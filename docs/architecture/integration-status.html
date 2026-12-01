@@ -54,7 +54,7 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 <td>morning</td>
 <td>2 档</td>
 <td>D1 完成：T1 已合入 <code>main</code>；两个影子 flag 独立，两条影子均走 <code>ShadowComparisonEnvelope</code>；父判断改接 <code>research/lineage</code>；按 §5.7 规则 12，review + prediction 均为必需父，prediction 不可读即 <code>parent_missing</code>（不是缺陷）；落库副本代码写 <code>judgment_id="morning:&lt;date&gt;"</code> + <code>artifact_id="briefing_morning:&lt;date&gt;"</code>，下游按 ID 校验（规则 16）；生产存量 12-01 报告无 <code>judgment_id</code>，12-02 01:25 重启后待下一轮</td>
-<td>D2 未通过：12-01 生产合同影子 1 次；<code>morning_t1_shadow=true</code> 但 T1 影子 0 次（12-02 01:25 重启后待下一轮）；<strong>且回放三件套未齐，<code>flag_gate</code> 会返回 <code>replay_unsupported:morning</code>（§5.9）</strong>；prediction writer 已上线（#226），morning 从 prediction_records 校验 <code>lineage.judgment_id</code></td>
+<td>D2 未通过：12-01 生产合同影子 1 次；<code>morning_t1_shadow=true</code> 但 T1 影子 0 次（12-02 01:25 重启后待下一轮）；回放三件套已齐（§5.9，D1；<code>flag_gate --case-ids ""</code> → <code>no_cases</code>），但 <code>global_markets</code> producer 待定；prediction writer 已上线（#226），morning 从 prediction_records 校验 <code>lineage.judgment_id</code></td>
 </tr>
 <tr>
 <td>event</td>
@@ -78,13 +78,13 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 <td>midday</td>
 <td>1 档-A</td>
 <td><strong>D1 完成</strong>：<code>BriefingEnvelope(MiddayBody)</code> + 影子已接，<code>BRIEFING_CONTRACT_MODE</code> 默认 off；父判断走 <code>resolve_persisted_parents</code>，父存在时 <code>relation</code> 由 <code>select_relation(intent=carry_forward)</code> 推导，缺失 <code>parent_status=parent_missing</code> + 空列表 + <code>relation=None</code>；旧链输出/落库不变</td>
-<td><strong>D2 未通过</strong>：<code>replay_runner</code> 无 <code>midday</code> 分支；生产 <code>BRIEFING_CONTRACT_MODE=off</code>，影子 0 次；存量 12-01 报告父为 <code>briefing_morning:</code>（非规范 <code>morning:</code>）；仍需 3 个 iterate 格式案例（人工 GT）+ 生产 shadow ≥3 交易日</td>
+<td><strong>D2 未通过</strong>：回放已接线（§5.9，D1；<code>flag_gate --case-ids ""</code> → <code>no_cases</code>），但 <code>morning_report</code> / <code>intraday_sectors</code> producer 待定；生产 <code>BRIEFING_CONTRACT_MODE=off</code>，影子 0 次；存量 12-01 报告父为 <code>briefing_morning:</code>（非规范 <code>morning:</code>）；仍需 3 个 iterate 格式案例（人工 GT）+ 生产 shadow ≥3 交易日</td>
 </tr>
 <tr>
 <td>broadcast（evening 分支）</td>
 <td>1 档-A</td>
 <td><strong>D1 完成</strong>：<code>DualLayerScript</code>（<code>artifact_id=DualLayerScript:&lt;date&gt;:post</code>）+ 影子已接，默认 off；<code>brief.v1</code> 缺失/degraded → <code>insufficient</code>，音频应有缺失 → <code>partial</code>；父 <code>evening:&lt;date&gt;</code> 仅引用 brief 工件显式落库值，父存在时 <code>relation</code> 由 <code>select_relation(intent=explain)</code> 推导，否则 <code>parent_missing</code>；manual/interactive 有 <code>report_date</code> 时同样归档，缺失时显式告警 <code>broadcast_shadow_skipped</code></td>
-<td>D2：<code>flag_gate</code> 回放未接线（fail-closed）；生产 <code>BRIEFING_CONTRACT_MODE=off</code>，影子 0 次；需 3 个 iterate 格式案例 + 生产 shadow；<code>tests/fixtures/d2/broadcast_evening/</code> 只是 adapter 夹具，不能当 gate 案例；<code>evening:&lt;date&gt;</code> writer 已实现（2026-12-01）：<code>projection/briefing.py:attach_evening_lineage</code> 写 <code>judgment_id</code>/<code>artifact_id</code> + review 父 resolver，主链 <code>build_and_persist_brief</code> 与 QA 链 <code>run_qa_brief_chain</code> 共用；父缺失 → <code>parent_missing</code> + 空列表 + brief <code>degraded=true</code>；生产存量 <code>brief_evening</code> 无 <code>judgment_id</code></td>
+<td>D2：回放已接线（§5.9，D1；<code>flag_gate --case-ids ""</code> → <code>no_cases</code>），但 <code>brief_evening</code> producer 待定；生产 <code>BRIEFING_CONTRACT_MODE=off</code>，影子 0 次；需 3 个 iterate 格式案例 + 生产 shadow；<code>tests/fixtures/d2/broadcast_evening/</code> 只是 adapter 夹具，不能当 gate 案例；<code>evening:&lt;date&gt;</code> writer 已实现（2026-12-01）：<code>projection/briefing.py:attach_evening_lineage</code> 写 <code>judgment_id</code>/<code>artifact_id</code> + review 父 resolver，主链 <code>build_and_persist_brief</code> 与 QA 链 <code>run_qa_brief_chain</code> 共用；父缺失 → <code>parent_missing</code> + 空列表 + brief <code>degraded=true</code>；生产存量 <code>brief_evening</code> 无 <code>judgment_id</code></td>
 </tr>
 <tr>
 <td>evening（brief_evening 投影）</td>
@@ -95,7 +95,7 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 <tr>
 <td>midday_broadcast / rhythm_master</td>
 <td>1 档</td>
-<td>未接统一契约/影子；<code>midday</code> / <code>broadcast_evening</code> 已登记 iterate adapter（P2），但 <code>replay_runner</code> 未登记</td>
+<td>未接统一契约/影子；<code>midday</code> / <code>broadcast_evening</code> 已登记 iterate adapter 且回放已接线（§5.9，D1）</td>
 <td>契约、provenance、影子归档；生产影子 0 次；冻结案例</td>
 </tr>
 <tr>
@@ -233,8 +233,8 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 </tr>
 <tr>
 <td>回放就绪（D2 前置，规范 §5.9）</td>
-<td>review ✅ / wind_leader ✅；morning ❌ / midday ❌ / broadcast_evening ❌（<code>flag_gate</code> 返回 <code>replay_unsupported</code>）</td>
-<td>各 owner 补齐 adapter + <code>_build_state</code> 分支 + <code>window_before</code> 切片字段；review/wind_leader 只需补案例</td>
+<td>review ✅ / wind_leader ✅ / morning ✅ / midday ✅ / broadcast_evening ✅（D1；<code>flag_gate --case-ids ""</code> 均返回 <code>no_cases</code>）</td>
+<td>D2 仍需案例/GT 与切片 producer：morning <code>global_markets</code>、midday <code>morning_report</code> / <code>intraday_sectors</code>、broadcast <code>brief_evening</code>；review/wind_leader 只需补案例</td>
 </tr>
 <tr>
 <td>方法卡注入/驱动</td>
@@ -269,7 +269,7 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 <tr>
 <td><code>flag_gate</code></td>
 <td>CLI 已接；支持 capability 枚举与 ranking/briefing/dual-layer 评分（P2）；P2.1 增加退化证据保护（两臂全 0 → fail-closed）与 replay readiness（未接线 agent 直接 <code>replay_unsupported</code>）；通用透传 worker <code>structured</code>（wind_leader 已回传 <code>RankingArtifact.items</code>）</td>
-<td>未进调度；midday/broadcast 回放未接线；生产无 <code>data/flag_gates</code>；三家都需 iterate 格式案例</td>
+<td>未进调度；morning/midday/broadcast_evening 回放已接线（§5.9，D1）；生产无 <code>data/flag_gates</code>；三家都需 iterate 格式案例</td>
 </tr>
 <tr>
 <td>relation selector</td>

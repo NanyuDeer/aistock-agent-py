@@ -308,8 +308,15 @@ async def test_default_score_verification_rejects_unparsable_output() -> None:
 
 
 @pytest.mark.asyncio
-async def test_gate_fail_closed_when_replay_not_ready(tmp_path: Path) -> None:
-    """adapter 已登记但回放三件套未齐（如 midday）→ 直接 fail-closed。"""
+async def test_gate_fail_closed_when_replay_not_ready(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """回放三件套未齐的 agent → 直接 fail-closed。
+
+    midday 已在 §5.9 波次 1 登记 REPLAY_READY_AGENTS；本测试用空集合显式
+    验证 fail-closed 分支仍存在（防止误删 replay_unsupported 防线）。
+    """
+    monkeypatch.setattr(flag_gate, "REPLAY_READY_AGENTS", frozenset())
     _write_case(tmp_path, agent_id="midday", case_id="case_m")
 
     run = await run_flag_gate(
