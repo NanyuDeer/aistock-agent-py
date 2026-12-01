@@ -1536,6 +1536,7 @@
       "apply_horizon_policy(545)",
       "run_predict(743)",
       "predict_from_trace(1238)",
+      "attach_prediction_lineage(1248)",
       "save_skipped_prediction(1311)",
       "run_chat_prediction(1595)",
       "predict_sector(1929)",
@@ -2819,6 +2820,20 @@
    "kind": "schedule",
    "evidence": "jobs.py:1049（stats 经 prediction_validator）; 1103 → sector_wind_prediction → predict_sector",
    "note": "16:00/16:05 与 19:30"
+  },
+  {
+   "from": "domain/prediction/prediction_service.py",
+   "to": "research/relation_selector.py",
+   "kind": "call",
+   "evidence": "prediction_service.py:48,1345,2134",
+   "note": "prediction 大盘/板块 lineage relation"
+  },
+  {
+   "from": "domain/prediction/prediction_service.py",
+   "to": "research/lineage.py",
+   "kind": "call",
+   "evidence": "prediction_service.py:47,1341",
+   "note": "extract_judgment_id 校验 review 父"
   },
   {
    "from": "domain/jobs.py",

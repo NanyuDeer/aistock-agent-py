@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Worker 接入新架构 · 开发入口</title><style>
+:root{--bg:#f5f7fb;--card:#fff;--ink:#1f2937;--muted:#6b7280;--line:#e5e7eb;--brand:#4d7cfe}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:20px}
+.nav{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:12px;font-size:13px;color:var(--muted)}
+.nav a{color:var(--brand);text-decoration:none}
+.doc{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:26px 32px}
+.doc h1,.doc h2,.doc h3,.doc h4{line-height:1.4;margin:20px 0 8px}
+.doc h1{font-size:26px;border-bottom:2px solid var(--line);padding-bottom:8px}
+.doc h2{font-size:21px;border-bottom:1px solid var(--line);padding-bottom:6px}
+.doc h3{font-size:17px}
+.doc p{margin:9px 0}
+.doc ul,.doc ol{padding-left:26px}
+.doc li{margin:4px 0}
+.doc code{background:#f3f4f6;padding:1px 5px;border-radius:4px;font-family:Consolas,monospace;font-size:13px}
+.doc pre{background:#f6f8fa;border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow:auto}
+.doc pre code{background:none;padding:0}
+.doc blockquote{margin:10px 0;padding:6px 14px;border-left:3px solid var(--brand);background:#f8faff;color:var(--muted)}
+.doc table{border-collapse:collapse;width:100%;font-size:13.5px;margin:12px 0}
+.doc th,.doc td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+.doc th{background:#f9fafb}
+.doc a{color:var(--brand)}
+</style></head><body><div class="wrap">
+<div class="nav"><a href="../项目工作台.html">← 项目工作台</a><span>源文件：docs/architecture/worker-integration-entry.md</span></div>
+<article class="doc"><h1>Worker 接入新架构 · 开发入口</h1>
+<blockquote>
+<p>给开发 agent 的<strong>最小阅读路径</strong>。只读本文件 + 它指向的章节，不要读整个仓库。
+目标：先产出 Execution Packet，经确认后再按 TDD 实现。</p>
+</blockquote>
+<h2>1. 必读（按顺序）</h2>
+<ol>
+<li>本文件。</li>
+<li><code>docs/architecture/2026-11-30-team-integration-spec.md</code> 的以下章节：
+   - §5.6 输出契约矩阵
+   - §5.7 parent / judgment ID 方案
+   - §6.3 Flag 收敛规则
+   - §7.2 Worker Manifest 模板
+   - §9.1 分档验收
+   - §11.0 改造档位矩阵
+   - §14.5 Execution Packet 模板
+   - §18 通用接入模式 + 禁止事项 + 平台前置 Packet
+   - <strong>§5.8 Worker 血缘接入通用作业规范</strong>（执行顺序 + 探查锚点 + DoD；先读它再拆 Packet）
+   - <strong>§5.8.1 接线状态快照</strong>（确认目标 worker 当前是否已接线、生产 D2 是否已跑）</li>
+<li><code>docs/architecture/integration-status.md</code> 中该 worker 对应行。</li>
+<li><code>src/aistock_agent/agents/workers/&lt;name&gt;.py</code>；如有 <code>manifest.yaml</code> 也读。</li>
+</ol>
+<h2>2. 先做 5 个决定</h2>
+<table>
+<thead>
+<tr>
+<th>决定</th>
+<th>看哪</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>档位（0 / 1 / 1B / 2 / 3 / 4）</td>
+<td>§11.0</td>
+</tr>
+<tr>
+<td>输出契约（<code>BriefingEnvelope</code> / <code>RankingArtifact</code> / <code>ScoreCard</code> / ...）</td>
+<td>§5.6</td>
+</tr>
+<tr>
+<td><code>judgment_id</code> / parent / relation</td>
+<td>§5.7；父判断用 <code>research/lineage.py:resolve_persisted_parents</code>，relation 用 <code>research/relation_selector.py:select_relation</code>，不要自己拼/自己挑</td>
+</tr>
+<tr>
+<td>改造步骤 / 测试 / 文档</td>
+<td>§5.8；先找全落库写者，再写副本 ID、接 resolver、补四类断言，最后同步状态表</td>
+</tr>
+<tr>
+<td>回放就绪（D2 前置）</td>
+<td>§5.9：adapter 条目 + <code>replay_runner._build_state</code> 分支 + <code>window_before</code> 切片字段，三件缺一不可</td>
+</tr>
+<tr>
+<td>flag（用 capability 枚举，不新增 worker 布尔）</td>
+<td>§6.3</td>
+</tr>
+<tr>
+<td>manifest（capabilities / rollout / triggers / contracts / status）</td>
+<td>§7.2</td>
+</tr>
+</tbody>
+</table>
+<h2>3. Packet 必须包含</h2>
+<ul>
+<li><code>packet_id</code>、<code>objective</code>、<code>prerequisite_commit</code></li>
+<li><code>allowed_files</code>（精确路径）、<code>forbidden_paths</code></li>
+<li><code>contracts_consumed</code>、<code>contracts_produced</code></li>
+<li><strong>回放就绪</strong>：agent_id、<code>_build_state</code> 分支形状、<code>window_before</code> 字段清单、<code>flag_gate --agent</code> 期望输出</li>
+<li><strong>一个先失败的测试</strong>（文件 + 测试名 + 预期失败原因）</li>
+<li>实现步骤、验证命令、完成证据格式</li>
+<li>D1–D4 对应证据（§9.1）</li>
+<li>回滚方法、旧链调用方、删除条件</li>
+</ul>
+<h2>4. 硬规则</h2>
+<ul>
+<li><strong>先 Packet 后 TDD</strong>；没有 Packet 不写生产代码。</li>
+<li><strong>D1 必须含回放三件套</strong>（§5.9）：没有回放，D2 永远 <code>replay_unsupported</code>。只加 <code>REPLAY_READY_AGENTS</code> 不加 <code>_build_state</code> 分支/切片读取，视为伪造 gate 证据。</li>
+<li>回放切片缺字段时写 <code>slice_field: UNSPECIFIED</code> 并先提切片契约（字段名 + 来源 + 时间边界），<strong>不得用实时数据/生产缓存兜底</strong>。</li>
+<li>回放隔离按规范 §5.9.8 清单逐项核对：真实读路径（含 <code>_get_dict/_request</code> 直连）、from-import 绑定名、缓存/归档写入、无网络 spy 断言；只加 adapter/分支不算完成。</li>
+<li>禁止修改 <code>research/</code>、<code>graph/</code>；红区改动必须另开平台 Packet。</li>
+<li>禁止裸 <code>display_report</code> dict；1 档起必须选 §5.6 的契约。</li>
+<li>禁止新增 worker 级布尔 flag；用 §6.3 的 capability 枚举或 <code>AGENT_OVERRIDES_JSON</code>。</li>
+<li>禁止伪造 <code>parent_judgment_ids</code> / <code>market_trace_judgment_id</code>；缺失标 <code>parent_missing</code>。</li>
+<li><strong>morning 的 prediction 父是必需项</strong>：<code>review</code> + <code>prediction</code> 任一缺失/不可读 → <code>parent_missing</code>，不得省略（§5.7 规则 12）。</li>
+<li>影子归档必须用 <code>ShadowComparisonEnvelope</code> + <code>content_type</code>。</li>
+<li>至少 3 个 D2 冻结案例；案例为空时 <code>flag_gate</code> fail-closed。</li>
+<li><strong>禁止删除/弱化 PIT、<code>captured_at&lt;=as_of</code>、血缘、退化保护断言</strong>；测试失败先判定代码缺陷还是测试漂移。</li>
+<li>规范未定义处标 <code>UNSPECIFIED</code>，给最小补充建议；<strong>不要猜</strong>。</li>
+<li>平台前置 Packet 未完成时（capability resolver / manifest loader / 契约 / D2 适配器），Worker Packet 标 <code>BLOCKED-ON-PLATFORM</code>，不要伪造 gate 证据。</li>
+<li><strong>组长专属文件不得直接改</strong>：<code>AGENTS.md</code>、<code>.trae/**</code>、<code>docs/00-文档地图.md</code>、team spec / integration-status / worker-entry / 架构审计 / 架构清单 / 工作台 / 渲染脚本 / <code>research/**</code>、<code>graph/**</code>；需要改时在 PR 里写清「改哪一行、证据是什么」，由平台合并。</li>
+</ul>
+<h2>5. 并行接入（必须）</h2>
+<p>多个 worker 会话同时开发时：</p>
+<ol>
+<li><strong>不得在主工作区切分支</strong>；每个会话用独立 worktree：
+   <code>bash
+   cd d:\aistock\aistock-agent-py
+   git fetch origin main
+   git worktree add .worktrees/&lt;worker&gt; -b feat/&lt;worker&gt;-&lt;task&gt; origin/main
+   cd .worktrees/&lt;worker&gt;</code></li>
+<li>只改 Packet 的 <code>allowed_files</code>；<strong>共享文档</strong>（<code>integration-status.md</code>、<code>00-文档地图.md</code>、<code>CHANGELOG.md</code>）由平台统一合并，worker 只改自己那一行。</li>
+<li>完成后 push 分支 + 开 PR；不要删除主工作区或别人的 worktree。</li>
+</ol>
+<h2>6. 交付格式</h2>
+<ol>
+<li>Execution Packet（§14.5）。</li>
+<li>规范适用性报告：
+   - 哪些条款直接可用；
+   - 哪些地方 <code>UNSPECIFIED</code>；
+   - 建议补充到规范的最小条目。</li>
+</ol></article></div></body></html>

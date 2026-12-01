@@ -1,31 +1,37 @@
 # aistock Python 推理层 · 架构现状审计（2026-11-30）
 
+> **定位：项目总纲 / 架构现状审计（14 章）**。基线提交 `4127b596`；后续代码变化以 `integration-status.md` + `docs/架构清单/` 为准。
+>
 > 探查对象：`D:/aistock/aistock-agent-py`（Python 推理层，`src/aistock_agent/`，69,135 行 `.py`）
 > 基线提交：`4127b596 feat(tools): C11 阶段3 工具权限硬门禁（默认关、fail-closed）`
 > 探查方式：只读。读背景文档 + 逐文件阅读 + 全仓符号 grep + 运行分层适应度测试（只运行，不改代码）。
 > 路径约定：下文 `path:line` 均相对 `aistock-agent-py/src/aistock_agent/`；背景文档路径相对仓库根。
 > 事实纪律：本文只写「代码里能搜到/能读到」的证据；无法从代码与仓库配置确认的，统一标注「未核实」。
+>
+> **2026-12-02 复核（当前 main `148ea64c`）**：本审计是基线 `4127b596` 的快照；基线后 main 已有 94 个提交、`src/` 120 个文件变化（+9786/−1627）。与本文直接相关的后基线变化：morning T1 已接研究内核（`morning.manifest.yaml` 的 `research_kernel: t1`；`morning.py:27-31,773`；`morning_t1.py:920`）；prediction / sector_trace 已补 judgment lineage 写者（`prediction_service.py:1248`、`sector_trace.py:406`）。正文 14 章未重写，后基线状态以 `integration-status.md` 与 `docs/架构清单/` 为准。
+>
+> 生产核查（2026-12-02，SSH `aistock@121.37.46.229`）：`review_research_shadow` / `review_shadow_full_report` / `morning_judgment_shadow` / `morning_t1_shadow` / `langfuse_enabled` = true；review 影子 2 日 7 run（1 invalid，已定位 `SEARCH_02_02` 中基协新规误判并加境内标记，待复验），morning 合同影子 1 日、T1 0 次；`data/flag_gates` 不存在；`prediction_records` verified 837。12-01 及以前报告由旧代码生成，存量多无规范 ID（12-02 01:25 重启后待下一轮）。
 
 **背景文档（已读）**
 
-- `docs/architecture/2026-11-28-research-kernel-architecture-design.md`（重点 §7.8–§7.15）
-- `aistock-agent-py/docs/brain-v4/north-star.md`（§1 用户原话 / §2–§6 推导）
-- `docs/architecture/2026-11-28-next-phase-gap-inventory.md`（历史差距清单）
-- 辅助：`docs/architecture/2026-11-28-code-layering-inventory.md`、`aistock-agent-py/docs/brain-v4/README.md`
+- `docs/archive/2026-11/architecture-legacy/2026-11-28-research-kernel-architecture-design.md`（历史设计，brain_v4 新架构已放弃）
+- `docs/brain-v4/north-star.md`（§1 用户原话 / §2–§6 推导）
+- `docs/archive/2026-11/architecture-legacy/2026-11-28-next-phase-gap-inventory.md`（历史差距清单）
+- 辅助：`docs/archive/2026-11/architecture-legacy/2026-11-28-code-layering-inventory.md`、`docs/archive/2026-11/brain-v4/README.md`
 
 ---
 
 ## 0. 结论摘要（先看这 10 条）
 
-1. **研究内核只接在 `review` 一个 worker 上。** 16 个 worker 文件中，只有 `agents/workers/review.py:45-68` import 了 `research.*`；`event` 的「反证 + 单写者」是自研同形实现（`agents/workers/event.py:520-563`），不是共享内核；`prediction` 走独立 ReAct，不接内核。
+1. **（基线口径）研究内核只接在 `review` 一个 worker 上。** 16 个 worker 文件中，只有 `agents/workers/review.py:45-68` import 了 `research.*`；`event` 的「反证 + 单写者」是自研同形实现（`agents/workers/event.py:520-563`），不是共享内核；`prediction` 走独立 ReAct，不接内核。**2026-12-02 复核：morning T1 已接**（`morning.manifest.yaml` 的 `research_kernel: t1`；`morning.py:27-31,773`；`morning_t1.py:920`），当前研究内核消费者为 review 3 档 full（`review.manifest.yaml` 已改 `full`）+ morning T1。
 2. **supervisor 图里没有研究循环，也没有 review。** `graph/builder.py:41-63` 只挂 supervisor + 10 个交互节点，`supervisor → agent → END` 一步结束；`review` 的 `intents=()`（`agents/registry.py:119-122`），只能被调度器/事件/API 直调。所谓「主链路」不是 LangGraph 图，而是 `review.py` 内的 async 函数流水线。
-3. **研究内核在默认配置下是「全暗」的。** `review_v4_enhancement / review_on_demand_search / review_local_revision / review_collaboration_enabled / projection_layer_enabled / method_card_drive_enabled` 默认全 `False`（`config.py:508-615`）；仓库内生产配置（`.env.production`、`agent.env.production`、`deploy/ecosystem.config.json`）也未设置这些变量。默认运行时 review 仍是「一次 LLM 生成完整 JSON + 确定性校验」。
+3. **研究内核在默认配置下是「全暗」的。** `review_v4_enhancement / review_on_demand_search / review_local_revision / review_collaboration_enabled / projection_layer_enabled / method_card_drive_enabled` 默认全 `False`（`config.py:508-615`）；仓库内生产配置（`.env.production`、`agent.env.production`、`deploy/ecosystem.config.json`）也未设置这些变量。默认运行时 review 仍是「一次 LLM 生成完整 JSON + 确定性校验」。生产 `.env.production` 另开 `REVIEW_RESEARCH_SHADOW / REVIEW_SHADOW_FULL_REPORT / MORNING_JUDGMENT_SHADOW / MORNING_T1_SHADOW=true`，但上述增强变量仍未设置。
 4. **flag 不是彼此独立的。** A1 回改、P3 协作、C13 投影、`stop_check`、`risk_override` 全部写在 `_enhance_trace_v4_inner` 内（`review.py:633-711`），而该函数只在 `review_v4_enhancement=True` 时被调用（`review.py:1816`、`2059`）。即：只开 `review_local_revision` 或 `review_collaboration_enabled` 没有任何效果。
-5. **目标架构的「充分性审查」和「问题定义」两环没有接线。** `research/controller/sufficiency.py:86 evaluate_sufficiency`、`research/controller/stop_policy.py:50 evaluate_stop`、`research/problem_definer.py:27 define_problem` 全仓零生产调用（仅定义/测试）。
+5. **目标架构的「充分性审查」和「问题定义」两环没有接线。** 截至基线，`research/controller/sufficiency.py:86 evaluate_sufficiency`、`research/controller/stop_policy.py:50 evaluate_stop`、`research/problem_definer.py:27 define_problem` 全仓零生产调用（仅定义/测试）。2026-12-02 复核：`evaluate_sufficiency` 已接到 review 充分性门（`review.py:1061-1071`，需 `review_on_demand_search ∧ review_sufficiency_gate_enabled`，默认 false）；`evaluate_stop` / `define_problem` 仍零生产调用。
 6. **「单写者」实际只写叙事字段，不裁决候选/主链。** `research/judgment_writer.py:20-25` 是薄兼容入口，真正实现在 `projection/long_form.py:77-166`；它只回写 `attribution_summary / scenarios / invalidation_conditions / observation_items`，候选、`primary_chain_id` 仍来自基础 LLM 输出。
-7. **投影三形态只落地了 long_form。** `card`/`notification` 投影器已注册（`projection/registry.py:36-38`），但生产 `get_projector` 只有 review 的 `long_form` 一处（`review.py:697`）；card/notification 零生产调用。`projection_layer_enabled` 只是「judgment_writer 包装 vs 直接 projector」的开关，两条路径最终都走 `render_long_form_narrative`。
+7. **投影三形态只落地了 long_form 和 card。** `card`/`notification` 投影器已注册（`projection/registry.py:36-38`）；2026-12-02 复核 `card` 已接 review `_render_review_card`（`review.py:2755-2762`，写入 `display_report.card`），`notification` 仍零生产调用。`projection_layer_enabled` 只是「judgment_writer 包装 vs 直接 projector」的开关，两条路径最终都走 `render_long_form_narrative`。
 8. **预见 agent 的触发链是通的，但默认没开。** `review_done → PredictionConsumer → predict_from_trace → run_predict`（`domain/event/event_consumers.py:476-522`、`prediction_service.py:1238`）；`prediction_foresight_enabled=True` 时走 `create_react_agent` + `advisor` 工具组（含跨期溯源工具 `read_historical_market_traces`），否则单次 LLM。该 flag 默认 `False`。
-9. **离线闭环「到期验证」在跑，「方法学习」半通。** `prediction_validate` 16:00 生产在跑（`domain/jobs.py:1219`、`verification/prediction_validator.py:1023`）；error_axes → draft 候选 → 离线 A/B → `ab_passed` 已实现且可由 iterate 周 job 触发（`iterate/scheduler.py:56-66`、`iterate/method_learning.py:647-736`），但被 `iterate_enabled`/`method_learning_enabled` 双 flag 关住，且晋级只落盘、改生产卡仍是人工 YAML。
+9. **离线闭环「到期验证」在跑，「方法学习」半通。** `prediction_validate` 16:00 生产在跑（`domain/jobs.py:1219`、`verification/prediction_validator.py:1023`）；2026-12-02 生产核查 `prediction_records`: verified 837 / pending 390 / skipped 12。error_axes → draft 候选 → 离线 A/B → `ab_passed` 已实现且可由 iterate 周 job 触发（`iterate/scheduler.py:56-66`、`iterate/method_learning.py:647-736`），但被 `iterate_enabled`/`method_learning_enabled` 双 flag 关住，且晋级只落盘、改生产卡仍是人工 YAML。
 10. **六层边界「大体成立」，但 fitness test 看不见 L2→L1。** `tests/unit/test_architecture_layering.py` 3 项全过（实测 `3 passed in 7.78s`），但 `FORBIDDEN` 没有给 L2 配任何禁止项（`test_architecture_layering.py:53-60`），所以 `research → projection`（L2→L1）与「单写者住在 L1」都不会失败。
 
 ---
@@ -96,7 +102,7 @@ START → supervisor（quick_think 意图分类）
 | 5 | iterate | `iterate.py:23` | 迭代偏差分析 | 纯代码，委托 `verification/iterate_analyzer.analyze`（`:32`） | 无 | 无 | 无 | `iterate_enabled`（job 层） |
 | 6 | midday_broadcast | `midday_broadcast.py:110` | 午报双人播报 + TTS | 单次 LLM `:99-105` | 无 | 无 | 无 | 无 |
 | 7 | midday | `midday.py:222` | 盘中报 | ReAct `:188`（quick） | `morning` 组（`:187`） | 无 | `projection.midday.build_midday_judgment`（`:28-31`、`:45-62`） | 无 |
-| 8 | morning | `morning.py:468` | 晨报 + 重大涨跌推送 | ReAct `:87`，降级重试 `:101-120` | `morning` 组 caps news/quote（`:86`） | 无（P1 的 gap_search 以 ReAct 自带 tavily 形式存在，未接证据账本） | `projection.dual_layer`（`:40-45`、`:98`、`:504`） | 无 |
+| 8 | morning | `morning.py:882` | 晨报 + 重大涨跌推送 | ReAct `:116`，降级重试 `:104-127` | `morning` 组 caps news/quote（`:115`） | T1（2026-12-02 复核：`morning_t1.py`；基线时无） | `projection.dual_layer`（`:49-51`、`:127`、`:918`） | 无 |
 | 9 | review | `review.py:1650`（run）/ `:1906`（run_review） | 收盘溯源归因（最完整） | 单次 LLM `:250` + 可选研究循环 `:412` + 增强链 `:633` | 研究阶段白名单 `tavily/cls news`（`:328-332`、`:386`） | **全部**（见 §3） | `long_form`（`:696-700`） | 8 个（见 §9） |
 | 10 | rhythm_master | `rhythm_master.py:1509` | 节奏大师三/四时点档位卡 | 代码流水 + 结构化单次 `:1072` | 无 | 无 | 无 | `rhythm_mainline_enabled`、`rhythm_delta_enabled` |
 | 11 | sector_trace | `sector_trace.py:285`（run_sector_trace）/ `:422`（run） | 主因板块事件层溯源 | 单次 + 解析重试一次 `:252-267` | 快照内部 Tavily（注释 `:304-305`） | 无 | 无 | 无 |

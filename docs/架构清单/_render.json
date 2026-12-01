@@ -1755,37 +1755,63 @@
     },
     {
      "name": "定时简报与播报",
-     "responsibility": "晨报/盘中报生成、双人对话播报与音频回填；晨报→BriefingEnvelope 适配",
+     "responsibility": "晨报/盘中报生成、双人对话播报与音频回填；晨报 T1 轻量研究（证据账本/补搜/充分性/单写者）；晨报→BriefingEnvelope 适配",
      "files": [
       {
        "path": "src/aistock_agent/agents/workers/morning.py",
        "symbols": [
         {
          "name": "run",
-         "line": 880,
+         "line": 882,
          "kind": "function",
          "responsibility": "晨报主入口：缓存→ReAct 生成→双层输出→落库/归档/事件推送",
          "wired": true
         },
         {
          "name": "_attach_persist_ids",
-         "line": 867,
+         "line": 869,
          "kind": "function",
          "responsibility": "落库副本写 morning judgment/artifact ID（不污染内存报告）",
          "wired": true
         },
         {
          "name": "_resolve_morning_parents",
-         "line": 500,
+         "line": 503,
          "kind": "function",
          "responsibility": "morning 父解析：review resolver + prediction ID 校验",
          "wired": true
         },
         {
          "name": "_maybe_archive_morning_shadow",
-         "line": 548,
+         "line": 550,
          "kind": "function",
          "responsibility": "morning 契约影子归档（briefing_v1/slot=pre）",
+         "wired": true
+        }
+       ]
+      },
+      {
+       "path": "src/aistock_agent/agents/workers/morning_t1.py",
+       "symbols": [
+        {
+         "name": "run_morning_t1",
+         "line": 920,
+         "kind": "function",
+         "responsibility": "晨报 T1 轻量研究：证据账本→歧义→定向补搜→充分性→单写者",
+         "wired": true
+        },
+        {
+         "name": "MorningEvidenceStage",
+         "line": 345,
+         "kind": "class",
+         "responsibility": "T1 证据阶段：事件记录 + L3 facts + 隔夜快照落 EvidenceLedger",
+         "wired": true
+        },
+        {
+         "name": "MorningWriterStage",
+         "line": 888,
+         "kind": "class",
+         "responsibility": "T1 单写者阶段：结构化 writer 输出 judgment",
          "wired": true
         }
        ]
@@ -6214,6 +6240,13 @@
          "wired": true
         },
         {
+         "name": "attach_prediction_lineage",
+         "line": 1248,
+         "kind": "function",
+         "responsibility": "predict_stock 仅经 iterate 字符串派发（iterate_enabled 默认 False，config.py:233）",
+         "wired": true
+        },
+        {
          "name": "save_skipped_prediction",
          "line": 1311,
          "kind": "function",
@@ -8111,6 +8144,24 @@
     },
     {
      "from": "agents/workers/morning.py",
+     "to": "agents/workers/morning_t1.py",
+     "kind": "call",
+     "evidence": "morning.py:27,773"
+    },
+    {
+     "from": "agents/workers/morning.py",
+     "to": "research/kernel.py",
+     "kind": "call",
+     "evidence": "morning_t1.py:32,920"
+    },
+    {
+     "from": "agents/workers/morning.py",
+     "to": "research/lineage.py",
+     "kind": "call",
+     "evidence": "morning.py:66,512"
+    },
+    {
+     "from": "agents/workers/morning.py",
      "to": "domain/briefing/morning_persister.py",
      "kind": "call",
      "evidence": "morning.py:29"
@@ -8756,6 +8807,18 @@
      "to": "domain/prediction/prediction_service.py",
      "kind": "schedule",
      "evidence": "jobs.py:1049（stats 经 prediction_validator）; 1103 → sector_wind_prediction → predict_sector"
+    },
+    {
+     "from": "domain/prediction/prediction_service.py",
+     "to": "research/relation_selector.py",
+     "kind": "call",
+     "evidence": "prediction_service.py:48,1345,2134"
+    },
+    {
+     "from": "domain/prediction/prediction_service.py",
+     "to": "research/lineage.py",
+     "kind": "call",
+     "evidence": "prediction_service.py:47,1341"
     },
     {
      "from": "domain/jobs.py",

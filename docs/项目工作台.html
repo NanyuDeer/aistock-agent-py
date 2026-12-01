@@ -51,11 +51,41 @@
 
   <div class="stats">
     <div class="stat"><div class="k">架构层级</div><div class="v">6 <small>层 + 横切</small></div></div>
-    <div class="stat"><div class="k">Agent worker</div><div class="v">16 <small>+ prediction</small></div></div>
-    <div class="stat"><div class="k">接研究内核</div><div class="v">1 <small>/ 16（仅 review）</small></div></div>
-    <div class="stat"><div class="k">未接线项</div><div class="v" style="color:var(--bad)">83 <small>项（去重，见架构图）</small></div></div>
+    <div class="stat"><div class="k">Agent worker</div><div class="v">16 <small>业务 worker（不含 general/prediction/evening/insight）</small></div></div>
+    <div class="stat"><div class="k">接研究内核</div><div class="v">2 <small>/ 16（review 3 档 + morning T1 影子）</small></div></div>
+    <div class="stat"><div class="k">未接线项</div><div class="v" style="color:var(--bad)">83 <small>项（7 份层 JSON 合计，L5/L6 共用一份）</small></div></div>
   </div>
 
+  <h2>开发者先读（按顺序）</h2>
+  <div class="cards">
+    <a class="card" href="brain-v4/north-star.html">
+      <div class="t"><span class="ico" style="background:#7c3aed">1</span> 产品北极星</div>
+      <div class="d">产品目标与 AI 纪律，最高判据；先看它再谈实现</div>
+      <div class="go">打开 →</div>
+    </a>
+    <a class="card" href="architecture/2026-11-30-team-integration-spec.html">
+      <div class="t"><span class="ico" style="background:#4d7cfe">2</span> 团队接入规范（现行）</div>
+      <div class="d">完整规则书：红黄绿 / manifest / D1–D4 / §5.7 血缘 / §5.8 通用作业规范</div>
+      <div class="go">打开 →</div>
+    </a>
+    <a class="card" href="architecture/worker-integration-entry.html">
+      <div class="t"><span class="ico" style="background:#0ea5e9">3</span> Worker 接入入口</div>
+      <div class="d">最小阅读路径：先读哪些章节、先做 5 个决定、Packet 必填项与硬规则</div>
+      <div class="go">打开 →</div>
+    </a>
+    <a class="card" href="architecture/integration-status.html">
+      <div class="t"><span class="ico" style="background:#16a34a">4</span> 接入状态</div>
+      <div class="d">各 worker 当前档位、接线位置、缺什么、生产 D2 证据</div>
+      <div class="go">打开 →</div>
+    </a>
+    <a class="card" href="architecture/audit/2026-11-30-architecture-audit.html">
+      <div class="t"><span class="ico" style="background:#d97706">5</span> 项目总纲 / 架构审计</div>
+      <div class="d">14 章架构现状与事实依据；基线 4127b596，后续变化看接入状态与架构图</div>
+      <div class="go">打开 →</div>
+    </a>
+  </div>
+
+  <h2>工具入口</h2>
   <div class="cards">
     <a class="card" href="智慧大脑-完整架构图.html">
       <div class="t"><span class="ico" style="background:#4d7cfe">图</span> 完整架构图</div>
@@ -63,13 +93,8 @@
       <div class="go">打开 →</div>
     </a>
     <a class="card" href="统一报告对比评测台.html">
-      <div class="t"><span class="ico" style="background:#16a34a">比</span> 报告对比评测台</div>
-      <div class="d">所有出报告 Agent 的旧链 vs 新链单页并排对比（PAIRED/DATE_ONLY/…徽标）</div>
-      <div class="go">打开 →</div>
-    </a>
-    <a class="card" href="planning/2026-12-01-架构可观测与开发规范规划.html">
-      <div class="t"><span class="ico" style="background:#d97706">规</span> 架构总纲 / 规范规划</div>
-      <div class="d">六问题→业界方案→落地顺序 + 开发智能体行为规范（spec-driven）</div>
+      <div class="t"><span class="ico" style="background:#16a34a">比</span> 报告对比评测台（本地样例）</div>
+      <div class="d">本地只有测试 run，仅作样例；真实评测以服务器生成的 540KB 版本为准</div>
       <div class="go">打开 →</div>
     </a>
     <a class="card" href="http://127.0.0.1:3020" target="_blank">
@@ -83,9 +108,9 @@
   <table>
     <thead><tr><th>产品功能</th><th>Agent</th><th>推理形态</th><th>接研究内核</th><th>新链状态</th></tr></thead>
     <tbody>
-      <tr><td>收盘溯源 / 大盘归因</td><td class="code">review</td><td>流水线</td><td class="code">是</td><td><span class="pill on">唯一走内核</span></td></tr>
+      <tr><td>收盘溯源 / 大盘归因</td><td class="code">review</td><td>流水线</td><td class="code">是</td><td><span class="pill on">review 3 档</span></td></tr>
       <tr><td>事件传导</td><td class="code">event</td><td>5 步流水线</td><td>自研反证+单写</td><td><span class="pill partial">自研同形</span></td></tr>
-      <tr><td>晨报 / 午报 / 晚报</td><td class="code">morning/midday/broadcast</td><td>ReAct / 单次 LLM</td><td>间接(morning_briefing)</td><td><span class="pill off">未接内核</span></td></tr>
+      <tr><td>晨报 / 午报 / 晚报</td><td class="code">morning/midday/broadcast</td><td>晨报 T1 研究链 / 午晚报单次 LLM</td><td>晨报 T1；午/晚报投影</td><td><span class="pill partial">部分接内核</span></td></tr>
       <tr><td>异动归因</td><td class="code">alert</td><td>3 ReAct + Master</td><td>否</td><td><span class="pill off">未接内核</span></td></tr>
       <tr><td>节奏大师</td><td class="code">rhythm_master</td><td>确定性 + LLM</td><td>否</td><td><span class="pill off">未接内核</span></td></tr>
       <tr><td>风口龙头 / 趋势评分 / 机构调研</td><td class="code">wind_leader/trend_score/hot_burst</td><td>ReAct</td><td>否</td><td><span class="pill off">未接内核</span></td></tr>
@@ -103,10 +128,14 @@
       <tr><td class="code">iterate_enabled / method_learning_enabled</td><td><span class="pill off">False</span></td><td>离线迭代闭环 / 方法学习默认关</td></tr>
       <tr><td class="code">projection_layer_enabled / method_card_drive_enabled</td><td><span class="pill off">False</span></td><td>投影层开关 / 方法卡驱动默认关</td></tr>
       <tr><td class="code">event_v4_enhancement / prediction_foresight_enabled</td><td><span class="pill off">False</span></td><td>事件反证+单写 / 预见 ReAct 默认关</td></tr>
-      <tr><td class="code">quick_snapshot_enabled</td><td><span class="pill on">True</span></td><td>晚间事件驱动链（生产由 pm2 置 true）</td></tr>
+      <tr><td class="code">quick_snapshot_enabled</td><td><span class="pill partial">代码 False / 生产 true</span></td><td>晚间事件驱动链（生产由 pm2 覆盖为 true）</td></tr>
       <tr><td class="code">iterate 到期验证（prediction_validate 16:00）</td><td><span class="pill on">现役</span></td><td>到期验证无条件注册</td></tr>
     </tbody>
   </table>
+
+  <p class="note" style="margin-top:16px">
+    统计口径：16 为 <span class="code">2026-11-30-worker-ownership.md</span> §2 的业务名单（代码 <span class="code">AGENT_REGISTRY</span> 当前 15 个，含 general；prediction / evening / insight 不在该 16 名单）；83 为 7 份层 JSON 的 <span class="code">unwired</span> 合计。
+  </p>
 
   <p class="note" style="margin-top:16px">
     本工作台为单文件聚合入口，真实架构细节见「完整架构图」，报告迭代见「报告对比评测台」。token 看板见 Langfuse（服务器内网端口，需 SSH 隧道）。

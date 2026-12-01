@@ -1,7 +1,7 @@
 # 研究内核 + Profile 适配 + 投影：aistock 后端架构定位总纲
 
 > 日期：2026-11-28
-> 状态：架构定位探讨结论 + V4 合并路径，作为后续改造的总纲文档
+> 状态：**历史设计稿（brain_v4 新架构路线已放弃）**。当前路线是在原链基础上渐进修改；现行规范见 `2026-11-30-team-integration-spec.md`，现状总纲见 `audit/2026-11-30-architecture-audit.md`。本文只作历史参考。
 > 前置文档：`docs/archive/2026-11/specs/2026-11-28-expert-analysis-methodology-exploration.md`（方法论探索稿）
 > 关联文档：
 > - V4 完整设计：`aistock-agent-py/docs/archive/2026-11/brain-v4/smart-brain-v4-design.md`

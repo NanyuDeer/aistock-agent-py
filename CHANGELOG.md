@@ -1,5 +1,20 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [main] 2026-12-02 — 新链文档同步 + §5.9 回放就绪/隔离规范
+**开发者**: Aria
+
+### 文档
+
+- 团队接入规范新增 §5.9「回放就绪（D2 前置 · worker owner 职责）」与 §5.9.8「回放隔离探查清单」：三件套、切片最小字段、D1/D2 判定，以及真实读路径 / 直连 httpx / from-import 绑定名 / 缓存归档隔离 / 无网络 spy 断言。
+- `worker-integration-entry.md`：决定表、Packet 必填项、硬规则补回放三件套与 §5.9.8 隔离清单。
+- `2026-11-30-worker-ownership.md`：统一作业包新增回放就绪步骤；review 负责人改为尹辰；林晓研补回；陈菲退出，个股详情页前端并入高婧雯。
+- `integration-status.md`：新增/更新回放就绪、生产实况（2026-12-02）、review/morning/prediction/wind_leader 等状态行。
+- `AGENTS.md`：D1/D2 定义、新链路入口补回放三件套与 §5.9.8 隔离要求；补组长专属文件清单与文档门禁。
+- 文档归档与渲染：旧架构/spec/plan 移入 `docs/archive/2026-11/`；新增 `scripts/render_docs.py`、`scripts/check_docs.py`，重渲染 5 份先读 HTML；`docs/00-文档地图.md` / 架构清单 / 工作台同步。
+- 验证：`uv run --with markdown python scripts/render_docs.py`；`python scripts/check_docs.py` → 文档检查通过。
+
+---
+
 ## [feat/prediction-lineage] 2026-12-01 — 补齐 prediction / sector_trace 血缘缺口
 
 **开发者**: Aria

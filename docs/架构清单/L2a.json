@@ -94,15 +94,23 @@
     },
     {
       "name": "定时简报与播报",
-      "responsibility": "晨报/盘中报生成、双人对话播报与音频回填；晨报→BriefingEnvelope 适配",
+      "responsibility": "晨报/盘中报生成、双人对话播报与音频回填；晨报 T1 轻量研究（证据账本/补搜/充分性/单写者）；晨报→BriefingEnvelope 适配",
       "files": [
         {
           "path": "src/aistock_agent/agents/workers/morning.py",
           "symbols": [
-            {"kind": "function", "name": "run", "line": 880, "responsibility": "晨报主入口：缓存→ReAct 生成→双层输出→落库/归档/事件推送", "wired": true},
-            {"kind": "function", "name": "_attach_persist_ids", "line": 867, "responsibility": "落库副本写 morning judgment/artifact ID（不污染内存报告）", "wired": true},
-            {"kind": "function", "name": "_resolve_morning_parents", "line": 500, "responsibility": "morning 父解析：review resolver + prediction ID 校验", "wired": true},
-            {"kind": "function", "name": "_maybe_archive_morning_shadow", "line": 548, "responsibility": "morning 契约影子归档（briefing_v1/slot=pre）", "wired": true}
+            {"kind": "function", "name": "run", "line": 882, "responsibility": "晨报主入口：缓存→ReAct 生成→双层输出→落库/归档/事件推送", "wired": true},
+            {"kind": "function", "name": "_attach_persist_ids", "line": 869, "responsibility": "落库副本写 morning judgment/artifact ID（不污染内存报告）", "wired": true},
+            {"kind": "function", "name": "_resolve_morning_parents", "line": 503, "responsibility": "morning 父解析：review resolver + prediction ID 校验", "wired": true},
+            {"kind": "function", "name": "_maybe_archive_morning_shadow", "line": 550, "responsibility": "morning 契约影子归档（briefing_v1/slot=pre）", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/morning_t1.py",
+          "symbols": [
+            {"kind": "function", "name": "run_morning_t1", "line": 920, "responsibility": "晨报 T1 轻量研究：证据账本→歧义→定向补搜→充分性→单写者", "wired": true},
+            {"kind": "class", "name": "MorningEvidenceStage", "line": 345, "responsibility": "T1 证据阶段：事件记录 + L3 facts + 隔夜快照落 EvidenceLedger", "wired": true},
+            {"kind": "class", "name": "MorningWriterStage", "line": 888, "responsibility": "T1 单写者阶段：结构化 writer 输出 judgment", "wired": true}
           ]
         },
         {
@@ -388,6 +396,9 @@
     {"from": "agents/workers/morning.py", "to": "tools/registry.py", "kind": "call", "evidence": "morning.py:55"},
     {"from": "agents/workers/morning.py", "to": "memory/cache/cache.py", "kind": "call", "evidence": "morning.py:34-39"},
     {"from": "agents/workers/morning.py", "to": "agents/workers/morning_briefing.py", "kind": "call", "evidence": "morning.py:487"},
+    {"from": "agents/workers/morning.py", "to": "agents/workers/morning_t1.py", "kind": "call", "evidence": "morning.py:27,773"},
+    {"from": "agents/workers/morning.py", "to": "research/kernel.py", "kind": "call", "evidence": "morning_t1.py:32,920"},
+    {"from": "agents/workers/morning.py", "to": "research/lineage.py", "kind": "call", "evidence": "morning.py:66,512"},
     {"from": "agents/workers/morning.py", "to": "domain/briefing/morning_persister.py", "kind": "call", "evidence": "morning.py:29"},
     {"from": "agents/workers/midday.py", "to": "model/llm.py", "kind": "call", "evidence": "midday.py:183"},
     {"from": "agents/workers/midday.py", "to": "tools/registry.py", "kind": "call", "evidence": "midday.py:184-187"},

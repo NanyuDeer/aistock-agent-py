@@ -28,6 +28,7 @@
 | 输出契约（`BriefingEnvelope` / `RankingArtifact` / `ScoreCard` / ...） | §5.6 |
 | `judgment_id` / parent / relation | §5.7；父判断用 `research/lineage.py:resolve_persisted_parents`，relation 用 `research/relation_selector.py:select_relation`，不要自己拼/自己挑 |
 | 改造步骤 / 测试 / 文档 | §5.8；先找全落库写者，再写副本 ID、接 resolver、补四类断言，最后同步状态表 |
+| 回放就绪（D2 前置） | §5.9：adapter 条目 + `replay_runner._build_state` 分支 + `window_before` 切片字段，三件缺一不可 |
 | flag（用 capability 枚举，不新增 worker 布尔） | §6.3 |
 | manifest（capabilities / rollout / triggers / contracts / status） | §7.2 |
 
@@ -36,6 +37,7 @@
 - `packet_id`、`objective`、`prerequisite_commit`
 - `allowed_files`（精确路径）、`forbidden_paths`
 - `contracts_consumed`、`contracts_produced`
+- **回放就绪**：agent_id、`_build_state` 分支形状、`window_before` 字段清单、`flag_gate --agent` 期望输出
 - **一个先失败的测试**（文件 + 测试名 + 预期失败原因）
 - 实现步骤、验证命令、完成证据格式
 - D1–D4 对应证据（§9.1）
@@ -44,6 +46,9 @@
 ## 4. 硬规则
 
 - **先 Packet 后 TDD**；没有 Packet 不写生产代码。
+- **D1 必须含回放三件套**（§5.9）：没有回放，D2 永远 `replay_unsupported`。只加 `REPLAY_READY_AGENTS` 不加 `_build_state` 分支/切片读取，视为伪造 gate 证据。
+- 回放切片缺字段时写 `slice_field: UNSPECIFIED` 并先提切片契约（字段名 + 来源 + 时间边界），**不得用实时数据/生产缓存兜底**。
+- 回放隔离按规范 §5.9.8 清单逐项核对：真实读路径（含 `_get_dict/_request` 直连）、from-import 绑定名、缓存/归档写入、无网络 spy 断言；只加 adapter/分支不算完成。
 - 禁止修改 `research/`、`graph/`；红区改动必须另开平台 Packet。
 - 禁止裸 `display_report` dict；1 档起必须选 §5.6 的契约。
 - 禁止新增 worker 级布尔 flag；用 §6.3 的 capability 枚举或 `AGENT_OVERRIDES_JSON`。
@@ -54,6 +59,7 @@
 - **禁止删除/弱化 PIT、`captured_at<=as_of`、血缘、退化保护断言**；测试失败先判定代码缺陷还是测试漂移。
 - 规范未定义处标 `UNSPECIFIED`，给最小补充建议；**不要猜**。
 - 平台前置 Packet 未完成时（capability resolver / manifest loader / 契约 / D2 适配器），Worker Packet 标 `BLOCKED-ON-PLATFORM`，不要伪造 gate 证据。
+- **组长专属文件不得直接改**：`AGENTS.md`、`.trae/**`、`docs/00-文档地图.md`、team spec / integration-status / worker-entry / 架构审计 / 架构清单 / 工作台 / 渲染脚本 / `research/**`、`graph/**`；需要改时在 PR 里写清「改哪一行、证据是什么」，由平台合并。
 
 ## 5. 并行接入（必须）
 

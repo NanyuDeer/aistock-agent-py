@@ -1,7 +1,7 @@
 # 跨功能联动与 morning T1 设计（2026-11-30）
 
-> 状态：已确认的设计；与 `2026-11-30-architecture-audit.md` §5A 配套。
-> 说明：本文件是稳定副本。`aistock-agent-py` 仓库正被另一会话并行修改，repo 内文档可能被覆盖；以本文件 + 架构审计 md/html 为准。
+> 状态：已确认的设计；与 `audit/2026-11-30-architecture-audit.md` §5A 配套。
+> 说明：#225 更新版；当前以本文件 + 架构审计 md/html 为准。旧的 `audit/2026-11-30-linkage-design.md` 已归档到 `docs/archive/2026-11/architecture-legacy/`。
 
 ## 1. 两条独立链（已确认）
 
