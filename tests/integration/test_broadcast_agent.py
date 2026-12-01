@@ -342,6 +342,55 @@ async def test_evening_shadow_archives_dual_layer(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_evening_shadow_archives_for_manual_trigger(monkeypatch):
+    """manual/interactive evening（有 report_date）同样写影子，不因非 scheduler 静默跳过。"""
+    _enable_shadow(monkeypatch)
+    writer = MagicMock(return_value=Path("a.json"))
+    api = _evening_api(_valid_brief())
+    state = {
+        "messages": [],
+        "analysis_reports": {},
+        "trigger_source": "manual",
+        "report_date": "2026-07-31",
+        "brief_type": "evening",
+    }
+
+    with (
+        patch(_GET_DEEP_THINK, return_value=_make_mock_llm('[{"role":"host","content":"收盘。"}]')),
+        patch(_NODE_API, api),
+        patch("aistock_agent.agents.workers.broadcast.write_run_archive", writer),
+    ):
+        result = await run(state)
+
+    writer.assert_called_once()
+    envelope = ShadowComparisonEnvelope.model_validate(writer.call_args.kwargs["payload"])
+    assert envelope.candidate.content["status"] == "ok"
+    assert envelope.candidate.content["audio_path"] is None
+    assert result["audio_path"] is None
+    api.save_analysis_report.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_evening_shadow_logs_exception_when_report_date_missing(monkeypatch, capsys):
+    """evening 但缺 report_date：无法确定性归档 → 显式告警，不静默跳过。"""
+    _enable_shadow(monkeypatch)
+    writer = MagicMock(return_value=Path("a.json"))
+    state = {"messages": [], "analysis_reports": {}, "brief_type": "evening"}
+
+    with (
+        patch(_GET_DEEP_THINK, return_value=_make_mock_llm("播报内容")),
+        patch("aistock_agent.agents.workers.broadcast.write_run_archive", writer),
+    ):
+        await run(state)
+
+    writer.assert_not_called()
+    # structlog 走 PrintLogger（不进 stdlib logging），用 capsys 断言事件名与原因
+    output = capsys.readouterr().out
+    assert "broadcast_shadow_skipped" in output
+    assert "report_date_missing" in output
+
+
+@pytest.mark.asyncio
 async def test_evening_shadow_insufficient_when_brief_missing(monkeypatch):
     """brief 缺失 → 候选契约可校验但标 insufficient，不伪造父判断。"""
     _enable_shadow(monkeypatch)

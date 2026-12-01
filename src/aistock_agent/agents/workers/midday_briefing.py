@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import cast
 from zoneinfo import ZoneInfo
 
 from aistock_agent.research.contracts.artifact import ParentStatus
@@ -17,14 +16,11 @@ from aistock_agent.research.contracts.briefing import (
     BriefingRelation,
     MiddayBody,
 )
+from aistock_agent.research.relation_selector import JudgmentSnapshot, select_relation
 
 _SH = ZoneInfo("Asia/Shanghai")
 _HEADLINE_MAX_CHARS = 80
 _HEADLINE_FALLBACK = "盘中数据不足"
-
-_VALID_RELATIONS: frozenset[str] = frozenset(
-    {"confirm", "weaken", "revise", "reverse", "explain", "verify", "carry_forward"}
-)
 
 
 def _mapping(value: object) -> dict[str, object]:
@@ -67,24 +63,24 @@ def _headline(summary: str) -> str:
 def _lineage(
     report: dict[str, object],
 ) -> tuple[list[str], ParentStatus, BriefingRelation | None]:
-    """从 midday_judgment.lineage 取父判断/状态/关系。
+    """从 midday_judgment.lineage 取父判断，再由 relation_selector 推导 relation。
 
-    §5.7 规则 9：父判断缺失时用 ``parent_status=parent_missing`` 表达，
-    ``parent_judgment_ids`` 保持空列表，不写占位字符串。
+    §5.7 规则 9/10：父缺失用 ``parent_status=parent_missing`` + 空列表表达；
+    relation 只由 ``select_relation`` 确定性推导，不抄上游自报值、不自写规则。
     """
     judgment = _mapping(report.get("midday_judgment"))
     lineage = _mapping(judgment.get("lineage"))
     parents = _string_items(lineage.get("parent_judgment_ids"))
-    if not parents:
+    if not parents or lineage.get("parent_status") == "parent_missing":
         return [], "parent_missing", None
-    parent_status: ParentStatus = (
-        "parent_missing" if lineage.get("parent_status") == "parent_missing" else "ok"
+
+    decision = select_relation(
+        parent_judgment_ids=parents,
+        current=JudgmentSnapshot(),
+        parent=JudgmentSnapshot(),
+        intent="carry_forward",
     )
-    raw_relation = lineage.get("relation")
-    relation: BriefingRelation | None = None
-    if isinstance(raw_relation, str) and raw_relation in _VALID_RELATIONS:
-        relation = cast(BriefingRelation, raw_relation)
-    return parents, parent_status, relation
+    return parents, decision.parent_status, decision.relation
 
 
 def build_midday_envelope(

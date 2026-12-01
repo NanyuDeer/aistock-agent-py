@@ -483,19 +483,27 @@ async def run(state: AgentState) -> dict[str, object]:
                 logger.error("broadcast_persist_failed", error=str(persist_err))
 
         # BROADCAST-EVENING-01：契约影子（默认 off；morning 分支不在本 Packet 范围）
-        if scheduled_brief_type == "evening" and report_date:
-            if _briefing_contract_mode() == "active":
+        if scheduled_brief_type == "evening":
+            if not report_date:
+                # manual/interactive 缺 report_date 时无法确定性归档：显式告警，不静默跳过
                 logger.warning(
-                    "broadcast_briefing_contract_active_unsupported",
-                    report_date=report_date,
+                    "broadcast_shadow_skipped",
+                    reason="report_date_missing",
+                    trigger_source=state.get("trigger_source"),
                 )
-            _maybe_archive_broadcast_shadow(
-                dialogue_text=dialogue_text,
-                brief_report=evening_brief_report,
-                audio_path=audio_path,
-                report_date=report_date,
-                audio_expected=state.get("trigger_source") == "scheduler",
-            )
+            else:
+                if _briefing_contract_mode() == "active":
+                    logger.warning(
+                        "broadcast_briefing_contract_active_unsupported",
+                        report_date=report_date,
+                    )
+                _maybe_archive_broadcast_shadow(
+                    dialogue_text=dialogue_text,
+                    brief_report=evening_brief_report,
+                    audio_path=audio_path,
+                    report_date=report_date,
+                    audio_expected=state.get("trigger_source") == "scheduler",
+                )
 
         return {
             "final_response": dialogue_text,

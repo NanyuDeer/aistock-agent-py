@@ -38,6 +38,7 @@ from aistock_agent.projection.midday import (
 from aistock_agent.prompts.workers.midday import MIDDAY_PROMPT
 from aistock_agent.research.contracts.shadow import ShadowComparisonEnvelope, ShadowSide
 from aistock_agent.research.lineage import ParentSpec, resolve_persisted_parents
+from aistock_agent.research.relation_selector import JudgmentSnapshot, select_relation
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.utils.date import is_trading_day, shanghai_today
@@ -159,6 +160,15 @@ def _attach_midday_judgment(
     opportunities, risks = extract_midday_risk_opportunities(report)
     effective_date = report_date or shanghai_today().isoformat()
     parents = list(parent_judgment_ids or [])
+    # §5.7 规则 10：relation 只由 select_relation 推导，worker 不自写规则；
+    # 父缺失/父状态不可信时 selector 返回 parent_missing + relation=None。
+    has_parent = bool(parents) and parent_status != "parent_missing"
+    decision = select_relation(
+        parent_judgment_ids=parents,
+        current=JudgmentSnapshot(),
+        parent=JudgmentSnapshot() if has_parent else None,
+        intent="carry_forward",
+    )
     judgment = build_midday_judgment(
         raw,
         report_date=effective_date,
@@ -166,9 +176,8 @@ def _attach_midday_judgment(
         opportunities=opportunities,
         risks=risks,
         parent_judgment_ids=parents,
-        parent_status=parent_status,
-        # 午报承接晨报上下文：有父才写跨期继承，无父不写 relation
-        relation="carry_forward" if parents else None,
+        parent_status=parent_status or decision.parent_status,
+        relation=decision.relation,
     )
     report["midday_judgment"] = judgment.to_dict()
     return report
