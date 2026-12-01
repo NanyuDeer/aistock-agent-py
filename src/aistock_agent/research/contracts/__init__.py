@@ -51,6 +51,15 @@ from .research import (  # noqa: E402
     RoundLedger,
 )
 from .shadow import ShadowComparisonEnvelope, ShadowSide  # noqa: E402
+from .artifact import (  # noqa: E402
+    ArtifactEnvelope,
+    ArtifactRelation,
+    ArtifactStatus,
+    ConfidenceLevel,
+    ParentStatus,
+)
+from .ranking import RankingArtifact, RankingItem  # noqa: E402
+from .dual_layer import DualLayerScript  # noqa: E402
 
 __all__ = [
     "V4Contract",
@@ -83,6 +92,15 @@ __all__ = [
     # shadow
     "ShadowComparisonEnvelope",
     "ShadowSide",
+    # artifact / ranking / dual-layer
+    "ArtifactEnvelope",
+    "ArtifactRelation",
+    "ArtifactStatus",
+    "ConfidenceLevel",
+    "ParentStatus",
+    "RankingArtifact",
+    "RankingItem",
+    "DualLayerScript",
     # deliberation
     "AgendaItem",
     "BeliefUpdate",

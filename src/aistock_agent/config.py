@@ -183,6 +183,21 @@ class Settings(BaseSettings):
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
 
+    # ===== Worker rollout（P0，默认全部 off）=====
+    # 不为每个 worker 新增布尔；resolver 按 capability 枚举 + manifest + overrides 解析。
+    research_kernel_mode: Literal["off", "shadow", "active"] = "off"
+    briefing_contract_mode: Literal["off", "shadow", "active"] = "off"
+    interactive_analysis_mode: Literal["off", "shadow", "active"] = "off"
+    attribution_mode: Literal["off", "shadow", "active"] = "off"
+    insight_mode: Literal["fast", "fast_shadow_deep", "full"] = "fast"
+    method_card_mode: Literal["off", "inject", "drive", "ab"] = "off"
+    lineage_mode: Literal["off", "write", "enforce"] = "off"
+    shadow_archive_mode: Literal["off", "on"] = "off"
+    # 全局 kill switch：false 时 resolver 一律返回 off。
+    all_agent_rollout: bool = True
+    # 例外覆盖，JSON：{"midday": "shadow"} 或 {"midday": {"research_kernel": "active"}}
+    agent_overrides_json: str = "{}"
+
     # LangGraph checkpointer 后端（memory / sqlite / redis）
     # memory=MemorySaver（开发默认，已可用）；sqlite/redis 需安装对应
     # langgraph-checkpoint 子包，未安装时 get_checkpointer 优雅降级到 MemorySaver
