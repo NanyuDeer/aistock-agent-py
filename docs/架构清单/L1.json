@@ -926,22 +926,43 @@
             {
               "kind": "class",
               "name": "BriefingClient",
-              "line": 37,
+              "line": 70,
               "responsibility": "Brief 聚合所需的报告读写协议（default 为 node_api）",
               "wired": true
             },
             {
               "kind": "function",
               "name": "build_brief",
-              "line": 280,
+              "line": 313,
               "responsibility": "仅从指定交易日持久化报告构造可追溯 Brief v1",
               "wired": true
             },
             {
               "kind": "function",
               "name": "build_and_persist_brief",
-              "line": 336,
+              "line": 526,
               "responsibility": "聚合并持久化 brief_{type} 供公开读取与播报消费",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "attach_evening_lineage",
+              "line": 369,
+              "responsibility": "evening 落库副本写规范 ID + review 父解析",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "_briefing_contract_mode",
+              "line": 412,
+              "responsibility": "读 BRIEFING_CONTRACT_MODE（fail-closed）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "maybe_archive_evening_shadow",
+              "line": 437,
+              "responsibility": "evening 契约影子归档（briefing_v1/slot=post）",
               "wired": true
             }
           ]
@@ -952,21 +973,21 @@
             {
               "kind": "class",
               "name": "QaBriefingPrerequisiteError",
-              "line": 14,
+              "line": 21,
               "responsibility": "指定日期审核上游报告不完整或不可追溯（→409）",
               "wired": true
             },
             {
               "kind": "class",
               "name": "QaBriefingRunError",
-              "line": 18,
+              "line": 25,
               "responsibility": "Brief 已校验但持久化/播报/音频未完成（→502）",
               "wired": true
             },
             {
               "kind": "function",
               "name": "run_qa_brief_chain",
-              "line": 22,
+              "line": 29,
               "responsibility": "固定日期真实工件执行 Brief→Broadcast→Audio",
               "wired": true
             }

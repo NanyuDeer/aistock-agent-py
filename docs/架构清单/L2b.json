@@ -2527,6 +2527,64 @@
      "note": ""
     }
    ]
+  },
+  {
+   "id": "research.lineage",
+   "name": "研究内核·判断血缘（judgment_id / 父解析 / relation）",
+   "files": [
+    {
+     "path": "research/lineage.py",
+     "symbols": [
+      {
+       "kind": "function",
+       "name": "extract_judgment_id",
+       "line": 32,
+       "responsibility": "从落库报告提取 judgment_id（兼容顶层/briefing/midday 嵌套）",
+       "wired": true
+      },
+      {
+       "kind": "class",
+       "name": "ParentSpec",
+       "line": 46,
+       "responsibility": "上游父报告的 report_type / judgment profile",
+       "wired": true
+      },
+      {
+       "kind": "class",
+       "name": "ParentResolution",
+       "line": 57,
+       "responsibility": "父 ID 列表 + parent_status",
+       "wired": true
+      },
+      {
+       "kind": "function",
+       "name": "resolve_persisted_parents",
+       "line": 71,
+       "responsibility": "按上游 judgment_id 是否真落库解析父，缺失/不匹配标 parent_missing",
+       "wired": true
+      }
+     ]
+    },
+    {
+     "path": "research/relation_selector.py",
+     "symbols": [
+      {
+       "kind": "class",
+       "name": "JudgmentSnapshot",
+       "line": 37,
+       "responsibility": "判断快照（方向/条件/置信度）",
+       "wired": true
+      },
+      {
+       "kind": "function",
+       "name": "select_relation",
+       "line": 60,
+       "responsibility": "确定性推导 relation（禁止 LLM/自写规则）",
+       "wired": true
+      }
+     ]
+    }
+   ]
   }
  ],
  "edges": [

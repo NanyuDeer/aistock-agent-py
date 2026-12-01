@@ -929,23 +929,44 @@
        "symbols": [
         {
          "name": "BriefingClient",
-         "line": 37,
+         "line": 70,
          "kind": "class",
          "responsibility": "Brief 聚合所需的报告读写协议（default 为 node_api）",
          "wired": true
         },
         {
          "name": "build_brief",
-         "line": 280,
+         "line": 313,
          "kind": "function",
          "responsibility": "仅从指定交易日持久化报告构造可追溯 Brief v1",
          "wired": true
         },
         {
          "name": "build_and_persist_brief",
-         "line": 336,
+         "line": 526,
          "kind": "function",
          "responsibility": "聚合并持久化 brief_{type} 供公开读取与播报消费",
+         "wired": true
+        },
+        {
+         "name": "attach_evening_lineage",
+         "line": 369,
+         "kind": "function",
+         "responsibility": "evening 落库副本写规范 ID + review 父解析",
+         "wired": true
+        },
+        {
+         "name": "_briefing_contract_mode",
+         "line": 412,
+         "kind": "function",
+         "responsibility": "读 BRIEFING_CONTRACT_MODE（fail-closed）",
+         "wired": true
+        },
+        {
+         "name": "maybe_archive_evening_shadow",
+         "line": 437,
+         "kind": "function",
+         "responsibility": "evening 契约影子归档（briefing_v1/slot=post）",
          "wired": true
         }
        ]
@@ -955,21 +976,21 @@
        "symbols": [
         {
          "name": "QaBriefingPrerequisiteError",
-         "line": 14,
+         "line": 21,
          "kind": "class",
          "responsibility": "指定日期审核上游报告不完整或不可追溯（→409）",
          "wired": true
         },
         {
          "name": "QaBriefingRunError",
-         "line": 18,
+         "line": 25,
          "kind": "class",
          "responsibility": "Brief 已校验但持久化/播报/音频未完成（→502）",
          "wired": true
         },
         {
          "name": "run_qa_brief_chain",
-         "line": 22,
+         "line": 29,
          "kind": "function",
          "responsibility": "固定日期真实工件执行 Brief→Broadcast→Audio",
          "wired": true
@@ -1741,9 +1762,30 @@
        "symbols": [
         {
          "name": "run",
-         "line": 523,
+         "line": 880,
          "kind": "function",
          "responsibility": "晨报主入口：缓存→ReAct 生成→双层输出→落库/归档/事件推送",
+         "wired": true
+        },
+        {
+         "name": "_attach_persist_ids",
+         "line": 867,
+         "kind": "function",
+         "responsibility": "落库副本写 morning judgment/artifact ID（不污染内存报告）",
+         "wired": true
+        },
+        {
+         "name": "_resolve_morning_parents",
+         "line": 500,
+         "kind": "function",
+         "responsibility": "morning 父解析：review resolver + prediction ID 校验",
+         "wired": true
+        },
+        {
+         "name": "_maybe_archive_morning_shadow",
+         "line": 548,
+         "kind": "function",
+         "responsibility": "morning 契约影子归档（briefing_v1/slot=pre）",
          "wired": true
         }
        ]
@@ -1753,9 +1795,23 @@
        "symbols": [
         {
          "name": "run",
-         "line": 222,
+         "line": 362,
          "kind": "function",
          "responsibility": "盘中报主入口：读晨报上下文→quick_think 生成→judgment→落库",
+         "wired": true
+        },
+        {
+         "name": "_attach_midday_judgment",
+         "line": 145,
+         "kind": "function",
+         "responsibility": "追加 midday_judgment（父/status/relation）",
+         "wired": true
+        },
+        {
+         "name": "_maybe_archive_midday_shadow",
+         "line": 71,
+         "kind": "function",
+         "responsibility": "midday 契约影子归档（briefing_v1/slot=mid）",
          "wired": true
         }
        ]
@@ -1765,9 +1821,42 @@
        "symbols": [
         {
          "name": "run",
-         "line": 191,
+         "line": 307,
          "kind": "function",
          "responsibility": "双人播报主入口：DB/state 汇总报告→对话生成→调 Node 合成音频",
+         "wired": true
+        },
+        {
+         "name": "_briefing_contract_mode",
+         "line": 43,
+         "kind": "function",
+         "responsibility": "读 BRIEFING_CONTRACT_MODE（fail-closed）",
+         "wired": true
+        },
+        {
+         "name": "_maybe_archive_broadcast_shadow",
+         "line": 60,
+         "kind": "function",
+         "responsibility": "broadcast DualLayerScript 影子归档",
+         "wired": true
+        }
+       ]
+      },
+      {
+       "path": "src/aistock_agent/agents/workers/broadcast_dual_layer.py",
+       "symbols": [
+        {
+         "name": "build_evening_dual_layer",
+         "line": 92,
+         "kind": "function",
+         "responsibility": "brief + 播报 → DualLayerScript 投影",
+         "wired": true
+        },
+        {
+         "name": "_parent",
+         "line": 71,
+         "kind": "function",
+         "responsibility": "broadcast 父判断只引用 brief 顶层 evening:<date>",
          "wired": true
         }
        ]
@@ -1809,6 +1898,25 @@
          "wired": true
         }
        ]
+      },
+      {
+       "path": "src/aistock_agent/agents/workers/evening_briefing.py",
+       "symbols": [
+        {
+         "name": "build_evening_envelope",
+         "line": 165,
+         "kind": "function",
+         "responsibility": "brief + review → BriefingEnvelope(EveningBody)",
+         "wired": true
+        },
+        {
+         "name": "evening_body_missing_fields",
+         "line": 149,
+         "kind": "function",
+         "responsibility": "列出 EveningBody 必填缺失字段（不编造）",
+         "wired": true
+        }
+       ]
       }
      ]
     },
@@ -1821,65 +1929,86 @@
        "symbols": [
         {
          "name": "ReviewRunResult",
-         "line": 103,
+         "line": 114,
          "kind": "class",
          "responsibility": "run_review 返回契约（status/metadata/report_date/trace_id）",
          "wired": true
         },
         {
          "name": "run",
-         "line": 2543,
+         "line": 2883,
          "kind": "function",
          "responsibility": "复盘 LangGraph 节点入口：缓存→冻结快照→LLM→校验→渲染→归档/落库",
          "wired": true
         },
         {
          "name": "run_review",
-         "line": 2816,
+         "line": 3164,
          "kind": "function",
          "responsibility": "定额直接入口（quick/full 快照），供 EventBus 消费者与 trigger 端点使用",
          "wired": true
         },
         {
          "name": "attach_confirmations_to_trace",
-         "line": 153,
+         "line": 248,
          "kind": "function",
          "responsibility": "把场景确认挂到 trace 候选",
          "wired": true
         },
         {
          "name": "render_market_trace_markdown",
-         "line": 2227,
+         "line": 2537,
          "kind": "function",
          "responsibility": "MarketTraceResult→展示层 markdown/trace_summary/sectors",
          "wired": true
         },
         {
          "name": "validate_selected_chain_ids",
-         "line": 1773,
+         "line": 2033,
          "kind": "function",
          "responsibility": "校验主链/备链 id 一致性",
          "wired": true
         },
         {
          "name": "validate_chain_stages",
-         "line": 1818,
+         "line": 2078,
          "kind": "function",
          "responsibility": "校验归因链六阶段完整性",
          "wired": true
         },
         {
          "name": "validate_snapshot_discovery",
-         "line": 1882,
+         "line": 2142,
          "kind": "function",
          "responsibility": "校验现象发现与快照一致性",
          "wired": true
         },
         {
          "name": "validate_trace_against_snapshot",
-         "line": 1932,
+         "line": 2236,
          "kind": "function",
          "responsibility": "trace 与冻结快照的跨对象校验（防旧缓存/污染）",
+         "wired": true
+        },
+        {
+         "name": "attach_review_lineage",
+         "line": 164,
+         "kind": "function",
+         "responsibility": "review 写 JudgmentLineage（父/status/relation）",
+         "wired": true
+        },
+        {
+         "name": "_resolve_review_parents",
+         "line": 220,
+         "kind": "function",
+         "responsibility": "review 父解析（morning/midday resolver）",
+         "wired": true
+        },
+        {
+         "name": "_ensure_review_lineage",
+         "line": 228,
+         "kind": "function",
+         "responsibility": "落缓存/落库前补 lineage 与 artifact_id",
          "wired": true
         }
        ]
@@ -2070,9 +2199,35 @@
        "symbols": [
         {
          "name": "run",
-         "line": 47,
+         "line": 272,
          "kind": "function",
          "responsibility": "风口龙头：数据预检→长短线热门板块+龙头股分析",
+         "wired": true
+        },
+        {
+         "name": "_attach_wind_leader_lineage",
+         "line": 58,
+         "kind": "function",
+         "responsibility": "落库副本写 wind judgment/artifact ID + 可选父",
+         "wired": true
+        },
+        {
+         "name": "_resolve_wind_leader_lineage",
+         "line": 79,
+         "kind": "function",
+         "responsibility": "wind 可选父 resolver（默认无父 ok）",
+         "wired": true
+        }
+       ]
+      },
+      {
+       "path": "src/aistock_agent/agents/workers/wind_leader_ranking.py",
+       "symbols": [
+        {
+         "name": "build_wind_leader_ranking_artifact",
+         "line": 107,
+         "kind": "function",
+         "responsibility": "payload + 双层输出 → RankingArtifact",
          "wired": true
         }
        ]
@@ -7670,6 +7825,64 @@
          "line": 5,
          "kind": "function",
          "responsibility": "",
+         "wired": true
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "name": "研究内核·判断血缘（judgment_id / 父解析 / relation）",
+     "responsibility": "",
+     "files": [
+      {
+       "path": "research/lineage.py",
+       "symbols": [
+        {
+         "name": "extract_judgment_id",
+         "line": 32,
+         "kind": "function",
+         "responsibility": "从落库报告提取 judgment_id（兼容顶层/briefing/midday 嵌套）",
+         "wired": true
+        },
+        {
+         "name": "ParentSpec",
+         "line": 46,
+         "kind": "class",
+         "responsibility": "上游父报告的 report_type / judgment profile",
+         "wired": true
+        },
+        {
+         "name": "ParentResolution",
+         "line": 57,
+         "kind": "class",
+         "responsibility": "父 ID 列表 + parent_status",
+         "wired": true
+        },
+        {
+         "name": "resolve_persisted_parents",
+         "line": 71,
+         "kind": "function",
+         "responsibility": "按上游 judgment_id 是否真落库解析父，缺失/不匹配标 parent_missing",
+         "wired": true
+        }
+       ]
+      },
+      {
+       "path": "research/relation_selector.py",
+       "symbols": [
+        {
+         "name": "JudgmentSnapshot",
+         "line": 37,
+         "kind": "class",
+         "responsibility": "判断快照（方向/条件/置信度）",
+         "wired": true
+        },
+        {
+         "name": "select_relation",
+         "line": 60,
+         "kind": "function",
+         "responsibility": "确定性推导 relation（禁止 LLM/自写规则）",
          "wired": true
         }
        ]

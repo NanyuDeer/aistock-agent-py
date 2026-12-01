@@ -282,7 +282,7 @@ async def run_research_profile(
 
 > 通用规范，不针对某个 worker。用户只需一句「按规范 §5.8 给 `<worker>` 接血缘」，执行方必须按本节自行探查并完成，不得要求用户再写长 prompt。
 >
-> 短指令示例：「按规范 §5.8 给 evening 接血缘：落库写 ID、父接 resolver、补测试。」
+> 短指令示例：「按规范 §5.8 给 evening 接血缘 + 契约：落库写 ID、父接 resolver、补测试。」
 
 **适用对象**：任何要写 `judgment_id` / 引用上游判断的 worker、brief writer、projection writer。投影型（broadcast、dual-layer）不新增 judgment，但必须消费父 ID。
 **不适用**：只改文案、纯展示字段、0 档 iterate/chat。
@@ -331,6 +331,42 @@ async def run_research_profile(
 - 伪造父 ID，或把 `"parent_missing"` 字符串写进 `parent_judgment_ids`；
 - 删除/弱化 PIT、`parent_status`、血缘断言；
 - 在 `main` 直接 commit（用独立 worktree/分支）。
+
+### 5.8.1 接线状态快照（2026-12-01）
+
+> 口径：**接线** = 代码里已有写者/消费者；**单测** = 有自动化断言并通过；**生产 D2** = 有真实生产 run + 影子观察。没有生产证据的一律写「未核实」，禁止把单测通过写成「生产跑通」。
+>
+> 本表记录代码接线，不替代 `integration-status.md` 的档位/D2 详情；两者冲突时以本表为准并同步修正状态文档。
+
+| profile | 写者 / 接线位置 | 落库 judgment_id | 父判断 | 单测 | 生产 D2 |
+|---|---|---|---|---|---|
+| morning | `agents/workers/morning.py`（`_attach_persist_ids`） | ✅ `morning:<date>` + `briefing_morning:<date>` | review ✅ resolver；prediction ❌ analysis-report 无写入方 | ✅ | ❌ 未观察 |
+| midday | `agents/workers/midday.py` + `projection/midday.py` | ✅ `midday:<date>`（`midday_judgment.lineage`） | morning ✅ resolver | ✅ | ❌ 回放 BLOCKED |
+| evening | `projection/briefing.py:attach_evening_lineage`；`agents/workers/evening_briefing.py:build_evening_envelope`（#223 已合并） | ✅ `evening:<date>` + `briefing_evening:<date>` | review ✅ resolver | ✅ 定向 26；全量 5694 passed | ❌ 未核实 |
+| review | `agents/workers/review.py` | ✅ `review:<date>`（`trace.lineage` + content 顶层镜像） | morning/midday ✅ resolver | ✅ | ❌ 无 review 切片，BLOCKED |
+| prediction（大盘） | `domain/prediction/prediction_service.py:attach_prediction_lineage` → `save_prediction` | ⚠️ ID 写入 prediction 记录，不写 analysis-report | ⚠️ 硬编码 `review:<date>`，未走 resolver；`get_analysis_report_quiet("prediction")` 读不到 | ✅ 预测服务测试 | ❌ 未接 D2 |
+| prediction（板块） | 同上 | ⚠️ ID 写入 prediction 记录 | ❌ 硬编码 `sector_trace:<date>:<sector>`，但 sector_trace 目前不落这个 ID（违反规则 3/16） | ✅ | ❌ |
+| sector_trace | `agents/workers/sector_trace.py` | ❌ 无 judgment_id | ❌ 无 resolver；只写 `attribution_parent` | 无血缘断言 | ❌ |
+| wind_leader | `agents/workers/wind_leader.py:_attach_wind_leader_lineage`（#221 已合并） | ✅ `wind_leader:<date>` + `ranking_wind_leader:<date>` | ⚠️ 可选父；默认空 + ok；生产无 specs 注入（实际恒无父） | ✅ 定向 26 passed | ❌ 未进调度 |
+| hot_burst | `agents/workers/hot_burst.py` | ❌ | ❌ | 无血缘断言 | ❌ |
+| trend_score | `agents/workers/trend_score.py` | ❌ | ❌ | 持久化测试，无血缘断言 | ❌ |
+| stock / sector | `agents/workers/stock.py` / `sector.py` | ❌ | ❌ | 无接线性测试 | ❌ |
+| insight（fast/deep） | fast lane 有；deep 未接线 | ❌ 无 `insight:<id>` judgment | ❌ | fast 测试；deep 无 | ❌ |
+| alert | `agents/workers/alert.py` | ❌ | ❌ | 推理/预览测试，无血缘断言 | ❌ |
+| broadcast | 投影，不产 judgment；`broadcast_dual_layer.py` 读 brief 顶层 `evening:<date>` | —（投影） | ✅ 代码已可引用；旧 brief 无 ID 时 `parent_missing` | ✅ adapter | ❌ 回放未接 |
+| midday_broadcast | `agents/workers/midday_broadcast.py` | ❌ 无 DualLayerScript/judgment | ❌ 只消费 `midday_judgment` 文本 | 旧链测试 | ❌ |
+| rhythm_master | `agents/workers/rhythm_master.py` | ❌ | ❌ | 引擎测试，无血缘断言 | ❌ |
+| event | `agents/workers/event.py` | ❌ 未接研究内核 | ❌ | 事件测试 | ❌ |
+
+**当前已知缺口（按优先级）**
+
+1. **prediction（板块）引用不存在的父 ID**：`sector_trace:<date>:<sector>` 没有对应落库写者，违反规则 3/16。先标 `parent_missing`，或补 sector_trace judgment writer 后再引用。
+2. **prediction（大盘）与 morning 的读链断点**：父 `review:<date>` 虽真实存在，但仍是硬编码；prediction 只写 `prediction_records`，不写 analysis-report，`get_analysis_report_quiet("prediction")` 读不到，morning 的 prediction 父恒缺失。要么 prediction 同步写 analysis-report，要么 morning 改读 prediction 记录。
+3. **evening 的悬空声明**：`research/profiles.py:briefing_evening` 仍是 2 档 research profile 声明，但当前按 `research_kernel: none` 的 1 档-A adapter 实现；升级研究内核需另开 Packet。
+4. **其余 1 档 worker 无 judgment writer**：sector_trace / hot_burst / trend_score / stock / sector / insight / alert / rhythm_master / midday_broadcast / event 仍只产旧链内容，按 §5.8 接入，不要只补 adapter 不写落库。
+5. **生产 D2 全部未核实**：上表所有 ✅ 仅代表代码接线 + 单测；生产 shadow 观察、切片回放、人工 GT 均未完成。
+
+> 维护规则：每次 worker 接入或合并后更新本表；新增行必须同时写「写者位置 / ID / 父 / 证据」；生产 D2 没有 run 证据不得改 ✅。
 
 ---
 

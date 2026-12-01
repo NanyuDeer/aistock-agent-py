@@ -1,5 +1,31 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [docs/arch-status-sync] 2026-12-01 — 接线状态表恢复 + 状态文档/架构图同步
+
+**开发者**: Aria
+
+### 文档
+
+- `docs/architecture/2026-11-30-team-integration-spec.md`：恢复 §5.8.1「接线状态快照（2026-12-01）」，覆盖 §5.7 全部 profile + event/rhythm_master/midday_broadcast；区分「代码接线 + 单测」与「生产 D2」，并记录 prediction 父链缺口。
+- `integration-status.md`：修正 morning T1 信封、判断血缘、relation selector、lineage resolver 名单；把 wind_leader 从「未接线」行移出。
+- `2026-11-30-linkage-design.md`：§6 brief_evening 建议标记已落地；§7 现状缺口更新为当前代码事实。
+- `2026-12-01-影子报告对比统一结构方案.md`：review/morning/midday/evening 影子与统一信封标记已完成。
+- `worker-integration-entry.md`：必读清单加入 §5.8 / §5.8.1。
+- `2026-11-30-worker-ownership.md`：wind_leader 深度改为 1 档-A；补充 evening 投影/适配器归属，说明不在 16 worker 名单。
+
+### 架构图
+
+- `docs/架构清单/L1.json` / `L2a.json` / `L2b.json`：补齐 `research/lineage.py`、`research/relation_selector.py`、`evening_briefing.py`、`broadcast_dual_layer.py`、`wind_leader_ranking.py`，以及 morning/midday/review/wind/evening 的血缘/契约符号。
+- `docs/智慧大脑-完整架构图.html`：由 `normalize.py` + `gen_html.py` 重新生成；验证关键文件/符号均命中。
+
+### 验证
+
+- 文档：`git diff` 审阅；状态表与 main 实际合并状态一致。
+- 架构图：`research/lineage.py`、`evening_briefing.py`、`wind_leader_ranking.py`、`attach_evening_lineage`、`build_evening_envelope`、`_attach_wind_leader_lineage`、`resolve_persisted_parents`、`select_relation`、`_attach_persist_ids` 均在 HTML 中命中。
+- 未改生产代码；未重跑测试（wind/evening 已在合并前验证）。
+
+---
+
 ## [feat/wind-lineage] 2026-12-01 — wind_leader 血缘接入：生产落库写规范 ID + 可选父
 
 **开发者**: NanyuDeer

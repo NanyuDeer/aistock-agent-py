@@ -15,6 +15,8 @@
    - §11.0 改造档位矩阵
    - §14.5 Execution Packet 模板
    - §18 通用接入模式 + 禁止事项 + 平台前置 Packet
+   - **§5.8 Worker 血缘接入通用作业规范**（执行顺序 + 探查锚点 + DoD；先读它再拆 Packet）
+   - **§5.8.1 接线状态快照**（确认目标 worker 当前是否已接线、生产 D2 是否已跑）
 3. `docs/architecture/integration-status.md` 中该 worker 对应行。
 4. `src/aistock_agent/agents/workers/<name>.py`；如有 `manifest.yaml` 也读。
 
@@ -25,6 +27,7 @@
 | 档位（0 / 1 / 1B / 2 / 3 / 4） | §11.0 |
 | 输出契约（`BriefingEnvelope` / `RankingArtifact` / `ScoreCard` / ...） | §5.6 |
 | `judgment_id` / parent / relation | §5.7；父判断用 `research/lineage.py:resolve_persisted_parents`，relation 用 `research/relation_selector.py:select_relation`，不要自己拼/自己挑 |
+| 改造步骤 / 测试 / 文档 | §5.8；先找全落库写者，再写副本 ID、接 resolver、补四类断言，最后同步状态表 |
 | flag（用 capability 枚举，不新增 worker 布尔） | §6.3 |
 | manifest（capabilities / rollout / triggers / contracts / status） | §7.2 |
 
