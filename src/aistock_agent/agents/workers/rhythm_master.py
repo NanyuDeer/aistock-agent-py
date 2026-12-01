@@ -721,12 +721,16 @@ def _derive_thermal_from_breadth(
     *,
     amount_ratio: float | None,
     index_pct: float | None,
-    threshold_version: str,
 ) -> ThermalFacts:
     """由快照的 breadth 块合成体温（spec §3.6）。
 
     宽度与跌停先过 `_num_or_none`：这两项任一缺失都会让体温整体为 None（25%+ 的实质
     分项不能用中性值顶替），所以类型漂移只会降级、不会抛。
+
+    **不传 threshold_version**：版本号必须跟着体温自己那张阈值表走（模块缺省
+    `rhythm_thermal.THRESHOLD_VERSION`）。此前传的是 `settings.rhythm_intraday_thresholds_version`，
+    等于把「盘中修正」那条轴的版本记到体温样本上——改盘中阈值会给体温换版本号，
+    真改体温权重反而不换，影子期就分不出新旧样本了。
     """
     limit_down = _num_or_none(breadth.get("limit_down_count"))
     return derive_thermal(
@@ -734,7 +738,6 @@ def _derive_thermal_from_breadth(
         limit_down=int(limit_down) if limit_down is not None else None,
         amount_ratio=amount_ratio,
         index_pct=index_pct,
-        threshold_version=threshold_version,
     )
 
 
@@ -744,7 +747,6 @@ def _derive_force_from_payload(
     thermal_now: float | None,
     thermal_prev: float | None,
     thermal_band: Band | None,
-    threshold_version: str,
 ) -> ForceFacts:
     """由 Node 的 `main_force` 块合成外力 F（spec §3.4），**元→亿只在这层换算**。
 
@@ -755,6 +757,8 @@ def _derive_force_from_payload(
     history 直接透传，**不 append 当日值、不补零、不补均值**：`zscore` 的契约是
     「窗口内任一缺失即样本不足」，短序列返回 None + `missing=["main_force_history"]`
     留痕（spec §3.5 fail-safe），比凑数得到一条假的 z 强。
+
+    同上，`threshold_version` 不传，走 `rhythm_force.THRESHOLD_VERSION`。
     """
     net_yuan = _num_or_none(main_force.get("net_yuan"))
     history_yuan = main_force.get("history_yuan")
@@ -771,7 +775,6 @@ def _derive_force_from_payload(
         thermal_now=thermal_now,
         thermal_prev=thermal_prev,
         thermal_band=thermal_band,
-        threshold_version=threshold_version,
     )
 
 
@@ -1265,11 +1268,20 @@ async def _compose_card(
                 breadth_raw,
                 amount_ratio=amount_ratio,
                 index_pct=intraday_factors.intr_pct,
-                threshold_version=settings.rhythm_intraday_thresholds_version,
             )
-            thermal_archive.persist_thermal(
-                thermal_root, target_date, thermal_facts, scope=slot
-            )
+            try:
+                thermal_archive.persist_thermal(
+                    thermal_root, target_date, thermal_facts, scope=slot
+                )
+            except OSError:
+                # 影子落库失败不得拖垮整卡（更要紧的是：它在外力计算**之前**，
+                # 磁盘问题会把两条轴一起带走）。缺一天样本远好过卡生成失败。
+                logger.warning(
+                    "thermal_persist_failed date=%s slot=%s",
+                    target_date,
+                    slot,
+                    exc_info=True,
+                )
             main_force_payload = raw.get("main_force")
             main_force_payload = (
                 main_force_payload if isinstance(main_force_payload, dict) else {}
@@ -1281,7 +1293,6 @@ async def _compose_card(
                     thermal_root, target_date, scope=slot
                 ),
                 thermal_band=thermal_facts.band,
-                threshold_version=settings.rhythm_intraday_thresholds_version,
             )
         # 盘中反转窗口信号（spec §5.4）：只出提示、不改档位。
         intraday_signal = derive_intraday_signal(

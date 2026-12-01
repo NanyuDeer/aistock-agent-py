@@ -5,6 +5,7 @@ from pathlib import Path
 
 from aistock_agent.agents.workers import rhythm_master as wm
 from aistock_agent.domain.rhythm import rhythm_engine as engine
+from aistock_agent.domain.rhythm import rhythm_force, rhythm_thermal
 from aistock_agent.tools.data.data_client import NodeApiClient
 
 
@@ -17,7 +18,6 @@ def test_shadow_fields_do_not_change_position_index():
     )
     assert "thermal" not in engine.derive_position_index.__code__.co_varnames
     assert "force" not in engine.derive_position_index.__code__.co_varnames
-    # 连涨序列 → 多头 base=3，established+strong 主线 +1 → 4（引擎现状，不得因接线漂移）
     assert idx == 4
 
 
@@ -49,7 +49,6 @@ def test_string_typed_breadth_degrades_instead_of_raising():
         {"advance_ratio": "0.275", "limit_down_count": 18},
         amount_ratio=1.0,
         index_pct=-0.5,
-        threshold_version="t",
     )
     assert facts.score is None
     assert facts.band is None
@@ -60,7 +59,6 @@ def test_string_typed_breadth_degrades_instead_of_raising():
         {"advance_ratio": 0.275, "limit_down_count": "18"},
         amount_ratio=1.0,
         index_pct=-0.5,
-        threshold_version="t",
     )
     assert facts.score is None
     assert "limit_down" in facts.missing
@@ -70,9 +68,11 @@ def test_string_typed_breadth_degrades_instead_of_raising():
         {"advance_ratio": 0.275, "limit_down_count": 18},
         amount_ratio=1.0,
         index_pct=-0.5,
-        threshold_version="t",
     )
     assert ok.score == 36.3 and ok.band == "偏冷"
+    # 版本号必须跟着体温自己那张阈值表走：传 settings 的盘中版本会让两条轴共用一个号，
+    # 影子期分不出「体温阈值变」和「盘中阈值变」
+    assert ok.threshold_version == rhythm_thermal.THRESHOLD_VERSION
     assert wm._num_or_none(True) is None  # bool 不是数
     assert wm._num_or_none(None) is None
     assert wm._num_or_none("123") is None
@@ -95,7 +95,6 @@ def test_main_force_evidence_is_in_yi_not_yuan():
         thermal_now=36.3,
         thermal_prev=None,
         thermal_band="偏冷",
-        threshold_version="t",
     )
     net_yi = facts.evidence["main_force_net_yi"]
     assert net_yi == -557.0
@@ -106,6 +105,8 @@ def test_main_force_evidence_is_in_yi_not_yuan():
     assert abs(facts.z - (-1.6925)) < 1e-3
     assert facts.score == -1
     assert facts.attribution == "全面撤退"
+    # 外力同样记自己那张阈值表的版本（不借用盘中的 v1-20261104）
+    assert facts.threshold_version == rhythm_force.THRESHOLD_VERSION
 
     # 元/亿两套输入得到同一个 z —— 这条只是**演示** z 对量纲不变，不能当守卫：
     # 只漏 history 那道除法时，两边都会塌缩成 -mean/sd 而恰好仍然相等。真正守门的是
@@ -115,7 +116,6 @@ def test_main_force_evidence_is_in_yi_not_yuan():
         thermal_now=36.3,
         thermal_prev=None,
         thermal_band="偏冷",
-        threshold_version="t",
     )
     assert same.z == facts.z and same.score == facts.score
 
@@ -125,7 +125,6 @@ def test_main_force_evidence_is_in_yi_not_yuan():
         thermal_now=36.3,
         thermal_prev=None,
         thermal_band="偏冷",
-        threshold_version="t",
     )
     assert short.score is None
     assert "main_force_history" in short.missing
@@ -136,7 +135,6 @@ def test_main_force_evidence_is_in_yi_not_yuan():
         thermal_now=None,
         thermal_prev=None,
         thermal_band=None,
-        threshold_version="t",
     )
     assert empty.score is None and "main_force" in empty.missing
 
@@ -157,6 +155,3 @@ def test_force_source_always_requests_breadth():
         # 去掉空白再比，防止 `include_breadth = False` 这种写法绕过
         text = Path(rel).read_text(encoding="utf-8").replace(" ", "")
         assert "include_breadth=False" not in text, f"{rel} 关掉了宽度，外力会恒偏空"
-
-
-
