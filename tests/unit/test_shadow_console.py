@@ -87,6 +87,22 @@ def test_extract_side_review_markdown() -> None:
     assert side["content"] == "# 旧"
 
 
+def test_extract_side_markdown_gets_rendered_html() -> None:
+    """markdown 内容必须带渲染后的 html（标题降级到 h4，列表成 ul/li）。"""
+    side = shadow_console._extract_side(
+        {"variant": "legacy_review", "markdown": "# 旧复盘\n\n- 要点"}
+    )
+    assert "<h4>旧复盘</h4>" in side["html"]
+    assert "<li>要点</li>" in side["html"]
+
+
+def test_extract_side_non_markdown_has_no_html() -> None:
+    side = shadow_console._extract_side(
+        {"variant": "morning_contract_v1", "output": {"summary": "晨报"}}
+    )
+    assert side["html"] is None
+
+
 def test_extract_side_morning_output() -> None:
     side = shadow_console._extract_side(
         {"variant": "morning_contract_v1", "output": {"sections": []}}
@@ -182,6 +198,9 @@ def test_refresh_aggregates_review_and_morning(tmp_path: Path) -> None:
     assert "morning" in html
     assert "旧复盘" in html
     assert "新晨报" in html
+    # markdown 已预渲染成 HTML 并内嵌（评测台用 .md 样式渲染，而非 <pre> 原样输出）
+    assert "<h4>旧复盘</h4>" in html
+    assert '<div class="md">' in html
 
 
 # ---------- write_run_archive 挂刷新 ----------
