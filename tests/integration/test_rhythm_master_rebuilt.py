@@ -68,8 +68,8 @@ async def test_run_output_contains_rhythm_card_contract():
     with patch("aistock_agent.agents.workers.rhythm_master._compose_card") as cc, \
          patch("aistock_agent.agents.workers.rhythm_master.node_api") as api:
         from aistock_agent.schemas.rhythm_master import MasterRhythmCard, RhythmEvidence
-        # _compose_card 现返回五元组
-        # (MasterRhythmCard, rows, win, position_source, intraday_factors)
+        # _compose_card 现返回六元组
+        # (MasterRhythmCard, rows, win, position_source, intraday_factors, extra)
         win = type(
             "W",
             (),
@@ -87,6 +87,7 @@ async def test_run_output_contains_rhythm_card_contract():
             win,
             None,
             None,
+            {},  # extra: reversal / policy_catalyst / intraday_signal / position_kind
         )
         api.save_analysis_report = AsyncMock(return_value={"id": 1})
         res = await run(state)
@@ -119,6 +120,7 @@ async def test_run_persisted_content_has_rhythm_card_branches():
             type("W", (), {"events": [], "high_events": [], "source_missing": False})(),
             None,
             None,
+            {},  # extra
         )
         api.save_analysis_report.return_value = {"id": 2}
         await run(state)
@@ -127,4 +129,5 @@ async def test_run_persisted_content_has_rhythm_card_branches():
     assert content["rhythm_card"]["level"] == "active"
     assert content["rhythm_card"]["score"] == 60
     assert isinstance(content["rhythm_card"]["branches"], list)
-    assert content["rhythm_card"]["branches"]  # technical branches 非空
+    # 2026-12-01 决策 B：无 high 事件时不产分支（不再用技术点位兜底）
+    assert content["rhythm_card"]["branches"] == []

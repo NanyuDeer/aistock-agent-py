@@ -34,18 +34,27 @@ def _rows(n: int, *, high, low):
     ]
 
 
-def test_build_rhythm_card_missing_high_low_returns_empty_and_trace():
-    """high/low 全缺失：branches 为空，data_missing 含技术支撑/压力留痕。"""
-    card = _build_rhythm_card(_card(), _win(), _rows(60, high=None, low=None))
+def test_build_rhythm_card_no_high_event_returns_empty_branches():
+    """无临近 high 事件 → branches 为空。
+
+    2026-12-01 决策 B：预判块只显示事件情景，没有事件时整块不渲染，
+    **不得**退回技术点位分支（点位对新手不可读，是本次要消灭的东西）。
+    """
+    card = _build_rhythm_card(
+        _card_at("2026-09-17"), _win(), _rows(60, high=3010.0, low=2990.0)
+    )
     assert card["branches"] == []
-    assert any("技术支撑/压力" in m for m in card["data_missing"])
+    assert "这次没有生成情景分支" in card["data_missing"]
 
 
-def test_build_rhythm_card_normal_high_low_returns_branches():
-    """high/low 有效：branches 非空（引擎正常生成技术点位）。"""
-    card = _build_rhythm_card(_card(), _win(), _rows(60, high=3010.0, low=2990.0))
-    assert isinstance(card["branches"], list)
-    assert card["branches"]
+def test_build_rhythm_card_with_high_event_returns_event_branches():
+    """有临近 high 事件 → 只出事件三情景（enum），不混技术点位（interval）。"""
+    card = _build_rhythm_card(
+        _card_at("2026-09-17"), _win_with_highs("2026-09-18"),
+        _rows(60, high=3010.0, low=2990.0),
+    )
+    assert 0 < len(card["branches"]) <= 3
+    assert all(b["condition"]["kind"] == "enum" for b in card["branches"])
 
 
 def test_build_rhythm_card_includes_basis_data_date():
@@ -213,18 +222,22 @@ def test_branches_never_exceed_three_with_two_high_events() -> None:
     assert len(out["branches"]) <= 3
 
 
-def test_branches_defer_event_node_without_user_facing_trace() -> None:
-    """§5.7：技术分档优先占满条数上限时，事件节点让位不再向用户暴露实现细节。"""
+def test_branches_prefer_event_over_technical_point() -> None:
+    """有 high 事件时只出事件情景，**技术点位不得抢占**（2026-12-01 决策 B）。
+
+    这是本次的核心回归防线：旧逻辑「技术分支优先」会让事件预判永远不出现。
+    """
     win = _win_with_highs("2026-09-18")
     out = _build_rhythm_card(_card_at("2026-09-17"), win, _rows(60, high=3010.0, low=2990.0))
-    assert len(out["branches"]) == 3
-    assert all(b["condition"]["kind"] == "interval" for b in out["branches"])
-    assert not any("事件节点因分支预算" in m for m in out["data_missing"])
+    assert out["branches"]
+    assert all(b["condition"]["kind"] == "enum" for b in out["branches"])
 
 
-def test_branches_no_deferral_trace_when_event_out_of_branch_window() -> None:
-    """终审 I2：首个高级事件超出事件分支窗口（交易日差 > 上限）时本就无分支产出，
-    不得把它归因为"因分支预算未展示"（对外可见的错误归因）。"""
+def test_branches_empty_when_event_out_of_branch_window() -> None:
+    """首个高级事件超出窗口（交易日差 > 上限）→ 无分支产出，整块不显示。
+
+    决策 B 下不再退回技术点位填充，故此处 branches 必须为空。
+    """
     from datetime import date as _date
 
     from aistock_agent.domain.rhythm.rhythm_engine import EVENT_BRANCH_MAX_D
@@ -236,9 +249,8 @@ def test_branches_no_deferral_trace_when_event_out_of_branch_window() -> None:
     assert d is not None and d > EVENT_BRANCH_MAX_D
     win = _win_with_highs(event_date)
     out = _build_rhythm_card(_card_at(target), win, _rows(60, high=3010.0, low=2990.0))
-    assert len(out["branches"]) == 3
-    assert all(b["condition"]["kind"] == "interval" for b in out["branches"])
-    assert not any("事件节点因分支预算" in m for m in out["data_missing"])
+    assert out["branches"] == []
+    assert "这次没有生成情景分支" in out["data_missing"]
 
 
 def test_branches_empty_normal_path_records_degradation_once() -> None:
@@ -264,7 +276,7 @@ def test_branches_exception_path_records_degradation_once(monkeypatch) -> None:
     def _boom(**_kwargs: object) -> list[dict[str, object]]:
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(rhythm_engine, "build_technical_branches", _boom)
+    monkeypatch.setattr(rhythm_engine, "build_event_branch", _boom)
     out = _build_rhythm_card(_card_at("2026-09-17"), _win_with_highs("2026-09-18"),
                              _rows(60, high=3010.0, low=2990.0))
     assert out["branches"] == []
@@ -382,7 +394,8 @@ def test_worker_passes_position_index_and_gate_to_branches() -> None:
     不会执行的动作」的回归防线（因果输出 spec §7.2）。
     """
     out = _build_rhythm_card(
-        _card_with_position(0, True), _win(), _rows(60, high=3010.0, low=2990.0)
+        _card_with_position(0, True), _win_with_highs("2026-09-18"),
+        _rows(60, high=3010.0, low=2990.0),
     )
     actions = [b["position_action"] for b in out["branches"]]
     assert actions
@@ -395,7 +408,8 @@ def test_worker_passes_position_index_and_gate_to_branches() -> None:
 def test_worker_passes_position_index_without_gate() -> None:
     """无闸门时同理：分支从 2 档出发，bullish 走到 4 档而不是静态「+2 成」。"""
     out = _build_rhythm_card(
-        _card_with_position(2, False), _win(), _rows(60, high=3010.0, low=2990.0)
+        _card_with_position(2, False), _win_with_highs("2026-09-18"),
+        _rows(60, high=3010.0, low=2990.0),
     )
     bulls = [
         b["position_action"] for b in out["branches"]
