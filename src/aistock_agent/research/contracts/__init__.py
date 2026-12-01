@@ -65,6 +65,7 @@ from .research import (  # noqa: E402
     RevisionEvent,
     RoundLedger,
 )
+from .shadow import ShadowComparisonEnvelope, ShadowSide  # noqa: E402
 
 __all__ = [
     "V4Contract",
@@ -94,6 +95,9 @@ __all__ = [
     "RevisionAction",
     "RevisionEvent",
     "RoundLedger",
+    # shadow
+    "ShadowComparisonEnvelope",
+    "ShadowSide",
     # deliberation
     "AgendaItem",
     "BeliefUpdate",

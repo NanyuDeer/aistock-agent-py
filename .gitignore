@@ -57,6 +57,9 @@ changelog-pending.md
 docs/agent-outputs/
 data/audio/
 
+# 影子对比评测台（由 shadow_console 按 runs 目录自动生成，生产每次落库会重写；不提交避免污染工作区）
+docs/统一报告对比评测台.html
+
 # 运行时学到的板块别名（防止生产回写人工维护的 sector_aliases.json 造成 git 冲突）
 src/aistock_agent/data/sector_aliases_learned.json
 
