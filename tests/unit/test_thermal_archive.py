@@ -12,13 +12,18 @@ def test_persist_and_load_previous(tmp_path):
         breadth_ratio=0.275, limit_down=18, amount_ratio=1.15, index_pct=-0.58
     )
     thermal_archive.persist_thermal(tmp_path, "2026-12-01", facts, scope="intraday")
-    payload = json.loads((tmp_path / "2026-12-01.json").read_text(encoding="utf-8"))
+    payload = json.loads(
+        (tmp_path / "2026-12-01-intraday.json").read_text(encoding="utf-8")
+    )
     assert payload["score"] == 36.3
     assert payload["band"] == "偏冷"
     assert payload["scope"] == "intraday"
     assert payload["parts"] == {"breadth": 27.5, "limit_down": 40.0, "volume_price": 50.0}
 
-    assert thermal_archive.load_previous_score(tmp_path, "2026-12-02") == 36.3
+    assert (
+        thermal_archive.load_previous_score(tmp_path, "2026-12-02", scope="intraday")
+        == 36.3
+    )
 
 
 def test_load_previous_score_ignores_same_day_and_returns_none(tmp_path):
@@ -27,29 +32,64 @@ def test_load_previous_score_ignores_same_day_and_returns_none(tmp_path):
     )
     thermal_archive.persist_thermal(tmp_path, "2026-12-01", facts, scope="intraday")
     # 同日不算「前值」
-    assert thermal_archive.load_previous_score(tmp_path, "2026-12-01") is None
-    assert thermal_archive.load_previous_score(tmp_path, "2026-11-30") is None
+    assert thermal_archive.load_previous_score(tmp_path, "2026-12-01", scope="intraday") is None
+    assert thermal_archive.load_previous_score(tmp_path, "2026-11-30", scope="intraday") is None
 
 
 def test_load_previous_score_skips_null_and_broken_files(tmp_path):
-    (tmp_path / "2026-11-27.json").write_text("{not json", encoding="utf-8")
-    (tmp_path / "2026-11-28.json").write_text(
+    (tmp_path / "2026-11-27-intraday.json").write_text("{not json", encoding="utf-8")
+    (tmp_path / "2026-11-28-intraday.json").write_text(
         json.dumps({"score": None}), encoding="utf-8"
     )
-    (tmp_path / "2026-11-29.json").write_text(
+    (tmp_path / "2026-11-29-intraday.json").write_text(
         json.dumps({"score": 42.5}), encoding="utf-8"
     )
-    assert thermal_archive.load_previous_score(tmp_path, "2026-12-01") == 42.5
+    assert (
+        thermal_archive.load_previous_score(tmp_path, "2026-12-01", scope="intraday")
+        == 42.5
+    )
 
 
 def test_load_previous_score_tolerates_non_object_json(tmp_path):
     # 合法 JSON 但不是对象（如 []）应与坏 JSON 同等降级，而不是 AttributeError。
     # 脏文件放在最新位置，确保加载器真的会读到它（否则合法的旧文件会先返回）。
-    (tmp_path / "2026-11-29.json").write_text("[]", encoding="utf-8")
-    (tmp_path / "2026-11-28.json").write_text(
+    (tmp_path / "2026-11-29-intraday.json").write_text("[]", encoding="utf-8")
+    (tmp_path / "2026-11-28-intraday.json").write_text(
         json.dumps({"score": 42.5}), encoding="utf-8"
     )
-    assert thermal_archive.load_previous_score(tmp_path, "2026-12-01") == 42.5
+    assert (
+        thermal_archive.load_previous_score(tmp_path, "2026-12-01", scope="intraday")
+        == 42.5
+    )
+
+
+def test_load_previous_score_ignores_other_scope(tmp_path):
+    """午间的前值不能取到尾盘/收盘的同日样本。"""
+    facts = derive_thermal(
+        breadth_ratio=0.275, limit_down=18, amount_ratio=1.15, index_pct=-0.58
+    )
+    thermal_archive.persist_thermal(tmp_path, "2026-11-28", facts, scope="midday")
+    thermal_archive.persist_thermal(tmp_path, "2026-11-28", facts, scope="tail")
+    assert (
+        thermal_archive.load_previous_score(tmp_path, "2026-12-01", scope="midday")
+        == 36.3
+    )
+    assert thermal_archive.load_previous_score(tmp_path, "2026-12-01", scope="eod") is None
+
+
+def test_persist_does_not_overwrite_valid_with_null(tmp_path):
+    good = derive_thermal(
+        breadth_ratio=0.275, limit_down=18, amount_ratio=1.15, index_pct=-0.58
+    )
+    thermal_archive.persist_thermal(tmp_path, "2026-12-01", good, scope="midday")
+    broken = derive_thermal(
+        breadth_ratio=None, limit_down=None, amount_ratio=None, index_pct=None
+    )
+    thermal_archive.persist_thermal(tmp_path, "2026-12-01", broken, scope="midday")
+    payload = json.loads(
+        (tmp_path / "2026-12-01-midday.json").read_text(encoding="utf-8")
+    )
+    assert payload["score"] == 36.3
 
 
 def _write_intraday(base, date_str, amount):
@@ -121,3 +161,11 @@ def test_same_slot_amount_avg_tolerates_non_object_json(tmp_path, monkeypatch):
         _write_intraday(tmp_path, day, 100.0 + i)
     (tmp_path / "2026-11-29-1225.json").write_text("[]", encoding="utf-8")
     assert arch.load_same_slot_amount_avg("2026-12-01") == 102.0
+
+
+def test_same_slot_amount_avg_rejects_non_positive_days(tmp_path, monkeypatch):
+    monkeypatch.setattr(arch, "archive_dir", tmp_path)
+    _write_intraday(tmp_path, "2026-11-28", 100.0)
+    # 空窗口是「无样本」的合法表达，不能落进 sum/len 的除零
+    assert arch.load_same_slot_amount_avg("2026-12-01", days=0) is None
+    assert arch.load_same_slot_amount_avg("2026-12-01", days=-1) is None

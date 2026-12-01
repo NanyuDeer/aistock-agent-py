@@ -168,7 +168,11 @@ def load_same_slot_amount_avg(
     用于同时点量能比 V：拿 11:30 的半日成交额去比全日均值会系统性低估，是伪信号
     （spec §3.1）。样本不足 `days` 天返回 None，由调用方把量价项按中性处理。
     当日文件必须排除——用自己的值污染自己的分母会恒等于 1.0。
+
+    `days <= 0` 直接返回 None（无样本的合法表达），不落到后面的除零。
     """
+    if days <= 0:
+        return None
     base = archive_dir
     if not base.exists():
         return None

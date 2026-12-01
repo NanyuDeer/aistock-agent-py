@@ -31,9 +31,24 @@ class ThermalFactsLike(Protocol):
 def persist_thermal(
     root: Path | str, date_str: str, facts: ThermalFactsLike, *, scope: str
 ) -> None:
-    """写 `{root}/{date}.json`。同日重跑允许覆盖（这是采集快照，不是不可变事实）。"""
-    path = Path(root) / f"{date_str}.json"
+    """写 `{root}/{date}-{scope}.json`。
+
+    `scope` 进文件名：midday 与 tail 都可能写同一天，共用一个路径会让尾盘覆盖午间，
+    §5.3「两套口径不得混入同一序列」在存储层就失效了。
+
+    同日重跑允许覆盖（这是采集快照，不是不可变事实），但**取数失败（score 为 None）
+    不得覆盖已有的有效 score** ——否则一次网络抖动就把当天真实样本永久抹成 null。
+    """
+    path = Path(root) / f"{date_str}-{scope}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and facts.score is None:
+        try:
+            existing = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            existing = {}
+        if isinstance(existing, dict) and existing.get("score") is not None:
+            logger.info("thermal_overwrite_skipped", date=date_str, scope=scope)
+            return
     payload = {
         "date": date_str,
         "scope": scope,
@@ -43,15 +58,21 @@ def persist_thermal(
     logger.info("thermal_persisted", date=date_str, score=facts.score, scope=scope)
 
 
-def load_previous_score(root: Path | str, before_date: str) -> float | None:
-    """最近一个**早于** `before_date` 的交易日体温；无文件/非法 JSON/score 缺失 → None。
+def load_previous_score(
+    root: Path | str, before_date: str, *, scope: str
+) -> float | None:
+    """同一 `scope` 下最近一个**早于** `before_date` 的交易日体温；没有则 None。
 
     只认严格早于：同日体温不能当自己的前值，否则 ΔT 恒为 0，永远判「没升温」。
+    **同一 scope 才可比，跨 scope 不取**：午间的量价项分母是半日成交额，尾盘是
+    全日口径，混用会让 ΔT 变成口径差而不是温度差。无文件/非法 JSON/score 缺失 → None。
     """
     base = Path(root)
     if not base.exists():
         return None
-    candidates = sorted(p for p in base.glob("*.json") if p.stem < before_date)
+    candidates = sorted(
+        p for p in base.glob(f"*-{scope}.json") if p.name[:10] < before_date
+    )
     for path in reversed(candidates):
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
