@@ -96,11 +96,64 @@ def test_extract_side_markdown_gets_rendered_html() -> None:
     assert "<li>要点</li>" in side["html"]
 
 
-def test_extract_side_non_markdown_has_no_html() -> None:
+def test_extract_side_plain_json_has_no_html() -> None:
     side = shadow_console._extract_side(
-        {"variant": "morning_contract_v1", "output": {"summary": "晨报"}}
+        {"variant": "unknown", "content": {"a": 1}}
     )
+    assert side["content_type"] == "json"
     assert side["html"] is None
+
+
+def test_extract_side_legacy_morning_renders_readable_html() -> None:
+    """旧晨报 output 的 display_report 要渲染成可读 HTML，而不是 JSON 原文。"""
+    side = shadow_console._extract_side(
+        {
+            "variant": "legacy_morning",
+            "output": {
+                "display_report": {
+                    "summary": "外盘科技领涨",
+                    "details": "## 一、隔夜外盘\n\n- 纳指上涨",
+                }
+            },
+        }
+    )
+    html = side["html"]
+    assert "外盘科技领涨" in html
+    assert "<h5>一、隔夜外盘</h5>" in html
+    assert "<li>纳指上涨</li>" in html
+
+
+def test_extract_side_morning_envelope_renders_fields() -> None:
+    """契约信封要展示 headline / 情景 / 风险 / 证据不足，而不是一坨 JSON。"""
+    side = shadow_console._extract_side(
+        {
+            "variant": "morning_contract_v1",
+            "output": {
+                "headline": "盘前标题",
+                "summary": "盘前摘要",
+                "risk_flags": ["风险甲"],
+                "body": {
+                    "scenarios": [
+                        {
+                            "label": "情景一",
+                            "trigger_conditions": ["条件A"],
+                            "expected_path": "路径X",
+                            "invalidator": "失效Y",
+                        }
+                    ],
+                    "insufficient_evidence": ["盘前数据不足"],
+                    "key_event_ids": ["e1", "e2"],
+                },
+            },
+        }
+    )
+    html = side["html"]
+    assert "盘前标题" in html
+    assert "情景一" in html
+    assert "条件A" in html
+    assert "风险甲" in html
+    assert "盘前数据不足" in html
+    assert "关键事件：2 条" in html
 
 
 def test_extract_side_morning_output() -> None:

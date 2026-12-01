@@ -511,7 +511,12 @@ class EvidenceLedger:
                 if record.occurred_at
                 else "unknown"
             )
-            lines.append(f"- {source_id}｜{record.title}｜{stamp}｜{record.url or '无 URL'}")
+            # 必须逐条标出地域：模型看不到 origin 就无法遵守「外围不得支撑境内政策」，
+            # 只能反复违规 → 校验失败 → 整份影子/增强报告降级（2026-12-01 复盘事故）。
+            origin_label = "境内" if record.origin == "domestic" else "外围"
+            lines.append(
+                f"- {source_id}｜{origin_label}｜{record.title}｜{stamp}｜{record.url or '无 URL'}"
+            )
         return "\n".join(lines)
 
     def to_prompt_text(self) -> str:
