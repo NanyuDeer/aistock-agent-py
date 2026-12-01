@@ -1,9 +1,8 @@
-"""投影层边界守护：brief 只承载播报内容，不携带 judgment lineage 元数据。
+"""投影层边界守护：brief 的 item 只承载播报内容，不携带 judgment lineage 元数据。
 
-`brief_evening` 是投影，`judgment_id / parent_judgment_ids / relation` 属于
-artifact 与 RunArchive，不能进入 broadcast 输入。若需回溯，请用 RunArchive 的
-`run_id + report_date`，或在持久化 brief 的 metadata sidecar 写
-`source_judgment_id`，不要写进 content。
+`brief_evening` 的落库副本在 content 顶层携带 §5.7 血缘（judgment_id /
+artifact_id / parent_judgment_ids / relation，由 writer `attach_evening_lineage`
+写入）；item 级禁止扩张血缘字段，避免投影条目重复声明父子关系。
 """
 
 import pytest
