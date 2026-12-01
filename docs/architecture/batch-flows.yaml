@@ -1,0 +1,594 @@
+# 批处理链路清单（方案 A：声明式真源）
+#
+# 作用：
+# - 把所有 cron job、EventBus channel、手动 trigger 收在一份可读清单里；
+# - 由 scripts/batch_flows.py 生成 docs/architecture/batch-flows.md（含 Mermaid 图）；
+# - 由 scripts/batch_flows.py validate 校验“代码里有、清单里没有”或反之。
+#
+# 维护规则：
+# 1. 新增/删除 job、channel、trigger 时，必须同步改本文件；
+# 2. cron 值以 config.py 默认值为准，validate 会逐项比对；
+# 3. 本文件只描述“谁触发谁”，不描述 worker 内部 stage（那部分看 research/kernel）。
+
+version: 1
+updated_at: "2026-12-01"
+title: 批处理链路清单
+
+source_files:
+  cron: src/aistock_agent/domain/jobs.py
+  iterate_cron: src/aistock_agent/iterate/scheduler.py
+  events: src/aistock_agent/domain/event/event_consumers.py
+  triggers: src/aistock_agent/api/routes.py
+  config: src/aistock_agent/config.py
+
+cron_jobs:
+  # ── 早间 ─────────────────────────────────────────────────────────────
+  - id: event_scrape_daily
+    entry: _run_event_scrape_job
+    source: domain_jobs
+    cron_setting: scheduler_event_scrape_cron
+    cron: "45 8 * * 0-4"
+    workers: [event_scrape]
+    flow: morning
+    notes: 盘前全量事件抓取，供 08:50 晨报消费
+
+  - id: morning_briefing
+    entry: _run_morning_task
+    source: domain_jobs
+    cron_setting: scheduler_morning_cron
+    cron: "50 8 * * 0-4"
+    workers: [morning]
+    flow: morning
+    notes: 晨报；morning 同时是交互图节点，这里只登记 cron 入口
+
+  - id: broadcast_chain
+    entry: _run_broadcast_task
+    source: domain_jobs
+    cron_setting: scheduler_broadcast_cron
+    cron: "0 9 * * 0-4"
+    workers: [morning, wind_leader, hot_burst, trend_score, broadcast]
+    flow: morning
+    notes: 串行链 morning → wind_leader → hot_burst → trend_score → broadcast
+
+  - id: event_scrape_non_trading
+    entry: _run_non_trading_event_scrape_job
+    source: domain_jobs
+    cron_setting: scheduler_event_scrape_non_trading_cron
+    cron: "30 8,12,18,22 * * *"
+    workers: [event_scrape]
+    flow: pre_market
+    notes: 非交易日事件抓取，内反向守卫（仅非交易日执行）
+
+  # ── 盘前日历 / 预期差 ────────────────────────────────────────────────
+  - id: impact_sectors_precompute
+    entry: run_impact_sectors_precompute
+    source: domain_jobs
+    cron_setting: scheduler_impact_sectors_precompute_cron
+    cron: "0 7 * * *"
+    workers: [impact_sectors]
+    flow: pre_market
+    notes: 在 app-api Calendar 物化 cron（06:40）之后，对未来事件做行业向量匹配
+
+  - id: calendar_seed_import
+    entry: _run_calendar_seed_import
+    source: domain_jobs
+    cron_setting: scheduler_calendar_seed_cron
+    cron: "30 7 * * 0-4"
+    workers: [calendar_seed]
+    flow: pre_market
+    notes: 种子导入 + 候选晋升；high 唯一来源，失败须告警
+
+  - id: calendar_scrape
+    entry: _run_calendar_scrape
+    source: domain_jobs
+    cron_setting: scheduler_calendar_scrape_cron
+    cron: "40 7 * * 0-4"
+    workers: [calendar_scrape]
+    flow: pre_market
+    notes: 韭研 + L3 搜索兜底
+
+  - id: expectation_diff_morning
+    entry: _run_expectation_diff
+    source: domain_jobs
+    cron_setting: scheduler_expectation_diff_cron
+    cron: "0 8 * * 0-4"
+    workers: [expectation_diff]
+    flow: pre_market
+    notes: 隔夜美股预期差首判（slot=morning）
+
+  # ── 午间 / 盘中 ───────────────────────────────────────────────────────
+  - id: event_scrape_intraday
+    entry: _run_event_scrape_job
+    source: domain_jobs
+    cron_setting: scheduler_event_scrape_intraday_cron
+    cron: "0 10-14 * * 0-4"
+    workers: [event_scrape]
+    flow: midday
+    notes: 盘中每小时增量（slot=intraday）
+
+  - id: midday_briefing
+    entry: _run_midday_task
+    source: domain_jobs
+    cron_setting: scheduler_midday_cron
+    cron: "5 12 * * 0-4"
+    workers: [midday]
+    flow: midday
+    notes: 午报；H3 信号量串行化
+
+  - id: midday_broadcast
+    entry: _run_midday_broadcast_task
+    source: domain_jobs
+    cron_setting: scheduler_midday_broadcast_cron
+    cron: "15 12 * * 0-4"
+    workers: [midday_broadcast]
+    flow: midday
+    notes: 午报播报，回填 audio_path
+
+  - id: intraday_snapshot
+    entry: _run_intraday_snapshot_task
+    source: domain_jobs
+    cron_setting: scheduler_intraday_snapshot_cron
+    cron: "25 12 * * mon-fri"
+    workers: [intraday_snapshot]
+    flow: midday
+    notes: 12:25 归档，代表 rhythm midday 决策时点可拿到的口径
+
+  - id: rhythm_master_midday
+    entry: _run_rhythm_master_midday
+    source: domain_jobs
+    cron_setting: scheduler_rhythm_midday_cron
+    cron: "30 12 * * 0-4"
+    workers: [rhythm_master]
+    flow: midday
+    notes: 午间节奏（当日节奏）
+
+  - id: expectation_diff_intraday
+    entry: _run_expectation_diff
+    source: domain_jobs
+    cron_setting: scheduler_expectation_diff_intraday_cron
+    cron: "30 11,13 * * 0-4"
+    workers: [expectation_diff]
+    flow: afternoon
+    notes: A 股上午/午后预期差补判（slot=intraday）
+
+  - id: intraday_snapshot_tail
+    entry: _run_intraday_snapshot_tail_task
+    source: domain_jobs
+    cron_setting: scheduler_intraday_snapshot_tail_cron
+    cron: "25 14 * * mon-fri"
+    workers: [intraday_snapshot]
+    flow: afternoon
+    notes: 14:25 归档，代表 rhythm tail 决策时点口径
+
+  - id: rhythm_master_tail
+    entry: _run_rhythm_master_tail
+    source: domain_jobs
+    cron_setting: scheduler_rhythm_tail_cron
+    cron: "30 14 * * mon-fri"
+    workers: [rhythm_master]
+    flow: afternoon
+    notes: 尾盘确认（只降不升）
+
+  # ── 收盘 / 晚间 ───────────────────────────────────────────────────────
+  - id: event_scrape_close
+    entry: _run_event_scrape_job
+    source: domain_jobs
+    cron_setting: scheduler_event_scrape_close_cron
+    cron: "5 15 * * 0-4"
+    workers: [event_scrape]
+    flow: evening_event
+    notes: 收盘汇总（15:05），供复盘/播报消费
+
+  - id: review_quick
+    entry: _publish_review_quick_event
+    source: domain_jobs
+    cron_setting: scheduler_review_quick_cron
+    cron: "30 15 * * 0-4"
+    workers: [review_quick_event]
+    flow: evening_event
+    conditional: quick_snapshot_enabled=true
+    notes: 发布 review_quick 事件；消费链见 event_channels
+
+  - id: review_full
+    entry: _publish_review_full_event
+    source: domain_jobs
+    cron_setting: scheduler_review_full_cron
+    cron: "30 18 * * 0-4"
+    workers: [review_full_event]
+    flow: evening_event
+    conditional: quick_snapshot_enabled=true
+    notes: 发布 review_full 事件；消费链见 event_channels
+
+  - id: evening_chain
+    entry: _run_evening_chain_task
+    source: domain_jobs
+    cron_setting: scheduler_review_cron
+    cron: "30 15 * * 0-4"
+    workers: [review, snapshot, iterate, brief, broadcast]
+    flow: evening_legacy
+    conditional: quick_snapshot_enabled=false
+    notes: 旧串行晚间链（legacy），仅在事件驱动链关闭时注册
+
+  - id: sentiment_temp
+    entry: _run_sentiment_temp_task
+    source: domain_jobs
+    cron_setting: scheduler_sentiment_cron
+    cron: "0 17 * * 0-4"
+    workers: [sentiment]
+    flow: offline
+    notes: 短线情绪温度，15:45 后独立任务（配置默认 17:00）
+
+  - id: prediction_validate
+    entry: _run_prediction_validate_task
+    source: domain_jobs
+    cron_setting: scheduler_prediction_validate_cron
+    cron: "0 16 * * 0-4"
+    workers: [prediction_validator]
+    flow: offline
+    notes: 预判到期验证
+
+  - id: prediction_stats
+    entry: _run_prediction_stats_task
+    source: domain_jobs
+    cron_setting: scheduler_prediction_stats_cron
+    cron: "5 16 * * 0-4"
+    workers: [prediction_stats]
+    flow: offline
+    notes: 命中率/baseline 汇总，位于 validate 之后
+
+  - id: attribution_feedback
+    entry: _run_attribution_feedback_task
+    source: domain_jobs
+    cron_setting: scheduler_attribution_feedback_cron
+    cron: "10 16 * * 0-4"
+    workers: [attribution_feedback]
+    flow: offline
+    notes: 溯源弱反馈观测层（默认 observe）
+
+  - id: rhythm_master_after_close
+    entry: _run_rhythm_master_after_close
+    source: domain_jobs
+    cron_setting: scheduler_rhythm_after_close_cron
+    cron: "30 17 * * mon-fri"
+    workers: [rhythm_master]
+    flow: offline
+    notes: 收盘定档；须晚于情绪归档 17:00
+
+  - id: sector_wind_prediction
+    entry: _run_sector_wind_prediction_task
+    source: domain_jobs
+    cron_setting: scheduler_sector_wind_prediction_cron
+    cron: "30 19 * * 0-4"
+    workers: [sector_prediction]
+    flow: evening_event
+    notes: 收盘后逐板块全量预判（review_full 级联预判之后）
+
+  # ── 次日盘前节奏 ─────────────────────────────────────────────────────
+  - id: rhythm_master_morning
+    entry: _run_rhythm_master_morning
+    source: domain_jobs
+    cron_setting: scheduler_rhythm_morning_cron
+    cron: "0 9 * * 0-4"
+    workers: [rhythm_master]
+    flow: morning
+    notes: 次日 09:00 盘前节奏（当日节奏）
+
+  # ── 离线迭代闭环（仅 iterate_enabled=true 时注册）────────────────────
+  - id: iterate_case_build
+    entry: _run_iterate_build_task
+    source: iterate_scheduler
+    cron_setting: iterate_case_build_cron
+    cron: "30 16 * * 0-4"
+    workers: [iterate]
+    flow: offline
+    conditional: iterate_enabled=true
+    notes: 产片（案例构建）
+
+  - id: iterate_daily
+    entry: _run_iterate_daily_task
+    source: iterate_scheduler
+    cron_setting: iterate_cron
+    cron: "0 17 * * 0-4"
+    workers: [iterate]
+    flow: offline
+    conditional: iterate_enabled=true
+    notes: 迭代闭环日常任务
+
+  - id: method_learning
+    entry: _run_method_learning_task
+    source: iterate_scheduler
+    cron_setting: iterate_method_learning_cron
+    cron: "0 18 * * 0"
+    workers: [iterate]
+    flow: offline
+    conditional: iterate_enabled=true
+    notes: 每周日 18:00 方法论学习聚合 + 离线 A/B
+
+event_channels:
+  - channel: review_quick
+    producer: review_quick (cron)
+    consumers: [ReviewQuickConsumer]
+    group: evening_chain
+    next: [snapshot, review_done]
+    notes: 仅 status=ok 发布 review_done
+
+  - channel: review_full
+    producer: review_full (cron)
+    consumers: [ReviewFullConsumer]
+    group: evening_chain
+    next: [snapshot, review_done]
+    notes: 仅 verified_ok 发布 review_done
+
+  - channel: review_done
+    producer: ReviewQuickConsumer / ReviewFullConsumer
+    consumers: [PredictionConsumer, SectorTraceConsumer]
+    group: prediction_chain / sector_chain
+    next: [prediction, sector_trace]
+    notes: 两个独立消费组，互不阻塞；失败走 retry → DLQ
+
+  - channel: snapshot
+    producer: ReviewQuickConsumer / ReviewFullConsumer
+    consumers: [SnapshotConsumer]
+    group: evening_chain
+    next: [broadcast_quick, iterate]
+    notes: quick → broadcast；full → iterate
+
+  - channel: iterate
+    producer: SnapshotConsumer
+    consumers: [IterateConsumer]
+    group: evening_chain
+    next: [broadcast_evening]
+    notes: 迭代完成后进入晚报播报
+
+  - channel: broadcast
+    producer: SnapshotConsumer (quick) / IterateConsumer (evening)
+    consumers: [BroadcastConsumer]
+    group: evening_chain
+    next: []
+    notes: 终点
+
+manual_triggers:
+  - route: GET /briefing/morning
+    entry: morning_briefing
+    workers: [supervisor_graph]
+    notes: SSE；走 compile_graph()（supervisor 大图）
+  - route: POST /briefing/morning/trigger
+    entry: trigger_morning_briefing
+    workers: [morning]
+  - route: POST /briefing/event/trigger
+    entry: trigger_event_briefing
+    workers: [event]
+  - route: POST /briefing/event-scrape/trigger
+    entry: trigger_event_scrape
+    workers: [event_scrape]
+  - route: POST /briefing/rhythm-master/trigger
+    entry: trigger_rhythm_master
+    workers: [rhythm_master]
+  - route: POST /briefing/review/trigger
+    entry: trigger_review_briefing
+    workers: [review]
+  - route: POST /briefing/broadcast/trigger
+    entry: trigger_broadcast_chain
+    workers: [morning, wind_leader, hot_burst, trend_score, broadcast]
+  - route: POST /briefing/broadcast/only
+    entry: trigger_broadcast_only
+    workers: [broadcast]
+  - route: POST /briefing/wind-leader/trigger
+    entry: trigger_wind_leader
+    workers: [wind_leader]
+  - route: POST /briefing/trend-score/trigger
+    entry: trigger_trend_score
+    workers: [trend_score]
+  - route: POST /trace/stock/trigger
+    entry: trigger_stock_trace
+    workers: [stock_trace]
+  - route: GET /briefing/alert
+    entry: alert_briefing
+    workers: [alert]
+  - route: POST /admin/trigger/review_quick
+    entry: trigger_review_quick
+    workers: [review_quick_event]
+  - route: POST /admin/trigger/review_full
+    entry: trigger_review_full
+    workers: [review_full_event]
+  - route: POST /admin/trigger/evening_chain
+    entry: trigger_evening_chain
+    workers: [review, snapshot, iterate, brief, broadcast]
+  - route: POST /admin/trigger/midday
+    entry: trigger_midday
+    workers: [midday]
+
+flows:
+  - id: pre_market
+    label: 盘前准备链
+    notes: 07:00 影响板块预计算 → 07:30 种子 → 07:40 抓取 → 08:00 预期差；08:30 非交易日抓取独立
+    nodes:
+      - {id: impact_sectors, label: "07:00 影响板块预计算"}
+      - {id: calendar_seed, label: "07:30 日历种子"}
+      - {id: calendar_scrape, label: "07:40 日历抓取"}
+      - {id: expectation_diff, label: "08:00 预期差首判"}
+      - {id: non_trading_scrape, label: "08:30 非交易日抓取"}
+    edges:
+      - [calendar_seed, calendar_scrape]
+      - [calendar_scrape, expectation_diff]
+
+  - id: morning
+    label: 早间链
+    notes: 08:45 事件抓取 → 08:50 晨报 → 09:00 播报串行链
+    nodes:
+      - {id: event_scrape, label: "08:45 事件抓取"}
+      - {id: morning, label: "08:50 晨报"}
+      - {id: rhythm_morning, label: "09:00 盘前节奏"}
+      - {id: wind_leader, label: "风口龙头"}
+      - {id: hot_burst, label: "机构调研"}
+      - {id: trend_score, label: "趋势评分"}
+      - {id: broadcast, label: "09:00 播报"}
+    edges:
+      - [event_scrape, morning]
+      - [morning, wind_leader]
+      - [wind_leader, hot_burst]
+      - [hot_burst, trend_score]
+      - [trend_score, broadcast]
+      - [morning, rhythm_morning]
+
+  - id: midday
+    label: 午间链
+    notes: 12:00 事件增量 → 12:05 午报 → 12:15 播报；12:25 快照 → 12:30 节奏
+    nodes:
+      - {id: event_scrape_intraday, label: "10:00-14:00 事件增量"}
+      - {id: midday, label: "12:05 午报"}
+      - {id: midday_broadcast, label: "12:15 午报播报"}
+      - {id: snapshot_midday, label: "12:25 快照"}
+      - {id: rhythm_midday, label: "12:30 午间节奏"}
+    edges:
+      - [event_scrape_intraday, midday]
+      - [midday, midday_broadcast]
+      - [snapshot_midday, rhythm_midday]
+
+  - id: afternoon
+    label: 午后链
+    notes: 11:30/13:00 预期差补判；14:25 快照 → 14:30 尾盘节奏
+    nodes:
+      - {id: expectation_intraday, label: "11:30/13:00 预期差"}
+      - {id: snapshot_tail, label: "14:25 快照"}
+      - {id: rhythm_tail, label: "14:30 尾盘节奏"}
+    edges:
+      - [snapshot_tail, rhythm_tail]
+
+  - id: evening_event
+    label: 晚间链（事件驱动，生产）
+    notes: quick 与 full 两条子链；review_done 分叉到 prediction 与 sector_trace
+    nodes:
+      - {id: review_quick, label: "15:30 复盘 quick"}
+      - {id: snapshot_quick, label: "15:35 快照 quick"}
+      - {id: broadcast_quick, label: "quick 播报"}
+      - {id: review_full, label: "18:30 复盘 full"}
+      - {id: snapshot_full, label: "18:35 快照 full"}
+      - {id: iterate, label: "迭代"}
+      - {id: broadcast_evening, label: "晚报播报"}
+      - {id: review_done, label: "review_done"}
+      - {id: prediction, label: "大盘预判"}
+      - {id: sector_trace, label: "板块溯源"}
+      - {id: sector_prediction, label: "板块预判"}
+      - {id: sector_wind, label: "19:30 全量板块预判"}
+    edges:
+      - [review_quick, snapshot_quick]
+      - [snapshot_quick, broadcast_quick]
+      - [review_full, snapshot_full]
+      - [snapshot_full, iterate]
+      - [iterate, broadcast_evening]
+      - [review_quick, review_done]
+      - [review_full, review_done]
+      - [review_done, prediction]
+      - [review_done, sector_trace]
+      - [sector_trace, sector_prediction]
+      - [sector_prediction, sector_wind]
+
+  - id: insight_volatility
+    label: 自选股洞察（波动率阈值事件驱动）
+    notes: 触发源在 app-api（个股波动率/异动阈值命中），Python 侧只消费 Redis Stream；当前只跑 fast lane，deep lane 为目标未接线
+    nodes:
+      - {id: node_threshold, label: "app-api 波动率阈值命中"}
+      - {id: insight_stream, label: "Redis Stream watchlist-insight.jobs"}
+      - {id: insight_consumer, label: "InsightConsumer"}
+      - {id: insight_worker, label: "InsightWorker.analyze"}
+      - {id: insight_fast, label: "fast lane（确定性候选 + 1 次 LLM + 规则兜底）"}
+      - {id: insight_result, label: "write_result → Node 校验/发布卡片"}
+      - {id: insight_retry, label: "快照未就绪 → 不 ack / reclaim"}
+      - {id: insight_dlq, label: "DLQ（超过 max_attempts）"}
+    edges:
+      - [node_threshold, insight_stream]
+      - [insight_stream, insight_consumer]
+      - [insight_consumer, insight_worker]
+      - [insight_worker, insight_fast]
+      - [insight_fast, insight_result]
+      - [insight_worker, insight_retry]
+      - [insight_retry, insight_consumer]
+      - [insight_consumer, insight_dlq]
+
+  - id: event_bus
+    label: EventBus 事件驱动链
+    notes: 异步边界：channel → consumer → next channel；worker 内部细节见 review / snapshot / iterate / broadcast
+    nodes:
+      - {id: scrape_close, label: "15:05 事件抓取"}
+      - {id: review_quick, label: "review_quick 事件"}
+      - {id: c_review_quick, label: "ReviewQuickConsumer"}
+      - {id: review_full, label: "review_full 事件"}
+      - {id: c_review_full, label: "ReviewFullConsumer"}
+      - {id: snapshot, label: "snapshot 事件"}
+      - {id: c_snapshot, label: "SnapshotConsumer"}
+      - {id: iterate, label: "iterate 事件"}
+      - {id: c_iterate, label: "IterateConsumer"}
+      - {id: broadcast, label: "broadcast 事件"}
+      - {id: c_broadcast, label: "BroadcastConsumer"}
+      - {id: review_done, label: "review_done 事件"}
+      - {id: c_prediction, label: "PredictionConsumer"}
+      - {id: c_sector_trace, label: "SectorTraceConsumer"}
+      - {id: sector_prediction, label: "板块预判级联"}
+    edges:
+      - [scrape_close, review_quick]
+      - [scrape_close, review_full]
+      - [review_quick, c_review_quick]
+      - [review_full, c_review_full]
+      - [c_review_quick, snapshot]
+      - [c_review_full, snapshot]
+      - [snapshot, c_snapshot]
+      - [c_snapshot, broadcast]
+      - [c_snapshot, iterate]
+      - [iterate, c_iterate]
+      - [c_iterate, broadcast]
+      - [broadcast, c_broadcast]
+      - [c_review_quick, review_done]
+      - [c_review_full, review_done]
+      - [review_done, c_prediction]
+      - [review_done, c_sector_trace]
+      - [c_sector_trace, sector_prediction]
+
+  - id: evening_legacy
+    label: 晚间链（旧串行，仅在 quick_snapshot_enabled=false）
+    notes: 旧链保留回滚；与事件驱动链互斥
+    nodes:
+      - {id: review, label: "15:30 复盘"}
+      - {id: snapshot, label: "15:35 快照"}
+      - {id: iterate_legacy, label: "15:40 迭代"}
+      - {id: brief, label: "brief 聚合"}
+      - {id: broadcast_legacy, label: "播报"}
+    edges:
+      - [review, snapshot]
+      - [snapshot, iterate_legacy]
+      - [iterate_legacy, brief]
+      - [brief, broadcast_legacy]
+
+  - id: offline
+    label: 收盘后离线链
+    notes: 验证/统计/反馈/情绪/节奏/迭代；多数相互独立，只标真实先后关系
+    nodes:
+      - {id: sentiment, label: "17:00 情绪温度"}
+      - {id: validate, label: "16:00 预判验证"}
+      - {id: stats, label: "16:05 命中率统计"}
+      - {id: attribution, label: "16:10 归因弱反馈"}
+      - {id: iterate_case, label: "16:30 产片"}
+      - {id: iterate_daily, label: "17:00 迭代"}
+      - {id: rhythm_close, label: "17:30 收盘定档"}
+      - {id: method_learning, label: "周日 18:00 方法学习"}
+    edges:
+      - [validate, stats]
+      - [stats, attribution]
+      - [iterate_case, iterate_daily]
+
+roadmap:
+  - id: C
+    title: 只图化复杂链（后续变更）
+    status: planned
+    scope: [evening_event, morning]
+    approach: >
+      先把晚间事件链和早间播报串行链抽成 LangGraph 子图（每个 worker 一个 node，
+      事件/时间作为条件边），由现有 cron/EventBus 触发子图；
+      简单 cron（快照、情绪、验证、节奏）继续保持普通函数。
+    prerequisites:
+      - 方案 A 的 YAML/Mermaid 在 CI 中稳定运行，代码与清单不漂移
+      - 明确子图的 run_id、幂等键、超时与回滚语义
+      - 保留“旧链只读 + flag 回滚”能力，按 D1–D4 验收
+    risks:
+      - 图与函数两套运行时并存，边界不清会重新变乱
+      - EventBus 的 retry/DLQ 语义不能简单搬进图

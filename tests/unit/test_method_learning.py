@@ -705,7 +705,11 @@ def test_review_prompt_composition_appends_section_when_injected(
 
 @pytest.mark.asyncio
 async def test_score_detail_carries_error_axes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """evaluate_attribution 同时产出方向轴（聚合按轴，标签保留兼容）。"""
+    """evaluate_attribution 同时产出方向轴（聚合按轴，标签保留兼容）。
+
+    D14 口径：confidence 轴看 **agent 自报置信度**（不是 GT confidence）；
+    因此必须通过 ``agent_structured`` 传入自报值，overconfidence 才成立。
+    """
     from aistock_agent.iterate import evaluator as evaluator_module
 
     async def _fake_extract(text: str) -> dict[str, Any]:
@@ -720,6 +724,7 @@ async def test_score_detail_carries_error_axes(monkeypatch: pytest.MonkeyPatch) 
             "attribution": {"direction": "bearish", "affected_sectors": [], "drivers": []},
             "confidence": "high",
         },
+        agent_structured={"confidence": "high"},
     )
 
     assert detail.error_axes == ("direction", "confidence")
