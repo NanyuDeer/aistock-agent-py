@@ -808,15 +808,18 @@ def _force_note(facts: ForceFacts | None) -> str | None:
     """卡面外力一行（spec §5.4.3）：主力净额（亿）+ 20 日 z，只陈述数值。
 
     不写「流入/流出」结论，也不上颜色——资金方向不用红涨绿跌，避免被读成涨跌。
-    `-0 亿` 归一成 `0 亿`：`f"{-0.4:+.0f}"` 会输出「-0」，看起来像笔误。
+    负零按**格式化结果**归一：`f"{-0.5:+.0f}"` 是 `-0`、`f"{0.5:+.0f}"` 是 `+0`
+    （half-even 把 0.5 抹成 0 但保留符号），看着像笔误。用阈值判 `abs(net) < 0.5`
+    会漏掉恰好 ±0.5，所以判的是 `net_text` 本身，与 formatter 天然同源。
     """
     if facts is None or facts.score is None or facts.z is None:
         return None
     net = facts.evidence.get("main_force_net_yi")
     if net is None:
         return None
-    net_yi = net if abs(net) >= 0.5 else 0.0
-    net_text = f"{net_yi:+.0f}" if net_yi else "0"
+    net_text = f"{net:+.0f}"
+    if net_text in {"+0", "-0"}:
+        net_text = "0"
     return f"主力 {net_text} 亿（20 日 z {facts.z:+.1f}）"
 
 

@@ -1,7 +1,8 @@
 """市场体温归档（spec §5.4）——本模块是体温的唯一 IO 点，纯函数在 rhythm_thermal。
 
-每交易日一个文件 `{root}/{YYYY-MM-DD}.json`，`scope` 区分盘中（intraday）与收盘（eod）
-两套口径，禁止混入同一序列（混用会让量价项在两套分母之间跳变）。
+每交易日每时点一个文件：`{root}/{YYYY-MM-DD}-{scope}.json`，`scope` ∈ `midday` /
+`tail` / `eod`。同日同 scope 重跑允许覆盖，但已有非空 score 时不得被 null 覆盖。
+`scope` 必须进文件名，且**不得跨 scope 读前值**（混用会让量价项在两套分母之间跳变）。
 
 **不导入 domain**：common 是横切层（架构适应度函数禁止 X→L2）。这里用结构化协议
 只声明「我需要 score + model_dump」，由调用方传入 ThermalFacts 即可（结构化满足），
@@ -64,8 +65,9 @@ def load_previous_score(
     """同一 `scope` 下最近一个**早于** `before_date` 的交易日体温；没有则 None。
 
     只认严格早于：同日体温不能当自己的前值，否则 ΔT 恒为 0，永远判「没升温」。
-    **同一 scope 才可比，跨 scope 不取**：午间的量价项分母是半日成交额，尾盘是
-    全日口径，混用会让 ΔT 变成口径差而不是温度差。无文件/非法 JSON/score 缺失 → None。
+    **同一 scope 才可比，跨 scope 不取**：午间量价项的分母是 11:30 前后的半日累计，
+    tail 是 14:25 累计，eod 才是全日口径——三者两两不同，混用会让 ΔT 变成口径差而
+    不是温度差。无文件/非法 JSON/score 缺失 → None。
     """
     base = Path(root)
     if not base.exists():

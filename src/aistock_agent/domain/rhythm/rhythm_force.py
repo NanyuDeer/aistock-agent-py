@@ -20,6 +20,8 @@ THRESHOLD_VERSION = "c1-20261201"
 MIN_HISTORY = 20
 Z_WEAK, Z_STRONG = 0.8, 2.0
 THERMAL_RISE = 3.0
+# 与 rhythm_thermal.BAND_HOT 同值但语义不同：BAND_HOT 是「分档边界」（60 属适中），
+# 这里是「升温门槛」（60 算已升温）。同一数字，两个用途，别合并。
 THERMAL_HOT = 60.0
 FLOAT_EPS = 1e-9  # 体温差比较容差：64.1-61.1 在浮点下是 2.999999999999993
 
