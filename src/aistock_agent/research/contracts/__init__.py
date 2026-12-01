@@ -27,21 +27,6 @@ from .briefing import (  # noqa: E402
     MorningBody,
     Scenario,
 )
-from .deliberation import (  # noqa: E402
-    AgendaItem,
-    BeliefUpdate,
-    CaseFile,
-    CollaborationDecision,
-    CouncilDecision,
-    DeliberationRoundLedger,
-    InfluenceEdge,
-    Objection,
-    PeerBrief,
-    PositionPaper,
-    ProgressLedger,
-    Rebuttal,
-    RevisionProposal,
-)
 from .events import (  # noqa: E402
     CanonicalEventRecord,
     EventObservation,
@@ -65,6 +50,16 @@ from .research import (  # noqa: E402
     RevisionEvent,
     RoundLedger,
 )
+from .shadow import ShadowComparisonEnvelope, ShadowSide  # noqa: E402
+from .artifact import (  # noqa: E402
+    ArtifactEnvelope,
+    ArtifactRelation,
+    ArtifactStatus,
+    ConfidenceLevel,
+    ParentStatus,
+)
+from .ranking import RankingArtifact, RankingItem  # noqa: E402
+from .dual_layer import DualLayerScript  # noqa: E402
 
 __all__ = [
     "V4Contract",
@@ -94,6 +89,18 @@ __all__ = [
     "RevisionAction",
     "RevisionEvent",
     "RoundLedger",
+    # shadow
+    "ShadowComparisonEnvelope",
+    "ShadowSide",
+    # artifact / ranking / dual-layer
+    "ArtifactEnvelope",
+    "ArtifactRelation",
+    "ArtifactStatus",
+    "ConfidenceLevel",
+    "ParentStatus",
+    "RankingArtifact",
+    "RankingItem",
+    "DualLayerScript",
     # deliberation
     "AgendaItem",
     "BeliefUpdate",

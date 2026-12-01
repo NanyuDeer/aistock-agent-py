@@ -1,6 +1,6 @@
 """B6 阶段 1：方法卡结构化声明 schema（MethodCard / CheckDecl）。
 
-对齐 `docs/superpowers/specs/2026-11-29-b6-s1-method-card-schema-spec.md`：
+对齐 `docs/archive/2026-11/specs/2026-11-29-b6-s1-method-card-schema-spec.md`：
 
 1. 两张示范卡（特定「市场追因」+ 通用「反证/证据/停止」）能被 ``MethodCard`` 解析；
 2. 非法卡（缺字段 / 非法 method_kind / CheckDecl 缺 check）必须报错；

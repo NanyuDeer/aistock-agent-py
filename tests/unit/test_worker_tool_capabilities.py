@@ -108,7 +108,7 @@ WORKER_TOOL_CASES: list[tuple[str, str, tuple[str, ...], set[str]]] = [
 CATEGORY_COVERAGE_CASES: list[tuple[str, tuple[str, ...], set[str]]] = [
     (
         "general",
-        ("indicator", "relation", "fundamental", "monitor"),
+        ("indicator", "relation", "fundamental"),
         {
             "get_hot_burst",
             "get_hot_burst_history",
@@ -118,8 +118,6 @@ CATEGORY_COVERAGE_CASES: list[tuple[str, tuple[str, ...], set[str]]] = [
             "get_latest_performance_reports",
             "get_trend_score",
             "get_trend_top_stocks",
-            "get_stock_monitor",
-            "get_alert_history",
         },
     ),
     (

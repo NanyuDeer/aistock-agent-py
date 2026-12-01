@@ -1,5 +1,291 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/replay-wave1] 2026-12-02 — §5.9 回放就绪波次 1：morning / midday / broadcast_evening
+**开发者**: Aria
+
+### 新增
+
+- `iterate/adapters.py`：新增 morning adapter（`module_path=aistock_agent.agents.workers.morning`、`run_entry=run`、`data_deps={news,market,global}`、`ground_truth_kind=briefing`、`case_sources=()`，手工产片）。
+- `iterate/replay_runner.py`：`_build_state` 新增 morning/midday/broadcast_evening 分支；三者加入 `REPLAY_READY_AGENTS`。
+- `iterate/replay_layer.py`：共享 `get`/`get_analysis_report` 按 path/参数读 `window_before.morning_report` / `brief_evening`；新增 `intraday_sectors` 切片读取；显式隔离 `get_intraday_sectors`（原 `_get_dict` 绕过 `get` 会触网）。
+
+### 修复
+
+- morning 回放隔离：`get_cached_briefing` / `set_cached_briefing` / `try_set_cached_market_push_sent` / `release_cached_market_push_sent` / `load_latest_sentiment` / `archive_morning` / `write_run_archive` 绑定名按 worker 模块 patch；midday/broadcast 的 `write_run_archive` 同步 no-op，回放不写 Redis/归档。
+
+### 测试
+
+- 新增 `tests/unit/test_replay_readiness.py` 10 例（state 分支、READY 集合、共享切片读取、无网络 spy、缓存/归档隔离）。
+- `test_iterate_adapters.py`：adapter 集合 10、gate-only 加 morning；`test_flag_gate.py`：fail-closed 用空集合保留覆盖；`test_flag_gate_modes.py` 更新过期描述。
+- 验收：`flag_gate --agent morning/midday/broadcast_evening --case-ids ""` → `skipped_reason=no_cases`；目标 pytest 81 passed；改动文件 `ruff check` 干净。
+
+### 文档
+
+- `2026-11-30-team-integration-spec.md` §5.9.3 更新 morning/midday/broadcast 状态与 `brief_evening` 字段名；`integration-status.md` 回放就绪行改为全 ✅（D1）。
+- UNSPECIFIED producer 仍待批准：morning `global_markets`、midday `morning_report`/`intraday_sectors`、broadcast `brief_evening`；D2 还缺案例/GT 与 scorer 对齐。
+
+---
+
+## [main] 2026-12-02 — 新链文档同步 + §5.9 回放就绪/隔离规范
+**开发者**: Aria
+
+### 文档
+
+- 团队接入规范新增 §5.9「回放就绪（D2 前置 · worker owner 职责）」与 §5.9.8「回放隔离探查清单」：三件套、切片最小字段、D1/D2 判定，以及真实读路径 / 直连 httpx / from-import 绑定名 / 缓存归档隔离 / 无网络 spy 断言。
+- `worker-integration-entry.md`：决定表、Packet 必填项、硬规则补回放三件套与 §5.9.8 隔离清单。
+- `2026-11-30-worker-ownership.md`：统一作业包新增回放就绪步骤；review 负责人改为尹辰；林晓研补回；陈菲退出，个股详情页前端并入高婧雯。
+- `integration-status.md`：新增/更新回放就绪、生产实况（2026-12-02）、review/morning/prediction/wind_leader 等状态行。
+- `AGENTS.md`：D1/D2 定义、新链路入口补回放三件套与 §5.9.8 隔离要求；补组长专属文件清单与文档门禁。
+- 文档归档与渲染：旧架构/spec/plan 移入 `docs/archive/2026-11/`；新增 `scripts/render_docs.py`、`scripts/check_docs.py`，重渲染 5 份先读 HTML；`docs/00-文档地图.md` / 架构清单 / 工作台同步。
+- 验证：`uv run --with markdown python scripts/render_docs.py`；`python scripts/check_docs.py` → 文档检查通过。
+
+---
+
+## [feat/prediction-lineage] 2026-12-01 — 补齐 prediction / sector_trace 血缘缺口
+
+**开发者**: Aria
+
+### 修复
+
+- `sector_trace.py`：新增 `_attach_sector_trace_lineage`，落库 content 写 `judgment_ids: {板块: sector_trace:<date>:<板块>}` + review 父 resolver + `parent_status` / `relation`；单板块与多板块落库路径共用。
+- `prediction_service.py`：
+  - 大盘 prediction 父不再硬编码：校验已加载 review artifact 的 `lineage.judgment_id`，缺失/不匹配标 `parent_missing`。
+  - 板块 prediction 父不再引用不存在的 ID：读 sector_trace 落库 `judgment_ids`，只引用真实存在的板块 ID。
+  - `attach_prediction_lineage` 增加 `parent_status`。
+- `morning.py`：prediction 父改读 `prediction_records`（`GET /internal/predictions?source_id=review:<date>`），校验 `lineage.judgment_id`，不再读不存在的 analysis-report。
+- `lineage.py`：`extract_judgment_id` 增加 `lineage.judgment_id` 与 `prediction.lineage.judgment_id` 路径。
+
+### 测试
+
+- 新增 sector_trace 多板块 ID/父、review 缺失；prediction 大盘父 ok/missing；板块 ID 提取 map/legacy/缺失；morning 改读 records。
+- 目标集 118 passed；`-k "sector_trace or prediction or morning or lineage"` 898 passed；全量 unit 5713 passed / 1 skipped / 0 failed；`ruff check`、`mypy --no-incremental` 干净。
+
+### 文档
+
+- §5.8.1 状态表：prediction / sector_trace 缺口关闭；`integration-status.md` / `linkage-design.md` 同步。
+
+---
+
+## [docs/arch-status-sync] 2026-12-01 — 接线状态表恢复 + 状态文档/架构图同步
+
+**开发者**: Aria
+
+### 文档
+
+- `docs/architecture/2026-11-30-team-integration-spec.md`：恢复 §5.8.1「接线状态快照（2026-12-01）」，覆盖 §5.7 全部 profile + event/rhythm_master/midday_broadcast；区分「代码接线 + 单测」与「生产 D2」，并记录 prediction 父链缺口。
+- `integration-status.md`：修正 morning T1 信封、判断血缘、relation selector、lineage resolver 名单；把 wind_leader 从「未接线」行移出。
+- `2026-11-30-linkage-design.md`：§6 brief_evening 建议标记已落地；§7 现状缺口更新为当前代码事实。
+- `2026-12-01-影子报告对比统一结构方案.md`：review/morning/midday/evening 影子与统一信封标记已完成。
+- `worker-integration-entry.md`：必读清单加入 §5.8 / §5.8.1。
+- `2026-11-30-worker-ownership.md`：wind_leader 深度改为 1 档-A；补充 evening 投影/适配器归属，说明不在 16 worker 名单。
+
+### 架构图
+
+- `docs/架构清单/L1.json` / `L2a.json` / `L2b.json`：补齐 `research/lineage.py`、`research/relation_selector.py`、`evening_briefing.py`、`broadcast_dual_layer.py`、`wind_leader_ranking.py`，以及 morning/midday/review/wind/evening 的血缘/契约符号。
+- `docs/智慧大脑-完整架构图.html`：由 `normalize.py` + `gen_html.py` 重新生成；验证关键文件/符号均命中。
+
+### 验证
+
+- 文档：`git diff` 审阅；状态表与 main 实际合并状态一致。
+- 架构图：`research/lineage.py`、`evening_briefing.py`、`wind_leader_ranking.py`、`attach_evening_lineage`、`build_evening_envelope`、`_attach_wind_leader_lineage`、`resolve_persisted_parents`、`select_relation`、`_attach_persist_ids` 均在 HTML 中命中。
+- 未改生产代码；未重跑测试（wind/evening 已在合并前验证）。
+
+---
+
+## [feat/wind-lineage] 2026-12-01 — wind_leader 血缘接入：生产落库写规范 ID + 可选父
+
+**开发者**: NanyuDeer
+
+### 新增
+
+- `agents/workers/wind_leader.py::_attach_wind_leader_lineage`：scheduler 落库前把 `judgment_id=wind_leader:<date>`、`artifact_id=ranking_wind_leader:<date>`、`parent_judgment_ids`、`parent_status`、`relation` 加性写入 content **副本**；`final_response`、`analysis_reports`、影子 baseline 用的 `dual_layer_content` 均不携带血缘字段。
+- `agents/workers/wind_leader.py::_resolve_wind_leader_lineage`：可选父统一走 `research/lineage.py:resolve_persisted_parents`；默认无上游 → 空列表 + `parent_status=ok` + `relation=None`（不伪造 `parent_missing`）；有父时由 `select_relation(intent="explain")` 推导 relation；上游 ID 缺失/不匹配/读取异常 → `parent_missing`，不阻断落库。
+
+### 测试
+
+- 新增 `tests/unit/test_wind_leader_lineage.py`（8 例）：落库副本 ID、`extract_judgment_id` 可读、无父 ok、有父 explain、报告无 ID / 读取异常 → parent_missing、影子基线无血缘键、晨报 `build_brief` 条目回归。
+- 目标集 46 passed；全量 unit **5677 passed / 1 skipped / 0 failed**；`ruff check` clean；`mypy --no-incremental --python-version 3.12` 无问题。
+
+### 文档
+
+- 规范 §5.7 规则 11 补充 wind_leader 生产落库口径；`integration-status.md` wind_leader 行更新。
+
+---
+
+## [feat/review-b2-b5-docs] 2026-12-01 — B2/B5 接线 + agent-py 行为规范与架构图增量同步
+
+**开发者**: Aria
+
+### 修复
+
+- B2：`review.py` 新增 `_cross_period_fact_sources`，回改阶段用 `list_facts_by_source` 对当前快照/账本缺失的证据做跨期回查；PIT 过滤 `captured_at <= snapshot.captured_at`；复用 `review_facts_context_enabled`（默认关，零回归）。
+- B5：`review.py` 新增 `_render_review_card`，落库时加性写 `display_report.card`；投影失败降级为无卡片，不阻断复盘落库。
+- B7：核实 `scripts/freeze_regression_golden.py` 已存在（CLI 封装 `freeze_golden_set`），状态由 ⏳ 更正为 ✅；实际冻结仍需按 runbook 运行。
+
+### 新增
+
+- `tests/unit/test_review_facts_context.py`：跨期回查 3 例（命中 / PIT 过滤 / flag 关闭）。
+- `tests/unit/test_review_report.py`：`display_report.card` 写入 + `_render_review_card` 确定性各 1 例。
+- `aistock-agent-py/AGENTS.md`：补齐 spec-driven + 大白话五段式 + 验证/门禁/优先级/分支/反模式行为规范。
+
+### 文档
+
+- `docs/00-文档地图.md`：补充 MD/HTML 同步规则、层 JSON 增量修正口径。
+- `docs/未接线处理方案/00-总览.md`：B1–B8 全部标记完成；剩余纯删除批次与完整六层重审。
+- `docs/planning/2026-12-01-架构可观测与开发规范规划.md/.html`：状态改为 ✅ 已完成；§7 补服务器复核证据。
+- `docs/智慧大脑-完整架构图.html`：增量同步已完成项，去重未接线 87→83；重新生成 301KB。
+
+### 验证
+
+- 目标集 51 passed；全量 unit 5681 passed / 1 skipped / 0 failed；`ruff check` clean；`mypy --no-incremental --python-version 3.12 review.py` 无问题。
+
+---
+
+## [feat/evening-envelope] 2026-12-01 — evening 血缘与 BriefingEnvelope 接入（1 档-A 契约/投影）
+
+**开发者**: Aria
+
+### 新增
+
+- `agents/workers/evening_briefing.py`：`build_evening_envelope`（brief + review → `BriefingEnvelope(briefing_evening, EveningBody)`）+ `evening_body_missing_fields`；父/ID 由 `attach_evening_lineage` 传入，adapter 不解析父；必填缺失用空串/空列表 + 显式缺失列表，不编造。
+- `agents/workers/evening.manifest.yaml`：1 档-A（契约/投影），`research_kernel: none`、`BRIEFING_CONTRACT_MODE`、override_key=evening、triggers cron/event/manual。
+- 测试：`test_evening_briefing_adapter.py`（8 例）、`test_evening_shadow.py`（6 例）、`test_evening_manifest.py`（3 例）、`test_evening_lineage.py`（8 例）。
+
+### 修复
+
+- `projection/briefing.py`：`attach_evening_lineage` 落库写 `judgment_id="evening:<date>"`、`artifact_id="briefing_evening:<date>"`、`parent_judgment_ids`、`parent_status`、`relation`；父必填，resolver 缺失归一 `parent_missing` 并把 brief `degraded=true`，不伪造 `missing_sources`。
+- `projection/briefing.py`：新增 `_briefing_contract_mode()` + `maybe_archive_evening_shadow`（`ShadowComparisonEnvelope(feature_id=evening, slot=post, briefing_v1)`，baseline=旧链 brief.v1、candidate=envelope，默认 off、异常只告警）。
+- `projection/qa_briefing.py`：QA 链复用同一血缘/影子 helper，防止覆盖抹掉主链 ID。
+
+### 验证
+
+- 目标集 62 passed；全量 unit 5690 passed / 1 skipped / 0 failed；`ruff check` clean；`mypy --no-incremental` 3 个源文件无问题。
+
+### 文档
+
+- `integration-status.md` 新增 evening 行；`§5.7` 规则 11 补 adapter 出处；修正「brief_evening 不携带 lineage」为「content 顶层携带、item 不携带」（与现行 linkage §6 对齐）。
+
+---
+
+## [feat/lineage-persisted-id] 2026-12-01 — morning 血关闭环：judgment_id 落库 + resolver 严格校验
+
+**开发者**: Aria
+
+### 修复
+
+- `research/lineage.py`：新增 `extract_judgment_id`（兼容 review 顶层 / briefing 外层 / midday 嵌套）；`resolve_persisted_parents` 从「报告存在」收紧为「报告内 `judgment_id` 与规范 ID 一致」，报告存在但 ID 缺失/不匹配/读取异常 → `parent_missing`，禁止伪造。
+- `morning.py`：两处 `persist_morning_report` 前加性写入 `judgment_id="morning:<date>"` + `artifact_id="briefing_morning:<date>"`（只写落库副本，不污染缓存/影子基线）；`_resolve_morning_parents` 的 prediction 父按 `extract_judgment_id == prediction:<prev>:market` 判定。
+
+### 新增
+
+- `tests/unit/test_lineage_resolver.py`：报告无 ID / ID 不匹配 / midday 嵌套三个严格用例。
+- `tests/unit/test_morning_parents.py`：`_attach_persist_ids` 2 例；review/prediction mock 补真实 `judgment_id`。
+
+### 验证
+
+- 目标集 **76 passed**；全量 unit **5665 passed / 1 skipped / 0 failed**；`ruff check` clean；`mypy --no-incremental --python-version 3.12` 两个源文件无问题。
+
+### 文档
+
+- 规范 §5.7 新增规则 16（报告存在 ≠ judgment 已落库）；`integration-status.md` morning / lineage 行更新。
+
+---
+
+## [feat/morning-lineage-unify] 2026-12-01 — morning 父判断接入统一 lineage resolver + 契约影子统一信封
+
+**开发者**: Aria
+
+### 修复
+
+- `morning` 两个影子归档不再硬编码 `review:<prev>` / `prediction:<prev>:market`：review 走 `research/lineage.resolve_persisted_parents`；prediction 先经 `get_analysis_report_quiet` 核实可读（当前无写入方 → 不引用并标 `parent_status=parent_missing`，读取异常记 UNVERIFIED）。
+- `relation` 改由 `research/relation_selector.select_relation(intent="carry_forward")` 确定性推导；无父不写 relation。
+- `morning_judgment_shadow` 从裸 `baseline.output/candidate.output` 改为 `ShadowComparisonEnvelope`（baseline=`dual_layer` / candidate=`briefing_v1`），诊断量收进 `comparison`。
+- T1 信封的父 ID 改由 `MorningT1State` 注入，writer 不再自行拼 `review/prediction`。
+
+### 新增
+
+- `tests/unit/test_morning_parents.py`：父存在 / 父缺失 / prediction 读取异常三分支 + T1 父注入透传。
+
+### 验证
+
+- morning 定向 **270 passed**；`ruff` clean；`mypy --no-incremental` 三个 morning 文件无新增错误（18 errors 为 main 存量，pristine worktree 同数）。
+
+---
+
+## [main] 2026-12-01 — morning T1 影子修复：双 flag 独立 + 统一影子信封 + manifest 登记
+
+**开发者**: Aria
+
+### 修复
+
+- `morning.py`：两个影子 flag 改为各自独立（`morning_judgment_shadow` 不再被 `morning_t1_shadow` 静默关闭），T1 影子 `run_id` 加 `:t1` 后缀避免同名覆盖（规范 §12.6 #8）。
+- `morning.py`：T1 影子归档由裸 `baseline.output/candidate.output` 改为 `ShadowComparisonEnvelope`（baseline `content_type=dual_layer`、candidate `briefing_v1`；`shadow_status/shadow_error/ambiguities/sufficiency/flags` 收进 `comparison`），对齐规范 §16.1 #4。
+
+### 新增
+
+- `agents/workers/morning.manifest.yaml`：`research_kernel: t1`，声明两个影子 flag、capability 枚举与 rollout。
+- `tests/unit/test_morning_manifest.py`（3 例）；`tests/unit/test_morning_t1_shadow.py` 新增「影子信封」「双 flag 独立」两例，旧 payload 断言同步到信封口径。
+
+### 验证
+
+- targeted 141 passed；`mypy --no-incremental` clean；`ruff` clean；全量 unit 5593 passed / 1 skipped，2 个失败（`test_review_anomaly_gate_fact_recall`、`test_skill_registry`）已在 pristine `37953502` worktree 复现，属 main 存量。
+
+---
+
+## [main] 2026-12-01 — MIDDAY-01 / BROADCAST-EVENING-01 1 档-A 契约影子接入（D1）
+
+**开发者**: Aria
+
+### 新增
+
+- `agents/workers/midday_briefing.py`：午报 dict → `BriefingEnvelope(MiddayBody)` 确定性适配器；只做字段映射，不调 LLM；父判断取 `midday_judgment.lineage`，缺失标 `parent_missing` 且不写 relation。
+- `agents/workers/broadcast_dual_layer.py`：晚报播报 dialogue/brief.v1/audio → `DualLayerScript`；brief 缺失或 degraded → `insufficient`，音频应有却缺失 → `partial`；父 `evening:<date>` 只在 brief 工件显式落库时引用。
+- `agents/workers/midday.manifest.yaml`、`agents/workers/broadcast.manifest.yaml`：档位、triggers、contracts、capability 枚举与调用方声明。
+- `tests/fixtures/d2/midday/`、`tests/fixtures/d2/broadcast_evening/`：各 3 份 D2 冻结案例（与适配器口径有测试锁定）。
+
+### 改进
+
+- `agents/workers/midday.py`：新增 `BRIEFING_CONTRACT_MODE=shadow` 下的影子归档（`ShadowComparisonEnvelope`，`content_type=briefing_v1`、`slot=mid`）；降级报告候选标 `insufficient`；归档异常只告警，旧链输出与落库不变。
+- `agents/workers/broadcast.py`：仅 `brief_type=evening` 分支写影子归档（`content_type=dual_layer`、`slot=post`）；morning 分支有「零归档」测试兜底。
+
+### 测试
+
+- 新增 `tests/unit/test_midday_briefing_adapter.py`、`tests/unit/test_broadcast_dual_layer_adapter.py`；扩写 `tests/unit/test_midday_agent.py`、`tests/integration/test_broadcast_agent.py`。
+- 目标集 48 passed；`-k "midday or broadcast or manifest or rollout"` 167 passed；ruff 全绿；mypy `--no-incremental` 4 个源文件 0 error。
+
+### 文档
+
+- D2 未完成：生产 shadow ≥3 交易日观察、`flag_gate` 回放证据待补；`active` 档未切换；`evening:<date>` writer 仍未实现。
+
+---
+
+## [main] 2026-12-01 — 影子报告对比统一结构：外层信封 + 评测台生成器 + 落库自动刷新
+
+**开发者**: Aria
+
+### 新增
+
+- `research/contracts/shadow.py`：`ShadowComparisonEnvelope` / `ShadowSide` —— 所有出报告 agent 的影子对比统一外壳。外层强约束（`extra="forbid"`、`content_type`/`slot` 枚举），内层 `content` 宽松（`dict[str,object] | str | None`），采不到的量写 `None` 不写 0。`contracts/__init__.py` re-export。
+- `common/shadow_console.py`：`refresh_shadow_console()` 扫描 `docs/agent-outputs/runs/*/*.json`，宽松兼容旧 review（markdown）/ morning（output）归档，按 `content_type` 分派渲染，生成单文件 `docs/统一报告对比评测台.html`（幂等、空目录不报错）。
+- `tests/unit/test_shadow_console.py`：14 例（模型 roundtrip/extra=forbid/枚举、宽松提取、feature_id 从 profile 兜底、空目录/多 profile 聚合、挂刷新生产触发/base_dir 跳过/失败不阻断）。
+
+### 改进
+
+- `common/run_archive.py`：`write_run_archive` 新增 `refresh_console` 参数（默认 True）；生产路径（`base_dir is None`）写成功后延迟 import 调 `refresh_shadow_console()`，实现「报告落库即自动刷新评测台」；失败只告警不阻断；测试传 `base_dir` 时自动跳过。
+- `agents/workers/review.py`、`agents/workers/morning.py`：影子归档 payload 最小加性补 `feature_id` / `slot` 字段（review→slot=None、morning→slot="pre"），旧字段保留。后续 agent 接入只需声明 `content_type` 即可进评测台，渲染逻辑零改动。
+- 新增 `scripts/render_shadow_console.py` CLI（服务器首次回填/手动刷新；日常落库自动刷新，无需手动跑）。
+- `docs/统一报告对比评测台.html` 改为**生成物不再入库**（`.gitignore` + `git rm --cached`）：生产每次落库都会重写该文件，若被 git 跟踪会让服务器工作区变脏、导致后续 `git pull` 冲突。
+
+### 文档
+
+- `docs/2026-12-01-影子报告对比统一结构方案.md`：定稿（外层强约束+内层宽松、4 类 content_type、落库自动刷新）；`docs/统一报告对比评测台.html` 由示例假数据改为真实扫描产物。
+
+### 测试
+
+- 新增 14 passed；shadow 相关回归 48 passed；contracts 回归 24 passed；ruff 全绿；mypy 改动 5 文件 0 error。
+
+---
+
 ## [main] 2026-11-30 — 架构总纲补充跨功能联动 DAG
 
 **开发者**: NanyuDeer

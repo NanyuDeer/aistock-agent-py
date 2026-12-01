@@ -18,11 +18,11 @@ from __future__ import annotations
 import argparse
 import html
 import json
-import re
 import sys
-from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+
+from aistock_agent.common.markdown_lite import render_markdown
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -246,117 +246,9 @@ def _status_badge(status: object) -> str:
     )
 
 
-_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
-_BULLET_RE = re.compile(r"^(\s*)[-*]\s+(.*)$")
-_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
-_CODE_RE = re.compile(r"`([^`]+)`")
-_HR = frozenset({"-", "*", "_", "---", "***", "___"})
-
-
-@dataclass
-class _ListNode:
-    """一条列表项；``children`` 是下一层列表（缩进 2 空格 = 一层）。"""
-
-    text: str
-    children: list[_ListNode] = field(default_factory=list)
-
-
-def _inline(text: str) -> str:
-    """行内格式：先整体转义，再套加粗/行内码（只用转义后的安全文本）。"""
-    escaped = html.escape(text, quote=True)
-    escaped = _BOLD_RE.sub(r"<strong>\1</strong>", escaped)
-    return _CODE_RE.sub(r"<code>\1</code>", escaped)
-
-
-def _parse_list(lines: list[str]) -> list[_ListNode]:
-    """把连续的 ``-`` 行按缩进组装成列表树（最多嵌套到实际出现过的层数）。"""
-    roots: list[_ListNode] = []
-    stack: list[tuple[int, _ListNode]] = []
-    for line in lines:
-        match = _BULLET_RE.match(line)
-        if match is None:
-            continue
-        level = len(match.group(1)) // 2
-        node = _ListNode(text=match.group(2).strip())
-        while stack and stack[-1][0] >= level:
-            stack.pop()
-        if stack:
-            stack[-1][1].children.append(node)
-        else:
-            roots.append(node)
-        stack.append((level, node))
-    return roots
-
-
-def _render_list(nodes: list[_ListNode]) -> str:
-    items: list[str] = []
-    for node in nodes:
-        body = _inline(node.text)
-        if node.children:
-            body += _render_list(node.children)
-        items.append(f"<li>{body}</li>")
-    return "<ul>" + "".join(items) + "</ul>"
-
-
 def _render_markdown(markdown: object) -> str:
-    """报告 markdown → 结构化 HTML（标题/列表/加粗/行内码/分隔线/段落）。
-
-    覆盖范围刻意等于 ``review.render_market_trace_markdown`` 的实际输出：
-    ``#/##/###`` 标题、``-`` 列表（含 2 空格缩进子项）、``**加粗**``、HTML 注释
-    （``<!--SECTOR_LIST_*-->`` 属内部标记，必须丢弃）。表格/引用/代码块不在该
-    输出里，遇到时按普通段落处理（转义后显示），不会静默丢内容。
-    """
-    text = markdown if isinstance(markdown, str) else ""
-    if not text.strip():
-        return '<p class="empty">（无 markdown）</p>'
-
-    blocks: list[str] = []
-    paragraph: list[str] = []
-    list_lines: list[str] = []
-
-    def flush_paragraph() -> None:
-        if paragraph:
-            blocks.append(f"<p>{_inline(' '.join(paragraph))}</p>")
-            paragraph.clear()
-
-    def flush_list() -> None:
-        if list_lines:
-            blocks.append(_render_list(_parse_list(list_lines)))
-            list_lines.clear()
-
-    for raw in text.splitlines():
-        line = raw.rstrip()
-        stripped = line.strip()
-        if not stripped:
-            flush_paragraph()
-            flush_list()
-            continue
-        # 内部标记（板块列表边界）不是报告内容
-        if stripped.startswith("<!--"):
-            continue
-        if stripped in _HR:
-            flush_paragraph()
-            flush_list()
-            blocks.append("<hr>")
-            continue
-        heading = _HEADING_RE.match(stripped)
-        if heading:
-            flush_paragraph()
-            flush_list()
-            # 页面已有 h1/h2（页头 + 栏标题），报告标题降两级避免大纲打架
-            level = min(len(heading.group(1)) + 2, 6)
-            blocks.append(f"<h{level}>{_inline(heading.group(2).strip())}</h{level}>")
-            continue
-        if _BULLET_RE.match(line):
-            flush_paragraph()
-            list_lines.append(line)
-            continue
-        flush_list()
-        paragraph.append(stripped)
-
-    flush_paragraph()
-    flush_list()
-    return "\n".join(blocks)
+    """报告 markdown → HTML；标题降两级，避免与页面 h1/h2 大纲打架。"""
+    return render_markdown(markdown, heading_offset=2)
 
 
 def _markdown_block(markdown: object) -> str:

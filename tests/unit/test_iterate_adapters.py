@@ -15,6 +15,9 @@ def test_registry_contains_review_and_event_analyst_and_prediction() -> None:
     # Spec D（D6）：板块溯源/预判两条链路浅挂载（attribution/verification 评分器分离）
     # Spec D 同构：个股预判 stock_prediction 并入验证驱动迭代环（与 sector_prediction 同为
     # verification 评分器，入口 predict_stock，回放由 case.meta 重建）
+    # P2/§5.9：wind_leader / midday / broadcast_evening / morning 只接 D2 门控
+    # （案例由 worker 冻结 fixture 或手工产片提供，无自动产片源），因此也登记在
+    # 这里供 flag_gate 解析。
     assert set(iterable_agent_ids()) == {
         "review",
         "event_analyst",
@@ -22,8 +25,12 @@ def test_registry_contains_review_and_event_analyst_and_prediction() -> None:
         "sector_trace",
         "sector_prediction",
         "stock_prediction",
+        "wind_leader",
+        "midday",
+        "broadcast_evening",
+        "morning",
     }
-    assert len(ITERABLE_AGENTS) == 6
+    assert len(ITERABLE_AGENTS) == 10
 
 
 def test_review_adapter_fields() -> None:
@@ -34,6 +41,16 @@ def test_review_adapter_fields() -> None:
     # data_deps 只声明实际可回放的键（sector 数据在 market_snapshot 内，见 Global Constraints）
     assert set(adapter.data_deps) == {"news", "market", "global"}
     assert adapter.prompt_files and adapter.workflow_files
+
+
+def test_morning_adapter_fields() -> None:
+    """§5.9 回放就绪波次 1：morning 登记 adapter，产片源暂空（手工产片）。"""
+    adapter = get_adapter("morning")
+    assert adapter.module_path == "aistock_agent.agents.workers.morning"
+    assert adapter.run_entry == "run"
+    assert adapter.ground_truth_kind == "briefing"
+    assert set(adapter.data_deps) == {"news", "market", "global"}
+    assert adapter.case_sources == ()
 
 
 def test_event_analyst_data_deps() -> None:
@@ -74,9 +91,15 @@ def test_event_analyst_registers_telegraph_scan_source() -> None:
     )
 
 
-def test_all_registered_agents_have_case_sources() -> None:
-    # 二期硬约束：case_sources 非空才参与产片；全部已注册 agent 必须声明产片源
+def test_case_sourcing_agents_declare_sources() -> None:
+    # 二期硬约束：case_sources 非空才参与产片。
+    # P2 例外：gate-only adapter（P2 门控接入）案例来自 worker 冻结 fixture，
+    # 不声明产片源；scheduler 会跳过它们。
+    gate_only = {"wind_leader", "midday", "broadcast_evening", "morning"}
     for agent_id, adapter in ITERABLE_AGENTS.items():
+        if agent_id in gate_only:
+            assert not adapter.case_sources, f"{agent_id} 应为 gate-only，不应声明产片源"
+            continue
         assert adapter.case_sources, f"{agent_id} 未声明产片源"
 
 

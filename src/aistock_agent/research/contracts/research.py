@@ -1,6 +1,6 @@
 """研究层契约：请求、假设、因果边、缺口、回改事件与轮次账本。
 
-字段口径见 docs/superpowers/specs/2026-11-26-smart-brain-v4-design.md §3.1-§3.6。
+字段口径见 docs/archive/2026-11/brain-v4/smart-brain-v4-design.md §3.1-§3.6。
 """
 
 from datetime import datetime

@@ -21,6 +21,7 @@ from aistock_agent.domain.prediction.prediction_service import (
     run_predict,
     save_skipped_prediction,
 )
+from aistock_agent.schemas.lineage import JudgmentLineage
 from aistock_agent.schemas.market_trace import (
     CandidateExplanation,
     MarketTraceResult,
@@ -385,6 +386,61 @@ async def test_predict_from_trace_cache_hit_persists_ok():
     assert payload["due_dates"]["short"] == "2026-08-17"
     assert "status" not in payload  # ok 不传 status，Node 默认 pending
     assert "due_dates_approximate" not in payload  # 全精确档不携带标记键（向后兼容）
+
+
+@pytest.mark.asyncio
+async def test_predict_from_trace_market_parent_requires_review_judgment_id():
+    """规则 16：review artifact 带规范 judgment_id 才引用父；缺失标 parent_missing。"""
+    llm = _make_ok_llm()
+    artifact = _make_review_artifact_dict()
+    artifact["trace"]["lineage"] = JudgmentLineage(
+        judgment_id="review:2026-08-10",
+        profile="review",
+        trade_date="2026-08-10",
+    ).model_dump(mode="json")
+    with (
+        patch(
+            "aistock_agent.domain.prediction.prediction_service.get_cached_review",
+            AsyncMock(return_value=artifact),
+        ),
+        patch("aistock_agent.domain.prediction.prediction_service.node_api") as mock_api,
+        patch(
+            "aistock_agent.domain.prediction.prediction_service.get_deep_think",
+            return_value=llm,
+        ),
+    ):
+        mock_api.get_analysis_report = AsyncMock()
+        mock_api.save_prediction = AsyncMock(return_value={"id": 1})
+        await predict_from_trace("trace-1", "2026-08-10")
+
+    lineage = mock_api.save_prediction.await_args.args[0]["prediction"]["lineage"]
+    assert lineage["parent_judgment_ids"] == ["review:2026-08-10"]
+    assert lineage["parent_status"] == "ok"
+    assert lineage["relation"] == "carry_forward"
+
+
+@pytest.mark.asyncio
+async def test_predict_from_trace_market_parent_missing_without_review_lineage():
+    llm = _make_ok_llm()
+    with (
+        patch(
+            "aistock_agent.domain.prediction.prediction_service.get_cached_review",
+            AsyncMock(return_value=_make_review_artifact_dict()),
+        ),
+        patch("aistock_agent.domain.prediction.prediction_service.node_api") as mock_api,
+        patch(
+            "aistock_agent.domain.prediction.prediction_service.get_deep_think",
+            return_value=llm,
+        ),
+    ):
+        mock_api.get_analysis_report = AsyncMock()
+        mock_api.save_prediction = AsyncMock(return_value={"id": 1})
+        await predict_from_trace("trace-1", "2026-08-10")
+
+    lineage = mock_api.save_prediction.await_args.args[0]["prediction"]["lineage"]
+    assert lineage["parent_judgment_ids"] == []
+    assert lineage["parent_status"] == "parent_missing"
+    assert lineage["relation"] is None
 
 
 @pytest.mark.asyncio

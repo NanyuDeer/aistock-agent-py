@@ -11,12 +11,22 @@ from typing import Literal
 
 from langchain_core.messages import SystemMessage
 
+from aistock_agent.agents.manifest import load_manifest
+from aistock_agent.agents.rollout import resolve_capability
+from aistock_agent.agents.workers.broadcast_dual_layer import build_evening_dual_layer
+from aistock_agent.common.run_archive import write_run_archive
+from aistock_agent.config import settings
 from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.model.llm import get_deep_think
 from aistock_agent.observability.logging import get_logger
 from aistock_agent.prompts.workers.broadcast import (
     BROADCAST_ANALYST_PROMPT,
     EVENING_BROADCAST_ANALYST_PROMPT,
+)
+from aistock_agent.research.contracts.shadow import (
+    ShadowComparisonEnvelope,
+    ShadowSide,
+    ShadowStatus,
 )
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.utils.message import extract_final_ai_response
@@ -28,6 +38,112 @@ logger = get_logger(__name__)
 def _scheduled_brief_type(state: AgentState) -> Literal["morning", "evening"]:
     """Return the scheduler brief type, defaulting invalid values to morning."""
     return "evening" if state.get("brief_type") == "evening" else "morning"
+
+
+def _briefing_contract_mode() -> str:
+    """读取 capability 枚举（§6.3）：manifest 缺失/非法一律 off（fail-closed）。"""
+    try:
+        manifest = load_manifest("broadcast")
+    except (FileNotFoundError, ValueError, OSError):
+        return "off"
+    return resolve_capability(settings, "broadcast", "briefing_contract", manifest)
+
+
+def _shadow_run_id(report_date: str, seed: str) -> str:
+    """同日不同内容使用不同 run_id，避免影子档案互相覆盖。"""
+    import hashlib
+
+    digest = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:8]
+    return f"broadcast:{report_date}:evening:{digest}"
+
+
+def _maybe_archive_broadcast_shadow(
+    *,
+    dialogue_text: str,
+    brief_report: dict[str, object] | None,
+    audio_path: str | None,
+    report_date: str,
+    audio_expected: bool,
+) -> None:
+    """BROADCAST-EVENING-01 影子归档：仅 evening 分支 + capability=shadow 时写。
+
+    只写审计 JSON（baseline=旧链 broadcast.v1 / candidate=DualLayerScript），不改变
+    落库内容、音频生成与返回文本；任何异常只告警，绝不阻断播报主流程。
+    """
+    if _briefing_contract_mode() != "shadow":
+        return
+    try:
+        dialogue = _parse_dialogue(dialogue_text)
+        legacy_payload: dict[str, object] = {
+            "schema_version": "broadcast.v1",
+            "brief_type": "evening",
+            "dialogue": dialogue,
+            "audio_path": audio_path,
+        }
+        seed = json.dumps(
+            {
+                "dialogue": dialogue,
+                "brief": (brief_report or {}).get("content"),
+                "audio_path": audio_path,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        run_id = _shadow_run_id(report_date, seed)
+        artifact = build_evening_dual_layer(
+            dialogue_text=dialogue_text,
+            dialogue=dialogue,
+            brief_report=brief_report,
+            audio_path=audio_path,
+            report_date=report_date,
+            run_id=run_id,
+            audio_expected=audio_expected,
+        )
+        candidate_status: ShadowStatus = (
+            "insufficient" if artifact.status == "insufficient" else "valid"
+        )
+        container = ShadowComparisonEnvelope(
+            feature_id="broadcast",
+            report_date=report_date,
+            slot="post",
+            run_id=run_id,
+            profile="broadcast_evening",
+            as_of=artifact.as_of.isoformat(),
+            baseline=ShadowSide(
+                variant="legacy_broadcast",
+                content_type="json",
+                content=legacy_payload,
+            ),
+            candidate=ShadowSide(
+                variant="broadcast_dual_layer_v1",
+                content_type="dual_layer",
+                content=artifact.model_dump(mode="json"),
+                status=candidate_status,
+            ),
+            token=None,
+            timings=None,
+            evidence_count=len(artifact.evidence_ids),
+            comparison={
+                "changed": True,
+                "notes": [
+                    f"status={artifact.status}",
+                    f"parent_status={artifact.parent_status}",
+                ],
+            },
+        )
+        path = write_run_archive(
+            profile="broadcast",
+            run_id=run_id,
+            report_date=report_date,
+            payload=container.model_dump(mode="json"),
+        )
+        logger.info("broadcast_judgment_shadow", path=str(path), report_date=report_date)
+    except Exception:  # noqa: BLE001 — 影子失败不得影响业务
+        logger.warning(
+            "broadcast_judgment_shadow_failed",
+            report_date=report_date,
+            exc_info=True,
+        )
 
 
 def _report_text(value: object, default: str) -> str:
@@ -365,6 +481,29 @@ async def run(state: AgentState) -> dict[str, object]:
                 )
             except Exception as persist_err:
                 logger.error("broadcast_persist_failed", error=str(persist_err))
+
+        # BROADCAST-EVENING-01：契约影子（默认 off；morning 分支不在本 Packet 范围）
+        if scheduled_brief_type == "evening":
+            if not report_date:
+                # manual/interactive 缺 report_date 时无法确定性归档：显式告警，不静默跳过
+                logger.warning(
+                    "broadcast_shadow_skipped",
+                    reason="report_date_missing",
+                    trigger_source=state.get("trigger_source"),
+                )
+            else:
+                if _briefing_contract_mode() == "active":
+                    logger.warning(
+                        "broadcast_briefing_contract_active_unsupported",
+                        report_date=report_date,
+                    )
+                _maybe_archive_broadcast_shadow(
+                    dialogue_text=dialogue_text,
+                    brief_report=evening_brief_report,
+                    audio_path=audio_path,
+                    report_date=report_date,
+                    audio_expected=state.get("trigger_source") == "scheduler",
+                )
 
         return {
             "final_response": dialogue_text,

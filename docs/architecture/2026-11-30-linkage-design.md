@@ -1,7 +1,7 @@
 # 跨功能联动与 morning T1 设计（2026-11-30）
 
-> 状态：已确认的设计；与 `2026-11-30-architecture-audit.md` §5A 配套。
-> 说明：本文件是稳定副本。`aistock-agent-py` 仓库正被另一会话并行修改，repo 内文档可能被覆盖；以本文件 + 架构审计 md/html 为准。
+> 状态：已确认的设计；与 `audit/2026-11-30-architecture-audit.md` §5A 配套。
+> 说明：#225 更新版；当前以本文件 + 架构审计 md/html 为准。旧的 `audit/2026-11-30-linkage-design.md` 已归档到 `docs/archive/2026-11/architecture-legacy/`。
 
 ## 1. 两条独立链（已确认）
 
@@ -68,13 +68,14 @@ morning 已有 ReAct 搜索，缺证据账本、多源核验、可证伪情景�
 
 - `brief_evening` 不是原始报告，是 `projection/briefing.py` 从 review 的 `market_trace.trace` + snapshot 投影出的三条 brief，带 evidence URL。
 - 直接让 broadcast 读 review 的 `JudgmentArtifact`：能拿到结构化 claim/confidence/parent/relation，但 broadcast 需要自己做选择与格式化，容易变成第二个投影路径，甚至重新解释结论。
-- 建议：保留 `brief_evening` 作为播报输入，但让 `brief_evening` 本身携带 `market_trace_judgment_id` / `parent_judgment_ids` / `relation` / `evidence_ids`；broadcast 仍读一个投影，同时血缘可审计。
+- **已落地（2026-12-01，#223）**：保留 `brief_evening` 作为播报输入，落库 content 顶层携带 `judgment_id="evening:<date>"` / `artifact_id="briefing_evening:<date>"` / `parent_judgment_ids` / `relation` / `evidence_ids`；item 级不带血缘。broadcast 仍读一个投影，同时血缘可审计。
 
 ## 7. 现状缺口（代码事实）
 
-- `parent_judgment_ids` 已在 `Judgment` / `BriefingEnvelope` 声明，但全仓无人写入；`briefing_midday` 校验要求非空（`research/contracts/briefing.py:81-85`）。
-- `build_midday_judgment` 不写 `parent_judgment_ids`（`projection/midday.py:67-123`）。
-- `PredictionResult` 没有 `parent_prediction_ids` 字段。
-- `SectorChainResult` 没有 `confidence` 字段（`schemas/sector_trace.py:24-34`）。
-- `SectorTraceConsumer` 级联 `predict_sector` 没有置信度门（`domain/event/event_consumers.py:754-755`）。
-- `memory/facts.py` 有 `list_facts` / `list_facts_by_source` 读 API，但没有 worker 消费。
+- `parent_judgment_ids` 已由 morning / midday / evening / review / wind_leader 写入；`briefing_midday` 校验要求非空（`research/contracts/briefing.py`）。
+- `build_midday_judgment` 已写 `parent_judgment_ids`（`projection/midday.py`），由 `resolve_persisted_parents` 判定后传入。
+- `PredictionResult` 没有 `parent_prediction_ids` 字段；prediction 用 `parent_judgment_ids`。大盘父改为校验已加载 review artifact 的 `lineage.judgment_id`；板块父改为读 sector_trace 落库 `judgment_ids`，缺失标 `parent_missing`。
+- `sector_trace` 已写 `judgment_ids: {板块: sector_trace:<date>:<板块>}` + review 父（`agents/workers/sector_trace.py:_attach_sector_trace_lineage`）。
+- `SectorChainResult` 已有 `confidence`（`schemas/sector_trace.py`，`derive_sector_confidence`）。
+- `SectorTraceConsumer` 级联 `predict_sector` 的置信度门仍需复核。
+- `memory/facts.py` 的 `list_facts_by_source` 已被 review 跨期回查消费（#224，默认关）。

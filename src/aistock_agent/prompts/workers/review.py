@@ -260,6 +260,11 @@ unresolved_questions 中也只允许列出 sources 无法回答的问题，禁�
 不得在 MarketTraceResult 中输出 dominant_phenomenon 或任何现象副本；现象唯一来自
 snapshot.phenomenon_discovery。no_phenomenon 与 insufficient_data 由服务端短路，不调用模型。
 
+【未分类异动约束】
+若输入中出现【未分类异动】标注（现象分类未命中任何已知形态，但确定性异动检测判定
+当日确有异常），仍必须对该异动进行归因：不得只复述涨跌幅，也不得以「未检测到现象」
+为由判定无需归因；确实找不到原因时按未证实原则说明缺何种证据。
+
 只输出 JSON，不要任何额外文字。
 """
 
@@ -321,6 +326,11 @@ REVIEW_SYNTHESIS_MEMO_TEMPLATE = """【研究阶段记录】
 
 【检索证据登记表】（这些 SEARCH_* ID 已登记，可作为 evidence_ids 引用）
 {search_sources}
+
+注意：登记表每条 ID 后已标注「境内 / 外围」。标记为「外围」的 SEARCH_* 只能支撑
+global_risk_liquidity / market_positioning_liquidity / industry_technology_supply，
+不得作为 domestic_macro_policy 的 supporting_evidence_ids 或链节点证据；它仍可放进
+counter_evidence_ids 作反证。
 
 【汇总裁决要求】
 现在基于「冻结快照 + 上述研究记录」输出完整 MarketTraceResult JSON（schema 与

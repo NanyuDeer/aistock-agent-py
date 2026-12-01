@@ -58,7 +58,18 @@ from aistock_agent.prompts.workers.morning import (
     SENTIMENT_ICE_CONTEXT_PLACEHOLDER,
 )
 from aistock_agent.prompts.workers.morning_t1 import T1_WRITER_SYSTEM_PROMPT
+from aistock_agent.research.contracts.artifact import ArtifactRelation, ParentStatus
+from aistock_agent.research.contracts.shadow import (
+    ShadowComparisonEnvelope,
+    ShadowSide,
+)
+from aistock_agent.research.lineage import (
+    ParentSpec,
+    extract_judgment_id,
+    resolve_persisted_parents,
+)
 from aistock_agent.research.on_demand_search import as_of_date
+from aistock_agent.research.relation_selector import JudgmentSnapshot, select_relation
 from aistock_agent.research.token_meter import meter_kwargs
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.tools.market_tools import get_global_markets
@@ -446,8 +457,7 @@ def _event_records_to_major_events(
         # 类型收窄：dict[str, object] 的 get 返回 object，需先 isinstance 再 int()
         score = (
             int(impact_score)
-            if isinstance(impact_score, int | float)
-            and not isinstance(impact_score, bool)
+            if isinstance(impact_score, int | float) and not isinstance(impact_score, bool)
             else 0
         )
         if score < MAJOR_IMPACT_THRESHOLD:
@@ -483,7 +493,61 @@ def _event_records_to_major_events(
     return result
 
 
-def _maybe_archive_morning_shadow(
+#: 晨报的规范上游（§5.7）：review 走统一 resolver；prediction 需先验证可读。
+_MORNING_REVIEW_PARENT = ParentSpec("review", "review")
+
+
+async def _resolve_morning_parents(
+    report_date: str,
+) -> tuple[list[str], ParentStatus, list[str]]:
+    """解析晨报父判断，返回 ``(parent_ids, parent_status, unverified)``。
+
+    - review：只引用前一交易日已落库报告，判定统一在 ``research/lineage.py``；
+    - prediction：读 ``/internal/predictions?source_id=review:<prev>`` 的 prediction
+      记录，校验 ``lineage.judgment_id``；读不到/不一致就不引用并标
+      ``parent_missing``；读取异常额外记 UNVERIFIED（诊断，不阻断晨报）；
+    - 全部缺失 → 空列表 + ``parent_missing``（§5.7 规则 9，不写占位字符串）。
+    """
+    prev_date = prev_trading_day(date.fromisoformat(report_date)).isoformat()
+    resolution = await resolve_persisted_parents(prev_date, (_MORNING_REVIEW_PARENT,))
+    parents = list(resolution.parent_judgment_ids)
+    status: ParentStatus = resolution.parent_status or "parent_missing"
+
+    prediction_id = f"prediction:{prev_date}:market"
+    unverified: list[str] = []
+    try:
+        # prediction 落 prediction_records（/internal/predictions），不在 analysis-reports；
+        # 按 source_id=review:<date> 读记录，再校验 lineage.judgment_id。
+        rows = await node_api.list_predictions(f"review:{prev_date}")
+    except Exception:  # noqa: BLE001 - 血缘是附加动作，读取失败不得阻断主流程
+        rows = []
+        unverified.append(prediction_id)
+        logger.warning("morning_parent_unverified", parent=prediction_id, exc_info=True)
+    # 「记录存在」不等于 judgment 已落库：必须读到一致的 prediction judgment_id
+    if any(extract_judgment_id(row) == prediction_id for row in rows):
+        parents.append(prediction_id)
+    else:
+        status = "parent_missing"
+        if not unverified:
+            unverified.append(prediction_id)
+    return parents, status, unverified
+
+
+def _morning_relation(
+    parents: list[str],
+) -> tuple[ParentStatus, ArtifactRelation | None]:
+    """有父才写 carry_forward；父快照未知时只表达跨期继承，不推断方向。"""
+    decision = select_relation(
+        parent_judgment_ids=parents,
+        current=JudgmentSnapshot(),
+        parent=None,
+        intent="carry_forward",
+        parent_available=bool(parents),
+    )
+    return decision.parent_status, decision.relation
+
+
+async def _maybe_archive_morning_shadow(
     report: dict[str, object],
     state: AgentState,
     report_date: str,
@@ -492,7 +556,7 @@ def _maybe_archive_morning_shadow(
     """P1-3a 影子归档：flag 关闭直接返回；任何异常只告警，不阻断晨报。
 
     只写审计 JSON（baseline=旧报告 / candidate=契约信封），不改变返回给用户的
-    report，也不触发任何 LLM/检索调用。
+    report，也不触发任何 LLM/检索调用。父判断只引用已落库上游（§5.7）。
     """
     if not settings.morning_judgment_shadow:
         return
@@ -500,35 +564,51 @@ def _maybe_archive_morning_shadow(
     if is_degraded_report(report):
         return
     try:
-        # 晨报承接前一交易日的复盘与预测：lineage 只记录父判断 id 与关系，
-        # 不改变 display_report / podcast_brief 等用户可见输出。
-        prev_date = prev_trading_day(date.fromisoformat(report_date)).isoformat()
+        parents, parent_status, unverified = await _resolve_morning_parents(report_date)
+        relation_status, relation = _morning_relation(parents)
+        # select_relation 只在有父时返回 ok；prediction 不可读时上游已降级。
+        effective_status: ParentStatus = (
+            "ok" if parent_status == "ok" and relation_status == "ok" else "parent_missing"
+        )
         envelope = build_morning_envelope(
             report=report,
             report_date=report_date,
             major_events=major_events,
-            parent_judgment_ids=[
-                f"review:{prev_date}",
-                f"prediction:{prev_date}:market",
-            ],
-            relation="carry_forward",
+            parent_judgment_ids=parents,
+            parent_status=effective_status,
+            relation=relation,
         )
         # 内容摘要进 run_id：同日重跑/不同报告不互相覆盖档案。
         digest = hashlib.sha1(
             json.dumps(report, ensure_ascii=False, sort_keys=True).encode()
         ).hexdigest()[:8]
         run_id = f"morning:{report_date}:{digest}"
-        payload: dict[str, object] = {
-            "run_id": run_id,
-            "profile": "morning",
-            "role": "shadow",
-            "report_date": report_date,
-            "baseline": {"variant": "legacy_morning", "output": report},
-            "candidate": {
-                "variant": "morning_contract_v1",
-                "output": envelope.model_dump(mode="json"),
+        as_of = datetime.fromisoformat(f"{report_date}T08:30:00+08:00")
+        payload = ShadowComparisonEnvelope(
+            feature_id="morning",
+            report_date=report_date,
+            slot="pre",
+            run_id=run_id,
+            profile="morning",
+            as_of=as_of.isoformat(),
+            baseline=ShadowSide(
+                variant="legacy_morning",
+                content_type="dual_layer",
+                content=report,
+                status="valid",
+            ),
+            candidate=ShadowSide(
+                variant="morning_contract_v1",
+                content_type="briefing_v1",
+                content=envelope.model_dump(mode="json"),
+                status="valid",
+            ),
+            comparison={
+                "parent_status": effective_status,
+                "relation": relation,
+                "parent_unverified": unverified,
             },
-        }
+        ).model_dump(mode="json")
         path = write_run_archive(
             profile="morning",
             run_id=run_id,
@@ -600,10 +680,7 @@ async def _load_morning_t1_facts(report_date: str) -> list[dict[str, object]]:
 
         prev = prev_trading_day(date.fromisoformat(report_date)).isoformat()
         facts = list_facts(prev)
-        return [
-            fact.model_dump(mode="json")
-            for fact in facts[:_MORNING_T1_FACTS_LIMIT]
-        ]
+        return [fact.model_dump(mode="json") for fact in facts[:_MORNING_T1_FACTS_LIMIT]]
     except Exception as exc:  # noqa: BLE001
         logger.warning("morning_t1_facts_failed", report_date=report_date, error=str(exc))
         return []
@@ -686,6 +763,11 @@ async def _maybe_archive_morning_t1_shadow(
         return
     try:
         as_of = datetime.fromisoformat(f"{report_date}T08:30:00+08:00")
+        parents, parent_status, unverified = await _resolve_morning_parents(report_date)
+        relation_status, relation = _morning_relation(parents)
+        effective_status: ParentStatus = (
+            "ok" if parent_status == "ok" and relation_status == "ok" else "parent_missing"
+        )
         overnight_text = await _load_morning_t1_overnight_text()
         fact_records = await _load_morning_t1_facts(report_date)
         result = await run_morning_t1(
@@ -699,58 +781,71 @@ async def _maybe_archive_morning_t1_shadow(
             deadline=_morning_t1_deadline(report_date),
             token_budget=settings.morning_t1_token_budget,
             max_searches=settings.morning_t1_max_searches,
+            parent_judgment_ids=parents,
+            parent_status=effective_status,
+            relation=relation,
         )
 
         if result.status == "ok" and result.envelope is not None:
-            candidate: dict[str, object] = {
-                "variant": "morning_t1",
-                "output": result.envelope.model_dump(mode="json"),
-            }
+            variant = "morning_t1"
+            candidate_envelope = result.envelope
         else:
-            prev_date = prev_trading_day(date.fromisoformat(report_date)).isoformat()
-            envelope = build_morning_envelope(
+            candidate_envelope = build_morning_envelope(
                 report=report,
                 report_date=report_date,
                 major_events=major_events,
-                parent_judgment_ids=[
-                    f"review:{prev_date}",
-                    f"prediction:{prev_date}:market",
-                ],
-                relation="carry_forward",
+                parent_judgment_ids=parents,
+                parent_status=effective_status,
+                relation=relation,
             )
-            candidate = {
-                "variant": "morning_contract_v1",
-                "output": envelope.model_dump(mode="json"),
-            }
+            variant = "morning_contract_v1"
 
         digest = hashlib.sha1(
             json.dumps(report, ensure_ascii=False, sort_keys=True).encode()
         ).hexdigest()[:8]
-        run_id = f"morning:{report_date}:{digest}"
+        # 与契约影子（无后缀）分开：两个 flag 同时开启时不得同名覆盖（§12.6 #8）
+        run_id = f"morning:{report_date}:{digest}:t1"
         t1_state = result.state
-        payload: dict[str, object] = {
-            "run_id": run_id,
-            "profile": "morning",
-            "role": "shadow",
-            "report_date": report_date,
-            "flags": {
-                "morning_t1_shadow": True,
-                "morning_t1_token_budget": settings.morning_t1_token_budget,
-                "morning_t1_facts_enabled": settings.morning_t1_facts_enabled,
-            },
-            "baseline": {"variant": "legacy_morning", "output": report},
-            "candidate": candidate,
-            "shadow_status": result.status,
-            "shadow_error": result.error,
-            "evidence": (
-                t1_state.evidence.model_dump(mode="json")
-                if t1_state.evidence is not None
-                else None
+        evidence = t1_state.evidence
+        # 统一影子外层（§16.1 #4）：诊断字段只能进 comparison，不得平铺
+        container = ShadowComparisonEnvelope(
+            feature_id="morning",
+            report_date=report_date,
+            slot="pre",
+            run_id=run_id,
+            profile="morning",
+            as_of=as_of.isoformat(),
+            baseline=ShadowSide(
+                variant="legacy_morning",
+                content_type="dual_layer",
+                content=report,
+                status="valid",
             ),
-            "ambiguities": [asdict(item) for item in t1_state.ambiguities],
-            "sufficiency": [asdict(item) for item in t1_state.sufficiency],
-            "tokens": result.tokens,
-        }
+            candidate=ShadowSide(
+                variant=variant,
+                content_type="briefing_v1",
+                content=candidate_envelope.model_dump(mode="json"),
+                status="valid",
+            ),
+            token=result.tokens,
+            timings=None,
+            evidence_count=len(evidence.items) if evidence is not None else None,
+            comparison={
+                "shadow_status": result.status,
+                "shadow_error": result.error,
+                "ambiguities": [asdict(item) for item in t1_state.ambiguities],
+                "sufficiency": [asdict(item) for item in t1_state.sufficiency],
+                "flags": {
+                    "morning_t1_shadow": True,
+                    "morning_t1_token_budget": settings.morning_t1_token_budget,
+                    "morning_t1_facts_enabled": settings.morning_t1_facts_enabled,
+                },
+                "parent_status": effective_status,
+                "relation": relation,
+                "parent_unverified": unverified,
+            },
+        )
+        payload = container.model_dump(mode="json")
         path = write_run_archive(
             profile="morning",
             run_id=run_id,
@@ -769,6 +864,19 @@ async def _maybe_archive_morning_t1_shadow(
             report_date=report_date,
             exc_info=True,
         )
+
+
+def _attach_persist_ids(report: dict[str, object], report_date: str) -> dict[str, object]:
+    """落库前加性写入规范 judgment/artifact ID（§5.7 规则 2/13）。
+
+    「报告存在」不再等于「judgment 已落库」：下游 resolver 会校验这里的
+    ``judgment_id``。不改 display_report / podcast_brief 等用户可见字段；
+    返回副本，避免持久化元数据污染缓存/影子用的内存报告。
+    """
+    persisted = dict(report)
+    persisted.setdefault("judgment_id", f"morning:{report_date}")
+    persisted.setdefault("artifact_id", f"briefing_morning:{report_date}")
+    return persisted
 
 
 async def run(state: AgentState) -> dict[str, object]:
@@ -825,14 +933,16 @@ async def run(state: AgentState) -> dict[str, object]:
             await _safe_process_market_push(details)
 
             # 幂等补写：缓存命中不假设已持久化，执行真实落库并用结果返回状态
-            morning_persisted = await persist_morning_report(report, report_date)
+            morning_persisted = await persist_morning_report(
+                _attach_persist_ids(report, report_date), report_date
+            )
 
+            # 两个影子 flag 各自独立：关 T1 不得静默关掉契约影子（§12.6 #8）
+            await _maybe_archive_morning_shadow(report, state, report_date, major_events)
             if settings.morning_t1_shadow:
                 await _maybe_archive_morning_t1_shadow(
                     report, report_date, major_events, event_store_events
                 )
-            else:
-                _maybe_archive_morning_shadow(report, state, report_date, major_events)
 
             return {
                 "final_response": json.dumps(report, ensure_ascii=False),
@@ -867,8 +977,7 @@ async def run(state: AgentState) -> dict[str, object]:
                 # 再 int()（对齐 _event_records_to_major_events 同款模式）
                 score = (
                     int(impact_score)
-                    if isinstance(impact_score, int | float)
-                    and not isinstance(impact_score, bool)
+                    if isinstance(impact_score, int | float) and not isinstance(impact_score, bool)
                     else 0
                 )
                 if score >= MAJOR_IMPACT_THRESHOLD:
@@ -926,17 +1035,19 @@ async def run(state: AgentState) -> dict[str, object]:
             logger.warning("morning_cache_skipped_degraded", date=report_date)
 
         # 持久化到 Node.js /internal/analysis-reports（公共报告，user_id=null）
-        morning_persisted = await persist_morning_report(report, report_date)
+        morning_persisted = await persist_morning_report(
+            _attach_persist_ids(report, report_date), report_date
+        )
 
         # 市场事件推送（不阻塞主链路，超时/失败均不抛异常）
         await _safe_process_market_push(details)
 
+        # 两个影子 flag 各自独立：关 T1 不得静默关掉契约影子（§12.6 #8）
+        await _maybe_archive_morning_shadow(report, state, report_date, major_events)
         if settings.morning_t1_shadow:
             await _maybe_archive_morning_t1_shadow(
                 report, report_date, major_events, event_store_events
             )
-        else:
-            _maybe_archive_morning_shadow(report, state, report_date, major_events)
 
         return {
             "final_response": report_json,

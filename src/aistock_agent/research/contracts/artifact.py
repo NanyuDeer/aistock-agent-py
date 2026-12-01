@@ -1,0 +1,39 @@
+"""1 档以上 artifact 的公共外层（P1）。
+
+统一外层字段，避免每个 worker 自造 display_report dict。
+类型化契约（RankingArtifact / DualLayerScript）继承本类。
+"""
+
+from datetime import date, datetime
+from typing import Literal
+
+from pydantic import Field
+
+from . import V4Contract
+
+ArtifactStatus = Literal["ok", "partial", "insufficient"]
+ConfidenceLevel = Literal["high", "medium", "low"]
+ParentStatus = Literal["ok", "parent_missing"]
+ArtifactRelation = Literal[
+    "confirm", "weaken", "revise", "reverse", "explain", "verify", "carry_forward"
+]
+
+
+class ArtifactEnvelope(V4Contract):
+    """所有 1 档 artifact 的最小公共字段。"""
+
+    artifact_id: str = Field(min_length=1)
+    profile: str = Field(min_length=1)
+    report_date: date
+    as_of: datetime
+    data_cutoff: datetime
+    run_id: str = Field(min_length=1)
+    status: ArtifactStatus
+    confidence: ConfidenceLevel
+    evidence_ids: list[str] = Field(default_factory=list)
+    render_targets: list[str] = Field(default_factory=list)
+    schema_version: str = "1.0"
+    judgment_id: str | None = None
+    parent_judgment_ids: list[str] = Field(default_factory=list)
+    parent_status: ParentStatus = "ok"
+    relation: ArtifactRelation | None = None

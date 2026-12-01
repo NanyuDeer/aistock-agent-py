@@ -848,41 +848,6 @@ async def _get_event_bus() -> EventBus | None:
         return None
 
 
-async def _run_review_task() -> None:
-    """复盘生成任务（交易日 15:30）"""
-    if not is_trading_day(shanghai_today()):
-        logger.info("scheduler_skip_non_trading_day", task="review")
-        return
-
-    logger.info("scheduler_review_start")
-
-    # 上海自然日（对齐 `_run_morning_task`；date.today() 用容器本地时区，
-    # UTC 部署下会与交易日判定/落库日错位）
-    today = shanghai_today().isoformat()
-    state: AgentState = {
-        "messages": [],
-        "session_id": f"scheduled_review_{shanghai_today().isoformat()}",
-        "user_id": None,
-        "favorites": [],
-        "intent": "review",
-        "symbol": None,
-        "tag_code": None,
-        "analysis_reports": {},
-        "trigger_source": "scheduler",
-        "report_date": today,
-        "final_response": None,
-    }
-
-    try:
-        result = await _run_agent("review_full", "review", state)
-        logger.info(
-            "scheduler_review_done",
-            has_response=bool(result.get("final_response")),
-        )
-    except Exception as e:
-        logger.error("scheduler_review_failed", error=str(e), exc_info=True)
-
-
 async def _run_snapshot_task() -> None:
     """快照生成任务（交易日 15:35）"""
     if not is_trading_day(shanghai_today()):
@@ -1033,11 +998,34 @@ async def _run_broadcast_task() -> None:
 
 
 async def _run_prediction_validate_task() -> None:
-    """预测到期验证任务（交易日 16:00，收盘后）。"""
+    """预测到期验证任务（交易日 16:00，收盘后）。
+
+    同一 16:00 job 内先标失效、后做到期验证：scan_active_pending 推进 MA20 早退
+    状态机（写 early_exit-only entry），run_once 再判定到期结果——消费端本就支持
+    early_exit 与最终结果分离存储，无需新 cron。
+    注：暂未接 prediction_invalidation_enabled 开关（待 config.py 统一新增后接入），
+    本期恒开——这是补上本应存在的保护，非行为突变。
+    """
     if not is_trading_day(shanghai_today()):
         logger.info("scheduler_skip_non_trading_day", task="prediction_validate")
         return
+    from aistock_agent.domain.prediction.prediction_invalidation import (  # noqa: PLC0415
+        scan_active_pending,
+    )
     from aistock_agent.verification.prediction_validator import run_once  # noqa: PLC0415
+
+    # 先标失效：失败隔离——扫描异常（数据源故障等）不得阻断当期到期验证，
+    # 否则一个失效扫描故障会连锁丢掉当日验证结果。
+    try:
+        triggered = await scan_active_pending()
+        if triggered:
+            logger.info(
+                "scheduler_prediction_invalidation_triggered",
+                count=len(triggered),
+                ids=triggered,
+            )
+    except Exception as e:  # noqa: BLE001 —— 失效扫描失败不得影响到期验证
+        logger.error("scheduler_prediction_invalidation_failed", error=str(e), exc_info=True)
 
     try:
         updated = await run_once()

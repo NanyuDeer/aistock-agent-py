@@ -1,0 +1,30 @@
+{
+  "case_id": "midday_parent_missing_2026-08-03",
+  "profile": "midday",
+  "notes": "父判断缺失：midday_judgment 无 lineage，应标 parent_missing 且不写 relation",
+  "inputs": {
+    "report_date": "2026-08-03",
+    "morning_context": "（今日晨报暂不可用，其余信息以工具获取结果为准）",
+    "report": {
+      "display_report": {
+        "summary": "上午指数冲高回落，午后关注支撑位。",
+        "sections": [
+          {"title": "午后前瞻", "opportunities": []}
+        ],
+        "details": "上午指数冲高后回落，成交额较昨日同期基本持平，临近午盘权重板块走弱，午后关注前期支撑位是否有效。",
+        "stocks": [],
+        "risks": ["权重走弱"]
+      },
+      "podcast_brief": "午间简报：冲高回落。",
+      "schema_version": "2.1",
+      "midday_judgment": {"confidence": "medium", "extra": {"key_drivers": []}}
+    }
+  },
+  "expected": {
+    "headline": "上午指数冲高回落，午后关注支撑位。",
+    "invalidators": [],
+    "parent_judgment_ids": [],
+    "parent_status": "parent_missing",
+    "relation": null
+  }
+}

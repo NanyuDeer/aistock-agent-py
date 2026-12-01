@@ -13,9 +13,15 @@
 
 import json
 from collections.abc import Mapping
+from typing import Literal
 
 import structlog
 
+from aistock_agent.agents.manifest import load_manifest
+from aistock_agent.agents.rollout import resolve_capability
+from aistock_agent.agents.workers.midday_briefing import build_midday_envelope
+from aistock_agent.common.run_archive import write_run_archive
+from aistock_agent.config import settings
 from aistock_agent.domain.briefing.midday_persister import (
     _is_degraded_report,
     persist_midday_report,
@@ -30,6 +36,9 @@ from aistock_agent.projection.midday import (
     extract_midday_risk_opportunities,
 )
 from aistock_agent.prompts.workers.midday import MIDDAY_PROMPT
+from aistock_agent.research.contracts.shadow import ShadowComparisonEnvelope, ShadowSide
+from aistock_agent.research.lineage import ParentSpec, resolve_persisted_parents
+from aistock_agent.research.relation_selector import JudgmentSnapshot, select_relation
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.utils.date import is_trading_day, shanghai_today
@@ -42,24 +51,134 @@ logger = structlog.get_logger()
 TOOL_CAPABILITIES: tuple[str, ...] = ("news", "quote")
 
 
+def _briefing_contract_mode() -> str:
+    """读取 capability 枚举（§6.3）：manifest 缺失/非法一律 off（fail-closed）。"""
+    try:
+        manifest = load_manifest("midday")
+    except (FileNotFoundError, ValueError, OSError):
+        return "off"
+    return resolve_capability(settings, "midday", "briefing_contract", manifest)
+
+
+def _shadow_run_id(report_date: str, seed: str) -> str:
+    """同日不同内容使用不同 run_id，避免影子档案互相覆盖。"""
+    import hashlib
+
+    digest = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:8]
+    return f"midday:{report_date}:{digest}"
+
+
+def _maybe_archive_midday_shadow(
+    report: dict[str, object],
+    report_date: str,
+    *,
+    degraded: bool,
+) -> None:
+    """MIDDAY-01 影子归档：仅 capability=shadow 时写统一影子信封。
+
+    只写审计 JSON（baseline=旧链 dict / candidate=BriefingEnvelope），不改变返回给
+    用户的内容、不写数据库；任何异常只告警，绝不阻断午报主流程。
+    """
+    if _briefing_contract_mode() != "shadow":
+        return
+    try:
+        seed = json.dumps(report, ensure_ascii=False, sort_keys=True)
+        run_id = _shadow_run_id(report_date, seed)
+        notes: list[str] = []
+
+        if degraded:
+            candidate = ShadowSide(
+                variant="midday_briefing_v1",
+                content_type="briefing_v1",
+                content=None,
+                status="insufficient",
+            )
+            as_of = None
+            evidence_count = 0
+            notes.append("insufficient: degraded report")
+        else:
+            envelope = build_midday_envelope(report=report, report_date=report_date)
+            candidate = ShadowSide(
+                variant="midday_briefing_v1",
+                content_type="briefing_v1",
+                content=envelope.model_dump(mode="json"),
+                status="valid",
+            )
+            as_of = envelope.as_of.isoformat()
+            evidence_count = len(envelope.evidence_ids)
+            notes.append(f"parent={','.join(envelope.parent_judgment_ids)}")
+            notes.append(f"relation={envelope.relation or 'none'}")
+
+        container = ShadowComparisonEnvelope(
+            feature_id="midday",
+            report_date=report_date,
+            slot="mid",
+            run_id=run_id,
+            profile="midday",
+            as_of=as_of,
+            baseline=ShadowSide(
+                variant="legacy_midday",
+                content_type="json",
+                content=report,
+            ),
+            candidate=candidate,
+            token=None,
+            timings=None,
+            evidence_count=evidence_count,
+            comparison={"changed": True, "notes": notes},
+        )
+        path = write_run_archive(
+            profile="midday",
+            run_id=run_id,
+            report_date=report_date,
+            payload=container.model_dump(mode="json"),
+        )
+        logger.info("midday_judgment_shadow", path=str(path), report_date=report_date)
+    except Exception:  # noqa: BLE001 — 影子失败不得影响业务
+        logger.warning(
+            "midday_judgment_shadow_failed",
+            report_date=report_date,
+            exc_info=True,
+        )
+
+
 def _attach_midday_judgment(
     report: dict[str, object],
     raw: Mapping[str, object] | None,
     report_date: str | None,
+    *,
+    parent_judgment_ids: list[str] | None = None,
+    parent_status: Literal["ok", "parent_missing"] | None = None,
 ) -> dict[str, object]:
-    """在已组装 report 上追加 midday_judgment（就地写入，旧字段不变）。"""
+    """在已组装 report 上追加 midday_judgment（就地写入，旧字段不变）。
+
+    父判断只由 ``resolve_persisted_parents`` 判定后传入（§5.7）；缺失时用
+    ``parent_status=parent_missing`` 表达，不硬编码、不伪造父 ID。
+    """
     display = report.get("display_report")
     summary = str(display.get("summary", "")) if isinstance(display, dict) else ""
     opportunities, risks = extract_midday_risk_opportunities(report)
     effective_date = report_date or shanghai_today().isoformat()
+    parents = list(parent_judgment_ids or [])
+    # §5.7 规则 10：relation 只由 select_relation 推导，worker 不自写规则；
+    # 父缺失/父状态不可信时 selector 返回 parent_missing + relation=None。
+    has_parent = bool(parents) and parent_status != "parent_missing"
+    decision = select_relation(
+        parent_judgment_ids=parents,
+        current=JudgmentSnapshot(),
+        parent=None,
+        intent="carry_forward",
+        parent_available=has_parent,
+    )
     judgment = build_midday_judgment(
         raw,
         report_date=effective_date,
         summary=summary,
         opportunities=opportunities,
         risks=risks,
-        parent_judgment_ids=[f"briefing_morning:{effective_date}"],
-        relation="carry_forward",
+        parent_judgment_ids=parents,
+        parent_status=parent_status or decision.parent_status,
+        relation=decision.relation,
     )
     report["midday_judgment"] = judgment.to_dict()
     return report
@@ -74,6 +193,8 @@ def _build_midday_report(
     risks: list[str] | None = None,
     midday_judgment: Mapping[str, object] | None = None,
     report_date: str | None = None,
+    parent_judgment_ids: list[str] | None = None,
+    parent_status: Literal["ok", "parent_missing"] | None = None,
 ) -> dict[str, object]:
     """组装双层报告。
 
@@ -118,7 +239,13 @@ def _build_midday_report(
             "podcast_brief": podcast_brief or str(display_report.get("podcast_brief", "")),
             "schema_version": "2.1",
         }
-        return _attach_midday_judgment(report, midday_judgment, report_date)
+        return _attach_midday_judgment(
+            report,
+            midday_judgment,
+            report_date,
+            parent_judgment_ids=parent_judgment_ids,
+            parent_status=parent_status,
+        )
     report = {
         "display_report": {
             "summary": "",
@@ -130,7 +257,13 @@ def _build_midday_report(
         "podcast_brief": "",
         "schema_version": "1.0",
     }
-    return _attach_midday_judgment(report, midday_judgment, report_date)
+    return _attach_midday_judgment(
+        report,
+        midday_judgment,
+        report_date,
+        parent_judgment_ids=parent_judgment_ids,
+        parent_status=parent_status,
+    )
 
 
 async def _resolve_morning_context(report_date: str) -> str:
@@ -175,6 +308,8 @@ async def _invoke_agent(
     system_prompt: str,
     *,
     report_date: str | None = None,
+    parent_judgment_ids: list[str] | None = None,
+    parent_status: Literal["ok", "parent_missing"] | None = None,
 ) -> dict[str, object]:
     """用 quick_think + morning 工具集执行盘中报生成。
 
@@ -219,6 +354,8 @@ async def _invoke_agent(
         risks=risks,
         midday_judgment=raw_judgment,
         report_date=report_date,
+        parent_judgment_ids=parent_judgment_ids,
+        parent_status=parent_status,
     )
 
 
@@ -259,11 +396,31 @@ async def run(state: AgentState) -> dict[str, object]:
             "{{MORNING_CONTEXT}}", morning_context
         )
 
-        report = await _invoke_agent(system_prompt, report_date=report_date)
+        # 父判断只引用当天已落库的晨报 judgment（§5.7）；缺失标 parent_missing
+        resolution = await resolve_persisted_parents(
+            report_date, (ParentSpec("morning", "morning"),)
+        )
+        parent_ids = list(resolution.parent_judgment_ids)
+        parent_status: Literal["ok", "parent_missing"] = (
+            resolution.parent_status or "parent_missing"
+        )
+
+        report = await _invoke_agent(
+            system_prompt,
+            report_date=report_date,
+            parent_judgment_ids=parent_ids,
+            parent_status=parent_status,
+        )
         # 兜底：旧/降级路径（或被替换的实现）也必须带稳定 judgment 字段，
         # 保证前端/播报消费方无需判空分支。
         if "midday_judgment" not in report:
-            report = _attach_midday_judgment({**report}, None, report_date)
+            report = _attach_midday_judgment(
+                {**report},
+                None,
+                report_date,
+                parent_judgment_ids=parent_ids,
+                parent_status=parent_status,
+            )
 
         degraded = _is_degraded_report(report)
         # H5 降级不静默：落库前标记；不调用 persist_midday_report（内部也会拒存）
@@ -272,6 +429,12 @@ async def run(state: AgentState) -> dict[str, object]:
             midday_persisted = await persist_midday_report(report, report_date)
         else:
             logger.warning("midday_report_degraded_skip_persist", date=report_date)
+
+        # MIDDAY-01：契约影子（默认 off；active 本阶段不切换正式产物，见 Packet U11）
+        mode = _briefing_contract_mode()
+        if mode == "active":
+            logger.warning("midday_briefing_contract_active_unsupported", date=report_date)
+        _maybe_archive_midday_shadow(report, report_date, degraded=degraded)
 
         report_json = json.dumps(report, ensure_ascii=False)
         return {

@@ -1,0 +1,2341 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>团队接入规范（当前架构 · 原代码升级版）</title><style>
+:root{--bg:#f5f7fb;--card:#fff;--ink:#1f2937;--muted:#6b7280;--line:#e5e7eb;--brand:#4d7cfe}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:20px}
+.nav{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:12px;font-size:13px;color:var(--muted)}
+.nav a{color:var(--brand);text-decoration:none}
+.doc{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:26px 32px}
+.doc h1,.doc h2,.doc h3,.doc h4{line-height:1.4;margin:20px 0 8px}
+.doc h1{font-size:26px;border-bottom:2px solid var(--line);padding-bottom:8px}
+.doc h2{font-size:21px;border-bottom:1px solid var(--line);padding-bottom:6px}
+.doc h3{font-size:17px}
+.doc p{margin:9px 0}
+.doc ul,.doc ol{padding-left:26px}
+.doc li{margin:4px 0}
+.doc code{background:#f3f4f6;padding:1px 5px;border-radius:4px;font-family:Consolas,monospace;font-size:13px}
+.doc pre{background:#f6f8fa;border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow:auto}
+.doc pre code{background:none;padding:0}
+.doc blockquote{margin:10px 0;padding:6px 14px;border-left:3px solid var(--brand);background:#f8faff;color:var(--muted)}
+.doc table{border-collapse:collapse;width:100%;font-size:13.5px;margin:12px 0}
+.doc th,.doc td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+.doc th{background:#f9fafb}
+.doc a{color:var(--brand)}
+</style></head><body><div class="wrap">
+<div class="nav"><a href="../项目工作台.html">← 项目工作台</a><span>源文件：docs/architecture/2026-11-30-team-integration-spec.md</span></div>
+<article class="doc"><h1>团队接入规范（当前架构 · 原代码升级版）</h1>
+<blockquote>
+<p>日期：2026-11-30<br />
+状态：现行规范；替代 <code>aistock-agent-py/docs/archive/2026-11/brain-v4/team-integration-spec.md</code> 作为团队接入依据<br />
+路线：<strong>不新建 brain_v4 新架构；在原链基础上渐进修改</strong>（2026-12-02 确认）
+适用范围：<code>aistock-agent-py</code>（详细）、<code>aistock-app-api</code>（边界）、App/Web（只写消费边界）<br />
+基线：<code>feat/p0-review-research-loop</code> 已完成 review 研究闭环与 P0.1 硬化；所有研究 flag 默认关闭</p>
+</blockquote>
+<h2>1. 目标与边界</h2>
+<h3>1.1 目标</h3>
+<p>让各功能负责人在<strong>不重写现有 worker</strong>的前提下，把功能逐步对齐到当前架构：</p>
+<ol>
+<li>深度分析走共享 <code>research/</code> 内核，而不是每个 worker 各写一套研究逻辑。</li>
+<li>每条结论可追溯到证据账本与冻结快照。</li>
+<li>每个 profile 只有一个单写者，投影层只渲染、不新增结论。</li>
+<li>新行为默认关闭，可影子、可灰度、可回滚。</li>
+<li>公共层改动有边界，功能负责人只改自己的绿区。</li>
+</ol>
+<h3>1.2 非目标</h3>
+<ul>
+<li>不恢复 <code>brain_v4/</code> 的 feature 目录重写、9 席位默认议会、<code>registry.lock</code> 生成器。</li>
+<li>不要求 16 个 worker 全部接入研究内核。</li>
+<li>不把 APScheduler、EventBus 塞进 LangGraph。</li>
+<li>不在首期建设 app-api 影子数据库与在线评测服务。</li>
+<li>不为了“架构统一”强行让 morning 跑 debate/council。</li>
+</ul>
+<h3>1.3 本次已确认的八个决定</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>决定</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>规范范围：agent-py 详细；app-api 只写边界；App/Web 只写消费</td>
+</tr>
+<tr>
+<td>2</td>
+<td>红区只 <code>research/</code> + <code>graph/</code>；<code>projection/</code>、<code>memory/</code> 归黄区</td>
+</tr>
+<tr>
+<td>3</td>
+<td>禁止逐 worker 布尔开关：统一 capability 枚举 + <code>AGENT_OVERRIDES_JSON</code> + <code>ALL_AGENT_ROLLOUT</code>（§6.3），manifest 为唯一真源</td>
+</tr>
+<tr>
+<td>4</td>
+<td>规范单列“触发与编排”章节</td>
+</tr>
+<tr>
+<td>5</td>
+<td>编排方案 A：job 在 graph 外；graph 只做交互/单 job 内有状态流程</td>
+</tr>
+<tr>
+<td>6</td>
+<td>完成定义 D1–D4 四档</td>
+</tr>
+<tr>
+<td>7</td>
+<td>PR 模板 + 轻量 CI + D2/D3 人工门禁</td>
+</tr>
+<tr>
+<td>8</td>
+<td>迁移顺序：review → morning → event（评估）→ 其他按需；只登记 manifest，不强制全接</td>
+</tr>
+<tr>
+<td>9</td>
+<td>MorningBody 无有效情景时输出显式“无有效情景” Scenario</td>
+</tr>
+<tr>
+<td>10</td>
+<td>morning 只满足“结论可追溯”一项，<strong>不接研究内核</strong>；只做契约/provenance/单写者/投影</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>2. 四层运行时模型</h2>
+<pre><code class="language-text">1. 交互编排：supervisor + graph/builder
+   用户消息 → 意图路由 → 10 个交互 agent → END
+
+2. 触发编排：APScheduler + EventBus + trigger API
+   cron / review_done / 手动请求 → 调 worker.run
+
+3. worker 内部编排：research/kernel/runner.py
+   研究 → 门禁 → 可选反证/回改/协作 → 单写者 → 风险 → 投影
+
+4. 离线闭环：iterate/ + verification/ + iterate/scheduler.py
+   到期验证、产片、回放、门控、方法学习
+</code></pre>
+<h3>2.1 编排边界（决定 5）</h3>
+<table>
+<thead>
+<tr>
+<th>组件</th>
+<th>位置</th>
+<th>是否进 LangGraph</th>
+<th>规则</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>调度引擎</td>
+<td><code>common/scheduler.py</code></td>
+<td>❌</td>
+<td>APScheduler 负责 cron、misfire、心跳；不进图</td>
+</tr>
+<tr>
+<td>定时任务注册</td>
+<td><code>domain/jobs.py</code>、<code>iterate/scheduler.py</code></td>
+<td>🔶</td>
+<td>job 是普通 async 函数；复杂 job 可在内部调用小图</td>
+</tr>
+<tr>
+<td>事件驱动</td>
+<td><code>domain/event/event_consumers.py</code></td>
+<td>🔶</td>
+<td>EventBus 负责投递/重试/DLQ；消费者收到事件后调 worker/graph</td>
+</tr>
+<tr>
+<td>手动触发</td>
+<td><code>/trigger/*</code> API</td>
+<td>✅</td>
+<td>API 只做参数校验与调用，不承载研究逻辑</td>
+</tr>
+<tr>
+<td>交互路由</td>
+<td><code>agents/supervisor/node.py</code>、<code>graph/builder.py</code></td>
+<td>✅</td>
+<td>只做意图路由；不跑批处理深度链</td>
+</tr>
+</tbody>
+</table>
+<p><strong>硬规则：</strong>
+- 不在 graph 内创建 APScheduler 定时器。
+- worker 只能被 cron、EventBus、trigger API 三类入口调用；禁止 worker 之间直接 <code>await other_worker.run()</code>。
+- 研究链优先用 <code>research/kernel/runner.py</code>（普通异步函数），只有需要中断恢复/人工审批/复杂分支时才图化。</p>
+<hr />
+<h2>3. 仓库与所有权</h2>
+<table>
+<thead>
+<tr>
+<th>仓库</th>
+<th>负责</th>
+<th>禁止</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>aistock-agent-py</code></td>
+<td>worker、研究内核、契约、投影、离线验证</td>
+<td>直接写正式数据库；在 worker 里复制 app-api 数据服务</td>
+</tr>
+<tr>
+<td><code>aistock-app-api</code></td>
+<td>权威数据、快照、内部接口、briefingEnvelope 出口、调度触发</td>
+<td>执行 LLM 研究循环；在 API 层重新生成结论</td>
+</tr>
+<tr>
+<td>App/Web</td>
+<td>消费既有 <code>briefingEnvelope</code> / judgment 投影</td>
+<td>前端拼接多份报告形成新结论；影子数据进入正式页面</td>
+</tr>
+</tbody>
+</table>
+<h3>3.1 红黄绿（决定 2）</h3>
+<table>
+<thead>
+<tr>
+<th>区域</th>
+<th>目录</th>
+<th>修改权限</th>
+<th>合并门禁</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>红区</td>
+<td><code>research/</code>、<code>graph/</code></td>
+<td>平台 owner 主改</td>
+<td>平台 owner + 跨层契约 review + 回放</td>
+</tr>
+<tr>
+<td>黄区</td>
+<td><code>projection/</code>、<code>memory/</code>、<code>tools/</code>、<code>domain/</code>、<code>common/</code>、<code>schemas/</code>、<code>prompts/shared</code></td>
+<td>capability owner 主改</td>
+<td>平台联审 + 受影响 profile 回放</td>
+</tr>
+<tr>
+<td>绿区</td>
+<td><code>agents/workers/&lt;name&gt;.py</code>、<code>prompts/workers/&lt;name&gt;.py</code>、该 worker tests、manifest</td>
+<td>功能 owner 自主</td>
+<td>本功能契约、测试、降级、影子通过</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><code>research/</code> 新增的 <code>kernel/</code> 子包属于红区；功能 owner 不得在 kernel 中塞 profile 专用逻辑。</p>
+</blockquote>
+<h4>3.1.1 组长专属文件（其他人只读）</h4>
+<table>
+<thead>
+<tr>
+<th>类别</th>
+<th>文件</th>
+<th>规则</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>规则 / 门禁</td>
+<td><code>AGENTS.md</code>、<code>.trae/rules/**</code>、<code>.trae/hooks*</code>、CI 配置、<code>scripts/brain_v4/pre_commit_guard.py</code></td>
+<td>只有组长/平台 owner 改</td>
+</tr>
+<tr>
+<td>规范 / 状态</td>
+<td><code>docs/00-文档地图.md</code>、<code>2026-11-30-team-integration-spec.md</code>、<code>worker-integration-entry.md</code>、<code>integration-status.md</code>、<code>2026-11-30-worker-ownership.md</code>、<code>audit/**</code>、<code>2026-11-30-linkage-design.md</code>、<code>2026-12-01-影子报告对比统一结构方案.md</code></td>
+<td>平台统一维护；worker 只提自己那一行的变更建议</td>
+</tr>
+<tr>
+<td>架构图 / 工作台</td>
+<td><code>docs/架构清单/**</code>、<code>docs/智慧大脑-完整架构图.html</code>、<code>docs/项目工作台.html</code>、<code>scripts/render_docs.py</code>、<code>docs/architecture/*.html</code></td>
+<td>生成物/入口，只有平台 owner 重跑或修改</td>
+</tr>
+<tr>
+<td>红区</td>
+<td><code>research/**</code>、<code>graph/**</code></td>
+<td>按红区规则，平台 owner 主改；其他人先提 Packet</td>
+</tr>
+</tbody>
+</table>
+<p><strong>文档同步责任</strong>：改契约、接线、状态、flag 时，必须同步 <code>integration-status.md</code> / <code>00-文档地图.md</code> / 工作台；不能以「用户没让我改文档」为由跳过。机器门禁见 <code>scripts/brain_v4/pre_commit_guard.py</code> 与 CI。</p>
+<hr />
+<h2>4. 通用研究内核与 runner（决定 6）</h2>
+<h3>4.1 现状</h3>
+<ul>
+<li>通用零件已在 <code>research/</code>：<code>on_demand_search</code>、<code>EvidenceLedger</code>、<code>SearchBudget</code>、<code>TokenMeter</code>、<code>controller/sufficiency</code>、<code>problem_definer</code>、<code>method_selector</code>、<code>stop_check</code>、<code>contracts</code>。</li>
+<li>review 专用节点：<code>debate_gate</code>、<code>local_revision</code>、<code>judgment_writer</code>、<code>collaboration</code>、<code>review_sufficiency</code>。</li>
+<li>问题：review 的编排写死在 <code>review.py</code> 的 <code>_generate_trace_entry_inner</code> / <code>_enhance_trace_v4_inner</code>，其他 worker 无法复用。</li>
+</ul>
+<h3>4.2 目标结构</h3>
+<pre><code class="language-text">research/kernel/
+  runner.py        # 通用装配器：按 stage 顺序执行、flag 跳过、账本/预算/回滚
+  stages.py        # Stage Protocol（需要时）
+  context.py       # RunContext（需要时）
+</code></pre>
+<p><strong>kernel 只放通用 runner/协议/上下文，不搬现有模块。</strong> <code>debate_gate</code>、<code>judgment_writer</code>、<code>on_demand_search</code> 继续留在 <code>research/</code> 原位。</p>
+<h3>4.3 Runner 接口</h3>
+<pre><code class="language-python">async def run_research_profile(
+    spec: ProfileSpec,
+    context: RunContext,
+) -&gt; JudgmentArtifact: ...
+</code></pre>
+<p><code>ProfileSpec</code> 声明：</p>
+<ul>
+<li><code>research</code>：prompt、工具、预算</li>
+<li><code>gate</code>：可选充分性门</li>
+<li><code>debate</code> / <code>revision</code> / <code>collaboration</code>：可选，只有存在竞争候选时启用</li>
+<li><code>writer</code>：单写者</li>
+<li><code>risk</code>：可选确定性风险覆盖</li>
+<li><code>projection</code>：可选投影</li>
+</ul>
+<p><strong>Runner 负责：</strong> 顺序、flag 跳过、账本、预算、超时、失败回滚、日志。<br />
+<strong>Profile 负责：</strong> prompt、工具、schema、adapter、writer、校验。</p>
+<h3>4.4 profile 清单</h3>
+<table>
+<thead>
+<tr>
+<th>profile</th>
+<th>stages</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>review</td>
+<td>research → sufficiency → debate → revision → collaboration → writer → risk → long_form</td>
+<td>已有候选/因果链，保留全链</td>
+</tr>
+<tr>
+<td>morning</td>
+<td><strong>T1</strong>：evidence → ambiguity → targeted search → sufficiency-lite → writer；不接 debate/revision/collaboration</td>
+<td>只对高影响/冲突事件做 1 轮定向补搜，不做无界发现</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>morning 复用 <code>research/kernel</code> 的 Stage 协议与 <code>research/contracts</code>，但不接 review 全链；具体 stage 实现在 morning 绿区。</p>
+</blockquote>
+<h3>4.5 迁移步骤</h3>
+<ol>
+<li>新建 <code>research/kernel/runner.py</code>（只抽 review 需要的通用顺序/flag/账本/预算）。</li>
+<li>review 先作为第一个 profile 接入，行为保持不变。</li>
+<li>morning 接 T1 runner（轻量 stage）；<strong>prediction foresight 是更可能的第二消费者</strong>（待评估），event 次之。</li>
+<li>review 回迁完成、测试全绿后，才考虑 event。</li>
+</ol>
+<hr />
+<h2>5. 契约、provenance、单写者</h2>
+<h3>5.1 复用现有契约</h3>
+<table>
+<thead>
+<tr>
+<th>用途</th>
+<th>契约</th>
+<th>位置</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>review 研判</td>
+<td><code>MarketTraceResult</code>；后续映射 <code>V4Judgment</code></td>
+<td><code>schemas/market_trace.py</code>、<code>research/contracts/judgment.py</code></td>
+</tr>
+<tr>
+<td>早/午/晚简报</td>
+<td><code>BriefingEnvelope</code> + <code>MorningBody</code> / <code>MiddayBody</code> / <code>EveningBody</code> + <code>Scenario</code></td>
+<td><code>research/contracts/briefing.py</code></td>
+</tr>
+<tr>
+<td>证据</td>
+<td><code>EvidenceItem</code> / <code>EvidenceLedger</code></td>
+<td><code>research/contracts/evidence.py</code>、<code>research/on_demand_search.py</code></td>
+</tr>
+<tr>
+<td>假设/因果</td>
+<td><code>Hypothesis</code> / <code>CausalEdge</code></td>
+<td><code>research/contracts/research.py</code></td>
+</tr>
+</tbody>
+</table>
+<h3>5.2 provenance 硬规则</h3>
+<ol>
+<li>每条结论引用的 <code>evidence_id</code> 必须存在于本 run 账本；账本外引用一律剔除。</li>
+<li>Evidence 必须带 <code>event_time</code>、<code>published_at</code>、<code>fetched_at</code>、<code>as_of</code>、来源、质量。</li>
+<li><code>as_of</code> / <code>data_cutoff</code> 不得读取系统当前时间替代。</li>
+<li>投影层只能读 <code>JudgmentArtifact</code> / <code>BriefingEnvelope</code>，不能新增 claim、不能二次解读 <code>MarketTraceResult</code>。</li>
+<li>不保存原始 chain-of-thought；只保存结构化理由、证据引用、异议、裁决。</li>
+<li>run 必须记录 <code>run_id</code>、<code>profile</code>、<code>snapshot_id</code>、<code>as_of</code>、<code>data_cutoff</code>、config/model/prompt/method 版本。</li>
+</ol>
+<h3>5.3 单写者与 reducer</h3>
+<ul>
+<li>每个 profile 只有一个 writer stage；并行分析师只能追加 submission/objection/belief update，不得写最终 judgment。</li>
+<li>只有存在并行写入时才使用 reducer；morning 无并行，不需要 reducer。</li>
+<li>现有 <code>AgentState.judgment_layer</code> 单写 reducer 保留；不新增无消费者的 reducer 通道。</li>
+</ul>
+<h3>5.4 议会/红队</h3>
+<ul>
+<li>保留协作档位 0–3，默认低档。</li>
+<li>只在“高冲突、高影响、且存在竞争候选”时启用；review 的 collaboration tier 2/3 继续 opt-in。</li>
+<li>morning 不接；event 以后可接轻量 red team。</li>
+<li>不恢复 9 席位默认议会。</li>
+</ul>
+<h3>5.5 跨功能联动（2026-11-30，L1+L2）</h3>
+<ul>
+<li>联动是<strong>时间有序的判断 DAG</strong>，不是合并报告；每个 profile 仍保留单写者。</li>
+<li><strong>两条独立链</strong>：</li>
+<li>大盘链：<code>review_full → 大盘 prediction</code>；大盘预见只读大盘溯源，不读 <code>sector_trace</code>。</li>
+<li>板块链：<code>review_full → sector_trace → 板块 prediction</code>；板块预见只读板块溯源，不读大盘预见。</li>
+<li>两条链互不消费；<code>sector_trace</code> 的置信度只门控板块预见，不影响大盘预见。</li>
+<li>每个 <code>Judgment</code> / <code>BriefingEnvelope</code> 必须写 <code>parent_judgment_ids</code> 与 <code>relation</code>（<code>confirm / weaken / revise / reverse / explain / verify / carry_forward</code>）；冲突写 <code>ContradictionEvent</code>。</li>
+<li>统一 <code>ConfidenceLevel = high | medium | low</code>：review 沿用 <code>MarketTraceResult.confidence</code>；<code>SectorChainResult</code> 新增确定性 <code>confidence</code>；<code>PredictionResult</code> 记录父判断与 confidence。</li>
+<li>下游只读 <code>as_of &lt;= 自己 data_cutoff</code> 的上游 artifact；父判断缺失时显式降级。</li>
+<li>详细依赖边见 <code>D:/aistock/docs/superpowers/specs/2026-11-30-architecture-audit.md</code> §5A（同 HTML 版）。</li>
+</ul>
+<h3>5.6 输出契约矩阵（1 档起必须选型）</h3>
+<blockquote>
+<p>根治“每个 worker 各写一套 display_report dict”。1 档起必须从下表选一个契约；没有合适类型时先开平台 Packet 新增契约，不得自造字段。</p>
+</blockquote>
+<p><strong>统一外层字段（所有 1 档契约必须含）</strong>：
+<code>artifact_id</code>、<code>profile</code>、<code>as_of</code>、<code>data_cutoff</code>、<code>run_id</code>、<code>status</code>（<code>ok | partial | insufficient</code>）、<code>confidence</code>（<code>high | medium | low</code>）、<code>evidence_ids</code>、<code>render_targets</code>、<code>schema_version</code>。</p>
+<table>
+<thead>
+<tr>
+<th>契约</th>
+<th>适用 worker</th>
+<th>必填核心字段</th>
+<th>shadow <code>content_type</code></th>
+<th>投影目标</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>BriefingEnvelope</code> + <code>Morning/Midday/EveningBody</code></td>
+<td>morning、midday、evening</td>
+<td>headline、summary、body、scenarios、invalidators、<code>parent_judgment_ids</code></td>
+<td><code>briefing_v1</code></td>
+<td>app / web / podcast</td>
+</tr>
+<tr>
+<td><code>MarketTraceResult</code> + <code>ReviewArtifact</code></td>
+<td>review</td>
+<td>trace、markdown、snapshot、sectors、evidence refs</td>
+<td><code>markdown</code></td>
+<td>long_form</td>
+</tr>
+<tr>
+<td><code>AttributionArtifact</code></td>
+<td>sector_trace、stock_trace</td>
+<td>target、primary_cause、confidence、evidence_quotes、source_level</td>
+<td><code>json</code></td>
+<td>card / report</td>
+</tr>
+<tr>
+<td><code>RankingArtifact</code></td>
+<td>wind_leader、hot_burst、trend_score</td>
+<td>items[rank, symbol/name, score, change, reason, source, as_of]、method/match_source</td>
+<td><code>json</code></td>
+<td>list / card</td>
+</tr>
+<tr>
+<td><code>ScoreCard</code></td>
+<td>rhythm_master、trend_score</td>
+<td>stage、level、score、branches、evidence、invalidators</td>
+<td><code>json</code></td>
+<td>card</td>
+</tr>
+<tr>
+<td><code>AlertCard</code></td>
+<td>alert、insight</td>
+<td>event_id、primary_cause、confidence、evidence_quotes、status（provisional/confirmed）、parent</td>
+<td><code>json</code></td>
+<td>card / notification</td>
+</tr>
+<tr>
+<td><code>DualLayerScript</code></td>
+<td>broadcast、midday_broadcast</td>
+<td>display_report、podcast_brief、audio_path</td>
+<td><code>dual_layer</code></td>
+<td>app / audio</td>
+</tr>
+<tr>
+<td><code>PredictionResult</code></td>
+<td>prediction（大盘/板块）</td>
+<td>target、horizons、confidence、parent_judgment_ids、relation</td>
+<td><code>json</code></td>
+<td>card</td>
+</tr>
+<tr>
+<td><code>ReportArtifact</code></td>
+<td>stock、sector、event</td>
+<td>title、summary、sections、evidence_ids</td>
+<td><code>markdown</code></td>
+<td>app / web</td>
+</tr>
+<tr>
+<td><code>IterateReport</code></td>
+<td>iterate（0 档）</td>
+<td>date、status、summary、suggestions</td>
+<td>不要求</td>
+<td>内部报告</td>
+</tr>
+<tr>
+<td><code>ChatAnswer</code></td>
+<td>general/chat（0 档）</td>
+<td>answer、citations</td>
+<td>不要求</td>
+<td>chat</td>
+</tr>
+</tbody>
+</table>
+<p><strong>规则</strong>：
+1. 1 档-A/B 必须声明契约类型；禁止直接返回裸 <code>display_report</code> dict。
+2. 契约类型不够用时，先提平台 Packet 新增，不允许在 feature 里临时加字段。
+3. 投影层只读契约，不新增 claim；同一契约可投多形态（长文/卡片/播报）。
+4. 旧 worker 先用 adapter 包装现有输出（参考 <code>morning_briefing.py</code>），不改主逻辑。
+5. 外部 <code>report_id</code>（app-api <code>agent_analysis_reports.id</code>）不等于 <code>artifact_id</code>；两者都要保留。
+6. <code>DualLayerScript</code> 最小字段：<code>artifact_id</code>、<code>report_date</code>、<code>display_report</code>、<code>podcast_brief</code>、<code>audio_path</code>、<code>parent_judgment_ids</code>、<code>status</code>；投影型不新增 judgment。
+7. <code>RankingArtifact</code> 最小字段：<code>items[].rank/symbol/name/score/change/reason/source/as_of</code>、<code>method</code>、<code>match_source</code>；<code>judgment_id</code> 按 §5.7 产出。
+8. <code>BriefingEnvelope</code> 的 <code>profile</code> 值固定为 <code>briefing_morning | briefing_midday | briefing_evening</code>；血缘聚合用 <code>judgment_profile</code>（<code>morning | midday | evening</code>）。</p>
+<h3>5.7 parent / judgment ID 方案</h3>
+<blockquote>
+<p>根治“morning 只有影子 briefing_id、review 只有 trace_id、下游无法引用”的问题。所有 1 档以上 profile 必须产出稳定的 <code>judgment_id</code> 并持久化。</p>
+</blockquote>
+<table>
+<thead>
+<tr>
+<th>profile</th>
+<th><code>judgment_id</code></th>
+<th>artifact / briefing id</th>
+<th>parent</th>
+<th>默认 relation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>morning</td>
+<td><code>morning:&lt;date&gt;</code></td>
+<td><code>briefing_morning:&lt;date&gt;</code></td>
+<td>前晚 <code>review:&lt;date-1&gt;</code> / prediction</td>
+<td><code>carry_forward</code></td>
+</tr>
+<tr>
+<td>midday</td>
+<td><code>midday:&lt;date&gt;</code></td>
+<td><code>briefing_midday:&lt;date&gt;</code></td>
+<td><code>morning:&lt;date&gt;</code></td>
+<td><code>confirm / weaken / revise / reverse</code></td>
+</tr>
+<tr>
+<td>evening</td>
+<td><code>evening:&lt;date&gt;</code></td>
+<td><code>briefing_evening:&lt;date&gt;</code></td>
+<td><code>review:&lt;date&gt;</code></td>
+<td><code>explain / verify</code></td>
+</tr>
+<tr>
+<td>review</td>
+<td><code>review:&lt;date&gt;</code>（沿用现有 trace_id）</td>
+<td><code>review_artifact:&lt;date&gt;</code></td>
+<td>morning / midday / event</td>
+<td><code>verify / reverse</code></td>
+</tr>
+<tr>
+<td>prediction（大盘）</td>
+<td><code>prediction:&lt;date&gt;:market</code></td>
+<td>—</td>
+<td><code>review:&lt;date&gt;</code></td>
+<td><code>confirm / weaken / revise / reverse</code></td>
+</tr>
+<tr>
+<td>prediction（板块）</td>
+<td><code>prediction:&lt;date&gt;:sector:&lt;code&gt;</code></td>
+<td>—</td>
+<td><code>sector_trace:&lt;date&gt;:&lt;code&gt;</code></td>
+<td><code>confirm / weaken / revise</code></td>
+</tr>
+<tr>
+<td>sector_trace</td>
+<td><code>sector_trace:&lt;date&gt;:&lt;sector&gt;</code></td>
+<td>—</td>
+<td><code>review:&lt;date&gt;</code></td>
+<td><code>explain</code></td>
+</tr>
+<tr>
+<td>wind_leader</td>
+<td><code>wind_leader:&lt;date&gt;</code></td>
+<td><code>ranking_wind_leader:&lt;date&gt;</code></td>
+<td>可选 sector/event</td>
+<td><code>explain / carry_forward</code></td>
+</tr>
+<tr>
+<td>hot_burst</td>
+<td><code>hot_burst:&lt;date&gt;</code></td>
+<td><code>ranking_hot_burst:&lt;date&gt;</code></td>
+<td>可选 sector/event</td>
+<td><code>explain</code></td>
+</tr>
+<tr>
+<td>trend_score</td>
+<td><code>trend_score:&lt;date&gt;</code></td>
+<td><code>scorecard_trend:&lt;date&gt;</code></td>
+<td>可选 sector/review</td>
+<td><code>explain / verify</code></td>
+</tr>
+<tr>
+<td>stock</td>
+<td><code>stock:&lt;date&gt;:&lt;symbol&gt;</code></td>
+<td><code>report_stock:&lt;date&gt;:&lt;symbol&gt;</code></td>
+<td>可选 sector_trace</td>
+<td><code>explain</code></td>
+</tr>
+<tr>
+<td>sector</td>
+<td><code>sector:&lt;date&gt;:&lt;sector_code&gt;</code></td>
+<td><code>report_sector:&lt;date&gt;:&lt;code&gt;</code></td>
+<td>可选 review</td>
+<td><code>explain</code></td>
+</tr>
+<tr>
+<td>insight（fast/deep）</td>
+<td><code>insight:&lt;event_id&gt;:&lt;analysis_version&gt;</code></td>
+<td>—</td>
+<td>可选 <code>event:&lt;id&gt;</code> / <code>sector_trace:&lt;...&gt;</code></td>
+<td>fast 先 <code>provisional</code>；deep 用 <code>revise</code> / <code>confirm</code></td>
+</tr>
+<tr>
+<td>alert</td>
+<td><code>alert:&lt;event_id&gt;:&lt;analysis_version&gt;</code></td>
+<td>—</td>
+<td>可选 <code>event:&lt;id&gt;</code></td>
+<td><code>explain</code></td>
+</tr>
+<tr>
+<td>broadcast / midday_broadcast</td>
+<td>不新增 judgment（投影）</td>
+<td><code>DualLayerScript:&lt;date&gt;:&lt;slot&gt;</code></td>
+<td><code>evening:&lt;date&gt;</code> / <code>midday:&lt;date&gt;</code></td>
+<td><code>explain</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>规则</strong>：
+1. <strong>确定性</strong>：定时 profile 用 <code>&lt;profile&gt;:&lt;date&gt;</code>；同一 date 重跑覆盖同一 ID。手工重跑用 <code>&lt;profile&gt;:&lt;date&gt;:manual:&lt;seq&gt;</code>。
+2. <strong>持久化</strong>：writer 必须把 <code>judgment_id</code> 写进 artifact / report；只在内存里不算。
+3. <strong>只引用已存在 ID</strong>：下游只能引用上游已落库的 <code>judgment_id</code>；缺失时标 <code>parent_missing</code>，降级 <code>partial/insufficient</code>，<strong>禁止伪造</strong>。
+4. <strong>必填 parent</strong>：midday、evening 必须带 <code>parent_judgment_ids</code>；其他 profile 有上游时也必须写。
+5. <strong>relation</strong>：有 parent 就必须写 <code>relation</code>，取值为 <code>confirm / weaken / revise / reverse / explain / verify / carry_forward</code>。
+6. <strong>review 兼容</strong>：现有 <code>trace_id="review:&lt;date&gt;"</code> 直接提升为 <code>judgment_id</code>，加性字段，不破坏旧缓存。
+7. <strong>morning 兼容</strong>：<code>briefing_id</code> 目前只在影子 adapter，必须新增正式 <code>judgment_id="morning:&lt;date&gt;"</code> 并落库；midday 引用 <code>morning:&lt;date&gt;</code>，不引用影子 ID。
+8. <strong>insight 两阶段</strong>：fast 与 deep 共享同一个 <code>judgment_id</code>，deep 写 <code>revision_of</code> 或 <code>parent_judgment_ids</code>，不新增第二份并列结论。
+9. <strong>parent_missing 表示</strong>：不要往 <code>parent_judgment_ids</code> 里写 <code>"parent_missing"</code> 字符串；写 <code>parent_status: parent_missing</code> + 空列表，并在 <code>status</code> 下降级。
+10. <strong>relation 选择（确定性，禁止 LLM）</strong>：
+    - 上游不存在 → <code>parent_status=parent_missing</code>；
+    - 方向一致、无数值修正 → <code>confirm</code>；
+    - 置信度下降/条件增加 → <code>weaken</code>；
+    - 主因或幅度修正 → <code>revise</code>；
+    - 方向反转 → <code>reverse</code>；
+    - 只解释上游 → <code>explain</code>；
+    - 只做验证 → <code>verify</code>；
+    - 跨期继承 → <code>carry_forward</code>。
+    - <strong>统一实现</strong>：<code>research/relation_selector.py:select_relation</code>；worker 不得自写 relation 规则。
+11. <strong>ID 产出方</strong>：morning/midday 由 briefing writer 产出；evening 由 <code>build_and_persist_brief</code> 的 evening writer 产出（<code>projection/briefing.py:attach_evening_lineage</code> + <code>agents/workers/evening_briefing.py</code> 映射 <code>BriefingEnvelope(EveningBody)</code>）；review 由 review worker 产出；prediction 由 prediction service 产出；sector_trace/stock_trace 由 trace writer 产出；wind_leader/stock/sector/trend/hot_burst 由各自 adapter 产出。broadcast 只投影，不新增 judgment。其中 wind_leader 已在生产落库 content 副本中加性写入 <code>judgment_id=wind_leader:&lt;date&gt;</code>、<code>artifact_id=ranking_wind_leader:&lt;date&gt;</code> 与可选父（无父 <code>parent_status=ok</code> + <code>relation=None</code>，不伪造 <code>parent_missing</code>），实现见 §5.8。
+12. <strong>morning 的 prediction 父是必需项</strong>：<code>review:&lt;prev&gt;</code> 与 <code>prediction:&lt;prev&gt;:market</code> 都算上游；任一缺失/不可读 → <code>parent_status=parent_missing</code>，不得省略或伪造。prediction 当前无写入方时如实标缺失，写入方上线后自动恢复。
+13. <strong>judgment_id 与 artifact_id 分离</strong>：<code>briefing_id</code> 是 artifact id（<code>briefing_&lt;profile&gt;:&lt;date&gt;</code>、<code>DualLayerScript:&lt;date&gt;:&lt;slot&gt;</code>），<code>judgment_id</code> 固定 <code>&lt;profile&gt;:&lt;date&gt;</code>；两个字段都要写，下游按 <code>judgment_id</code> 聚合血缘。
+14. <strong>无结构化父快照时</strong>：用 <code>select_relation(intent=..., parent_available=True)</code> 表达「父已落库但只有 ID」；禁止构造空 <code>JudgmentSnapshot</code> 占位来绕过校验。
+15. <strong>PIT/血缘断言不可删</strong>：测试失败先判定是代码缺陷还是测试漂移；禁止删除或弱化 PIT、<code>captured_at&lt;=as_of</code>、<code>parent_status</code>、退化保护类断言来让测试转绿。
+16. <strong>报告存在 ≠ judgment 已落库</strong>：<code>resolve_persisted_parents</code> 必须从落库报告内读出与规范一致的 <code>judgment_id</code> 才可引用；报告存在但 ID 缺失/不匹配一律按 <code>parent_missing</code> 处理（即使 0 个父）。morning 生产落库报告必须写 <code>judgment_id="morning:&lt;date&gt;"</code> + <code>artifact_id="briefing_morning:&lt;date&gt;"</code>；ID 只写入落库副本，不得污染缓存/影子用的内存报告。</p>
+<h3>5.8 Worker 血缘接入通用作业规范</h3>
+<blockquote>
+<p>通用规范，不针对某个 worker。用户只需一句「按规范 §5.8 给 <code>&lt;worker&gt;</code> 接血缘」，执行方必须按本节自行探查并完成，不得要求用户再写长 prompt。</p>
+<p>短指令示例：「按规范 §5.8 给 evening 接血缘 + 契约：落库写 ID、父接 resolver、补测试。」</p>
+</blockquote>
+<p><strong>适用对象</strong>：任何要写 <code>judgment_id</code> / 引用上游判断的 worker、brief writer、projection writer。投影型（broadcast、dual-layer）不新增 judgment，但必须消费父 ID。
+<strong>不适用</strong>：只改文案、纯展示字段、0 档 iterate/chat。</p>
+<p><strong>执行顺序</strong></p>
+<ol>
+<li><strong>找全落库写者（单写者原则）</strong>：同一 profile 可能有多条持久化路径（主链、QA/回放、事件触发）。只改主路径会被另一条路径覆盖掉 ID。先查：
+   - <code>rg "persist_.*_report|save_analysis_report|/internal/analysis-reports" src/aistock_agent</code>
+   - <code>rg "build_and_persist_brief|build_brief\(" src/aistock_agent</code>
+   - 同一 content 的多个 writer 必须复用同一个私有 helper，不得各写一套。</li>
+<li><strong>按 §5.7 表确定 ID</strong>：<code>judgment_id</code>、<code>artifact_id</code>、必填父、默认 relation；禁止自造命名。</li>
+<li><strong>写落库副本</strong>：<code>judgment_id=&lt;profile&gt;:&lt;date&gt;</code> + <code>artifact_id=&lt;约定&gt;</code>；用副本写入（参考 <code>morning._attach_persist_ids</code>），不得修改缓存/影子/测试基线使用的内存对象。</li>
+<li><strong>父判断统一走 resolver</strong>：<code>research/lineage.py:resolve_persisted_parents</code>；禁止硬编码父 ID，禁止把「报告存在」当已落库。父必填 profile 缺失 → <code>parent_status=parent_missing</code> + 空列表 + <code>relation=None</code>。</li>
+<li><strong>relation 统一走 selector</strong>：<code>research/relation_selector.py:select_relation</code>，按 §5.7 规则 10 选 intent；禁止 LLM 决策或 worker 自写规则。</li>
+<li><strong>检查下游消费者</strong>：改完写者后查 <code>rg "&lt;profile&gt;|brief_&lt;profile&gt;|judgment_id|parent_status" src/aistock_agent</code>，确认下游读的是新字段；投影层只消费、不产 judgment。</li>
+<li><strong>TDD + 文档</strong>：先写失败测试，至少覆盖：
+   - 落库 content 能被 <code>extract_judgment_id</code> 读到规范 ID；
+   - 上游已落库 → 父 ID + <code>parent_status=ok</code> + relation；
+   - 上游报告存在但 ID 缺失/不匹配 → <code>parent_missing</code> + 空列表；
+   - 上游读取异常 → 不抛异常、<code>parent_missing</code>；
+   - 非目标分支回归（例如只改 evening 时 morning brief 不变）。
+   同步更新 §5.7 规则 11、<code>integration-status.md</code>、<code>CHANGELOG.md</code> / <code>changelog-pending.md</code>。</li>
+<li><strong>回放就绪（D2 前置，§5.9）</strong>：在 <code>iterate/adapters.py</code> 登记该 agent、在
+   <code>replay_runner._build_state</code> 加分支、补齐 <code>window_before</code> 切片字段；用
+   <code>flag_gate --agent &lt;id&gt;</code> 自测，必须不再返回 <code>replay_unsupported</code>。
+   <strong>只写落库 ID 不做回放，D2 永远 fail-closed。</strong></li>
+</ol>
+<p><strong>探查锚点（只给位置，不预设结论）</strong></p>
+<table>
+<thead>
+<tr>
+<th>要查什么</th>
+<th>位置/命令</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ID 提取与父解析</td>
+<td><code>src/aistock_agent/research/lineage.py</code></td>
+</tr>
+<tr>
+<td>relation 规则</td>
+<td><code>src/aistock_agent/research/relation_selector.py</code></td>
+</tr>
+<tr>
+<td>参考实现（写副本）</td>
+<td><code>agents/workers/morning.py:_attach_persist_ids</code></td>
+</tr>
+<tr>
+<td>参考实现（父必填）</td>
+<td><code>agents/workers/midday.py:_resolve_* / _attach_midday_judgment</code></td>
+</tr>
+<tr>
+<td>持久化写者</td>
+<td><code>domain/briefing/*_persister.py</code>、<code>projection/briefing.py</code>、<code>projection/qa_briefing.py</code></td>
+</tr>
+<tr>
+<td>影子/缓存基线</td>
+<td><code>research/contracts/shadow.py</code>、<code>ShadowComparisonEnvelope</code>、<code>cache.get/set_cached_briefing</code></td>
+</tr>
+<tr>
+<td>下游消费者</td>
+<td><code>agents/workers/broadcast_dual_layer.py</code>、<code>research/flag_gate*</code>、<code>iterate/adapters.py</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>完成定义（DoD）</strong></p>
+<ul>
+<li>生产落库 content 可被 <code>extract_judgment_id</code> 读到规范 ID；</li>
+<li>下游 resolver/consumer 能按 ID 引用，缺失路径显式 <code>parent_missing</code>；</li>
+<li>目标测试 + <code>pytest tests/unit -q</code> 0 failed；<code>ruff check</code>、<code>mypy</code> 干净；</li>
+<li>汇报必须区分「单测跑通」与「生产 D2 跑通」：没有生产证据一律写「未核实」。</li>
+</ul>
+<p><strong>禁止</strong></p>
+<ul>
+<li>只在内存/影子 adapter 写 ID，不写生产落库；</li>
+<li>伪造父 ID，或把 <code>"parent_missing"</code> 字符串写进 <code>parent_judgment_ids</code>；</li>
+<li>删除/弱化 PIT、<code>parent_status</code>、血缘断言；</li>
+<li>在 <code>main</code> 直接 commit（用独立 worktree/分支）。</li>
+</ul>
+<h3>5.8.1 接线状态快照（2026-12-01）</h3>
+<blockquote>
+<p>口径：<strong>接线</strong> = 代码里已有写者/消费者；<strong>单测</strong> = 有自动化断言并通过；<strong>生产 D2</strong> = 有真实生产 run + 影子观察。没有生产证据的一律写「未核实」，禁止把单测通过写成「生产跑通」。</p>
+<p>本表记录代码接线，不替代 <code>integration-status.md</code> 的档位/D2 详情；两者冲突时以本表为准并同步修正状态文档。</p>
+</blockquote>
+<table>
+<thead>
+<tr>
+<th>profile</th>
+<th>写者 / 接线位置</th>
+<th>落库 judgment_id</th>
+<th>父判断</th>
+<th>单测</th>
+<th>生产 D2</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>morning</td>
+<td><code>agents/workers/morning.py</code>（<code>_attach_persist_ids</code>）</td>
+<td>✅ <code>morning:&lt;date&gt;</code> + <code>briefing_morning:&lt;date&gt;</code></td>
+<td>review ✅ resolver；prediction ✅ 读 prediction_records 并校验 <code>lineage.judgment_id</code></td>
+<td>✅</td>
+<td>❌ 合同影子 1 日；T1 0 次</td>
+</tr>
+<tr>
+<td>midday</td>
+<td><code>agents/workers/midday.py</code> + <code>projection/midday.py</code></td>
+<td>✅ <code>midday:&lt;date&gt;</code>（<code>midday_judgment.lineage</code>）</td>
+<td>morning ✅ resolver</td>
+<td>✅</td>
+<td>❌ 回放 BLOCKED；生产影子 off</td>
+</tr>
+<tr>
+<td>evening</td>
+<td><code>projection/briefing.py:attach_evening_lineage</code>；<code>agents/workers/evening_briefing.py:build_evening_envelope</code>（#223 已合并）</td>
+<td>✅ <code>evening:&lt;date&gt;</code> + <code>briefing_evening:&lt;date&gt;</code></td>
+<td>review ✅ resolver</td>
+<td>✅ 定向 9 passed（2 文件）</td>
+<td>❌ 生产影子 off</td>
+</tr>
+<tr>
+<td>review</td>
+<td><code>agents/workers/review.py</code></td>
+<td>✅ <code>review:&lt;date&gt;</code>（<code>trace.lineage</code> + content 顶层镜像）</td>
+<td>morning/midday ✅ resolver</td>
+<td>✅</td>
+<td>❌ 2 案例（需 ≥3）+ GT 无签核；无 flag_gate</td>
+</tr>
+<tr>
+<td>prediction（大盘）</td>
+<td><code>domain/prediction/prediction_service.py:attach_prediction_lineage</code> → <code>save_prediction</code></td>
+<td>✅ <code>prediction:&lt;date&gt;:market</code> 写入 prediction 记录；不写 analysis-report</td>
+<td>✅ 引用前校验已加载 review artifact 的 <code>lineage.judgment_id</code>；缺失标 <code>parent_missing</code></td>
+<td>✅</td>
+<td>❌ 未接 D2</td>
+</tr>
+<tr>
+<td>prediction（板块）</td>
+<td>同上</td>
+<td>✅ <code>prediction:&lt;date&gt;:sector:&lt;name&gt;</code> 写入 prediction 记录</td>
+<td>✅ 读 sector_trace 落库 <code>judgment_ids</code>，只引用真实存在的板块 ID；缺失标 <code>parent_missing</code></td>
+<td>✅</td>
+<td>❌</td>
+</tr>
+<tr>
+<td>sector_trace</td>
+<td><code>agents/workers/sector_trace.py:_attach_sector_trace_lineage</code></td>
+<td>✅ <code>judgment_ids: {板块: sector_trace:&lt;date&gt;:&lt;板块&gt;}</code>（一天多板块，无单顶层 ID）</td>
+<td>✅ review resolver + <code>select_relation(explain)</code>；缺失 <code>parent_missing</code></td>
+<td>✅</td>
+<td>❌</td>
+</tr>
+<tr>
+<td>wind_leader</td>
+<td><code>agents/workers/wind_leader.py:_attach_wind_leader_lineage</code>（#221 已合并）</td>
+<td>✅ <code>wind_leader:&lt;date&gt;</code> + <code>ranking_wind_leader:&lt;date&gt;</code></td>
+<td>⚠️ 可选父；默认空 + ok；生产无 specs 注入（实际恒无父）</td>
+<td>✅ 8 passed（<code>test_wind_leader_lineage.py</code>）</td>
+<td>❌ 生产影子 off</td>
+</tr>
+<tr>
+<td>hot_burst</td>
+<td><code>agents/workers/hot_burst.py</code></td>
+<td>❌</td>
+<td>❌</td>
+<td>无血缘断言</td>
+<td>❌</td>
+</tr>
+<tr>
+<td>trend_score</td>
+<td><code>agents/workers/trend_score.py</code></td>
+<td>❌</td>
+<td>❌</td>
+<td>持久化测试，无血缘断言</td>
+<td>❌</td>
+</tr>
+<tr>
+<td>stock / sector</td>
+<td><code>agents/workers/stock.py</code> / <code>sector.py</code></td>
+<td>❌</td>
+<td>❌</td>
+<td>无接线性测试</td>
+<td>❌</td>
+</tr>
+<tr>
+<td>insight（fast/deep）</td>
+<td>fast lane 有；deep 未接线</td>
+<td>❌ 无 <code>insight:&lt;id&gt;</code> judgment</td>
+<td>❌</td>
+<td>fast 测试；deep 无</td>
+<td>❌</td>
+</tr>
+<tr>
+<td>alert</td>
+<td><code>agents/workers/alert.py</code></td>
+<td>❌</td>
+<td>❌</td>
+<td>推理/预览测试，无血缘断言</td>
+<td>❌</td>
+</tr>
+<tr>
+<td>broadcast</td>
+<td>投影，不产 judgment；<code>broadcast_dual_layer.py</code> 读 brief 顶层 <code>evening:&lt;date&gt;</code></td>
+<td>—（投影）</td>
+<td>✅ 代码已可引用；旧 brief 无 ID 时 <code>parent_missing</code></td>
+<td>✅ adapter</td>
+<td>❌ 回放未接</td>
+</tr>
+<tr>
+<td>midday_broadcast</td>
+<td><code>agents/workers/midday_broadcast.py</code></td>
+<td>❌ 无 DualLayerScript/judgment</td>
+<td>❌ 只消费 <code>midday_judgment</code> 文本</td>
+<td>旧链测试</td>
+<td>❌</td>
+</tr>
+<tr>
+<td>rhythm_master</td>
+<td><code>agents/workers/rhythm_master.py</code></td>
+<td>❌</td>
+<td>❌</td>
+<td>引擎测试，无血缘断言</td>
+<td>❌</td>
+</tr>
+<tr>
+<td>event</td>
+<td><code>agents/workers/event.py</code></td>
+<td>❌ 未接研究内核</td>
+<td>❌</td>
+<td>事件测试</td>
+<td>❌</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>2026-12-02 复核：13 个血缘相关测试文件合计 <strong>84 passed</strong>；上表 D2 列仍无生产 run/影子证据。</p>
+<p>2026-12-02 生产核查（HEAD <code>148ea64c</code>，01:25 重启）：review 影子已观察 2 个交易日（11-30、12-01，7 run，1 个 candidate invalid；12-01 15:32 的 <code>SEARCH_02_02</code> 中基协新规被误判 peripheral，已加基金监管境内标记 + 回归测试，待下一轮影子复验）；morning 合同影子 1 日，T1 影子 0 次；midday/evening/broadcast/wind_leader 影子开关为 off；<code>data/cases/review</code> 2 个案例（需 ≥3）+ 2 份 GT（无签核字段）；<code>data/flag_gates</code> 不存在。12-01 及以前的生产报告由旧代码生成：morning/brief_evening/wind_leader/sector_trace 无规范 ID，midday/review 的父含 <code>briefing_morning:</code>（非规范 <code>morning:</code>）；重启后待下一轮观察。</p>
+</blockquote>
+<p><strong>当前已知缺口（按优先级）</strong></p>
+<ol>
+<li><strong>evening 的悬空声明</strong>：<code>research/profiles.py:briefing_evening</code> 仍是 2 档 research profile 声明，但当前按 <code>research_kernel: none</code> 的 1 档-A adapter 实现；升级研究内核需另开 Packet。</li>
+<li><strong>其余 1 档 worker 无 judgment writer</strong>：hot_burst / trend_score / stock / sector / insight / alert / rhythm_master / midday_broadcast / event 仍只产旧链内容，按 §5.8 接入，不要只补 adapter 不写落库。</li>
+<li><strong>prediction 仍不写 analysis-report</strong>：prediction 只在 <code>prediction_records</code> 留 lineage；morning 已改读 records，但其他按 analysis-report 读取 prediction 的消费方（若有）需单独接。</li>
+<li><strong>生产 D2 全部未核实</strong>：上表所有 ✅ 仅代表代码接线 + 单测；生产 shadow 观察、切片回放、人工 GT 均未完成。</li>
+</ol>
+<blockquote>
+<p>维护规则：每次 worker 接入或合并后更新本表；新增行必须同时写「写者位置 / ID / 父 / 证据」；生产 D2 没有 run 证据不得改 ✅。</p>
+</blockquote>
+<h3>5.9 回放就绪（D2 前置 · worker owner 职责）</h3>
+<blockquote>
+<p><strong>2026-12-02 补</strong>：此前 §5.8 只写血缘、§18.4 又把「D2 门控适配」整体列为平台前置，
+导致功能 owner 合理地认为回放不属于自己，实际结果是：5 个已接新链的 worker 里
+<strong>3 个无法回放</strong>（morning / midday / broadcast_evening），D2 全部卡住。
+自本节起口径唯一：<strong>共享回放机制归平台，单个 agent 的回放归该 worker 的 owner，且必须在 D1 内完成。</strong></p>
+</blockquote>
+<h4>5.9.1 为什么 D1 就要做回放</h4>
+<p><code>flag_gate</code> 只接受 <code>REPLAY_READY_AGENTS</code> 内的 agent，未登记直接 <code>replay_unsupported:&lt;agent&gt;</code> fail-closed
+（<code>iterate/flag_gate.py</code>）。因此：</p>
+<ul>
+<li>没有回放 → 没有 D2 证据 → 不能开影子/灰度 → 新链永远停在「代码已合并、flag 关」；</li>
+<li>回放不是「测试辅助」，而是 <strong>D2 的唯一取证通道</strong>。</li>
+</ul>
+<h4>5.9.2 回放三件套（缺一不可）</h4>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>件</th>
+<th>位置</th>
+<th>验收</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>adapter</td>
+<td><code>iterate/adapters.py</code> 的 <code>ITERABLE_AGENTS[&lt;agent_id&gt;]</code>（<code>module_path</code> / <code>run_entry</code> / <code>data_deps</code> / <code>ground_truth_kind</code>）</td>
+<td><code>flag_gate --agent &lt;id&gt;</code> 能通过 argparse choices</td>
+</tr>
+<tr>
+<td>2</td>
+<td>state 构造</td>
+<td><code>iterate/replay_runner.py::_build_state</code> 有该 agent 分支</td>
+<td>不再落入 event 的 <code>messages</code> 兜底形状</td>
+</tr>
+<tr>
+<td>3</td>
+<td>切片读取</td>
+<td><code>iterate/replay_layer.py</code> 的隔离/读取 + <code>window_before</code> 必需字段</td>
+<td>回放全程不触网、不写库、不读生产缓存</td>
+</tr>
+</tbody>
+</table>
+<p>登记进 <code>REPLAY_READY_AGENTS</code> 必须三件同时满足；<strong>只加集合不加分支 = 伪造 gate 证据，禁止</strong>。</p>
+<p>adapter 还必须声明 <code>case_sources</code>（D2 产片源，见 <code>iterate/case_sourcers.py</code>）；<code>case_sources=()</code> 时
+owner 需用 <code>scripts/build_iterate_cases.py</code> / <code>build_case</code> 手工产片，并在 Packet 里写明产片方式。</p>
+<h4>5.9.3 切片最小字段（按输出契约）</h4>
+<table>
+<thead>
+<tr>
+<th>输出契约</th>
+<th>agent</th>
+<th><code>window_before</code> 必需字段</th>
+<th>状态</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>MarketTraceResult</code></td>
+<td>review</td>
+<td><code>market_snapshot</code>（完整 <code>MarketTraceSnapshot</code>）、<code>cls_telegraph</code>、<code>global_markets</code></td>
+<td>已接线</td>
+</tr>
+<tr>
+<td><code>RankingArtifact</code></td>
+<td>wind_leader</td>
+<td><code>market_snapshot</code>（榜单由 <code>/internal/wind-leaders</code> 切片提供）</td>
+<td>已接线</td>
+</tr>
+<tr>
+<td><code>AttributionArtifact</code></td>
+<td>event_analyst / sector_trace</td>
+<td><code>cls_telegraph</code>、<code>market_snapshot</code>；event 另需 <code>meta.trade_date</code></td>
+<td>已接线</td>
+</tr>
+<tr>
+<td><code>BriefingEnvelope(MorningBody)</code></td>
+<td>morning</td>
+<td><code>market_snapshot</code>、<code>cls_telegraph</code>、<code>global_markets</code>（事件库缺失须显式降级；global producer 待定）</td>
+<td>已接线（D1；<code>global_markets</code> producer 待定）</td>
+</tr>
+<tr>
+<td><code>BriefingEnvelope(MiddayBody)</code></td>
+<td>midday</td>
+<td><code>market_snapshot</code>、<code>morning_report</code>、<code>intraday_sectors</code>（后两者 producer 待定）</td>
+<td>已接线（D1；reader 按类型+日期命中，字段缺失 None）</td>
+</tr>
+<tr>
+<td><code>BriefingEnvelope(EveningBody)</code> / <code>DualLayerScript</code></td>
+<td>evening / broadcast_evening</td>
+<td><code>market_snapshot</code>、<code>brief_evening</code>（与 <code>get_analysis_report("brief_evening")</code> 对齐；display/podcast 源，producer 待定）</td>
+<td>已接线（D1；<code>brief_evening</code> producer 待定）</td>
+</tr>
+<tr>
+<td><code>RankingArtifact</code></td>
+<td>hot_burst / trend_score</td>
+<td>榜单条目快照（<code>items</code> + <code>as_of</code>）</td>
+<td>待定义</td>
+</tr>
+<tr>
+<td><code>AttributionArtifact</code></td>
+<td>alert / stock_trace</td>
+<td>事件链（触发→传导→暴露→重定价）+ 快照 + 电报</td>
+<td>待定义</td>
+</tr>
+<tr>
+<td><code>ScoreCard</code></td>
+<td>rhythm_master</td>
+<td>前一日节奏卡 + 当日快照</td>
+<td>待定义</td>
+</tr>
+<tr>
+<td><code>ReportArtifact</code></td>
+<td>stock / sector / event</td>
+<td>快照 + 电报（sector/event 另需 <code>industry_graph</code>）</td>
+<td>待定义</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>「待定义」不等于可以跳过：owner 在 Packet 里写 <code>slice_field: UNSPECIFIED</code>，先提交最小切片契约提案
+（字段名 + 数据来源 + 时间边界），由平台 owner 批准后再实现。<strong>不得用实时数据 / 生产缓存兜底回放。</strong></p>
+<p>2026-12-02 波次 1：morning / midday / broadcast_evening 的 reader 已接线，三者可进入 D1；
+切片字段的 producer 仍未落地，D2 前必须先补 producer 与案例/GT，不能把「已接线」写成「D2 已通过」。</p>
+</blockquote>
+<h4>5.9.4 归属与防冲突</h4>
+<ul>
+<li><strong>平台 owner（尹辰）</strong>：<code>replay_runner.py</code> 的调度骨架、<code>replay_layer.py</code> 的通用隔离、<code>flag_gate</code> 与评分器、
+  <code>REPLAY_READY_AGENTS</code> 的集合结构。</li>
+<li><strong>功能 owner</strong>：自己 agent 的 adapter 条目、<code>_build_state</code> 分支、<code>data_deps</code> 与切片字段、3 个冻结案例 + GT。</li>
+<li>同一 PR 只能新增自己 agent 的分支/条目；禁止重排集合、禁止改别人的分支。</li>
+<li><code>iterate/</code> 下的共享文件属黄区（§3.1），改动需平台联审；同一周多人要改时，按「一人一 PR、一次只加一个 agent」串行合并。</li>
+</ul>
+<h4>5.9.5 D1 / D2 判定口径（补强）</h4>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>新增判据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td><code>python -m aistock_agent.iterate.flag_gate gate --agent &lt;id&gt; --flag &lt;flag&gt; --case-ids &lt;占位&gt;</code> 不再返回 <code>replay_unsupported</code>（返回 <code>no_cases</code> 即视为回放已就绪）</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>该 agent 已登记 <code>REPLAY_READY_AGENTS</code>；3 个冻结案例 + 人工签核 GT；<code>flag_gate</code> exit 0；两臂不同时为 0</td>
+</tr>
+</tbody>
+</table>
+<h4>5.9.6 验收命令（owner 自测）</h4>
+<pre><code class="language-bash"># 1) 回放链路（尚无案例时应为 no_cases，不得是 replay_unsupported）
+python -m aistock_agent.iterate.flag_gate gate \
+  --agent &lt;agent_id&gt; --flag &lt;flag_name&gt; --case-ids &lt;占位&gt;
+
+# 2) 真实门控（≥3 案例）
+python -m aistock_agent.iterate.flag_gate gate \
+  --agent &lt;agent_id&gt; --flag &lt;flag_name&gt; \
+  --case-ids case_a,case_b,case_c --data-dir data
+# exit 0 = 可开；exit 1 = 存在退化案例；exit 2 = fail-closed
+# 证据写入 data/flag_gates/&lt;flag&gt;_&lt;timestamp&gt;.json
+</code></pre>
+<h4>5.9.7 禁止</h4>
+<ul>
+<li>把 agent 加进 <code>REPLAY_READY_AGENTS</code> 但没有 <code>_build_state</code> 分支或切片读取；</li>
+<li>回放期触网、写库、读生产缓存，或用当日实时数据补齐切片；</li>
+<li>案例为空 / GT 无签核时声称 D2 通过；</li>
+<li>删除或弱化 <code>replay_unsupported</code> fail-closed 与 PIT 断言。</li>
+</ul>
+<h4>5.9.8 回放隔离探查清单（所有 worker owner 必做）</h4>
+<blockquote>
+<p>2026-12-02 补：回放不是「只加 adapter + <code>_build_state</code> 分支」。以下清单来自 review / wind_leader /
+morning / midday / broadcast_evening 的实测缺口；每个 worker owner 在 D1 内逐项核对，漏一项就是
+「能跑但触网 / 写库 / 读生产缓存」的伪回放。</p>
+</blockquote>
+<ol>
+<li><strong>按真实读路径探查，不按 <code>data_deps</code> 猜</strong>：
+   <code>rg "_get_dict|_request\\(|_post_request|httpx|RedisPool|get_cached_|set_cached_" src/aistock_agent/agents/workers/&lt;worker&gt;.py</code>。</li>
+<li><strong>直连 httpx 的读方法必须显式登记</strong>：绕过 <code>NodeApiClient.get/get_list</code> 的方法（如 <code>get_intraday_sectors</code>
+   走 <code>_get_dict</code>）必须进 <code>_SERVICE_ISOLATION_TARGETS</code>，不得以「经 get 间接隔离」列入豁免名单。</li>
+<li><strong>from-import 绑定名要单独 patch</strong>：worker 顶层 <code>from ... import get_cached_briefing / archive_morning /
+   write_run_archive</code> 时，patch 源模块拦不到；必须把 <code>aistock_agent.agents.workers.&lt;worker&gt;.&lt;name&gt;</code> 登记进
+   缓存读隔离 / 副作用 no-op 清单。</li>
+<li><strong>缓存键含「当前日期」的读一律隔离</strong>：如 <code>get_cached_briefing</code> 用 <code>shanghai_today()</code> 拼 key，回放历史
+   案例会读成「今天」的缓存 → 必须返回 <code>None</code>，不得读生产缓存。</li>
+<li><strong>归档 / 影子写入一律 no-op</strong>：<code>archive_*</code>、<code>write_run_archive</code> 在回放中不得写 <code>docs/agent-outputs/**</code>；
+   只保留返回给 evaluator 的 <code>final_response</code> / <code>structured</code>。</li>
+<li><strong>切片字段缺失 = <code>UNSPECIFIED</code> + 平台批准</strong>：字段名、数据来源、时间边界写进 Packet；代码只实现
+   「字段存在则读、缺失返回 <code>None</code>」的 fail-closed 读取，不得用实时数据 / 生产缓存兜底。</li>
+<li><strong>验收必须证明无网络</strong>：对 <code>NodeApiClient._request</code> 建 spy，回放调用后 <code>assert_not_called</code>；不能只断言
+   返回值为 <code>None</code>。</li>
+</ol>
+<hr />
+<h2>6. Flag 规范（决定 3）</h2>
+<h3>6.1 存量命名（只读，不再新增）</h3>
+<blockquote>
+<p><strong>16 个 worker 全部接入后 env 会爆炸，新增行为一律走 §6.3 capability 枚举。</strong>
+下表只用于识别历史 flag，不得按此模式继续加开关。</p>
+</blockquote>
+<table>
+<thead>
+<tr>
+<th>存量 flag</th>
+<th>作用</th>
+<th>默认</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>&lt;profile&gt;_research_enabled</code></td>
+<td>正式启用研究链</td>
+<td>false</td>
+</tr>
+<tr>
+<td><code>&lt;profile&gt;_research_shadow</code></td>
+<td>只跑研究/账本，输出走旧链</td>
+<td>false</td>
+</tr>
+<tr>
+<td><code>&lt;profile&gt;_judgment_enabled</code></td>
+<td>不接研究、只启用契约/单写者/投影时使用</td>
+<td>false</td>
+</tr>
+<tr>
+<td><code>&lt;profile&gt;_judgment_shadow</code></td>
+<td>契约/投影影子对比</td>
+<td>false</td>
+</tr>
+</tbody>
+</table>
+<p>示例：<code>morning_judgment_enabled</code>、<code>morning_judgment_shadow</code>。morning 不接研究，因此不使用 <code>morning_research_*</code>。</p>
+<h3>6.2 规则</h3>
+<ol>
+<li>默认必须 <code>False</code>；新增行为不得默认改变生产输出。</li>
+<li>一个 flag 只控制一个可归因行为；禁止“一个 flag 同时改 prompt、工具、预算”。</li>
+<li>flag 只在 worker/profile 边界读取；<code>research/</code> 内部不直接读 <code>settings</code>。</li>
+<li>manifest 声明 flag 依赖；例如 sufficiency gate 依赖 A2 开启。</li>
+<li>禁止 master flag 一开、子 flag 静默失效；用 <code>_EnhancementPlan</code> 式显式 stage plan。</li>
+<li>开正式 flag 前必须有影子归档 + <code>flag_gate</code> exit 0。</li>
+<li>回滚只关 flag，不回滚代码。</li>
+</ol>
+<h3>6.3 Flag 收敛规则（避免 16 个 worker × N 个布尔）</h3>
+<p>禁止给每个 worker 的每个能力都加一个布尔；16 个 worker 接入后 env 会爆炸。按下面收敛：</p>
+<ol>
+<li><strong>manifest 是唯一真源</strong>：每个 worker 在 <code>manifest.yaml</code> 声明 <code>capabilities</code>、<code>rollout</code>、<code>status</code> 与契约；档位（0/1/1B/2/3/4）记录在 §11.0 与 <code>integration-status.md</code>，不写进 manifest（<code>WorkerManifest</code> 无 <code>tier</code> 字段且 <code>extra=forbid</code>，写了会校验失败）。代码读 manifest，不读逐 worker 布尔。</li>
+<li><strong>capability 级枚举，而不是 worker 级布尔</strong>：
+   - <code>RESEARCH_KERNEL_MODE=off|shadow|active</code>（2/3 档 worker）
+   - <code>BRIEFING_CONTRACT_MODE=off|shadow|active</code>（morning/midday/evening）
+   - <code>INTERACTIVE_ANALYSIS_MODE=off|shadow|active</code>（stock/sector/wind_leader/trend_score/hot_burst）
+   - <code>ATTRIBUTION_MODE=off|shadow|active</code>（alert/stock_trace/sector_trace）
+   - <code>INSIGHT_MODE=fast|fast_shadow_deep|full</code>（自选股洞察）
+   - <code>METHOD_CARD_MODE=off|inject|drive|ab</code>
+   - <code>LINEAGE_MODE=off|write|enforce</code>
+   - <code>SHADOW_ARCHIVE_MODE=off|on</code></li>
+<li><strong>例外只允许一个覆盖入口</strong>：<code>AGENT_OVERRIDES_JSON='{"midday":"shadow"}'</code>；默认 <code>{}</code>。没有例外就不写 env。</li>
+<li><strong>全局 kill switch</strong>：<code>ALL_AGENT_ROLLOUT=off</code> 优先级最高，用于一键回滚；不需要逐个关 worker。</li>
+<li><strong>flag 生命周期</strong>：新增 flag 必须有 owner、默认值、D4 删除日期；D4 后必须删除布尔，不能永久保留。</li>
+<li><strong>config 与 flag 分离</strong>：阈值、预算、轮次属于 config（如 <code>*_token_budget</code>、<code>*_max_rounds</code>），不是 rollout flag；不要把“调参”混进“开关”。</li>
+<li><strong>CI 门禁</strong>：新增 worker 级布尔必须说明为什么 capability 枚举不够；否则拒绝。新增 flag 必须同时更新 manifest 与本节的枚举表。</li>
+</ol>
+<hr />
+<h2>7. Worker Manifest</h2>
+<h3>7.1 位置</h3>
+<p>每个 worker 一个文件：</p>
+<pre><code class="language-text">src/aistock_agent/agents/workers/&lt;name&gt;.manifest.yaml
+</code></pre>
+<p>避免 16 人改同一个中央 registry。</p>
+<h3>7.2 模板</h3>
+<pre><code class="language-yaml">id: morning
+owner: morning-team
+entry: aistock_agent.agents.workers.morning:run
+status: legacy            # legacy | shadow | active | retired
+triggers:
+  - type: cron
+    job: run_morning_job
+  - type: interactive
+    intent: morning
+contracts:
+  input: morning_snapshot   # 现有快照，后续契约化
+  output: BriefingEnvelope.v1
+  profile: briefing_morning  # 可选；与 judgment_profile 不同名时显式声明
+capabilities:
+  briefing_contract: BRIEFING_CONTRACT_MODE
+  research_kernel: RESEARCH_KERNEL_MODE
+rollout:
+  mode_flag: BRIEFING_CONTRACT_MODE
+  override_key: morning
+flags: {}                  # 仅例外；禁止 worker 级布尔（见 §6.3）
+research_kernel: t1        # none | t1 | a2 | full
+depends_on:
+  - research.contracts
+  - projection.briefing
+legacy:
+  adapter: legacy_morning
+  callers: [scheduler_morning, interactive_morning]
+  delete_when: D4
+degradation:
+  research_failure: legacy
+  contract_invalid: insufficient
+</code></pre>
+<h3>7.3 校验规则</h3>
+<ul>
+<li><code>id/owner/entry/status/triggers/contracts/capabilities</code> 必填；<code>flags</code> 可选，默认空。</li>
+<li><code>entry</code> 必须指向真实可调用对象。</li>
+<li><code>flags</code> 只允许例外；若出现 worker 级布尔，必须在 <code>depends_on</code> 或注释里说明为什么 capability 枚举不够。</li>
+<li><code>capabilities</code> 的值必须是 §6.3 的枚举名，不允许写 <code>true/false</code>。</li>
+<li><code>research_kernel</code> 只能是 <code>none | t1 | a2 | full</code>。</li>
+<li><code>contracts.profile</code> 与 <code>judgment_profile</code> 可不同名；下游按 <code>judgment_profile</code> 聚合血缘。</li>
+<li><code>status=active</code> 时旧链必须只读；<code>status=retired</code> 时旧链文件必须可删除。</li>
+<li><code>status</code> 表达输出归属而非进度：D1（代码合并、flag 关）仍为 <code>legacy</code>，影子开启后改 <code>shadow</code>，正式 owner 才改 <code>active</code>。</li>
+<li><code>rollout.override_key</code> 必须等于 worker 调用 <code>resolve_capability(settings, &lt;profile&gt;, ...)</code> 时传入的 profile，否则 <code>AGENT_OVERRIDES_JSON</code> 静默失效。</li>
+<li>同一输出出口最多一个 active owner，最多一个 shadow owner。</li>
+</ul>
+<hr />
+<h2>8. 影子归档与双栏评测</h2>
+<h3>8.1 用途</h3>
+<p>影子 = 新链路后台跑，用户看不到；归档 = 保存 baseline/candidate、证据、指标，供对比和回滚。</p>
+<p>架构升级期：旧链 vs 新链。<br />
+迁移完成后：当前生产 vs 候选版本（champion/challenger），用于模型/prompt/方法变更。</p>
+<h3>8.2 存储</h3>
+<pre><code class="language-text">docs/agent-outputs/runs/&lt;date&gt;/&lt;profile&gt;/&lt;run_id&gt;.json
+</code></pre>
+<h3>8.3 字段</h3>
+<pre><code class="language-json">{
+  &quot;run_id&quot;: &quot;...&quot;,
+  &quot;profile&quot;: &quot;morning&quot;,
+  &quot;role&quot;: &quot;shadow&quot;,
+  &quot;as_of&quot;: &quot;...&quot;,
+  &quot;data_cutoff&quot;: &quot;...&quot;,
+  &quot;snapshot_id&quot;: &quot;...&quot;,
+  &quot;flags&quot;: {&quot;morning_judgment_shadow&quot;: true},
+  &quot;baseline&quot;: {
+    &quot;variant&quot;: &quot;legacy_morning&quot;,
+    &quot;output&quot;: {},
+    &quot;metrics&quot;: {&quot;tokens&quot;: 0, &quot;latency_ms&quot;: 0}
+  },
+  &quot;candidate&quot;: {
+    &quot;variant&quot;: &quot;morning_contract_v1&quot;,
+    &quot;output&quot;: {},
+    &quot;evidence_ledger&quot;: {},
+    &quot;metrics&quot;: {&quot;tokens&quot;: 0, &quot;latency_ms&quot;: 0}
+  },
+  &quot;comparison&quot;: {
+    &quot;changed&quot;: true,
+    &quot;notes&quot;: []
+  }
+}
+</code></pre>
+<h3>8.4 规则</h3>
+<ul>
+<li>影子数据不得进入正式页面/正式 API。</li>
+<li>影子研究使用独立 <code>TokenMeter</code>，不得挤占 baseline 预算。</li>
+<li>双栏 HTML 只读 archive，不直接读生产库。</li>
+<li>旧链删除后 archive 保留，<code>baseline</code> 字段改为“当前生产版本”。</li>
+</ul>
+<hr />
+<h2>9. 完成定义 D1–D4（决定 6）</h2>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>必须满足</th>
+<th>证据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>D1 接入完成</strong></td>
+<td>契约、provenance、单写者、正常/partial/insufficient/timeout 测试、flag 默认 false</td>
+<td>测试输出、contract diff</td>
+</tr>
+<tr>
+<td><strong>D2 影子通过</strong></td>
+<td>≥3 个冻结案例（GT 人工签核）、影子归档、双栏对比、<code>flag_gate</code> exit 0；<strong>该 agent 回放三件套已齐（§5.9）</strong>；两臂同为 0 分 / insufficient 不算通过</td>
+<td>archive 路径、gate 证据文件、签核记录、HTML</td>
+</tr>
+<tr>
+<td><strong>D3 正式 owner</strong></td>
+<td>灰度 100%、旧链只读、回滚演练</td>
+<td>灰度记录、回滚日志</td>
+</tr>
+<tr>
+<td><strong>D4 旧链删除</strong></td>
+<td>稳定 N 个交易日、无调用方、cron/路由/adapter/测试删除</td>
+<td>删除 PR、调用方搜索为空</td>
+</tr>
+</tbody>
+</table>
+<p><strong>禁止把 D1 当 D3</strong>：代码合并、测试绿、flag 关，只能算 D1。</p>
+<h3>9.1 分档验收（接入档位 0–4）</h3>
+<blockquote>
+<p>档位定义见 §11.0。D1–D4 是通用门槛，不同档位的最小证据如下。</p>
+</blockquote>
+<table>
+<thead>
+<tr>
+<th>档位</th>
+<th>D1 接入完成</th>
+<th>D2 影子通过</th>
+<th>D3 正式 owner</th>
+<th>D4 旧链删除</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0 档</td>
+<td>manifest 可导入、零行为变化</td>
+<td>不要求</td>
+<td>不要求</td>
+<td>manifest 保留</td>
+</tr>
+<tr>
+<td>1 档</td>
+<td>契约/provenance/单写者/投影/降级测试</td>
+<td>≥3 冻结案例 + 影子归档 + 双栏 + <code>flag_gate</code></td>
+<td>灰度 100% + 回滚演练</td>
+<td>旧链只读 N 个交易日后删除</td>
+</tr>
+<tr>
+<td>1 档-B</td>
+<td>1 档 + 证据锚定/并行降级/硬截止测试</td>
+<td>同 1 档</td>
+<td>同 1 档</td>
+<td>同 1 档</td>
+</tr>
+<tr>
+<td>2 档</td>
+<td>1 档 + 账本/歧义/1 轮补搜/充分性/超时测试</td>
+<td>≥3 案例 + 影子归档 + 双栏 + gate</td>
+<td>灰度 + 旧链只读</td>
+<td>删除旧链</td>
+</tr>
+<tr>
+<td>3 档</td>
+<td>2 档 + 多轮/门禁/回改/协作/风险测试</td>
+<td>双栏全文 + gate + 回放</td>
+<td>灰度 + 回滚</td>
+<td>删除旧链</td>
+</tr>
+<tr>
+<td>4 档</td>
+<td>fast 回归 + deep 影子 + 两阶段写一致性 + parent/relation 测试</td>
+<td>fast 生产观察 + deep 双栏 + gate</td>
+<td>fast 100% + deep 灰度</td>
+<td>删除旧 fast/deep 分支</td>
+</tr>
+</tbody>
+</table>
+<p><strong>D2 门控适配器（平台前置）</strong>：<code>flag_gate</code> 需要按输出类型提供评分器，否则 Worker Packet 只能标 <code>BLOCKED-ON-PLATFORM</code>，不得伪造 <code>exit 0</code>。</p>
+<table>
+<thead>
+<tr>
+<th>输出类型</th>
+<th>评分器</th>
+<th>无适配器时</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>RankingArtifact</code></td>
+<td>top-k 命中率 / NDCG@k（确定性）</td>
+<td>archive-only 对比 top-k 变化，仍不够则 BLOCKED</td>
+</tr>
+<tr>
+<td><code>BriefingEnvelope</code></td>
+<td>关键字段 diff（headline/scenarios/invalidators/parent）</td>
+<td>固定 fixture 字段 diff</td>
+</tr>
+<tr>
+<td><code>DualLayerScript</code></td>
+<td>display_report/podcast_brief 字段 diff</td>
+<td>固定 fixture 字段 diff</td>
+</tr>
+<tr>
+<td><code>AttributionArtifact</code></td>
+<td>primary_cause / confidence / source 一致性</td>
+<td>固定 fixture 断言</td>
+</tr>
+<tr>
+<td><code>MarketTraceResult</code></td>
+<td>现有 review 评分器</td>
+<td>已有</td>
+</tr>
+</tbody>
+</table>
+<p><strong>1 档-A 的 timeout 语义</strong>：不接硬截止；<code>timeout</code> 指上游数据/LLM 异常 → 回退旧链输出 + candidate <code>status=insufficient</code>。硬截止只属于 1 档-B / 2 档以上。</p>
+<hr />
+<h2>10. PR 材料与门禁（决定 7）</h2>
+<h3>10.1 PR 必备</h3>
+<ul>
+<li>manifest diff 与 owner。</li>
+<li>影响 profile 列表。</li>
+<li>flag 名称、默认值、依赖。</li>
+<li>契约/provenance 变化及兼容策略。</li>
+<li>正常/partial/insufficient/timeout 测试。</li>
+<li>影子或 <code>flag_gate</code> 证据（开正式 flag 时）。</li>
+<li>回滚方法（关哪个 flag）。</li>
+<li>旧链调用方与删除条件。</li>
+<li>token/延迟变化。</li>
+<li>改动范围自查（是否越红区）。</li>
+</ul>
+<h3>10.2 轻量 CI 规则</h3>
+<ol>
+<li>改动 worker 必须有 manifest。</li>
+<li>manifest 字段齐全，entry 可导入。</li>
+<li>开关默认 off/false；新增行为必须走 manifest 的 <code>capabilities</code> + §6.3 枚举，新增 worker 级布尔需 CI 说明理由。</li>
+<li>改动文件必须在绿区；红区改动必须有平台 packet 标记。</li>
+<li><code>research/</code> 不得 import <code>projection/</code>。</li>
+<li>不新增无消费者的 reducer/state 字段。</li>
+<li>新开关必须有对应测试；影子模式必须有 archive 写入测试或说明。</li>
+<li><strong>回放一致性（§5.9）</strong>：<code>REPLAY_READY_AGENTS ⊆ iterable_agent_ids()</code>；每个 ready agent 必须在
+   <code>_build_state</code> 有非兜底分支；adapter 已登记但未 ready 的 agent 必须出现在 <code>integration-status.md</code>
+   的「回放就绪」行，否则 CI 失败。禁止只改集合不改分支。</li>
+</ol>
+<h3>10.3 人工门禁</h3>
+<ul>
+<li>红区改动：平台 owner + 失败案例/失败测试。</li>
+<li>D2：影子归档 + 双栏 + flag_gate。</li>
+<li>D3：回滚演练 + 旧链只读确认。</li>
+</ul>
+<hr />
+<h2>11. 迁移顺序与深度 profile 白名单（决定 8）</h2>
+<pre><code class="language-text">review（3 档样板，D1 完成）
+  → morning（2 档轻量研究，T1 影子已实现）
+  → event（2 档候选，先评估）
+  → 其他 worker（按 §11.0 档位：0 档 / 1 档）
+</code></pre>
+<h3>11.0 改造档位矩阵（深度 × 速度，2026-12-01 修订）</h3>
+<blockquote>
+<p>先按“深度 × 速度”评估，再选接入包；<strong>0–4 档不是线性升级，4 档不是比 3 档更高级</strong>。</p>
+</blockquote>
+<p><strong>速度轴</strong></p>
+<table>
+<thead>
+<tr>
+<th>级别</th>
+<th>定义</th>
+<th>典型</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S0 实时</td>
+<td>首屏/卡片 &lt;3s</td>
+<td>异动提醒、自选股洞察首屏、chat 轻问答</td>
+</tr>
+<tr>
+<td>S1 交互</td>
+<td>3–15s</td>
+<td>个股/板块/风口/趋势/机构调研、chat 深问</td>
+</tr>
+<tr>
+<td>S2 定时窗口</td>
+<td>必须在固定时点前完成</td>
+<td>晨报 08:58、午报 12:15、晚报、节奏</td>
+</tr>
+<tr>
+<td>S3 后台</td>
+<td>分钟到十分钟，无用户等待</td>
+<td>review full、sector_trace、stock_trace、iterate</td>
+</tr>
+</tbody>
+</table>
+<p><strong>深度轴</strong></p>
+<table>
+<thead>
+<tr>
+<th>级别</th>
+<th>定义</th>
+<th>典型</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D0 确定性</td>
+<td>无 LLM 或仅格式化</td>
+<td>iterate、节奏证据、板块批量预判</td>
+</tr>
+<tr>
+<td>D1 单次生成</td>
+<td>一次 LLM/一次 ReAct，无账本</td>
+<td>个股、板块、风口、趋势、机构调研、午报、播报</td>
+</tr>
+<tr>
+<td>D2 受约束归因</td>
+<td>结构化输出 + 校验 + 规则兜底 + 证据锚定，不主动多轮检索</td>
+<td>异动提醒、stock_trace、sector_trace、自选股洞察 fast</td>
+</tr>
+<tr>
+<td>D3 轻研究</td>
+<td>账本 + 歧义 + 1 轮定向补搜 + 轻量充分性</td>
+<td>晨报、event（升级后）、预见 lite</td>
+</tr>
+<tr>
+<td>D4 深研究</td>
+<td>多轮 + 门禁 + 回改 + 协作 + 跨模块</td>
+<td>review、预见 full</td>
+</tr>
+</tbody>
+</table>
+<p><strong>每个 worker 的评估与档位</strong></p>
+<table>
+<thead>
+<tr>
+<th>worker</th>
+<th>触发/界面</th>
+<th>速度</th>
+<th>深度</th>
+<th>建议档位</th>
+<th>理由 / 必接</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>general/chat</td>
+<td>交互</td>
+<td>S1</td>
+<td>D1</td>
+<td>0 档</td>
+<td>无报告产出；deep 分支直接调 1 档 worker</td>
+</tr>
+<tr>
+<td>stock</td>
+<td>交互</td>
+<td>S1</td>
+<td>D1</td>
+<td>1 档</td>
+<td>行情+基本面+新闻，需 provenance</td>
+</tr>
+<tr>
+<td>sector</td>
+<td>交互</td>
+<td>S1</td>
+<td>D1</td>
+<td>1 档</td>
+<td>龙头/资金，需 provenance</td>
+</tr>
+<tr>
+<td>wind_leader</td>
+<td>交互/定时</td>
+<td>S1–S2</td>
+<td>D1</td>
+<td>1 档</td>
+<td>榜单+匹配来源，需 provenance</td>
+</tr>
+<tr>
+<td>trend_score</td>
+<td>交互/定时</td>
+<td>S1–S2</td>
+<td>D1</td>
+<td>1 档</td>
+<td>评分+维度，需 provenance</td>
+</tr>
+<tr>
+<td>hot_burst</td>
+<td>交互/定时</td>
+<td>S1–S2</td>
+<td>D1</td>
+<td>1 档</td>
+<td>机构调研数据，需 provenance</td>
+</tr>
+<tr>
+<td>alert</td>
+<td>交互 SSE</td>
+<td>S0</td>
+<td>D2</td>
+<td><strong>1 档-B</strong></td>
+<td>3 子 agent 并行 + master；需证据锚定、并行降级、硬截止；不接多轮</td>
+</tr>
+<tr>
+<td>midday</td>
+<td>定时 12:05</td>
+<td>S2</td>
+<td>D1</td>
+<td>1 档</td>
+<td>单次 ReAct + 晨报上下文；可升 2 档</td>
+</tr>
+<tr>
+<td>midday_broadcast</td>
+<td>定时 12:15</td>
+<td>S2</td>
+<td>D1</td>
+<td>1 档</td>
+<td>单次对话生成，只投影</td>
+</tr>
+<tr>
+<td>broadcast</td>
+<td>定时/事件</td>
+<td>S2</td>
+<td>D1</td>
+<td>1 档</td>
+<td>单次对话生成，只投影</td>
+</tr>
+<tr>
+<td>rhythm_master</td>
+<td>定时 4 时点</td>
+<td>S2</td>
+<td>D0–D1</td>
+<td>1 档</td>
+<td>确定性证据 + 结构化 LLM</td>
+</tr>
+<tr>
+<td>sector_trace</td>
+<td>事件</td>
+<td>S3</td>
+<td>D2</td>
+<td><strong>1 档-B</strong></td>
+<td>结构化归因 + 校验；可升 2 档加事件补证</td>
+</tr>
+<tr>
+<td>stock_trace</td>
+<td>事件</td>
+<td>S3</td>
+<td>D2</td>
+<td><strong>1 档-B</strong></td>
+<td>结构化归因 + 校验；可升 2 档加新闻补证</td>
+</tr>
+<tr>
+<td>prediction（板块）</td>
+<td>事件级联</td>
+<td>S2–S3</td>
+<td>D1–D2</td>
+<td>1 档</td>
+<td>单次预判 + confidence 门</td>
+</tr>
+<tr>
+<td>morning</td>
+<td>定时 08:50</td>
+<td>S2</td>
+<td>D3</td>
+<td><strong>2 档</strong></td>
+<td>T1 账本+1 轮补搜+轻量充分性；08:58 硬截止</td>
+</tr>
+<tr>
+<td>event</td>
+<td>交互/定时</td>
+<td>S1–S2</td>
+<td>D2–D3</td>
+<td><strong>2 档候选</strong></td>
+<td>5 段流水线 + 传导/历史工具；升级需账本+PIT</td>
+</tr>
+<tr>
+<td>prediction（大盘/foresight）</td>
+<td>review_done</td>
+<td>S2–S3</td>
+<td>D3–D4</td>
+<td><strong>2 档候选→3 档</strong></td>
+<td>需历史预判+跨期检索+账本</td>
+</tr>
+<tr>
+<td>review</td>
+<td>定时 15:30/18:30</td>
+<td>S2–S3</td>
+<td>D4</td>
+<td><strong>3 档</strong></td>
+<td>多轮+门禁+回改+协作+跨模块</td>
+</tr>
+<tr>
+<td>insight（自选股洞察）</td>
+<td>事件/卡片</td>
+<td>S0 + S3</td>
+<td>D2 + D3</td>
+<td><strong>4 档</strong></td>
+<td>fast 先出 provisional，deep 后修</td>
+</tr>
+<tr>
+<td>iterate</td>
+<td>定时/事件</td>
+<td>S3</td>
+<td>D0</td>
+<td>0 档</td>
+<td>纯代码+LLM 分析，无首屏</td>
+</tr>
+<tr>
+<td>sector_wind_prediction batch</td>
+<td>定时 19:30</td>
+<td>S3</td>
+<td>D0–D1</td>
+<td>0 档</td>
+<td>批量预判，后台</td>
+</tr>
+<tr>
+<td>global_importance_evaluation</td>
+<td>后台</td>
+<td>S3</td>
+<td>D1</td>
+<td>0 档</td>
+<td>单次评估，供事件链消费</td>
+</tr>
+</tbody>
+</table>
+<p><strong>接入包</strong></p>
+<table>
+<thead>
+<tr>
+<th>包</th>
+<th>适用</th>
+<th>必接</th>
+<th>可选</th>
+<th>禁止</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>0 档：只登记</strong></td>
+<td>S3/D0，后台无报告</td>
+<td>manifest</td>
+<td>输出契约化</td>
+<td>研究</td>
+</tr>
+<tr>
+<td><strong>1 档：契约/投影</strong></td>
+<td>S0–S2 / D0–D1</td>
+<td>契约、provenance、单写者、投影只读、flag、影子归档、显式降级</td>
+<td>账本只记录、lineage</td>
+<td>多轮研究、debate</td>
+</tr>
+<tr>
+<td><strong>1 档-B：实时归因</strong></td>
+<td>S0–S1 / D2</td>
+<td>1 档 + 证据锚定 + 并行降级 + 硬截止</td>
+<td>账本只记录</td>
+<td>多轮检索、debate</td>
+</tr>
+<tr>
+<td><strong>2 档：轻研究</strong></td>
+<td>S2 / D3</td>
+<td>1 档 + 账本 + 歧义 + 1 轮补搜 + 轻量充分性 + 独立 meter</td>
+<td>lineage</td>
+<td>debate/revision/collab</td>
+</tr>
+<tr>
+<td><strong>3 档：深研究</strong></td>
+<td>S2–S3 / D4</td>
+<td>2 档 + 多轮 + 门禁 + 回改 + 协作 + 双栏 + runbook</td>
+<td>跨期检索、facts</td>
+<td>默认 9 席位</td>
+</tr>
+<tr>
+<td><strong>4 档：快+深</strong></td>
+<td>S0/D2 + S3/D3</td>
+<td>1 档-B + 2/3 档双 lane + 两阶段写 + parent/relation</td>
+<td>deep 复用 2/3 档</td>
+<td>两个 writer、两份结论</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>4 档是“实时 + 深研”组合包，不是比 3 档更高的等级；review 是 3 档，alert 是 1 档-B，二者不可互相替代。</p>
+</blockquote>
+<h3>11.1 必须接研究内核（2 档 / 3 档）</h3>
+<ul>
+<li><strong>review</strong>：3 档（D4，T2 全链），D1 完成，D2 未核实（仓库内无生产影子 run 证据）。</li>
+<li><strong>morning</strong>：2 档（D3，T1 轻量），不接 3 档/T2 全链；只做证据账本、歧义识别、1 轮定向补搜、轻量充分性与单写者。</li>
+<li><strong>event</strong>：2 档候选（D2–D3）；评估后决定是否抽共享传导链，不强行接 3 档全链。</li>
+<li><strong>prediction foresight</strong>：2 档候选→3 档；先补历史预判检索、父子关系、证据账本。</li>
+</ul>
+<blockquote>
+<p>runner 现在有 review（T2/3 档）和 morning（T1/2 档）两个消费者；T1 用于验证“轻量研究”是否可复用，不把 morning 变成第二个 review。</p>
+</blockquote>
+<h3>11.2 默认 1 档：契约/投影（含 1 档-B）</h3>
+<ul>
+<li><strong>1 档-A（单次生成）</strong>：stock、sector、wind_leader、trend_score、hot_burst、midday、midday_broadcast、broadcast、rhythm_master、prediction（板块）。</li>
+<li><strong>1 档-B（实时归因）</strong>：alert、sector_trace、stock_trace。</li>
+<li>这些默认 1 档；如果负责人要接研究内核，按 2 档 Packet 立项（账本 + 1 轮定向补搜 + 轻量充分性 + 单写者），不得直接跳 3 档。</li>
+<li>morning 已升到 2 档（见 §12），不再属于本类。</li>
+</ul>
+<h3>11.3 4 档：快 + 深双档（自选股洞察模式）</h3>
+<p>适用：既要求首屏快、又需要在高价值事件上做深度研究的场景（自选股洞察、个股异动解读）。</p>
+<p><strong>两条 lane：</strong>
+- <strong>fast lane</strong>：冻结上下文 + 确定性候选 + 1 次 LLM 受约束选择 + 规则兜底；目标 3–5s；输出 <code>status=provisional</code>；不启用无界搜索。
+- <strong>deep lane</strong>：复用 2 档或 3 档 runner；目标 60–120s；输出 <code>confirm</code> / <code>revise</code>。</p>
+<p><strong>确定性路由（禁止用 LLM 决定要不要 deep）：</strong>
+- 无缓存 / 快照未就绪；
+- 异动严重度高；
+- 用户追问“为什么”；
+- fast 置信度低或证据不足；
+- 定时后台补跑。</p>
+<p><strong>两阶段写同一 artifact：</strong>
+- fast 先写 <code>status=provisional</code>；
+- deep 后写 <code>parent_judgment_ids</code> + <code>relation</code>（confirm / revise）；
+- 只能有一个 writer；不得新增第二份并列结论。</p>
+<p><strong>UI：</strong>
+- fast 卡片标注“初步，分析中”；
+- deep 回来后原地更新；
+- 不得同时展示两个互相矛盾的结论。</p>
+<p><strong>flag（capability 枚举，不新增 worker 布尔）：</strong>
+- <code>INSIGHT_MODE=fast_shadow_deep</code> 先影子，<code>full</code> 再灰度；单 worker 例外走 <code>AGENT_OVERRIDES_JSON</code>；
+- fast / deep 使用独立 TokenMeter 与独立 deadline，deep 不得阻塞 fast 首屏。</p>
+<h3>11.4 不需要接（0 档）</h3>
+<ul>
+<li>general/chat、iterate、sector_wind_prediction batch、global_importance_evaluation。</li>
+<li>0 档只留给<strong>无报告产出、纯后台</strong>的 worker；alert、stock、sector、wind_leader、trend_score、hot_burst 都是用户可见输出，已升到 1 档。</li>
+</ul>
+<h3>11.5 候选深度 profile（待评估）</h3>
+<ul>
+<li><strong>prediction foresight</strong>：不是新 agent，是现有 prediction 的 <code>prediction_foresight_enabled</code> 模式；需要判断“趋势 vs 暂时”，有跨期检索和证据需求，是 runner 第二消费者的首选候选。接入前先补证据契约与评估门，不直接复制 review 全链。</li>
+<li>prediction 接入前必须补的三件事：
+  1. <strong>历史预判检索</strong>：读取同 target 过去 N 条 <code>PredictionResult</code>（含到期 hit/miss），不能只靠聚合画像。
+  2. <strong>父子关系</strong>：给 <code>PredictionResult</code> 增加 <code>parent_prediction_ids</code> + <code>relation</code>（confirm/weaken/revise/reverse），表达“上次说 X，这次改成 Y”。
+  3. <strong>证据账本</strong>：<code>evidence_ids</code> 已有，但需并入 <code>EvidenceLedger</code> 做 PIT/provenance，确保引用可回放。</li>
+<li>其他：暂不纳入本期。</li>
+</ul>
+<hr />
+<h2>12. morning 决策结果（2026-11-30 修订：接 T1，不接 T2）</h2>
+<h3>12.1 决策依据</h3>
+<p>morning 的定位是<strong>回顾隔夜大盘与亚太股市</strong>，不是发现新信息；但它已经有 ReAct 搜索，缺的是证据账本、多源核验、可证伪情景与显式不足。四个判断：</p>
+<ol>
+<li>是否需要发现快照之外的新信息？<strong>不需要无界发现</strong>，盘前数据/隔夜市场已固定。</li>
+<li>是否需要多轮补证？<strong>需要但不做全量</strong>：只对 3–5 个高影响/证据冲突事件做 1 轮定向补搜。</li>
+<li>是否需要结论可追溯到 evidence_id？<strong>是</strong>。</li>
+<li>能否接受额外 30–90 秒与 token 成本？<strong>可以，但必须硬截止</strong>。</li>
+</ol>
+<p>结论：morning 接 <strong>T1</strong>：证据账本 → 歧义识别 → 定向补搜 → 轻量充分性 → 单写者；不接 debate / local revision / collaboration / 全量 gap loop（T2）。</p>
+<h3>12.2 morning 接入路径</h3>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>内容</th>
+<th>用户可见</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>M0</td>
+<td>manifest + RunArchive + 旧输出归档</td>
+<td>不变</td>
+</tr>
+<tr>
+<td>M1</td>
+<td><code>MorningBody</code> / <code>BriefingEnvelope</code> 契约 adapter + 单写者</td>
+<td>不变（影子）</td>
+</tr>
+<tr>
+<td>M2</td>
+<td>T1 研究影子：evidence → ambiguity → targeted search → sufficiency-lite → writer</td>
+<td>已实现（影子，flag 默认 false）</td>
+</tr>
+<tr>
+<td>M3</td>
+<td><code>morning_judgment_shadow=true</code> 双栏对比</td>
+<td>不变</td>
+</tr>
+<tr>
+<td>M4</td>
+<td><code>morning_judgment_enabled=true</code> 灰度</td>
+<td>新输出</td>
+</tr>
+</tbody>
+</table>
+<p>T1 影子的开关与硬截止（均默认零行为变化）：</p>
+<table>
+<thead>
+<tr>
+<th>配置项</th>
+<th>默认值</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>morning_t1_shadow</code></td>
+<td><code>false</code></td>
+<td>开启后旧链照常产出用户可见晨报，T1 后台跑 5 阶段并把候选写入 RunArchive</td>
+</tr>
+<tr>
+<td><code>morning_t1_token_budget</code></td>
+<td><code>0</code></td>
+<td>T1 独立 TokenMeter 预算；0 = 只观测不设硬限</td>
+</tr>
+<tr>
+<td><code>morning_t1_deadline</code></td>
+<td><code>"08:58"</code></td>
+<td>硬截止（Asia/Shanghai，HH:MM）；非法值回退 08:58，超时回退确定性适配器</td>
+</tr>
+<tr>
+<td><code>morning_t1_max_searches</code></td>
+<td><code>5</code></td>
+<td>定向补搜最多覆盖的歧义事件数</td>
+</tr>
+<tr>
+<td><code>morning_t1_facts_enabled</code></td>
+<td><code>false</code></td>
+<td>证据阶段读取前一交易日 FACT 账本（L3）；只进账本，不直接进播报</td>
+</tr>
+</tbody>
+</table>
+<p><strong>不做：</strong>
+- 不接 T2 全链（debate / local revision / collaboration / 全量 gap loop）；
+- 不把 morning 变成第二个 review；
+- 08:58 硬截止，超时回退旧链；
+- 独立 TokenMeter，不挤占 baseline；
+- 预算待定，参考 review 的真实 token/耗时分布。</p>
+<h3>12.3 MorningBody 规则</h3>
+<ul>
+<li>无有效情景时，输出显式 Scenario：
+  <code>json
+  {
+    "label": "无有效情景",
+    "trigger_conditions": ["盘前数据不足，无法形成可证伪判断"],
+    "expected_path": "不交易，等待盘中确认",
+    "invalidator": "出现新的盘前事件或数据"
+  }</code></li>
+<li>不允许空 scenarios / 空 invalidators。</li>
+<li>投影层只能把 <code>BriefingEnvelope</code> 映射到现有 dual_layer / podcast_brief，不新增结论。</li>
+</ul>
+<h3>12.6 review / morning 接入踩坑（2026-12 实测）</h3>
+<ol>
+<li><strong>观测不能打断业务</strong>：<code>_MeterCallback</code> 未继承 <code>BaseCallbackHandler</code> 导致 review 全量降级（<code>441c921f</code>）。callback/meter 必须继承 LangChain base，并补“异常不影响主链”测试。</li>
+<li><strong>影子链独立预算</strong>：影子 <code>TokenMeter</code> 不得挤占 baseline（<code>e41663f5</code>）；<code>budget=0</code> 只记账不设限。</li>
+<li><strong>PIT 按供应商声明能力</strong>：Tavily 的 <code>end_date + filter_by_published_date</code> 会 100% 400（<code>e41663f5</code>）；缺失 <code>published_at</code> 的证据不入账或标 <code>low</code>。</li>
+<li><strong>read_source 不占检索预算</strong>：批量读全文耗尽轮次（<code>d2831cf8</code>）；限制每轮条数，搜索按国内/海外分流。</li>
+<li><strong>影子证据不得泄漏 baseline</strong>：review 影子账本只进 <code>evidence_ledger</code>，不进 artifact/markdown（<code>review.py:2824-2826</code>）；baseline 输出逐字不变。</li>
+<li><strong>降级必须显式</strong>：morning 无有效情景补 <code>insufficient_evidence</code>（<code>e048e9f0</code>）；review degraded 仍推进降级晚报，不能静默成功。</li>
+<li><strong>所有返回路径都要覆盖</strong>：morning 缓存命中 + 全新生成两处都要归档/影子（<code>morning.py:581/680</code>）；测试两者都跑。</li>
+<li><strong>flag 一次只控制一个行为</strong>：<code>morning_judgment_shadow</code> 与 <code>morning_t1_shadow</code> 分开；禁止 master flag 一开、子 flag 静默失效。</li>
+<li><strong>硬截止 + 超时回退</strong>：morning T1 08:58、review 180s；每档必须有 deadline，超时回退旧链。</li>
+<li><strong>单写者 + 血缘</strong>：跨模块必须写 <code>parent_judgment_ids</code> + <code>relation</code>（<code>5101200a</code>、<code>2e676a72</code>、<code>d08997a2</code>）；投影层不带血缘。</li>
+<li><strong>ok 状态需持久化二次确认</strong>：review 还会 DB 读回可追溯报告（<code>event_consumers.py:198-210</code>）；不能只看内存 status。</li>
+<li><strong>双入口一致</strong>：review <code>run</code> vs <code>run_review</code>、morning 图节点 vs cron；manifest 必须列全入口，测试覆盖双入口。</li>
+</ol>
+<hr />
+<h2>13. 现有 worker 映射</h2>
+<table>
+<thead>
+<tr>
+<th>worker</th>
+<th>触发</th>
+<th>形态</th>
+<th>档位</th>
+<th>输出契约</th>
+<th>负责人</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>review</td>
+<td>cron / review_done / trigger</td>
+<td>研究链 + 单写者 + long_form</td>
+<td><strong>3 档</strong>（全链）</td>
+<td><code>MarketTraceResult</code> + <code>ReviewArtifact</code></td>
+<td>王昌泽</td>
+</tr>
+<tr>
+<td>morning</td>
+<td>cron 08:50 / interactive</td>
+<td>ReAct + dual_layer</td>
+<td><strong>2 档</strong>（T1 轻量）</td>
+<td><code>BriefingEnvelope</code>（MorningBody）</td>
+<td>尹辰</td>
+</tr>
+<tr>
+<td>event</td>
+<td>interactive / cron</td>
+<td>5 步流水线 + 自研 C+</td>
+<td><strong>2 档候选</strong></td>
+<td><code>ReportArtifact</code>（5 段传导）</td>
+<td>徐思云</td>
+</tr>
+<tr>
+<td>midday</td>
+<td>cron 12:05</td>
+<td>ReAct</td>
+<td><strong>1 档-A</strong>（可升 2 档）</td>
+<td><code>BriefingEnvelope</code>（MiddayBody）</td>
+<td>尹辰</td>
+</tr>
+<tr>
+<td>midday_broadcast</td>
+<td>cron 12:15</td>
+<td>单次 LLM</td>
+<td><strong>1 档-A</strong></td>
+<td><code>DualLayerScript</code></td>
+<td>尹辰</td>
+</tr>
+<tr>
+<td>broadcast</td>
+<td>cron / EventBus</td>
+<td>单次 LLM</td>
+<td><strong>1 档-A</strong>（可升 2 档）</td>
+<td><code>DualLayerScript</code></td>
+<td>尹辰</td>
+</tr>
+<tr>
+<td>rhythm_master</td>
+<td>cron 4 时点</td>
+<td>代码 + 结构化 LLM</td>
+<td><strong>1 档-A</strong></td>
+<td><code>ScoreCard</code></td>
+<td>王昌泽</td>
+</tr>
+<tr>
+<td>alert</td>
+<td>interactive</td>
+<td>多 ReAct（3 子 agent 并行）</td>
+<td><strong>1 档-B</strong></td>
+<td><code>AlertCard</code></td>
+<td>李俊良</td>
+</tr>
+<tr>
+<td>hot_burst</td>
+<td>interactive / cron</td>
+<td>ReAct</td>
+<td><strong>1 档-A</strong></td>
+<td><code>RankingArtifact</code></td>
+<td>吴涵晶</td>
+</tr>
+<tr>
+<td>trend_score</td>
+<td>interactive / cron</td>
+<td>ReAct</td>
+<td><strong>1 档-A</strong></td>
+<td><code>RankingArtifact</code></td>
+<td>尹辰</td>
+</tr>
+<tr>
+<td>wind_leader</td>
+<td>interactive / cron</td>
+<td>ReAct</td>
+<td><strong>1 档-A</strong></td>
+<td><code>RankingArtifact</code></td>
+<td>尹辰</td>
+</tr>
+<tr>
+<td>sector</td>
+<td>interactive</td>
+<td>ReAct</td>
+<td><strong>1 档-A</strong></td>
+<td><code>ReportArtifact</code></td>
+<td>尹辰</td>
+</tr>
+<tr>
+<td>stock</td>
+<td>interactive</td>
+<td>ReAct</td>
+<td><strong>1 档-A</strong></td>
+<td><code>ReportArtifact</code></td>
+<td>高婧雯</td>
+</tr>
+<tr>
+<td>sector_trace</td>
+<td>EventBus</td>
+<td>单次结构化 LLM</td>
+<td><strong>1 档-B</strong></td>
+<td><code>AttributionArtifact</code></td>
+<td>尹辰</td>
+</tr>
+<tr>
+<td>stock_trace</td>
+<td>EventBus</td>
+<td>结构化 LLM</td>
+<td><strong>1 档-B</strong></td>
+<td><code>AttributionArtifact</code></td>
+<td>李俊良</td>
+</tr>
+<tr>
+<td>iterate</td>
+<td>cron / EventBus</td>
+<td>纯代码</td>
+<td><strong>0 档</strong></td>
+<td><code>IterateReport</code></td>
+<td>尹辰</td>
+</tr>
+<tr>
+<td>prediction（大盘）</td>
+<td>review_done</td>
+<td>ReAct / 单次</td>
+<td><strong>2→3 档候选</strong></td>
+<td><code>PredictionResult</code></td>
+<td>尹辰</td>
+</tr>
+<tr>
+<td>prediction（板块）</td>
+<td>sector_trace 后级联</td>
+<td>单次</td>
+<td><strong>1 档-A</strong></td>
+<td><code>PredictionResult</code></td>
+<td>尹辰</td>
+</tr>
+<tr>
+<td>insight（自选股洞察）</td>
+<td>Redis 事件 / 卡片</td>
+<td>确定性候选 + 结构化 LLM + 规则兜底</td>
+<td><strong>4 档</strong></td>
+<td><code>AlertCard</code>（fast + deep）</td>
+<td>李俊良</td>
+</tr>
+<tr>
+<td>general/chat</td>
+<td>interactive</td>
+<td>ReAct + chat 子图</td>
+<td><strong>0 档</strong></td>
+<td><code>ChatAnswer</code></td>
+<td>-</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>负责人表以 <a href="2026-11-30-worker-ownership.md"><code>2026-11-30-worker-ownership.md</code></a> 为准。
+本表只保留 worker 映射、档位与输出契约；<strong>迁移状态见 <a href="./integration-status.html">integration-status.md</a></strong>，不在规范正文记录。</p>
+</blockquote>
+<hr />
+<h2>14. 模板附录</h2>
+<h3>14.1 Worker Manifest 模板</h3>
+<p>见 §7.2。</p>
+<h3>14.2 PR 检查清单</h3>
+<pre><code class="language-markdown">- [ ] manifest 已更新，owner/entry/status/triggers/contracts/capabilities 完整
+- [ ] 影响 profile 已列出
+- [ ] 新增行为走 capability 枚举（§6.3）；未新增 worker 级布尔，例外已说明
+- [ ] 契约变化有兼容策略
+- [ ] 正常/partial/insufficient/timeout 测试通过
+- [ ] 开正式 flag 时有影子归档 + flag_gate 证据
+- [ ] 回滚方法明确（关哪个 flag）
+- [ ] 旧链调用方与删除条件已写
+- [ ] token/延迟变化已记录
+- [ ] 改动未越红区；越红区时有平台 packet
+</code></pre>
+<h3>14.3 RunArchive 字段</h3>
+<p>见 §8.3。</p>
+<h3>14.4 CI 校验规则</h3>
+<p>见 §10.2。</p>
+<h3>14.5 轻量 Execution Packet 模板</h3>
+<pre><code class="language-yaml">packet_id: &lt;PROFILE&gt;-&lt;NN&gt;
+objective: &lt;一个可评审行为&gt;
+owner: &lt;owner&gt;
+prerequisite_commit: &lt;sha&gt;
+allowed_files:
+  - &lt;green zone files&gt;
+forbidden_paths:
+  - src/aistock_agent/research/
+  - src/aistock_agent/graph/
+contracts_consumed: []
+contracts_produced: []
+failing_test: &lt;test path::name&gt;
+implementation_steps:
+  - ...
+verification:
+  - &lt;command&gt;
+completion_evidence:
+  - &lt;test output / archive path / gate path&gt;
+</code></pre>
+<hr />
+<h2>15. 状态与执行记录</h2>
+<p>本规范只定义接入规则与流程，<strong>不记录实时状态</strong>。各 worker 的档位、接线状态、flag 开关、离线闭环验证情况统一记录在：</p>
+<p><a href="./integration-status.html">integration-status.md</a></p>
+<blockquote>
+<p>状态文档可更新；本规范只在流程/规则变化时更新。</p>
+</blockquote>
+<hr />
+<h2>16. 执行顺序 P0–P2（2026-12-01）</h2>
+<blockquote>
+<p>本顺序是团队接入的现行排期；具体 packet 由平台 owner 维护，但顺序与门禁以本节为准。</p>
+</blockquote>
+<h3>P0 稳定与落地</h3>
+<ol>
+<li><strong>主仓稳定</strong>：等并行会话停止 push/merge，拉最新 main，确认无未合并冲突。</li>
+<li><strong>LINEAGE-01 packet</strong>：共享 lineage 契约 → artifact 字段 + sector confidence → 板块 confidence 门 → morning/midday lineage → review/prediction lineage → 投影边界守护。</li>
+<li><strong>稳定文档合回主仓</strong>：<code>docs/new-chain-docs</code> @ <code>e37ea20c</code> rebase/cherry-pick；spec §12 morning T1、§5.5 两条链。</li>
+<li><strong>飞书 Base 负责人更新</strong>：sector→尹辰、prediction→尹辰、insight_worker→李俊良、个股情报/详情/业绩→高婧雯、即时通知→林晓研；陈菲待定。</li>
+<li><strong>全员 manifest PR</strong>：每个 worker owner 只改绿区，零行为变化。</li>
+</ol>
+<h3>P1 双链对比</h3>
+<ol start="6">
+<li><strong>morning T1 packet</strong>：5 stages、08:58 硬截止、独立 TokenMeter、flag 默认 false。<strong>已完成（PR #194，2026-12-01 合并）。</strong></li>
+<li><strong>morning 影子 3 个交易日</strong>：待生产观察；开启方式与检查项见 §17.4。预算对比后再定。</li>
+<li><strong>review shadow 生产验证</strong>：待生产验证；需要 <code>REVIEW_RESEARCH_SHADOW=true</code>、<code>REVIEW_SHADOW_FULL_REPORT=true</code>、<code>REVIEW_ON_DEMAND_SEARCH=false</code>；查 18:30 归档与双栏页（见 §17.4）。</li>
+<li><strong>投影边界纳入 CI</strong>：<code>brief_evening</code> 的 content 顶层按 §5.7 携带血缘（judgment/artifact ID、父、relation），item 级不得携带 lineage。<strong>已完成</strong>（<code>tests/unit/test_brief_evening_projection.py</code> + <code>tests/unit/test_evening_lineage.py</code> 在 CI 全量 pytest 中执行）。</li>
+</ol>
+<h3>P2 后续联动</h3>
+<ol start="10">
+<li><strong>L3 facts 读取</strong>：<code>list_facts(day)</code> 已接入 morning T1 证据账本（<code>morning_t1_facts_enabled</code>）与 review 研究上下文（<code>review_facts_context_enabled</code>），均默认 false；<code>list_facts_by_source</code> 保持按需查询，不默认注入。</li>
+<li><strong>L4 prediction 父子</strong>：<strong>已完成</strong>（P0 <code>PredictionResult.lineage</code>，见 §17.1）；不再新增重复字段。</li>
+<li><strong>event 评估</strong>：<strong>已完成评估，结论为暂不接入</strong>，见 §17.2。</li>
+<li><strong>陈菲安排</strong>：<strong>已确认承接个股详情页前端实现</strong>（与产品 owner 高婧雯配合），见 §17.3。</li>
+</ol>
+<h3>门禁</h3>
+<ul>
+<li>进入 P1 前：P0 的 LINEAGE-01 测试全绿、docs 已合回、Base 负责人唯一。</li>
+<li>进入 P2 前：morning 影子 ≥3 交易日、review shadow 可回读、投影边界测试在 CI。</li>
+</ul>
+<hr />
+<h2>17. P2 收口与 P1 运维清单（2026-12-01）</h2>
+<h3>17.1 L4 prediction 父子（确认已落地）</h3>
+<p>P0 已在 <code>PredictionResult</code> 增加 <code>lineage: JudgmentLineage | None</code>，由
+<code>domain/prediction/prediction_service.py::attach_prediction_lineage</code> 统一写入：</p>
+<table>
+<thead>
+<tr>
+<th>链</th>
+<th>judgment_id</th>
+<th>parent_judgment_ids</th>
+<th>relation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>大盘 prediction</td>
+<td><code>prediction:&lt;date&gt;:market</code></td>
+<td><code>review:&lt;date&gt;</code></td>
+<td><code>carry_forward</code></td>
+</tr>
+<tr>
+<td>板块 prediction</td>
+<td><code>prediction:&lt;date&gt;:sector:&lt;板块&gt;</code></td>
+<td><code>sector_trace:&lt;date&gt;:&lt;板块&gt;</code></td>
+<td><code>explain</code></td>
+</tr>
+</tbody>
+</table>
+<p>证据：<code>attach_prediction_lineage</code>（大盘调用点 <code>prediction_service.py:1302</code>，板块调用点 <code>:2066</code>）+ <code>tests/unit/test_review_prediction_lineage.py</code>。
+P2 不再新增 <code>parent_prediction_ids</code> 等重复字段，避免两套父子口径。</p>
+<h3>17.2 event 评估结论（2026-12-01）</h3>
+<p><strong>结论：event 保持自研 C+ 流水线，暂不接入共享研究内核（T1/T2）。</strong></p>
+<p>理由：
+1. event 的输入是已经结构化的事件链（触发 → 传导 → 暴露 → 重定价），不是开放式新闻检索；研究内核的 A2 检索/充分性主要解决“证据缺口”，对 event 的边际收益低。
+2. event 已有自己的证据与传导校验；接入研究内核会引入第二套 evidence_id / 账本口径，增加跨链核对成本。
+3. 当前 morning/review 影子尚未完成生产观察，先不扩大接入面。</p>
+<p>重新评估触发条件（全部满足后由徐思云出评估报告）：
+- morning 影子 ≥3 交易日且 <code>shadow_status=ok</code> 占比可接受；
+- review shadow 归档可回读、双栏对比无异常；
+- event 的 manifest/契约稳定，且有明确的“检索缺口”场景（例如事件原因未知、来源冲突）。</p>
+<h3>17.3 陈菲安排（已确认）</h3>
+<ul>
+<li>陈菲承接<strong>个股详情页前端实现</strong>（<code>aistock-app-frontend</code> 的 <code>favorites/pages/detail.vue</code> 及详情页相关组件），与产品 owner 高婧雯配合。</li>
+<li>不新增 agent-py worker 归属；<code>stock</code> worker 仍归高婧雯，个股情报/个股详情页产品边界不变。</li>
+<li>飞书 Base 的人事字段需人工同步一次（仓库文档已更新，工具无飞书写权限）。</li>
+</ul>
+<h3>17.4 P1 影子观察与生产验证（运维操作，不在仓库内自动执行）</h3>
+<p><strong>morning T1 影子（≥3 个交易日）：</strong></p>
+<ol>
+<li>生产环境变量：
+   - <code>MORNING_T1_SHADOW=true</code>
+   - <code>MORNING_T1_FACTS_ENABLED=true</code>（可选，观察 L3 facts 的增益）</li>
+<li>每个交易日 08:50 后检查：
+   - <code>docs/agent-outputs/runs/&lt;date&gt;/morning/*.json</code>
+   - <code>shadow_status</code>（ok/timeout/failed）、<code>tokens.total_tokens</code>、<code>candidate.variant</code>（<code>morning_t1</code> / <code>morning_contract_v1</code>）
+   - <code>evidence.items</code> 数量与 <code>ambiguities</code>/<code>sufficiency</code> 是否合理</li>
+<li>对比维度：旧链用户输出是否逐字未变；T1 候选的耗时/token；证据不足是否显式；情景是否绑定 evidence_id。</li>
+<li>3 个交易日后再定 <code>MORNING_T1_TOKEN_BUDGET</code>，并决定是否进入 M4 灰度。</li>
+</ol>
+<p><strong>review shadow 生产验证：</strong></p>
+<ol>
+<li>环境变量：<code>REVIEW_RESEARCH_SHADOW=true</code>、<code>REVIEW_SHADOW_FULL_REPORT=true</code>、<code>REVIEW_ON_DEMAND_SEARCH=false</code>。</li>
+<li>18:30 后检查 <code>docs/agent-outputs/runs/&lt;date&gt;/review/*.json</code> 的 <code>shadow_status</code>、baseline/candidate 双栏与 token 记账。</li>
+<li>注意：<code>review_facts_context_enabled</code> 默认 false；如需观察 L3 facts，额外开启并确认研究上下文包含 <code>[长期事实账本 &lt;prev&gt;]</code>。</li>
+</ol>
+<p><strong>投影边界：</strong></p>
+<ul>
+<li><code>tests/unit/test_brief_evening_projection.py::test_brief_evening_has_no_lineage</code> 已在 CI 全量 pytest 中执行；它锁死 <strong>item 级</strong>不携带 lineage（content 顶层血缘由 §5.7 规定），任何把 lineage 混进 item 或播报正文的改动会被该测试拦下。</li>
+</ul>
+<hr />
+<h2>18. 通用接入模式（2026-12-01 根治版）</h2>
+<blockquote>
+<p>morning / review 各自用“局部补丁”解决过的问题，统一收敛到这里。新 worker 直接复用，不再各写一套。</p>
+</blockquote>
+<h3>18.1 六条通用模式</h3>
+<ol>
+<li><strong>Manifest + capability flag resolver</strong>
+   - 每个 worker 一个 <code>manifest.yaml</code>；tier/capabilities/status 写 manifest。
+   - 代码只读 capability 枚举（§6.3），不读逐 worker 布尔；例外走 <code>AGENT_OVERRIDES_JSON</code>。</li>
+<li><strong>Contract adapter</strong>
+   - 1 档起先用 adapter 把现有输出包成 §5.6 的契约，不改 worker 主逻辑。
+   - 参考样板：<code>morning_briefing.py</code>（dict → <code>BriefingEnvelope</code>）、review 的 long_form 投影。</li>
+<li><strong>ID / lineage 持久化</strong>
+   - writer 必须产出并落库 §5.7 的 <code>judgment_id</code>；下游只引用已存在 ID。
+   - 有 parent 必须写 <code>parent_judgment_ids</code> + <code>relation</code>；缺失标 <code>parent_missing</code>，禁止伪造。</li>
+<li><strong>Shadow envelope 统一</strong>
+   - 所有影子归档写 <code>ShadowComparisonEnvelope</code>（外层强约束 + <code>content_type</code>），用 <code>write_run_archive</code>。
+   - 旧 payload 先做兼容层；新 worker 不再写 <code>baseline.output/candidate.output</code> 裸结构。</li>
+<li><strong>D2 案例固定</strong>
+   - adapter 单测夹具：<code>tests/fixtures/d2/&lt;profile&gt;/</code>，只校验契约/降级，<strong>不能直接喂给 <code>flag_gate</code></strong>。
+   - <code>flag_gate</code> 案例：必须是 iterate 切片格式（<code>cases/&lt;agent&gt;/&lt;case&gt;.json</code> + <code>ground_truths/</code>），用 <code>--data-dir</code> 指定根目录。
+   - 每个 1 档以上 profile 至少 3 个冻结案例；GT 必须人工签核，机器猜的/低置信 GT 不得用于放行。
+   - <code>flag_gate</code> 只跑固定案例；案例为空 fail-closed。</li>
+<li><strong>返回路径 / 观测 / PIT / 降级</strong>
+   - 缓存命中 + 全新生成 + 手工 trigger 三条路径都要归档/影子。
+   - callback/meter 异常不得打断业务；影子独立 TokenMeter；PIT 按供应商声明能力；<code>ok/partial/insufficient/timeout</code> 显式。</li>
+</ol>
+<h3>18.2 新 worker 最小接入清单</h3>
+<ul>
+<li>[ ] manifest（capabilities/rollout/triggers/contracts/status）</li>
+<li>[ ] 契约类型（§5.6）与 adapter</li>
+<li>[ ] <code>judgment_id</code> / <code>parent_judgment_ids</code> / <code>relation</code>（§5.7）</li>
+<li>[ ] 正常 / partial / insufficient / timeout / 降级测试</li>
+<li>[ ] 缓存命中 + 全新生成 + trigger 三路径归档</li>
+<li>[ ] 影子归档（<code>ShadowComparisonEnvelope</code> + <code>content_type</code>）</li>
+<li>[ ] <strong>回放就绪三件套</strong>（adapter / <code>_build_state</code> / 切片字段，§5.9）；<code>flag_gate --agent &lt;id&gt;</code> 不返回 <code>replay_unsupported</code></li>
+<li>[ ] 3 个 D2 冻结案例 + <code>flag_gate</code> 证据</li>
+<li>[ ] 回滚方法（关哪个枚举/override）</li>
+<li>[ ] 旧链调用方与删除条件</li>
+<li>[ ] 更新 <code>integration-status.md</code></li>
+</ul>
+<h3>18.3 禁止事项</h3>
+<ul>
+<li>禁止裸 <code>display_report</code> dict 直接当契约；</li>
+<li>禁止为每个 worker 新增一个布尔 flag；</li>
+<li>禁止两个 writer 写同一 artifact，或同时产出两份并列结论；</li>
+<li>禁止伪造 <code>parent_judgment_ids</code> / <code>market_trace_judgment_id</code>；</li>
+<li>禁止影子证据进入 baseline artifact / 正式页面；</li>
+<li>禁止“先上图/先接图”再补契约和 ID；</li>
+<li>禁止在主工作区切分支并行开发：每个 worker 会话必须用独立 worktree（<code>.worktrees/&lt;name&gt;</code>），共享文档（<code>integration-status.md</code>、<code>00-文档地图.md</code>、<code>CHANGELOG.md</code>）由平台统一合并，worker 只改自己那一行；</li>
+<li>禁止为让测试转绿而删除 PIT / 血缘 / 退化保护断言（见 §5.7 规则 15）。</li>
+</ul>
+<h3>18.4 平台前置 Packet（worker 接入前必须完成）</h3>
+<table>
+<thead>
+<tr>
+<th>前置</th>
+<th>内容</th>
+<th>未完成时</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P0 capability resolver + manifest loader</td>
+<td><code>Settings.*_mode</code> 枚举、<code>AGENT_OVERRIDES_JSON</code>、<code>ALL_AGENT_ROLLOUT</code>、manifest 加载与校验</td>
+<td>Worker Packet 标 <code>BLOCKED-ON-PLATFORM</code></td>
+</tr>
+<tr>
+<td>P1 契约补齐</td>
+<td><code>RankingArtifact</code>、<code>DualLayerScript</code>；<code>BriefingEnvelope</code> 外层 <code>artifact_id/judgment_id/parent_status</code>；父判断统一走 <code>research/lineage.py:resolve_persisted_parents</code></td>
+<td>对应 worker 只能先做 adapter，不能算 D1</td>
+</tr>
+<tr>
+<td>P2 D2 门控适配</td>
+<td><strong>共享部分</strong>（<code>flag_gate</code> 调度骨架、评分器、<code>replay_layer</code> 通用隔离、<code>REPLAY_READY_AGENTS</code> 集合结构）由平台提供；<strong>单 agent 部分</strong>（adapter 条目 + <code>replay_runner._build_state</code> 分支 + 该 agent 切片字段）由 worker owner 在 D1 内完成（§5.9）。评分器未就绪时可先补回放，但 D2 仍标 <code>BLOCKED-ON-PLATFORM</code></td>
+<td>Worker Packet 标 <code>BLOCKED-ON-PLATFORM</code>，不得伪造 gate 证据</td>
+</tr>
+<tr>
+<td>P3 关系选择器</td>
+<td><code>research/relation_selector.py:select_relation</code>：按 §5.7 规则 10 确定性推导 <code>relation</code></td>
+<td>Packet 可写 <code>relation=UNSPECIFIED</code>，但不得自行挑值</td>
+</tr>
+</tbody>
+</table>
+<p><strong>门控退化保护</strong>：两臂输出都是 insufficient / 空（典型原因：该 agent 的回放切片未接通）时，<code>flag_gate</code> 必须 fail-closed，不得因 <code>0 == 0</code> 给出“可开”结论。</p>
+<p><strong>midday / broadcast 回放切片契约（待接线）</strong>：切片 <code>window_before</code> 至少提供 <code>morning_report</code>（晨报分析报告）、<code>intraday_sectors</code>（盘中板块）、<code>evening_brief</code>（晚报 brief 工件）三个冻结字段；字段未定义前 <code>REPLAY_READY_AGENTS</code> 不含这两个 agent，gate 必须 <code>replay_unsupported</code>，不得用实时数据代跑。</p>
+<p>新 worker 的 Packet 必须显式写出依赖的前置 Packet；前置未合并时，只允许做只读调研或 adapter 草稿。</p></article></div></body></html>

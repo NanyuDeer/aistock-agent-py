@@ -47,6 +47,7 @@ from aistock_agent.domain.rhythm import rhythm_delta as delta_svc
 from aistock_agent.domain.rhythm import rhythm_delta_narrative as delta_narrative
 from aistock_agent.domain.rhythm import rhythm_engine as engine
 from aistock_agent.domain.rhythm import rhythm_rebuilt_evidence as ev
+from aistock_agent.domain.rhythm.rhythm_dense_band import dense_band
 from aistock_agent.domain.rhythm.rhythm_force import ForceFacts, derive_force
 from aistock_agent.domain.rhythm.rhythm_intraday import (
     IntradayFactors,
@@ -1731,6 +1732,38 @@ def _build_rhythm_card(
         if card.evidence.position_ledger
         else False
     )
+    # 稠密成交带接入支撑/压力（硬约束 #1）：flag 关闭时 dense_support/dense_pressure 恒为
+    # None，build_technical_branches 回退旧极值法（零回归）。开启后按 index 剔除 high/low/close
+    # 的 None 行，四列等长对齐后调 dense_band 统计历史密集触碰带；insufficient=True（数据不足）
+    # 时同样不传带值，回退旧法，绝不产伪带。
+    dense_support: float | None = None
+    dense_pressure: float | None = None
+    if settings.rhythm_dense_band_enabled:
+        db_closes: list[float] = []
+        db_highs: list[float] = []
+        db_lows: list[float] = []
+        db_amounts: list[float | None] = []
+        for r in rows[-120:]:
+            raw_close = r.get("close")
+            raw_high = r.get("high")
+            raw_low = r.get("low")
+            if raw_close is None or raw_high is None or raw_low is None:
+                continue
+            db_closes.append(float(cast("float", raw_close)))
+            db_highs.append(float(cast("float", raw_high)))
+            db_lows.append(float(cast("float", raw_low)))
+            raw_amount = r.get("amount")
+            db_amounts.append(
+                _amount_yi(float(cast("float", raw_amount)))
+                if raw_amount is not None
+                else None
+            )
+        band_support, band_pressure, _touch_count, band_insufficient = dense_band(
+            db_closes, db_highs, db_lows, db_amounts, window=40,
+        )
+        if not band_insufficient:
+            dense_support = band_support
+            dense_pressure = band_pressure
     try:
         # 只用事件情景：high 级事件 → 「超预期 / 符合 / 不及预期」三档互斥情景。
         # 没有临近 high 事件时 branches 保持空，前端整块不渲染（不退回点位分支）。

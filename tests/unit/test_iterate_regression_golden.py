@@ -8,6 +8,7 @@
 - run_case 接线：未过闸 → 不写 best.json 建议，改落 regression_blocked 标记
 """
 
+import json
 from pathlib import Path
 
 import pytest
@@ -196,3 +197,116 @@ async def test_run_case_attribution_skips_gate(
     assert result["pass"] is True
     best_path = tmp_path / "experiments" / "case_a1_best.json"
     assert best_path.exists()  # 照常落盘
+
+
+# ---------------------------------------------------------------------------
+# 冻结 CLI：从已验证 prediction 切片一次性冻结金标准样本（上线前 ≥30/层）
+# ---------------------------------------------------------------------------
+
+
+def _write_prediction_slice(
+    tmp_path: Path,
+    case_id: str,
+    *,
+    target: str = "半导体板块",
+    trade_date: str = "2026-11-20",
+    with_verification: bool = True,
+) -> None:
+    """落一个已验证 prediction 切片（形状对齐 case_sourcers.prediction_verified_scan）。"""
+    case_dir = tmp_path / "cases" / "prediction"
+    case_dir.mkdir(parents=True, exist_ok=True)
+    (case_dir / f"{case_id}.json").write_text(
+        json.dumps(
+            {
+                "case_id": case_id,
+                "agent_id": "prediction",
+                "meta": {
+                    "record_id": f"rec_{case_id}",
+                    "target": target,
+                    "trade_date": trade_date,
+                    "prediction": {
+                        "horizons": [
+                            {
+                                "horizon": "short",
+                                "direction": "bullish",
+                                "target": target,
+                            }
+                        ]
+                    },
+                    "verification": (
+                        {"h0": {"horizon": "short", "result": "hit"}}
+                        if with_verification
+                        else {}
+                    ),
+                },
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_freeze_from_prediction_slices_writes_golden(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """给定已验证 prediction 切片 → 产出 frozen golden 文件（含预测/验证/目标）。"""
+    from aistock_agent.config import settings
+
+    monkeypatch.setattr(settings, "iterate_data_dir", str(tmp_path))
+
+    from scripts.freeze_regression_golden import freeze_from_prediction_slices
+
+    for i in range(3):
+        _write_prediction_slice(tmp_path, f"p{i}")
+
+    summary = freeze_from_prediction_slices(data_dir=tmp_path, limit=30)
+
+    assert summary["collected"] == 3
+    assert summary["frozen"] == 3
+    golden = json.loads(
+        (tmp_path / "regression_golden" / "sector_up.json").read_text(encoding="utf-8")
+    )
+    assert {s["id"] for s in golden} == {"p0", "p1", "p2"}
+    assert golden[0]["prediction"]
+    assert golden[0]["verification"]
+    assert golden[0]["target"] == "半导体板块"
+
+
+def test_freeze_from_prediction_slices_dry_run_does_not_write(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """dry-run 只统计不落盘（上线前先看清楚会冻结什么）。"""
+    from aistock_agent.config import settings
+
+    monkeypatch.setattr(settings, "iterate_data_dir", str(tmp_path))
+
+    from scripts.freeze_regression_golden import freeze_from_prediction_slices
+
+    for i in range(2):
+        _write_prediction_slice(tmp_path, f"d{i}")
+
+    summary = freeze_from_prediction_slices(data_dir=tmp_path, limit=30, dry_run=True)
+
+    assert summary["collected"] == 2
+    assert summary["frozen"] == 0
+    assert summary["dry_run"] is True
+    assert not (tmp_path / "regression_golden").exists()
+
+
+def test_freeze_from_prediction_slices_respects_limit_and_skips_unverified(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """--limit 封顶采集条数；无 verification 的切片不进金标准。"""
+    from aistock_agent.config import settings
+
+    monkeypatch.setattr(settings, "iterate_data_dir", str(tmp_path))
+
+    from scripts.freeze_regression_golden import freeze_from_prediction_slices
+
+    for i in range(5):
+        _write_prediction_slice(tmp_path, f"l{i}")
+    _write_prediction_slice(tmp_path, "no_verif", with_verification=False)
+
+    summary = freeze_from_prediction_slices(data_dir=tmp_path, limit=2)
+
+    assert summary["collected"] == 2

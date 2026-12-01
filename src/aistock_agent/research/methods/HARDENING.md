@@ -1,7 +1,7 @@
 # 方法卡硬化路径（验证 → 下沉 → 回滚）
 
 > 日期：2026-11-29
-> 依据：`docs/superpowers/specs/2026-11-29-b6-s4-hardening-mechanism-spec.md`
+> 依据：`docs/archive/2026-11/specs/2026-11-29-b6-s4-hardening-mechanism-spec.md`
 > 前置：B6 阶段 1-3 已落地（结构化 schema / 确定性算子 / 三节点读卡驱动）
 
 ---
