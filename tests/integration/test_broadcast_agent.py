@@ -3,13 +3,16 @@
 覆盖：提示词占位符替换 + 响应提取 + 异常降级
 """
 
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from langchain_core.messages import AIMessage
 
 from aistock_agent.agents.workers.broadcast import run
+from aistock_agent.config import settings
 from aistock_agent.prompts.workers.broadcast import EVENING_BROADCAST_ANALYST_PROMPT
+from aistock_agent.research.contracts.shadow import ShadowComparisonEnvelope
 
 _GET_DEEP_THINK = "aistock_agent.agents.workers.broadcast.get_deep_think"
 _NODE_API = "aistock_agent.agents.workers.broadcast.node_api"
@@ -230,3 +233,165 @@ async def test_broadcast_exception_degradation():
         result = await run({"messages": [], "analysis_reports": {}})
 
     assert result["final_response"] == "播报生成暂时不可用，请稍后重试"
+
+
+# ── BROADCAST-EVENING-01：契约影子归档 ───────────────────────
+
+
+def _valid_brief(**overrides: object) -> dict[str, object]:
+    evidence = {
+        "report_type": "review",
+        "id": "42",
+        "data_source": "review_agent",
+        "created_at": "2026-07-31T16:00:00+08:00",
+    }
+
+    def item(title: str) -> dict[str, object]:
+        return {
+            "title": title,
+            "conclusion": f"{title} 结论",
+            "evidence": [evidence],
+            "as_of": "2026-07-31T16:00:00+08:00",
+            "confidence": "medium",
+            "uncertainty": "数据源有限",
+        }
+
+    brief: dict[str, object] = {
+        "schema_version": "brief.v1",
+        "brief_type": "evening",
+        "as_of": "2026-07-31T18:00:00+08:00",
+        "items": [item("归因结论"), item("市场快照"), item("收盘复盘")],
+        "degraded": False,
+        "missing_sources": [],
+    }
+    brief.update(overrides)
+    return brief
+
+
+def _enable_shadow(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "all_agent_rollout", True)
+    monkeypatch.setattr(settings, "agent_overrides_json", "{}")
+    monkeypatch.setattr(settings, "briefing_contract_mode", "shadow")
+
+
+def _evening_api(brief: dict[str, object] | None) -> MagicMock:
+    api = MagicMock()
+    api.get_analysis_report = AsyncMock(return_value={"id": 7, "content": brief})
+    api.save_analysis_report = AsyncMock(return_value={"id": 1})
+    api.post = AsyncMock(return_value={"audio_path": "/audio.mp3"})
+    return api
+
+
+_EVENING_STATE = {
+    "messages": [],
+    "analysis_reports": {},
+    "trigger_source": "scheduler",
+    "report_date": "2026-07-31",
+    "brief_type": "evening",
+}
+
+
+@pytest.mark.asyncio
+async def test_evening_shadow_off_skips_archive(monkeypatch):
+    """capability off（默认）→ 不写影子档案。"""
+    monkeypatch.setattr(settings, "briefing_contract_mode", "off")
+    writer = MagicMock(return_value=Path("a.json"))
+    api = _evening_api(_valid_brief())
+
+    with (
+        patch(_GET_DEEP_THINK, return_value=_make_mock_llm('[{"role":"host","content":"收盘。"}]')),
+        patch(_NODE_API, api),
+        patch("aistock_agent.agents.workers.broadcast.write_run_archive", writer),
+    ):
+        await run(dict(_EVENING_STATE))
+
+    writer.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_evening_shadow_archives_dual_layer(monkeypatch):
+    """shadow → 写统一影子信封，候选为 DualLayerScript(dual_layer)。"""
+    _enable_shadow(monkeypatch)
+    writer = MagicMock(return_value=Path("a.json"))
+    dialogue = '[{"role":"host","content":"收盘指数分化。"},{"role":"analyst","content":"量能不足。"}]'
+    api = _evening_api(_valid_brief())
+
+    with (
+        patch(_GET_DEEP_THINK, return_value=_make_mock_llm(dialogue)),
+        patch(_NODE_API, api),
+        patch("aistock_agent.agents.workers.broadcast.write_run_archive", writer),
+    ):
+        result = await run(dict(_EVENING_STATE))
+
+    writer.assert_called_once()
+    kwargs = writer.call_args.kwargs
+    assert kwargs["profile"] == "broadcast"
+    assert kwargs["report_date"] == "2026-07-31"
+    assert kwargs["run_id"].startswith("broadcast:2026-07-31:evening:")
+
+    envelope = ShadowComparisonEnvelope.model_validate(kwargs["payload"])
+    assert envelope.feature_id == "broadcast"
+    assert envelope.slot == "post"
+    assert envelope.baseline.content_type == "json"
+    assert envelope.candidate.content_type == "dual_layer"
+    assert envelope.candidate.status == "valid"
+    assert envelope.candidate.content["status"] == "ok"
+    assert envelope.candidate.content["audio_path"] == "/audio.mp3"
+    assert envelope.candidate.content["parent_status"] == "parent_missing"
+    assert result["audio_path"] == "/audio.mp3"
+
+
+@pytest.mark.asyncio
+async def test_evening_shadow_insufficient_when_brief_missing(monkeypatch):
+    """brief 缺失 → 候选契约可校验但标 insufficient，不伪造父判断。"""
+    _enable_shadow(monkeypatch)
+    writer = MagicMock(return_value=Path("a.json"))
+    api = _evening_api(None)
+    api.save_analysis_report = AsyncMock(return_value=None)
+
+    with (
+        patch(_GET_DEEP_THINK, return_value=_make_mock_llm('[{"role":"host","content":"收盘。"}]')),
+        patch(_NODE_API, api),
+        patch("aistock_agent.agents.workers.broadcast.write_run_archive", writer),
+    ):
+        await run(dict(_EVENING_STATE))
+
+    envelope = ShadowComparisonEnvelope.model_validate(writer.call_args.kwargs["payload"])
+    assert envelope.candidate.status == "insufficient"
+    assert envelope.candidate.content["status"] == "insufficient"
+    assert envelope.candidate.content["parent_judgment_ids"] == []
+
+
+@pytest.mark.asyncio
+async def test_morning_branch_writes_no_archive(monkeypatch):
+    """scope 之外：morning 分支即使开 shadow 也不归档。"""
+    _enable_shadow(monkeypatch)
+    writer = MagicMock(return_value=Path("a.json"))
+
+    with (
+        patch(_GET_DEEP_THINK, return_value=_make_mock_llm("播报内容")),
+        patch("aistock_agent.agents.workers.broadcast.write_run_archive", writer),
+    ):
+        await run({"messages": [], "analysis_reports": {}})
+
+    writer.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_evening_shadow_writer_exception_does_not_break_broadcast(monkeypatch):
+    """归档异常只告警：播报稿与音频仍正常返回。"""
+    _enable_shadow(monkeypatch)
+    api = _evening_api(_valid_brief())
+
+    with (
+        patch(_GET_DEEP_THINK, return_value=_make_mock_llm('[{"role":"host","content":"收盘。"}]')),
+        patch(_NODE_API, api),
+        patch(
+            "aistock_agent.agents.workers.broadcast.write_run_archive",
+            MagicMock(side_effect=RuntimeError("boom")),
+        ),
+    ):
+        result = await run(dict(_EVENING_STATE))
+
+    assert result["final_response"] == '[{"role":"host","content":"收盘。"}]'
+    assert result["audio_path"] == "/audio.mp3"

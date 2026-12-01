@@ -1,0 +1,25 @@
+{
+  "case_id": "midday_degraded_2026-08-04",
+  "profile": "midday",
+  "notes": "降级午报：details 过短，落库被拒；影子候对应标 insufficient",
+  "inputs": {
+    "report_date": "2026-08-04",
+    "morning_context": "隔夜美股走弱。",
+    "degraded": true,
+    "report": {
+      "display_report": {
+        "summary": "",
+        "sections": [],
+        "details": "生成失败",
+        "stocks": [],
+        "risks": []
+      },
+      "podcast_brief": "",
+      "schema_version": "1.0"
+    }
+  },
+  "expected": {
+    "degraded": true,
+    "candidate_status": "insufficient"
+  }
+}

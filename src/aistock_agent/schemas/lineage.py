@@ -32,6 +32,9 @@ class JudgmentLineage(BaseModel):
     parent_judgment_ids: list[str] = Field(default_factory=list)
     relation: JudgmentRelation | None = None
     confidence: ConfidenceLevel | None = None
+    # REVIEW-03：父判断落库状态。None=未判定（旧缓存/无上游），
+    # parent_missing=上游缺失或读取失败（禁止伪造父 ID）。加性字段，旧缓存兼容。
+    parent_status: Literal["ok", "parent_missing"] | None = None
 
 
 def make_judgment_id(profile: str, trade_date: str, scope: str = "") -> str:

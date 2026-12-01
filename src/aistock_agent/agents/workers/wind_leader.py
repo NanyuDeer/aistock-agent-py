@@ -5,21 +5,31 @@
 归档：docs/agent-outputs/wind_leader/YYYY-MM-DD-HHMM-analysis.md
 """
 
+import hashlib
+import json
 from datetime import datetime
 from pathlib import Path
 
 from langchain_core.messages import SystemMessage
 from langgraph.prebuilt import create_react_agent
 
+from aistock_agent.agents.manifest import load_manifest
+from aistock_agent.agents.rollout import resolve_capability
+from aistock_agent.agents.workers.wind_leader_ranking import (
+    build_wind_leader_ranking_artifact,
+)
+from aistock_agent.common.run_archive import write_run_archive
+from aistock_agent.config import settings
 from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.model.llm import get_deep_think
 from aistock_agent.observability.logging import get_logger
 from aistock_agent.prompts.workers.wind_leader import WIND_LEADER_ANALYST_PROMPT
+from aistock_agent.research.contracts.shadow import ShadowComparisonEnvelope, ShadowSide
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.tools.data_guard import DataCheck, ensure_data_available
 from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.tools.registry import get_tools
-from aistock_agent.utils.date import shanghai_today
+from aistock_agent.utils.date import shanghai_now, shanghai_today
 from aistock_agent.utils.message import extract_final_ai_response
 from aistock_agent.utils.report_parser import (
     is_dual_layer_valid,
@@ -44,6 +54,132 @@ def _is_wind_leaders_empty(data: dict[str, object] | None) -> bool:
     return not isinstance(sectors, list) or len(sectors) == 0
 
 
+def _interactive_analysis_mode() -> str:
+    """读取 capability 枚举（§6.3）：manifest 缺失/非法一律 off（fail-closed）。"""
+    try:
+        manifest = load_manifest("wind_leader")
+    except (FileNotFoundError, ValueError, OSError):
+        return "off"
+    return resolve_capability(settings, "wind_leader", "interactive_analysis", manifest)
+
+
+def _shadow_run_id(report_date: str, seed: str) -> str:
+    """同日不同内容使用不同 run_id，避免影子档案互相覆盖。"""
+    digest = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:8]
+    return f"wind_leader:{report_date}:{digest}"
+
+
+async def _maybe_archive_wind_leader_shadow(
+    *,
+    final_response: str,
+    dual_layer_content: dict[str, object] | None,
+    report_date: str,
+    insufficient: bool = False,
+    dual_layer_degraded: bool = False,
+) -> None:
+    """WIND-01 影子归档：仅 capability=shadow 时写统一影子信封。
+
+    只写审计 JSON（baseline=旧链输出 / candidate=RankingArtifact），不改变返回给
+    用户的内容、不写数据库；任何异常只告警，绝不阻断风口主流程。
+    """
+    if _interactive_analysis_mode() != "shadow":
+        return
+    try:
+        run_started_at = shanghai_now()
+        payload: dict[str, object] | None = None
+        if not insufficient:
+            try:
+                payload = await node_api.get("/internal/wind-leaders")
+            except Exception:  # noqa: BLE001 — 取数失败按 insufficient 归档
+                logger.warning("wind_leader_shadow_payload_failed", exc_info=True)
+
+        seed = json.dumps(
+            {
+                "final_response": final_response,
+                "payload": payload or {},
+                "dual_layer": dual_layer_content or {},
+                "insufficient": insufficient,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        run_id = _shadow_run_id(report_date, seed)
+        artifact = (
+            None
+            if insufficient
+            else build_wind_leader_ranking_artifact(
+                payload=payload,
+                dual_layer_content=dual_layer_content,
+                report_date=report_date,
+                run_started_at=run_started_at,
+                run_id=run_id,
+                dual_layer_degraded=dual_layer_degraded,
+            )
+        )
+
+        if dual_layer_content:
+            baseline = ShadowSide(
+                variant="legacy_wind_leader",
+                content_type="dual_layer",
+                content=dict(dual_layer_content),
+            )
+        else:
+            baseline = ShadowSide(
+                variant="legacy_wind_leader",
+                content_type="markdown",
+                content=final_response or None,
+            )
+
+        if artifact is not None:
+            candidate = ShadowSide(
+                variant="wind_leader_ranking_v1",
+                content_type="json",
+                content=artifact.model_dump(mode="json"),
+                status="valid",
+            )
+            evidence_count = len(artifact.items)
+            as_of = artifact.as_of.isoformat()
+            notes = [f"status={artifact.status}", f"items={len(artifact.items)}"]
+        else:
+            candidate = ShadowSide(
+                variant="wind_leader_ranking_v1",
+                content_type="json",
+                content=None,
+                status="insufficient",
+            )
+            evidence_count = 0
+            as_of = run_started_at.isoformat()
+            notes = ["insufficient: no usable items"]
+
+        envelope = ShadowComparisonEnvelope(
+            feature_id="wind_leader",
+            report_date=report_date,
+            slot=None,
+            run_id=run_id,
+            profile="wind_leader",
+            as_of=as_of,
+            baseline=baseline,
+            candidate=candidate,
+            token=None,
+            timings=None,
+            evidence_count=evidence_count,
+            comparison={"changed": True, "notes": notes},
+        )
+        path = write_run_archive(
+            profile="wind_leader",
+            run_id=run_id,
+            report_date=report_date,
+            payload=envelope.model_dump(mode="json"),
+        )
+        logger.info("wind_leader_judgment_shadow", path=str(path), report_date=report_date)
+    except Exception:  # noqa: BLE001 — 影子失败不得影响业务
+        logger.warning(
+            "wind_leader_judgment_shadow_failed",
+            report_date=report_date,
+            exc_info=True,
+        )
+
+
 async def run(state: AgentState) -> dict[str, object]:
     """风口龙头分析：长短线热门板块 + 龙头股"""
     try:
@@ -60,6 +196,12 @@ async def run(state: AgentState) -> dict[str, object]:
             ]
             if not await ensure_data_available(checks):
                 logger.warning("wind_leader_data_unavailable_after_retries")
+                await _maybe_archive_wind_leader_shadow(
+                    final_response="风口龙头分析暂时不可用：后端数据源为空，请稍后重试",
+                    dual_layer_content=None,
+                    report_date=state.get("report_date") or shanghai_today().isoformat(),
+                    insufficient=True,
+                )
                 return {"final_response": "风口龙头分析暂时不可用：后端数据源为空，请稍后重试"}
 
         llm = get_deep_think()
@@ -82,9 +224,11 @@ async def run(state: AgentState) -> dict[str, object]:
         # 归档到文件（供后续复盘分析使用）
         if final_response:
             _archive_wind_leader(final_response)
+            report_date = state.get("report_date") or shanghai_today().isoformat()
+            dual_layer_content: dict[str, object] | None = None
+            dual_layer_degraded = False
             # 持久化到数据库（scheduler 触发时，供 broadcast_agent 等下游读取）
             if state.get("trigger_source") == "scheduler":
-                report_date = state.get("report_date") or shanghai_today().isoformat()
                 dual_layer_content = parse_dual_layer_response(final_response)
                 if not is_dual_layer_valid(dual_layer_content):
                     logger.info("wind_leader_dual_layer_repair_attempt")
@@ -96,6 +240,7 @@ async def run(state: AgentState) -> dict[str, object]:
                         # repair 失败时不持久化无效结构，避免前端展示空页面
                         # 降级：用 LLM 原文填充 summary，保证前端能渲染
                         logger.warning("wind_leader_dual_layer_repair_failed_fallback_to_text")
+                        dual_layer_degraded = True
                         dual_layer_content = {
                             "display_report": {
                                 "summary": "风口龙头分析（结构异常，详见下文）",
@@ -110,6 +255,15 @@ async def run(state: AgentState) -> dict[str, object]:
                     data_source="wind_leader_agent",
                     content=dual_layer_content,
                 )
+            else:
+                # 交互请求无落库，但仍解析旧链结构供影子对比
+                dual_layer_content = parse_dual_layer_response(final_response)
+            await _maybe_archive_wind_leader_shadow(
+                final_response=final_response,
+                dual_layer_content=dual_layer_content,
+                report_date=report_date,
+                dual_layer_degraded=dual_layer_degraded,
+            )
 
         # 写入 analysis_reports 供 broadcast_agent 使用
         return {
@@ -121,6 +275,12 @@ async def run(state: AgentState) -> dict[str, object]:
         }
     except Exception as e:
         logger.error("agent_run_failed", agent="wind_leader", error=str(e), exc_info=True)
+        await _maybe_archive_wind_leader_shadow(
+            final_response="风口龙头分析暂时不可用，请稍后重试",
+            dual_layer_content=None,
+            report_date=state.get("report_date") or shanghai_today().isoformat(),
+            insufficient=True,
+        )
         return {"final_response": "风口龙头分析暂时不可用，请稍后重试"}
 
 

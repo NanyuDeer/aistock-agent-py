@@ -6,13 +6,16 @@ from aistock_agent.schemas.prediction import PredictionResult
 
 def test_review_lineage() -> None:
     trace = MarketTraceResult.model_construct(confidence="high")
-    attach_review_lineage(trace, "2026-11-30")
+    attach_review_lineage(
+        trace,
+        "2026-11-30",
+        parent_judgment_ids=["briefing_morning:2026-11-30"],
+        parent_status="parent_missing",
+    )
     assert trace.lineage is not None
     assert trace.lineage.judgment_id == "review:2026-11-30"
-    assert trace.lineage.parent_judgment_ids == [
-        "briefing_morning:2026-11-30",
-        "midday:2026-11-30",
-    ]
+    assert trace.lineage.parent_judgment_ids == ["briefing_morning:2026-11-30"]
+    assert trace.lineage.parent_status == "parent_missing"
     assert trace.lineage.relation == "verify"
     assert trace.lineage.confidence == "high"
 

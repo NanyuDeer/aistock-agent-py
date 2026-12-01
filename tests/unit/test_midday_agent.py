@@ -1,11 +1,14 @@
 """盘中报 worker 核心逻辑测试（MVP：quick_think + 晨报上下文 + midday 落库）。"""
 import json
-from unittest.mock import AsyncMock, patch
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from aistock_agent.agents.workers import midday as midday_agent
+from aistock_agent.config import settings
 from aistock_agent.memory.state.schema import AgentState
+from aistock_agent.research.contracts.shadow import ShadowComparisonEnvelope
 
 
 @pytest.fixture
@@ -81,3 +84,123 @@ async def test_run_degraded_does_not_persist(base_state):
         result = await midday_agent.run(base_state)
     assert result["analysis_reports"]["midday_persisted"] is False
     persist_mock.assert_not_awaited()
+
+
+# ── MIDDAY-01：契约影子归档 ───────────────────────────────────
+
+
+def _shadow_report() -> dict[str, object]:
+    report = _fake_report_dict()
+    report["midday_judgment"] = {
+        "confidence": "medium",
+        "extra": {"key_drivers": ["量能回升"]},
+        "lineage": {
+            "judgment_id": "midday:2026-08-24",
+            "parent_judgment_ids": ["briefing_morning:2026-08-24"],
+            "relation": "carry_forward",
+        },
+    }
+    return report
+
+
+def _enable_shadow(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "all_agent_rollout", True)
+    monkeypatch.setattr(settings, "agent_overrides_json", "{}")
+    monkeypatch.setattr(settings, "briefing_contract_mode", "shadow")
+
+
+@pytest.mark.asyncio
+async def test_shadow_mode_off_skips_archive(base_state, monkeypatch):
+    """capability off（默认）→ 不写影子档案，旧链输出不变。"""
+    monkeypatch.setattr(settings, "briefing_contract_mode", "off")
+    writer = MagicMock(return_value=Path("a.json"))
+    with (
+        patch.object(midday_agent, "_invoke_agent", AsyncMock(return_value=_shadow_report())),
+        patch.object(midday_agent, "persist_midday_report", AsyncMock(return_value=True)),
+        patch.object(
+            midday_agent, "_resolve_morning_context", AsyncMock(return_value="晨报结论")
+        ),
+        patch.object(midday_agent, "write_run_archive", writer),
+    ):
+        result = await midday_agent.run(base_state)
+
+    writer.assert_not_called()
+    assert json.loads(result["final_response"])["schema_version"] == "2.0"
+
+
+@pytest.mark.asyncio
+async def test_shadow_archives_briefing_envelope(base_state, monkeypatch):
+    """shadow → 写统一影子信封，候选为 BriefingEnvelope(briefing_v1)。"""
+    _enable_shadow(monkeypatch)
+    writer = MagicMock(return_value=Path("a.json"))
+    with (
+        patch.object(midday_agent, "_invoke_agent", AsyncMock(return_value=_shadow_report())),
+        patch.object(midday_agent, "persist_midday_report", AsyncMock(return_value=True)),
+        patch.object(
+            midday_agent, "_resolve_morning_context", AsyncMock(return_value="晨报结论")
+        ),
+        patch.object(midday_agent, "write_run_archive", writer),
+    ):
+        result = await midday_agent.run(base_state)
+
+    writer.assert_called_once()
+    kwargs = writer.call_args.kwargs
+    assert kwargs["profile"] == "midday"
+    assert kwargs["report_date"] == "2026-08-24"
+    assert kwargs["run_id"].startswith("midday:2026-08-24:")
+
+    envelope = ShadowComparisonEnvelope.model_validate(kwargs["payload"])
+    assert envelope.feature_id == "midday"
+    assert envelope.slot == "mid"
+    assert envelope.baseline.content_type == "json"
+    assert envelope.candidate.content_type == "briefing_v1"
+    assert envelope.candidate.status == "valid"
+    assert envelope.candidate.content["briefing_id"] == "briefing_midday:2026-08-24"
+    assert json.loads(result["final_response"])["schema_version"] == "2.0"
+
+
+@pytest.mark.asyncio
+async def test_shadow_marks_insufficient_for_degraded_report(base_state, monkeypatch):
+    """降级报告没有可信结论 → 候选标 insufficient，content 留空。"""
+    _enable_shadow(monkeypatch)
+    degraded = {
+        "display_report": {"summary": "", "details": "x", "stocks": [], "risks": []},
+        "podcast_brief": "",
+        "schema_version": "1.0",
+    }
+    writer = MagicMock(return_value=Path("a.json"))
+    with (
+        patch.object(midday_agent, "_invoke_agent", AsyncMock(return_value=degraded)),
+        patch.object(midday_agent, "persist_midday_report", AsyncMock(return_value=False)),
+        patch.object(
+            midday_agent, "_resolve_morning_context", AsyncMock(return_value="晨报结论")
+        ),
+        patch.object(midday_agent, "write_run_archive", writer),
+    ):
+        await midday_agent.run(base_state)
+
+    envelope = ShadowComparisonEnvelope.model_validate(writer.call_args.kwargs["payload"])
+    assert envelope.candidate.status == "insufficient"
+    assert envelope.candidate.content is None
+    assert envelope.evidence_count == 0
+
+
+@pytest.mark.asyncio
+async def test_shadow_writer_exception_does_not_break_run(base_state, monkeypatch):
+    """归档异常只告警：午报照常返回、照常落库。"""
+    _enable_shadow(monkeypatch)
+    persist_mock = AsyncMock(return_value=True)
+    with (
+        patch.object(midday_agent, "_invoke_agent", AsyncMock(return_value=_shadow_report())),
+        patch.object(midday_agent, "persist_midday_report", persist_mock),
+        patch.object(
+            midday_agent, "_resolve_morning_context", AsyncMock(return_value="晨报结论")
+        ),
+        patch.object(
+            midday_agent, "write_run_archive", MagicMock(side_effect=RuntimeError("boom"))
+        ),
+    ):
+        result = await midday_agent.run(base_state)
+
+    assert result["analysis_reports"]["midday_persisted"] is True
+    persist_mock.assert_awaited_once()

@@ -1,0 +1,35 @@
+id: midday
+owner: 尹辰
+entry: aistock_agent.agents.workers.midday:run
+status: legacy
+triggers:
+  - type: cron
+    job: midday_briefing
+  - type: interactive
+    intent: midday
+  - type: manual
+contracts:
+  input: midday_legacy_dict
+  output: BriefingEnvelope.v1
+  profile: briefing_midday
+  judgment_profile: midday
+capabilities:
+  briefing_contract: BRIEFING_CONTRACT_MODE
+  shadow_archive: SHADOW_ARCHIVE_MODE
+rollout:
+  mode_flag: BRIEFING_CONTRACT_MODE
+  override_key: midday
+flags: {}
+research_kernel: none
+depends_on:
+  - research.contracts
+  - projection.midday
+legacy:
+  adapter: legacy_midday
+  callers:
+    - domain.jobs._run_midday_task
+    - agents.registry.midday
+  delete_when: D4
+degradation:
+  research_failure: legacy
+  contract_invalid: insufficient
