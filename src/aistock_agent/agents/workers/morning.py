@@ -519,6 +519,8 @@ def _maybe_archive_morning_shadow(
         ).hexdigest()[:8]
         run_id = f"morning:{report_date}:{digest}"
         payload: dict[str, object] = {
+            "feature_id": "morning",
+            "slot": "pre",
             "run_id": run_id,
             "profile": "morning",
             "role": "shadow",
