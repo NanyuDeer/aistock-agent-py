@@ -99,19 +99,33 @@
         {
           "path": "src/aistock_agent/agents/workers/morning.py",
           "symbols": [
-            {"kind": "function", "name": "run", "line": 523, "responsibility": "晨报主入口：缓存→ReAct 生成→双层输出→落库/归档/事件推送", "wired": true}
+            {"kind": "function", "name": "run", "line": 880, "responsibility": "晨报主入口：缓存→ReAct 生成→双层输出→落库/归档/事件推送", "wired": true},
+            {"kind": "function", "name": "_attach_persist_ids", "line": 867, "responsibility": "落库副本写 morning judgment/artifact ID（不污染内存报告）", "wired": true},
+            {"kind": "function", "name": "_resolve_morning_parents", "line": 500, "responsibility": "morning 父解析：review resolver + prediction ID 校验", "wired": true},
+            {"kind": "function", "name": "_maybe_archive_morning_shadow", "line": 548, "responsibility": "morning 契约影子归档（briefing_v1/slot=pre）", "wired": true}
           ]
         },
         {
           "path": "src/aistock_agent/agents/workers/midday.py",
           "symbols": [
-            {"kind": "function", "name": "run", "line": 222, "responsibility": "盘中报主入口：读晨报上下文→quick_think 生成→judgment→落库", "wired": true}
+            {"kind": "function", "name": "run", "line": 362, "responsibility": "盘中报主入口：读晨报上下文→quick_think 生成→judgment→落库", "wired": true},
+            {"kind": "function", "name": "_attach_midday_judgment", "line": 145, "responsibility": "追加 midday_judgment（父/status/relation）", "wired": true},
+            {"kind": "function", "name": "_maybe_archive_midday_shadow", "line": 71, "responsibility": "midday 契约影子归档（briefing_v1/slot=mid）", "wired": true}
           ]
         },
         {
           "path": "src/aistock_agent/agents/workers/broadcast.py",
           "symbols": [
-            {"kind": "function", "name": "run", "line": 191, "responsibility": "双人播报主入口：DB/state 汇总报告→对话生成→调 Node 合成音频", "wired": true}
+            {"kind": "function", "name": "run", "line": 307, "responsibility": "双人播报主入口：DB/state 汇总报告→对话生成→调 Node 合成音频", "wired": true},
+            {"kind": "function", "name": "_briefing_contract_mode", "line": 43, "responsibility": "读 BRIEFING_CONTRACT_MODE（fail-closed）", "wired": true},
+            {"kind": "function", "name": "_maybe_archive_broadcast_shadow", "line": 60, "responsibility": "broadcast DualLayerScript 影子归档", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/broadcast_dual_layer.py",
+          "symbols": [
+            {"kind": "function", "name": "build_evening_dual_layer", "line": 92, "responsibility": "brief + 播报 → DualLayerScript 投影", "wired": true},
+            {"kind": "function", "name": "_parent", "line": 71, "responsibility": "broadcast 父判断只引用 brief 顶层 evening:<date>", "wired": true}
           ]
         },
         {
@@ -127,6 +141,13 @@
             {"kind": "function", "name": "_event_ids", "line": 73, "responsibility": "从 major_events 提取 event_id/id/source_id", "wired": true},
             {"kind": "function", "name": "_default_scenario", "line": 131, "responsibility": "无结构化情景时的显式兜底情景", "wired": true}
           ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/evening_briefing.py",
+          "symbols": [
+            {"kind": "function", "name": "build_evening_envelope", "line": 165, "responsibility": "brief + review → BriefingEnvelope(EveningBody)", "wired": true},
+            {"kind": "function", "name": "evening_body_missing_fields", "line": 149, "responsibility": "列出 EveningBody 必填缺失字段（不编造）", "wired": true}
+          ]
         }
       ]
     },
@@ -137,15 +158,18 @@
         {
           "path": "src/aistock_agent/agents/workers/review.py",
           "symbols": [
-            {"kind": "class", "name": "ReviewRunResult", "line": 103, "responsibility": "run_review 返回契约（status/metadata/report_date/trace_id）", "wired": true},
-            {"kind": "function", "name": "run", "line": 2543, "responsibility": "复盘 LangGraph 节点入口：缓存→冻结快照→LLM→校验→渲染→归档/落库", "wired": true},
-            {"kind": "function", "name": "run_review", "line": 2816, "responsibility": "定额直接入口（quick/full 快照），供 EventBus 消费者与 trigger 端点使用", "wired": true},
-            {"kind": "function", "name": "attach_confirmations_to_trace", "line": 153, "responsibility": "把场景确认挂到 trace 候选", "wired": true},
-            {"kind": "function", "name": "render_market_trace_markdown", "line": 2227, "responsibility": "MarketTraceResult→展示层 markdown/trace_summary/sectors", "wired": true},
-            {"kind": "function", "name": "validate_selected_chain_ids", "line": 1773, "responsibility": "校验主链/备链 id 一致性", "wired": true},
-            {"kind": "function", "name": "validate_chain_stages", "line": 1818, "responsibility": "校验归因链六阶段完整性", "wired": true},
-            {"kind": "function", "name": "validate_snapshot_discovery", "line": 1882, "responsibility": "校验现象发现与快照一致性", "wired": true},
-            {"kind": "function", "name": "validate_trace_against_snapshot", "line": 1932, "responsibility": "trace 与冻结快照的跨对象校验（防旧缓存/污染）", "wired": true}
+            {"kind": "class", "name": "ReviewRunResult", "line": 114, "responsibility": "run_review 返回契约（status/metadata/report_date/trace_id）", "wired": true},
+            {"kind": "function", "name": "run", "line": 2883, "responsibility": "复盘 LangGraph 节点入口：缓存→冻结快照→LLM→校验→渲染→归档/落库", "wired": true},
+            {"kind": "function", "name": "run_review", "line": 3164, "responsibility": "定额直接入口（quick/full 快照），供 EventBus 消费者与 trigger 端点使用", "wired": true},
+            {"kind": "function", "name": "attach_confirmations_to_trace", "line": 248, "responsibility": "把场景确认挂到 trace 候选", "wired": true},
+            {"kind": "function", "name": "render_market_trace_markdown", "line": 2537, "responsibility": "MarketTraceResult→展示层 markdown/trace_summary/sectors", "wired": true},
+            {"kind": "function", "name": "validate_selected_chain_ids", "line": 2033, "responsibility": "校验主链/备链 id 一致性", "wired": true},
+            {"kind": "function", "name": "validate_chain_stages", "line": 2078, "responsibility": "校验归因链六阶段完整性", "wired": true},
+            {"kind": "function", "name": "validate_snapshot_discovery", "line": 2142, "responsibility": "校验现象发现与快照一致性", "wired": true},
+            {"kind": "function", "name": "validate_trace_against_snapshot", "line": 2236, "responsibility": "trace 与冻结快照的跨对象校验（防旧缓存/污染）", "wired": true},
+            {"kind": "function", "name": "attach_review_lineage", "line": 164, "responsibility": "review 写 JudgmentLineage（父/status/relation）", "wired": true},
+            {"kind": "function", "name": "_resolve_review_parents", "line": 220, "responsibility": "review 父解析（morning/midday resolver）", "wired": true},
+            {"kind": "function", "name": "_ensure_review_lineage", "line": 228, "responsibility": "落缓存/落库前补 lineage 与 artifact_id", "wired": true}
           ]
         },
         {
@@ -212,7 +236,15 @@
         {
           "path": "src/aistock_agent/agents/workers/wind_leader.py",
           "symbols": [
-            {"kind": "function", "name": "run", "line": 47, "responsibility": "风口龙头：数据预检→长短线热门板块+龙头股分析", "wired": true}
+            {"kind": "function", "name": "run", "line": 272, "responsibility": "风口龙头：数据预检→长短线热门板块+龙头股分析", "wired": true},
+            {"kind": "function", "name": "_attach_wind_leader_lineage", "line": 58, "responsibility": "落库副本写 wind judgment/artifact ID + 可选父", "wired": true},
+            {"kind": "function", "name": "_resolve_wind_leader_lineage", "line": 79, "responsibility": "wind 可选父 resolver（默认无父 ok）", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/wind_leader_ranking.py",
+          "symbols": [
+            {"kind": "function", "name": "build_wind_leader_ranking_artifact", "line": 107, "responsibility": "payload + 双层输出 → RankingArtifact", "wired": true}
           ]
         },
         {

@@ -37,7 +37,7 @@
 | 12 | `stock` | 个股综合分析（聊天 intent=`stock`） | 交互 `/api/agent/chat/*` | 高婧雯 | none（契约/投影） |
 | 13 | `stock_trace` | 个股异动溯源 | EventBus | 李俊良 | none（契约/投影） |
 | 14 | `trend_score` | 趋势股评分 | 交互 / cron | 尹辰 | none（契约/投影） |
-| 15 | `wind_leader` | 风口龙头 | 交互 / cron | 尹辰 | none（契约/投影） |
+| 15 | `wind_leader` | 风口龙头 | 交互 / cron | 尹辰 | 1 档-A（契约/影子 + 生产落库血缘） |
 | 16 | `iterate` | 迭代Agent（偏差分析） | cron / EventBus | 尹辰 | none（契约/投影） |
 
 ## 3. 非 `agents/workers` 但同属链路的服务
@@ -49,6 +49,10 @@
 | `domain/event/event_scraper` | 服务 | 事件抓取中台；cron | 尹辰 |
 | `event_graph_resolver` / `graph_tools` | 服务 | 知识图谱 | 徐思云 |
 | `tools/stock_tools` + `performance_tools` | 工具 | 业绩预测 / 业绩报告 | 高婧雯 |
+| `projection/briefing.py`（`brief_evening`） | 投影 | review 报告 → 晚报 brief；content 顶层携带 `evening:<date>` 血缘 | 尹辰 |
+| `agents/workers/evening_briefing.py` | 契约适配 | 晚报 brief → `BriefingEnvelope(EveningBody)`；不属于 16 worker 名单 | 尹辰 |
+
+> evening 不是独立 LLM worker：按 `research_kernel: none` 的 1 档-A 投影/契约接入（`brief_evening`），不占 16 worker 名单。
 
 ## 4. app-api / 前端功能归属
 

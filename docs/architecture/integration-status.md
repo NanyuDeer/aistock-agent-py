@@ -45,14 +45,14 @@
 | 方法卡注入/驱动 | 已接，默认关 | 打开 flag + 影子验证 |
 | method_learning | 已接，默认关 | 固定 `METHOD_LEARNING_AB_CASE_IDS` + 生产证据 |
 | iterate 日常 | 已接，默认关 | `ITERATE_ENABLED=true` + 产物 |
-| 判断血缘 L1/L2 | 代码已提交 | 端到端回放核对 |
-| `ShadowComparisonEnvelope` | 契约已接 | morning T1 仍用旧 `baseline.output/candidate.output`，缺 `content_type` |
+| 判断血缘 L1/L2 | morning / midday / evening / review / wind_leader 已在生产落库写规范 ID；prediction 写入 prediction 记录（非 analysis-report） | 端到端回放核对；prediction 与 sector_trace 父链有缺口（见 §5.8.1） |
+| `ShadowComparisonEnvelope` | 契约已接：morning（含 T1）、midday、evening、review、broadcast 均已用统一信封 | 其余 worker 影子未接 |
 | Langfuse | 代码 + compose 已接，默认关 | 生产开关与数据未核实 |
 | `flag_gate` | CLI 已接；支持 capability 枚举与 ranking/briefing/dual-layer 评分（P2）；P2.1 增加退化证据保护（两臂全 0 → fail-closed）与 replay readiness（未接线 agent 直接 `replay_unsupported`）；通用透传 worker `structured`（wind_leader 已回传 `RankingArtifact.items`） | 未进调度；midday/broadcast 回放未接线；三家都需 iterate 格式案例 |
-| relation selector | 已实现（`research/relation_selector.py`，P3）：按 §5.7 规则 10 确定性推导 relation | 待 worker 在产出 artifact 时调用；当前多数 worker 仍写固定 relation / 未写 |
-| lineage resolver | 已实现（`research/lineage.py`，P1.1）：只引用已落库上游，且必须校验报告内 `judgment_id` 与规范 ID 一致（规则 16），缺失/不匹配/异常一律 `parent_missing`；review/midday/morning 已接入，`BriefingEnvelope` 补 `artifact_id/judgment_id/parent_status`；morning 落库报告已写 `judgment_id/artifact_id`（只进落库副本，不污染缓存/影子基线） | prediction writer 未上线，morning 的 prediction 父仍如实 `parent_missing` |
+| relation selector | 已实现（`research/relation_selector.py`，P3）：按 §5.7 规则 10 确定性推导 relation | morning/midday/evening/review/wind_leader 已调用；prediction 仍硬编码父与 relation |
+| lineage resolver | 已实现（`research/lineage.py`，P1.1）：只引用已落库上游，且必须校验报告内 `judgment_id` 与规范 ID 一致（规则 16），缺失/不匹配/异常一律 `parent_missing`；morning/review/midday/evening 已接入，wind_leader 父可选接入；`BriefingEnvelope` 补 `artifact_id/judgment_id/parent_status` | prediction 记录不在 analysis-report，morning 的 prediction 父仍如实 `parent_missing`；prediction（板块）父 ID 无落库写者 |
 | insight deep lane | 未接线 | 只有 fast lane |
-| alert / stock / sector / wind / trend / hot_burst 契约/provenance | 未接线 | 1 档 Packet |
+| alert / stock / sector / trend / hot_burst 契约/provenance | 未接线 | 1 档 Packet（wind_leader 已接，见上表） |
 | midday / broadcast 研究内核 | 未接线 | 2 档 Packet |
 | event 研究内核 | 未接线 | 2 档候选评估 |
 | general_verification 卡 | 文件存在 | 无 agent 静态路由 |
