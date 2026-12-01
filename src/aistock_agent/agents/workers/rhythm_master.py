@@ -98,7 +98,14 @@ REFRESH_SLOTS = ("after_close", "morning", "midday", "tail")
 # 常驻两条「返回 6 项 / 注解 5 项」，而错误信息本身长到没人愿意读，两条真错就被淹了。
 ComposeExtra = dict[
     str,
-    ReversalFacts | PolicyCatalyst | dict[str, Any] | ThermalFacts | ForceFacts | str | None,
+    ReversalFacts
+    | PolicyCatalyst
+    | dict[str, Any]
+    | ThermalFacts
+    | ForceFacts
+    | str
+    | int
+    | None,
 ]
 
 # sentiment 归档目录（settings 值 + 仓库根解析，不依赖 CWD；测试可覆写）
@@ -754,8 +761,8 @@ def _derive_force_from_payload(
     `/1e8` 时 score / direction / attribution 一分不差、单测全绿，唯一被污染的是
     `evidence["main_force_net_yi"]`——它会以「亿」的标签存下「元」的数值，差 1e8。
 
-    history 直接透传，**不 append 当日值、不补零、不补均值**：`zscore` 的契约是
-    「窗口内任一缺失即样本不足」，短序列返回 None + `missing=["main_force_history"]`
+    history 逐项元→亿后**原样透传**：不 append 当日值、不补零、不补均值。`zscore` 的
+    契约是「窗口内任一缺失即样本不足」，短序列返回 None + `missing=["main_force_history"]`
     留痕（spec §3.5 fail-safe），比凑数得到一条假的 z 强。
 
     同上，`threshold_version` 不传，走 `rhythm_force.THRESHOLD_VERSION`。
@@ -778,19 +785,22 @@ def _derive_force_from_payload(
     )
 
 
-def _thermal_note(facts: ThermalFacts | None) -> str | None:
+def _market_thermal_note(
+    facts: ThermalFacts | None, limit_down: int | None
+) -> str | None:
     """卡面市场体温一行（spec §5.4.3 / §5.4.5）：只给数字与事实，不出现工程词。
 
-    三个分项都是 0-100 的分项分（`parts` 的语义本就是展示分，跌停项不是跌停家数）。
+    跌停写**原始家数**，不写 `parts["limit_down"]` 的分项分：18 家跌停 → 40 分，
+    「跌停项 40」会被读成「40 家跌停」，把恐慌程度讲重了一倍（这批数据要进组会）。
     体温算不出来（宽度/跌停缺失 → score 为 None）时返回 None，不写「中性」冒充。
     """
-    if facts is None or facts.score is None:
+    if facts is None or facts.score is None or limit_down is None:
         return None
     parts = facts.parts
     return (
         f"上涨占比 {parts.get('breadth', 0.0):.1f}%、"
-        f"跌停项 {parts.get('limit_down', 0.0):.0f}、"
-        f"量价项 {parts.get('volume_price', 0.0):.0f}"
+        f"跌停 {limit_down} 家、"
+        f"量价配合 {parts.get('volume_price', 0.0):.0f}"
     )
 
 
@@ -798,13 +808,16 @@ def _force_note(facts: ForceFacts | None) -> str | None:
     """卡面外力一行（spec §5.4.3）：主力净额（亿）+ 20 日 z，只陈述数值。
 
     不写「流入/流出」结论，也不上颜色——资金方向不用红涨绿跌，避免被读成涨跌。
+    `-0 亿` 归一成 `0 亿`：`f"{-0.4:+.0f}"` 会输出「-0」，看起来像笔误。
     """
     if facts is None or facts.score is None or facts.z is None:
         return None
     net = facts.evidence.get("main_force_net_yi")
     if net is None:
         return None
-    return f"主力 {net:+.0f} 亿（20 日 z {facts.z:+.1f}）"
+    net_yi = net if abs(net) >= 0.5 else 0.0
+    net_text = f"{net_yi:+.0f}" if net_yi else "0"
+    return f"主力 {net_text} 亿（20 日 z {facts.z:+.1f}）"
 
 
 def _volume_confirm(amounts: list[float], stage: str | None) -> str | None:
@@ -1232,6 +1245,8 @@ async def _compose_card(
     # 仍会读这两个变量。
     thermal_facts: ThermalFacts | None = None
     force_facts: ForceFacts | None = None
+    # 跌停家数原值（元数据）：note 要写「跌停 18 家」，不能用 parts 里的分项分反推
+    thermal_limit_down: int | None = None
     if slot in {"midday", "tail"}:
         snapshot_payload = await _load_intraday_snapshot(
             target_date,
@@ -1268,6 +1283,11 @@ async def _compose_card(
                 breadth_raw,
                 amount_ratio=amount_ratio,
                 index_pct=intraday_factors.intr_pct,
+            )
+            # 家数原值单独留一份给卡面 note（分项分会被读成家数）
+            limit_down_raw = _num_or_none(breadth_raw.get("limit_down_count"))
+            thermal_limit_down = (
+                int(limit_down_raw) if limit_down_raw is not None else None
             )
             try:
                 thermal_archive.persist_thermal(
@@ -1472,6 +1492,7 @@ async def _compose_card(
             # 影子事实（spec §5.4）：只供卡字段透出，不进档位判定
             "thermal_facts": thermal_facts,
             "force_facts": force_facts,
+            "thermal_limit_down": thermal_limit_down,
             "position_kind": (
                 "reversal_probe"
                 if position_ledger is not None
@@ -1649,6 +1670,7 @@ def _build_rhythm_card(
     intraday_signal: dict[str, Any] | None = None,
     thermal_facts: ThermalFacts | None = None,
     force_facts: ForceFacts | None = None,
+    thermal_limit_down: int | None = None,
 ) -> dict[str, object]:
     """按前端 RhythmCard 契约构造 rhythm_card（2026-09-05 裁决 + 本批主线/仓位接线）。
 
@@ -1852,7 +1874,7 @@ def _build_rhythm_card(
             {
                 "score": thermal_facts.score,
                 "band": thermal_facts.band,
-                "note": _thermal_note(thermal_facts),
+                "note": _market_thermal_note(thermal_facts, thermal_limit_down),
                 "wired_to_position": False,
                 "threshold_version": thermal_facts.threshold_version,
             }
@@ -1984,6 +2006,7 @@ async def run(state: AgentState) -> dict[str, object]:
                 intraday_signal=cast("dict[str, Any] | None", extra.get("intraday_signal")),
                 thermal_facts=cast("ThermalFacts | None", extra.get("thermal_facts")),
                 force_facts=cast("ForceFacts | None", extra.get("force_facts")),
+                thermal_limit_down=cast("int | None", extra.get("thermal_limit_down")),
             ),
         }
         await node_api.save_analysis_report(
