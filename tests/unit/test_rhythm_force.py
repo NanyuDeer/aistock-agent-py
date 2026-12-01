@@ -6,6 +6,7 @@ from aistock_agent.domain.rhythm.rhythm_force import (
     derive_force,
     score_from_z,
     thermal_validated,
+    zscore,
 )
 
 # 合成序列：20 项，均值 -83 亿、总体标准差 448 亿（对齐 12-01 实测口径）
@@ -231,3 +232,19 @@ def test_unknown_band_is_not_treated_as_warm():
     )
     assert facts.score == -1
     assert facts.attribution is None
+
+
+def test_zscore_uses_only_last_20():
+    """上游给 30 天时，只有最后 20 天参与统计（前 10 天塞极端值不影响 z）。"""
+    dirty = [10000.0] * 10 + HISTORY
+    assert zscore(-557.0, dirty) == zscore(-557.0, HISTORY)
+
+
+def test_attribution_positive_with_warm_band_but_no_validation():
+    """(z 强正, band 适中, 未升温) 必须是护盘式反弹，不能因为 band 不冷就给真金进场。"""
+    facts = derive_force(
+        main_force_net_yi=600.0, main_force_history_yi=HISTORY,
+        thermal_now=52.5, thermal_prev=52.0, thermal_band="适中",
+    )
+    assert facts.score == 0
+    assert facts.attribution == "护盘式反弹"

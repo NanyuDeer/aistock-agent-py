@@ -44,7 +44,11 @@ class ForceFacts(BaseModel):
 
 
 def zscore(current: float, history: list[float]) -> float | None:
-    """最近 20 个有效值的 z 值（总体标准差）。不足 20 / std=0 / current 非有限 → None。"""
+    """最近 20 个交易日窗口的 z 值（总体标准差）。
+
+    先取 ``history[-20:]`` 再过滤，窗口内任一缺失即判样本不足（不向前补）；
+    std=0 或 current 非有限 → None。
+    """
     if not isfinite(current):
         return None
     window = history[-MIN_HISTORY:]
