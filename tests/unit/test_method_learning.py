@@ -888,3 +888,188 @@ async def test_pending_promotions_empty_when_candidate_rejected(tmp_path: Path) 
     )
 
     assert pending_promotions(tmp_path) == {}
+
+
+# ---------------------------------------------------------------------------
+# 9. 方法卡质量门禁：A/B 前先验结构完整性（缺必备字段 → fail-closed）
+# ---------------------------------------------------------------------------
+
+
+def test_production_method_cards_are_evaluable() -> None:
+    """两张生产卡都具备全部必备字段（接线不会立刻阻断）。"""
+    from aistock_agent.research.methods.evaluator import evaluate_method_card
+    from aistock_agent.research.methods.method_selector import (
+        list_method_ids,
+        load_method_card,
+    )
+
+    ids = list_method_ids()
+    assert ids
+    for method_id in ids:
+        evaluation = evaluate_method_card(load_method_card(method_id))
+        assert evaluation.evaluable, f"{method_id} 缺字段 {evaluation.missing_fields}"
+
+
+@pytest.mark.asyncio
+async def test_method_ab_fails_closed_when_card_not_evaluable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """方法卡缺必备字段 → 不跑回放、不晋级，skipped_reason=card_not_evaluable。"""
+    from aistock_agent.iterate import method_learning
+
+    _write_case(tmp_path, "case_1")
+    incomplete_card = {
+        "method_id": "market_trace",
+        "version": "1",
+        "name": "残缺卡",
+        "research_steps": ["先冻结事实"],
+        # 缺 applicable_problems / evidence_requirements / falsification_conditions
+        # / stop_conditions / failure_cases
+    }
+    monkeypatch.setattr(
+        method_learning, "load_method_card", lambda _method_id: dict(incomplete_card)
+    )
+    replay = _ReplaySpy()
+
+    result = await method_learning.run_method_ab(
+        _draft_candidate(),
+        agent_id="review",
+        method_id="market_trace",
+        case_ids=["case_1"],
+        data_dir=tmp_path,
+        replay=replay,
+        score=_ScoreSpy({"old": 0.5, "new": 0.6}),
+    )
+
+    assert result.skipped_reason == "card_not_evaluable"
+    assert result.candidate.status == "draft"
+    assert replay.calls == []
+
+
+# ---------------------------------------------------------------------------
+# 10. 召回证据：聚簇诊断 → 双路召回命中写进候选证据，但绝不自动切卡
+# ---------------------------------------------------------------------------
+
+
+def test_candidate_from_cluster_appends_retrieval_hits_to_summary() -> None:
+    """召回命中进 change_summary（供人工复核），不改变 feature_id。"""
+    from aistock_agent.iterate.method_learning import (
+        ErrorAxisCluster,
+        candidate_from_cluster,
+    )
+    from aistock_agent.research.verification.error_retrieval import MethodCardHit
+
+    cluster = ErrorAxisCluster(
+        method_id="market_trace",
+        axis="cause",
+        count=3,
+        case_ids=("c1", "c2", "c3"),
+    )
+    hits = [
+        MethodCardHit(
+            method_id="general_verification",
+            axis_score=0.2,
+            text_score=0.4,
+            score=0.28,
+        )
+    ]
+
+    candidate = candidate_from_cluster(
+        cluster,
+        candidate_id="cand_recall",
+        new_method_version="2",
+        retrieval_hits=hits,
+    )
+
+    assert candidate.feature_id == "market_trace"  # 切卡只由人工决定
+    assert "召回" in candidate.change_summary
+    assert "general_verification" in candidate.change_summary
+
+
+def _write_experiment_records(
+    data_dir: Path, *, axes: tuple[str, ...], count: int = 3
+) -> None:
+    exp_dir = data_dir / "experiments"
+    exp_dir.mkdir(parents=True, exist_ok=True)
+    for i in range(count):
+        (exp_dir / f"rec_{i}_r1.json").write_text(
+            json.dumps(_record(f"case_rec_{i}", axes=axes)), encoding="utf-8"
+        )
+
+
+@pytest.mark.asyncio
+async def test_run_method_learning_records_retrieval_hits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """诊断命中方法卡锚词 → candidate.json 带非空 retrieval_hits，method_id 不变。"""
+    from aistock_agent.config import settings
+    from aistock_agent.iterate.method_learning import run_method_learning
+
+    monkeypatch.setattr(settings, "method_learning_enabled", True)
+    monkeypatch.setattr(settings, "method_learning_min_axis_hits", 3)
+    monkeypatch.setattr(settings, "method_learning_window_days", 7)
+    _write_experiment_records(tmp_path, axes=("cause",))
+
+    async def _hit_diagnosis(**kwargs: Any) -> str:
+        del kwargs
+        return "把外围情绪当成了结构性根源"
+
+    results = await run_method_learning(
+        data_dir=tmp_path,
+        today=datetime.date(2026, 11, 24),
+        replay=_ReplaySpy(),
+        score=_ScoreSpy({"old": 0.5, "new": 0.6}),
+        diagnose=_hit_diagnosis,
+        agent_for_method={"market_trace": ""},
+    )
+
+    assert len(results) == 1
+    run = results[0]
+    assert run.candidate.feature_id == "market_trace"  # 不自动切卡
+    payload = json.loads(
+        (
+            tmp_path / "method_candidates" / run.candidate.candidate_id / "candidate.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert payload["method_id"] == "market_trace"
+    assert payload["retrieval_hits"], "召回命中应落盘为证据"
+    assert payload["retrieval_hits"][0]["method_id"] == "market_trace"
+    assert run.candidate.change_summary.count("召回") >= 1
+
+
+@pytest.mark.asyncio
+async def test_run_method_learning_empty_retrieval_hits_when_no_match(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """诊断不命中任何卡 → retrieval_hits 为空列表，且闭环照常产出候选不报错。"""
+    from aistock_agent.config import settings
+    from aistock_agent.iterate.method_learning import run_method_learning
+
+    monkeypatch.setattr(settings, "method_learning_enabled", True)
+    monkeypatch.setattr(settings, "method_learning_min_axis_hits", 3)
+    monkeypatch.setattr(settings, "method_learning_window_days", 7)
+    # scope 轴在现役两张卡里无锚词 → 双路召回必然空（不会因轴匹配兜底出假命中）
+    _write_experiment_records(tmp_path, axes=("scope",))
+
+    async def _miss_diagnosis(**kwargs: Any) -> str:
+        del kwargs
+        return "天气不错"
+
+    results = await run_method_learning(
+        data_dir=tmp_path,
+        today=datetime.date(2026, 11, 24),
+        replay=_ReplaySpy(),
+        score=_ScoreSpy({"old": 0.5, "new": 0.6}),
+        diagnose=_miss_diagnosis,
+        agent_for_method={"market_trace": ""},
+    )
+
+    assert len(results) == 1
+    run = results[0]
+    payload = json.loads(
+        (
+            tmp_path / "method_candidates" / run.candidate.candidate_id / "candidate.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert payload["retrieval_hits"] == []
+    assert run.candidate.feature_id == "market_trace"

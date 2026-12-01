@@ -413,5 +413,111 @@ def test_no_budget_jargon_in_data_missing():
     assert "分支预算" not in source
 
 
+def test_dense_band_wired_into_branches_when_enabled(monkeypatch):
+    """flag=True：清洗后的 dense_band 结果作为 dense_support/dense_pressure 传入
+    build_technical_branches，并被引擎用于生成支撑/压力分支（端到端接入，不再走旧极值法）。"""
+    from aistock_agent.agents.workers import rhythm_master as wm
+    from aistock_agent.config import settings
+    from aistock_agent.domain.rhythm import rhythm_engine
+
+    monkeypatch.setattr(settings, "rhythm_dense_band_enabled", True)
+    monkeypatch.setattr(wm, "dense_band", lambda *a, **k: (2900.0, 3100.0, 5, False))
+
+    captured: dict[str, object] = {}
+    real = rhythm_engine.build_technical_branches
+
+    def _spy(**kwargs):
+        captured.update(kwargs)
+        return real(**kwargs)
+
+    monkeypatch.setattr(rhythm_engine, "build_technical_branches", _spy)
+
+    # amount=0 → 成交额不可用 → 走点位 fallback 分支，neutral 区间直接反映支撑/压力
+    rows = _rows(60, high=3010.0, low=2990.0)
+    for r in rows:
+        r["amount"] = 0.0
+    out = _build_rhythm_card(_card(), _win(), rows)
+
+    assert captured["dense_support"] == 2900.0
+    assert captured["dense_pressure"] == 3100.0
+    by_dir = {b["conclusion"]["direction"]: b for b in out["branches"]}
+    assert by_dir["neutral"]["conclusion"]["range"] == "2900.00-3100.00"
+
+
+def test_dense_band_not_called_and_none_passed_when_disabled(monkeypatch):
+    """flag=False：零回归——不调用 dense_band，且 dense_support/dense_pressure 均为 None
+    （引擎回退旧极值法，行为与历史一致）。"""
+    from aistock_agent.agents.workers import rhythm_master as wm
+    from aistock_agent.config import settings
+    from aistock_agent.domain.rhythm import rhythm_engine
+
+    monkeypatch.setattr(settings, "rhythm_dense_band_enabled", False)
+
+    def _boom(*_a, **_k):
+        raise AssertionError("dense_band 在 flag=False 时不应被调用")
+
+    monkeypatch.setattr(wm, "dense_band", _boom)
+
+    captured: dict[str, object] = {}
+    real = rhythm_engine.build_technical_branches
+
+    def _spy(**kwargs):
+        captured.update(kwargs)
+        return real(**kwargs)
+
+    monkeypatch.setattr(rhythm_engine, "build_technical_branches", _spy)
+    _build_rhythm_card(_card(), _win(), _rows(60, high=3010.0, low=2990.0))
+
+    assert captured.get("dense_support") is None
+    assert captured.get("dense_pressure") is None
+
+
+def test_dense_band_insufficient_falls_back_to_none(monkeypatch):
+    """flag=True 但 dense_band 返回 insufficient=True：不传带值，回退旧极值法（不产伪带）。"""
+    from aistock_agent.agents.workers import rhythm_master as wm
+    from aistock_agent.config import settings
+    from aistock_agent.domain.rhythm import rhythm_engine
+
+    monkeypatch.setattr(settings, "rhythm_dense_band_enabled", True)
+    monkeypatch.setattr(wm, "dense_band", lambda *a, **k: (None, None, 0, True))
+
+    captured: dict[str, object] = {}
+    real = rhythm_engine.build_technical_branches
+
+    def _spy(**kwargs):
+        captured.update(kwargs)
+        return real(**kwargs)
+
+    monkeypatch.setattr(rhythm_engine, "build_technical_branches", _spy)
+    _build_rhythm_card(_card(), _win(), _rows(60, high=3010.0, low=2990.0))
+
+    assert captured.get("dense_support") is None
+    assert captured.get("dense_pressure") is None
+
+
+def test_dense_band_receives_none_free_aligned_arrays(monkeypatch):
+    """flag=True：high/low 的 None 行按 index 剔除，传给 dense_band 的
+    closes/highs/lows 等长且不含 None（满足 list[float] 契约）。"""
+    from aistock_agent.agents.workers import rhythm_master as wm
+    from aistock_agent.config import settings
+
+    monkeypatch.setattr(settings, "rhythm_dense_band_enabled", True)
+    captured: dict[str, list] = {}
+
+    def _fake(*args, **kwargs):
+        captured["closes"], captured["highs"], captured["lows"] = args[0], args[1], args[2]
+        return (None, None, 0, True)
+
+    monkeypatch.setattr(wm, "dense_band", _fake)
+    rows = _rows(60, high=3010.0, low=2990.0)
+    rows[0]["high"] = None
+    rows[1]["low"] = None
+    _build_rhythm_card(_card(), _win(), rows)
+
+    assert all(h is not None for h in captured["highs"])
+    assert all(v is not None for v in captured["lows"])
+    assert len(captured["closes"]) == len(captured["highs"]) == len(captured["lows"]) == 58
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

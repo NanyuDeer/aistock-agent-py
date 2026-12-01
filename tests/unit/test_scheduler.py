@@ -1351,6 +1351,54 @@ async def test_start_scheduler_marks_started_at():
 
 
 @pytest.mark.asyncio
+async def test_prediction_validate_scans_invalidation_before_verification():
+    """16:00 验证任务顺序：先 scan_active_pending（标早退失效），再 run_once（到期验证）。"""
+    from aistock_agent.domain.jobs import _run_prediction_validate_task
+    from aistock_agent.domain.prediction import prediction_invalidation
+    from aistock_agent.verification import prediction_validator
+
+    order: list[str] = []
+
+    async def _scan() -> list[str]:
+        order.append("scan")
+        return ["7"]
+
+    async def _run_once() -> int:
+        order.append("run_once")
+        return 1
+
+    with (
+        patch.object(jobs, "is_trading_day", return_value=True),
+        patch.object(prediction_invalidation, "scan_active_pending", new=_scan),
+        patch.object(prediction_validator, "run_once", new=_run_once),
+    ):
+        await _run_prediction_validate_task()
+
+    assert order == ["scan", "run_once"]
+
+
+@pytest.mark.asyncio
+async def test_prediction_validate_continues_when_invalidation_scan_raises():
+    """scan_active_pending 异常不得阻断当期到期验证（失败隔离）。"""
+    from aistock_agent.domain.jobs import _run_prediction_validate_task
+    from aistock_agent.domain.prediction import prediction_invalidation
+    from aistock_agent.verification import prediction_validator
+
+    async def _scan() -> list[str]:
+        raise RuntimeError("node_api down")
+
+    run_once = AsyncMock(return_value=4)
+    with (
+        patch.object(jobs, "is_trading_day", return_value=True),
+        patch.object(prediction_invalidation, "scan_active_pending", new=_scan),
+        patch.object(prediction_validator, "run_once", new=run_once),
+    ):
+        await _run_prediction_validate_task()
+
+    run_once.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_heartbeat_job_misfire_grace_is_extended():
     """心跳 job 也必须拿到 1h misfire grace。
 

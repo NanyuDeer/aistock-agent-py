@@ -317,6 +317,10 @@ class Settings(BaseSettings):
     # 尾盘快照：14:25 早于 tail 14:30 五分钟，口径同 12:25（文件名后缀区分）
     scheduler_intraday_snapshot_tail_cron: str = "25 14 * * mon-fri"
     rhythm_verification_enabled: bool = False  # 分支验证每日 job 开关（v1 默认关）
+    # 稠密成交带（dense_band）接入节奏支撑/压力：默认 False 保持旧极值法（零回归）。
+    # 开启后 rhythm_master 调 dense_band 产出 dense_support/dense_pressure 传入
+    # build_technical_branches；先影子比对分支触发与文案再考虑默认开。
+    rhythm_dense_band_enabled: bool = False
     # 退潮闸门（2026-11-13 裁决 C）：当日炸板率超过阈值 → 次日仓位封顶轻仓。
     # 数据源：恐贪 indicators 的 break_rate（= 100 - seal_rate），随 after_close 的
     # basis_date 取当日收盘口径。
@@ -482,6 +486,10 @@ class Settings(BaseSettings):
     # 大盘与中小盘涨跌幅差值超过此值 → sector_rotation 异常。
     # 与 phenomenon_style_divergence_spread_pct 保持同值时，两处口径一致。
     anomaly_style_spread_pct: float = 2.0
+    # 异动闸门接入 review 短路判断：默认 False 保持「无现象即短路」（零回归）。
+    # 开启后 no_phenomenon 前先 assess_anomaly 三态判定：
+    # no_anomaly 才短路；unclassified_anomaly 继续归因并标注「未分类异动」。
+    review_anomaly_gate_enabled: bool = False
 
     # 短线情绪温度：冰点阈值与连冰升级天数。
     sentiment_ice_threshold: int = 20

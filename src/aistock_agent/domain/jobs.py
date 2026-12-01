@@ -1024,11 +1024,34 @@ async def _run_broadcast_task() -> None:
 
 
 async def _run_prediction_validate_task() -> None:
-    """预测到期验证任务（交易日 16:00，收盘后）。"""
+    """预测到期验证任务（交易日 16:00，收盘后）。
+
+    同一 16:00 job 内先标失效、后做到期验证：scan_active_pending 推进 MA20 早退
+    状态机（写 early_exit-only entry），run_once 再判定到期结果——消费端本就支持
+    early_exit 与最终结果分离存储，无需新 cron。
+    注：暂未接 prediction_invalidation_enabled 开关（待 config.py 统一新增后接入），
+    本期恒开——这是补上本应存在的保护，非行为突变。
+    """
     if not is_trading_day(shanghai_today()):
         logger.info("scheduler_skip_non_trading_day", task="prediction_validate")
         return
+    from aistock_agent.domain.prediction.prediction_invalidation import (  # noqa: PLC0415
+        scan_active_pending,
+    )
     from aistock_agent.verification.prediction_validator import run_once  # noqa: PLC0415
+
+    # 先标失效：失败隔离——扫描异常（数据源故障等）不得阻断当期到期验证，
+    # 否则一个失效扫描故障会连锁丢掉当日验证结果。
+    try:
+        triggered = await scan_active_pending()
+        if triggered:
+            logger.info(
+                "scheduler_prediction_invalidation_triggered",
+                count=len(triggered),
+                ids=triggered,
+            )
+    except Exception as e:  # noqa: BLE001 —— 失效扫描失败不得影响到期验证
+        logger.error("scheduler_prediction_invalidation_failed", error=str(e), exc_info=True)
 
     try:
         updated = await run_once()

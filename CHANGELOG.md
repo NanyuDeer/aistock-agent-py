@@ -1,5 +1,32 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/review-batch-read-rounds] 2026-12-01 — 接线批次（不删除）：稠密带/异动闸门/FACT召回/失效扫描/方法学习门禁
+
+**开发者**: Aria
+
+### 接线（均 TDD 先红后绿；灰度 flag 默认关或失败隔离，零回归）
+
+- **节奏稠密带回归修复**：`agents/workers/rhythm_master.py` 在 `settings.rhythm_dense_band_enabled`（新 flag，默认 False）下调用 `dense_band`，把 `dense_support/dense_pressure` 传入 `build_technical_branches`；high/low/close 含 None 时按 index 剔除对齐，`insufficient=True` 回退旧极值法。CHANGELOG.md:3102 曾记载已接，重构中丢失 → 本次恢复。
+- **review 异动闸门**：`agents/workers/review.py` + `prompts/workers/review.py` 在 `settings.review_anomaly_gate_enabled`（新 flag，默认 False）下，`no_phenomenon` 短路前先 `assess_anomaly` 三态判定：仅 `no_anomaly` 短路，`unclassified_anomaly` 继续归因并把诊断写入 `unresolved_questions`；`validate_trace_against_snapshot` 增加 `gate_override` 放行未分类异动 trace（否则会被确定性空 trace 拒绝而整份降级）。
+- **review FACT 历史召回**：`agents/workers/review.py` 在 `settings.review_fact_ledger_enabled`（已有 flag）下，`_run_review_research` 注入上一交易日 FACT（quality∈{high,medium}、`captured_at<=as_of`、上限 20 条、异常零注入）。`list_facts_by_source` 跨期回查未接（改动面大，已标注）。
+- **预测失效扫描接线**：`domain/jobs.py` 的 `_run_prediction_validate_task` 在到期验证 `run_once()` 前调 `scan_active_pending()`（先标失效、后验证）；`prediction_invalidation.py` 新增 `SCAN_PENDING_LIMIT=200` 防打 Node；scan 异常 try/except 隔离不阻断验证；触发 id 仅落日志。
+- **方法卡结构门禁**：`iterate/method_learning.py` 在 `load_method_card` 后加 `evaluate_method_card(base_card).evaluable` 检查，不通过 → `skipped_reason="card_not_evaluable"`（fail-closed，与 `method_card_missing` 同口径）。
+- **金标准冻结 CLI**：新增 `scripts/freeze_regression_golden.py`（`--agent/--limit(30)/--dry-run/--data-dir`），让「双闸门第一道」从空转（no_golden fail-open）变真闸门；未在 `case_pipeline` 自动冻结（避免自选择偏差）。
+- **方法召回证据**：`iterate/method_learning.py` 在 `diagnose_cluster` 后调 `retrieve_method_candidates`，命中写入 `candidate.json` 的 `retrieval_hits` 与 `change_summary`；**不自动切卡**（`method_id` 不变）。
+
+### 配置
+
+- `config.py` 新增 `rhythm_dense_band_enabled`（默认 False）、`review_anomaly_gate_enabled`（默认 False）。
+
+### 测试与验证
+
+- 新增/扩展测试：`test_rhythm_master_card.py`（4）、`test_review_anomaly_gate_fact_recall.py`（5，新文件）、`test_prediction_invalidation.py`、`test_scheduler.py`、`test_method_learning.py`、`test_iterate_regression_golden.py`。
+- 目标测试：rhythm 83 passed；review 相关 516 passed；prediction/scheduler 60 passed；method_learning/retrieval/golden 57 passed。
+- 已知既有失败（非本次引入，回退源文件单跑仍失败）：`test_score_detail_carries_error_axes`（evaluator 口径问题）；`test_morning_task_runs_on_trading_day`（缺 OPENAI_API_KEY 环境）。
+- ruff：本次新增代码全绿；`rhythm_master.py` 的 4 个 UP038 在 256/270/277/278（`_breadth_ratio`，改动区外，既有）。
+
+---
+
 ## [feat/review-batch-read-rounds] 2026-12-01 — P0 修复：iterate 回放恢复静默失败（补丁留盘污染）
 
 **开发者**: Aria
