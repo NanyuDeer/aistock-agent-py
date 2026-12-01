@@ -198,6 +198,60 @@ async def run_research_profile(
 - 下游只读 `as_of <= 自己 data_cutoff` 的上游 artifact；父判断缺失时显式降级。
 - 详细依赖边见 `D:/aistock/docs/superpowers/specs/2026-11-30-architecture-audit.md` §5A（同 HTML 版）。
 
+### 5.6 输出契约矩阵（1 档起必须选型）
+
+> 根治“每个 worker 各写一套 display_report dict”。1 档起必须从下表选一个契约；没有合适类型时先开平台 Packet 新增契约，不得自造字段。
+
+**统一外层字段（所有 1 档契约必须含）**：
+`artifact_id`、`profile`、`as_of`、`data_cutoff`、`run_id`、`status`（`ok | partial | insufficient`）、`confidence`（`high | medium | low`）、`evidence_ids`、`render_targets`、`schema_version`。
+
+| 契约 | 适用 worker | 必填核心字段 | shadow `content_type` | 投影目标 |
+|---|---|---|---|---|
+| `BriefingEnvelope` + `Morning/Midday/EveningBody` | morning、midday、evening | headline、summary、body、scenarios、invalidators、`parent_judgment_ids` | `briefing_v1` | app / web / podcast |
+| `MarketTraceResult` + `ReviewArtifact` | review | trace、markdown、snapshot、sectors、evidence refs | `markdown` | long_form |
+| `AttributionArtifact` | sector_trace、stock_trace | target、primary_cause、confidence、evidence_quotes、source_level | `json` | card / report |
+| `RankingArtifact` | wind_leader、hot_burst、trend_score | items[rank, symbol/name, score, change, reason, source, as_of]、method/match_source | `json` | list / card |
+| `ScoreCard` | rhythm_master、trend_score | stage、level、score、branches、evidence、invalidators | `json` | card |
+| `AlertCard` | alert、insight | event_id、primary_cause、confidence、evidence_quotes、status（provisional/confirmed）、parent | `json` | card / notification |
+| `DualLayerScript` | broadcast、midday_broadcast | display_report、podcast_brief、audio_path | `dual_layer` | app / audio |
+| `PredictionResult` | prediction（大盘/板块） | target、horizons、confidence、parent_judgment_ids、relation | `json` | card |
+| `ReportArtifact` | stock、sector、event | title、summary、sections、evidence_ids | `markdown` | app / web |
+| `IterateReport` | iterate（0 档） | date、status、summary、suggestions | 不要求 | 内部报告 |
+| `ChatAnswer` | general/chat（0 档） | answer、citations | 不要求 | chat |
+
+**规则**：
+1. 1 档-A/B 必须声明契约类型；禁止直接返回裸 `display_report` dict。
+2. 契约类型不够用时，先提平台 Packet 新增，不允许在 feature 里临时加字段。
+3. 投影层只读契约，不新增 claim；同一契约可投多形态（长文/卡片/播报）。
+4. 旧 worker 先用 adapter 包装现有输出（参考 `morning_briefing.py`），不改主逻辑。
+5. 外部 `report_id`（app-api `agent_analysis_reports.id`）不等于 `artifact_id`；两者都要保留。
+
+### 5.7 parent / judgment ID 方案
+
+> 根治“morning 只有影子 briefing_id、review 只有 trace_id、下游无法引用”的问题。所有 1 档以上 profile 必须产出稳定的 `judgment_id` 并持久化。
+
+| profile | `judgment_id` | artifact / briefing id | parent | 默认 relation |
+|---|---|---|---|---|
+| morning | `morning:<date>` | `briefing_morning:<date>` | 前晚 `review:<date-1>` / prediction | `carry_forward` |
+| midday | `midday:<date>` | `briefing_midday:<date>` | `morning:<date>` | `confirm / weaken / revise / reverse` |
+| evening | `evening:<date>` | `briefing_evening:<date>` | `review:<date>` | `explain / verify` |
+| review | `review:<date>`（沿用现有 trace_id） | `review_artifact:<date>` | morning / midday / event | `verify / reverse` |
+| prediction（大盘） | `prediction:<date>:market` | — | `review:<date>` | `confirm / weaken / revise / reverse` |
+| prediction（板块） | `prediction:<date>:sector:<code>` | — | `sector_trace:<date>:<code>` | `confirm / weaken / revise` |
+| sector_trace | `sector_trace:<date>:<sector>` | — | `review:<date>` | `explain` |
+| insight（fast/deep） | `insight:<event_id>:<analysis_version>` | — | 可选 `event:<id>` / `sector_trace:<...>` | fast 先 `provisional`；deep 用 `revise` / `confirm` |
+| alert | `alert:<event_id>:<analysis_version>` | — | 可选 `event:<id>` | `explain` |
+
+**规则**：
+1. **确定性**：定时 profile 用 `<profile>:<date>`；同一 date 重跑覆盖同一 ID。手工重跑用 `<profile>:<date>:manual:<seq>`。
+2. **持久化**：writer 必须把 `judgment_id` 写进 artifact / report；只在内存里不算。
+3. **只引用已存在 ID**：下游只能引用上游已落库的 `judgment_id`；缺失时标 `parent_missing`，降级 `partial/insufficient`，**禁止伪造**。
+4. **必填 parent**：midday、evening 必须带 `parent_judgment_ids`；其他 profile 有上游时也必须写。
+5. **relation**：有 parent 就必须写 `relation`，取值为 `confirm / weaken / revise / reverse / explain / verify / carry_forward`。
+6. **review 兼容**：现有 `trace_id="review:<date>"` 直接提升为 `judgment_id`，加性字段，不破坏旧缓存。
+7. **morning 兼容**：`briefing_id` 目前只在影子 adapter，必须新增正式 `judgment_id="morning:<date>"` 并落库；midday 引用 `morning:<date>`，不引用影子 ID。
+8. **insight 两阶段**：fast 与 deep 共享同一个 `judgment_id`，deep 写 `revision_of` 或 `parent_judgment_ids`，不新增第二份并列结论。
+
 ---
 
 ## 6. Flag 规范（决定 3）
@@ -231,6 +285,7 @@ async def run_research_profile(
 2. **capability 级枚举，而不是 worker 级布尔**：
    - `RESEARCH_KERNEL_MODE=off|shadow|active`（2/3 档 worker）
    - `BRIEFING_CONTRACT_MODE=off|shadow|active`（morning/midday/evening）
+   - `INTERACTIVE_ANALYSIS_MODE=off|shadow|active`（stock/sector/wind_leader/trend_score/hot_burst）
    - `ATTRIBUTION_MODE=off|shadow|active`（alert/stock_trace/sector_trace）
    - `INSIGHT_MODE=fast|fast_shadow_deep|full`（自选股洞察）
    - `METHOD_CARD_MODE=off|inject|drive|ab`
@@ -606,30 +661,31 @@ morning 的定位是**回顾隔夜大盘与亚太股市**，不是发现新信�
 
 ## 13. 现有 worker 映射
 
-| worker | 触发 | 形态 | 研究内核 | 迁移状态 | 负责人 |
+| worker | 触发 | 形态 | 档位 | 输出契约 | 负责人 |
 |---|---|---|---|---|---|
-| review | cron / review_done / trigger | 研究链 + 单写者 + long_form | **3 档** / 全链（A2+gate+debate+revision+writer） | D1 完成；D2 观察中 | 王昌泽 |
-| morning | cron 08:50 / interactive | ReAct + dual_layer | **2 档** / T1：evidence → ambiguity → targeted search → sufficiency-lite → writer；不接 T2 | T1 影子已实现（#194，flag 默认 false） | 尹辰 |
-| event | interactive / cron | 5 步流水线 + 自研 C+ | **2 档候选**；暂自研，不共享 | 待评估 | 徐思云 |
-| midday | cron 12:05 | ReAct | **1 档默认**；如接研究内核按 2 档 Packet | 1 档默认（可升 2 档） | 尹辰 |
-| midday_broadcast | cron 12:15 | 单次 LLM | **1 档默认** | 1 档默认 | 尹辰 |
-| broadcast | cron / EventBus | 单次 LLM | **1 档默认**；如接研究内核按 2 档 Packet | 1 档默认（可升 2 档） | 尹辰 |
-| rhythm_master | cron 4 时点 | 代码 + 结构化 LLM | **1 档默认** | 1 档默认 | 王昌泽 |
-| alert | interactive | 多 ReAct（3 子 agent 并行） | **1 档-B** | 1 档-B（实时归因） | 李俊良 |
-| hot_burst | interactive / cron | ReAct | **1 档** | 1 档（契约/provenance） | 吴涵晶 |
-| trend_score | interactive / cron | ReAct | **1 档** | 1 档（契约/provenance） | 尹辰 |
-| wind_leader | interactive / cron | ReAct | **1 档** | 1 档（契约/provenance） | 尹辰 |
-| sector | interactive | ReAct | **1 档** | 1 档（契约/provenance） | 尹辰 |
-| stock | interactive | ReAct | **1 档** | 1 档（契约/provenance） | 高婧雯 |
-| sector_trace | EventBus | 单次结构化 LLM | **1 档默认** | 1 档默认 | 尹辰 |
-| stock_trace | EventBus | 结构化 LLM | **1 档默认** | 1 档默认 | 李俊良 |
-| iterate | cron / EventBus | 纯代码 | **0 档** | 只登记 manifest | 尹辰 |
-| prediction（大盘） | review_done | ReAct / 单次 | **3 档候选**：foresight 模式可能需要 A2 研究 + 证据账本；待评估 | 未开始 | 尹辰 |
-| prediction（板块） | sector_trace 后级联 | 单次 | **1 档** | 已接线；补 confidence 门 | 尹辰 |
-| insight（自选股洞察） | Redis 事件 / 卡片 | 确定性候选 + 结构化 LLM + 规则兜底 | **4 档** | fast + deep 双档（§11.3） | 李俊良 |
+| review | cron / review_done / trigger | 研究链 + 单写者 + long_form | **3 档**（全链） | `MarketTraceResult` + `ReviewArtifact` | 王昌泽 |
+| morning | cron 08:50 / interactive | ReAct + dual_layer | **2 档**（T1 轻量） | `BriefingEnvelope`（MorningBody） | 尹辰 |
+| event | interactive / cron | 5 步流水线 + 自研 C+ | **2 档候选** | `ReportArtifact`（5 段传导） | 徐思云 |
+| midday | cron 12:05 | ReAct | **1 档-A**（可升 2 档） | `BriefingEnvelope`（MiddayBody） | 尹辰 |
+| midday_broadcast | cron 12:15 | 单次 LLM | **1 档-A** | `DualLayerScript` | 尹辰 |
+| broadcast | cron / EventBus | 单次 LLM | **1 档-A**（可升 2 档） | `DualLayerScript` | 尹辰 |
+| rhythm_master | cron 4 时点 | 代码 + 结构化 LLM | **1 档-A** | `ScoreCard` | 王昌泽 |
+| alert | interactive | 多 ReAct（3 子 agent 并行） | **1 档-B** | `AlertCard` | 李俊良 |
+| hot_burst | interactive / cron | ReAct | **1 档-A** | `RankingArtifact` | 吴涵晶 |
+| trend_score | interactive / cron | ReAct | **1 档-A** | `RankingArtifact` | 尹辰 |
+| wind_leader | interactive / cron | ReAct | **1 档-A** | `RankingArtifact` | 尹辰 |
+| sector | interactive | ReAct | **1 档-A** | `ReportArtifact` | 尹辰 |
+| stock | interactive | ReAct | **1 档-A** | `ReportArtifact` | 高婧雯 |
+| sector_trace | EventBus | 单次结构化 LLM | **1 档-B** | `AttributionArtifact` | 尹辰 |
+| stock_trace | EventBus | 结构化 LLM | **1 档-B** | `AttributionArtifact` | 李俊良 |
+| iterate | cron / EventBus | 纯代码 | **0 档** | `IterateReport` | 尹辰 |
+| prediction（大盘） | review_done | ReAct / 单次 | **2→3 档候选** | `PredictionResult` | 尹辰 |
+| prediction（板块） | sector_trace 后级联 | 单次 | **1 档-A** | `PredictionResult` | 尹辰 |
+| insight（自选股洞察） | Redis 事件 / 卡片 | 确定性候选 + 结构化 LLM + 规则兜底 | **4 档** | `AlertCard`（fast + deep） | 李俊良 |
+| general/chat | interactive | ReAct + chat 子图 | **0 档** | `ChatAnswer` | - |
 
-> 负责人表以 [`2026-11-30-worker-ownership.md`](2026-11-30-worker-ownership.md) 为准；本表只保留 worker 迁移状态与档位。
-> 档位按 §11.0：review=3 档、morning=2 档、event=2 档候选、prediction foresight=2→3 档候选、midday/broadcast/rhythm_master/sector_trace/stock_trace/midday_broadcast/stock/sector/wind_leader/trend_score/hot_burst/prediction（板块）=1 档、alert/stock_trace/sector_trace=1 档-B、insight=4 档、general/chat/iterate/sector_wind_prediction/global_importance=0 档。
+> 负责人表以 [`2026-11-30-worker-ownership.md`](2026-11-30-worker-ownership.md) 为准。
+> 本表只保留 worker 映射、档位与输出契约；**迁移状态见 [integration-status.md](./integration-status.md)**，不在规范正文记录。
 
 ---
 
@@ -694,5 +750,52 @@ completion_evidence:
 [integration-status.md](./integration-status.md)
 
 > 状态文档可更新；本规范只在流程/规则变化时更新。
+
+## 16. 通用接入模式（2026-12-01 根治版）
+
+> morning / review 各自用“局部补丁”解决过的问题，统一收敛到这里。新 worker 直接复用，不再各写一套。
+
+### 16.1 六条通用模式
+
+1. **Manifest + capability flag resolver**
+   - 每个 worker 一个 `manifest.yaml`；tier/capabilities/status 写 manifest。
+   - 代码只读 capability 枚举（§6.3），不读逐 worker 布尔；例外走 `AGENT_OVERRIDES_JSON`。
+2. **Contract adapter**
+   - 1 档起先用 adapter 把现有输出包成 §5.6 的契约，不改 worker 主逻辑。
+   - 参考样板：`morning_briefing.py`（dict → `BriefingEnvelope`）、review 的 long_form 投影。
+3. **ID / lineage 持久化**
+   - writer 必须产出并落库 §5.7 的 `judgment_id`；下游只引用已存在 ID。
+   - 有 parent 必须写 `parent_judgment_ids` + `relation`；缺失标 `parent_missing`，禁止伪造。
+4. **Shadow envelope 统一**
+   - 所有影子归档写 `ShadowComparisonEnvelope`（外层强约束 + `content_type`），用 `write_run_archive`。
+   - 旧 payload 先做兼容层；新 worker 不再写 `baseline.output/candidate.output` 裸结构。
+5. **D2 案例固定**
+   - 每个 1 档以上 profile 至少 3 个冻结案例（`data/cases/<profile>/` 或 `tests/fixtures/d2/<profile>/`）。
+   - `flag_gate` 只跑固定案例；案例为空 fail-closed。
+6. **返回路径 / 观测 / PIT / 降级**
+   - 缓存命中 + 全新生成 + 手工 trigger 三条路径都要归档/影子。
+   - callback/meter 异常不得打断业务；影子独立 TokenMeter；PIT 按供应商声明能力；`ok/partial/insufficient/timeout` 显式。
+
+### 16.2 新 worker 最小接入清单
+
+- [ ] manifest（tier/capabilities/triggers/contracts/flags）
+- [ ] 契约类型（§5.6）与 adapter
+- [ ] `judgment_id` / `parent_judgment_ids` / `relation`（§5.7）
+- [ ] 正常 / partial / insufficient / timeout / 降级测试
+- [ ] 缓存命中 + 全新生成 + trigger 三路径归档
+- [ ] 影子归档（`ShadowComparisonEnvelope` + `content_type`）
+- [ ] 3 个 D2 冻结案例 + `flag_gate` 证据
+- [ ] 回滚方法（关哪个枚举/override）
+- [ ] 旧链调用方与删除条件
+- [ ] 更新 `integration-status.md`
+
+### 16.3 禁止事项
+
+- 禁止裸 `display_report` dict 直接当契约；
+- 禁止为每个 worker 新增一个布尔 flag；
+- 禁止两个 writer 写同一 artifact，或同时产出两份并列结论；
+- 禁止伪造 `parent_judgment_ids` / `market_trace_judgment_id`；
+- 禁止影子证据进入 baseline artifact / 正式页面；
+- 禁止“先上图/先接图”再补契约和 ID。
 
 本规范只定义接入规则、红黄绿、契约、flag、完成定义与 PR 要求；具体执行包/排期由平台 owner 的本地执行计划维护，不写入本规范。

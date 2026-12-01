@@ -2,15 +2,19 @@
 
 > 本文件只记录状态；**规范见 [team-integration-spec.md](./team-integration-spec.md)**。
 > 状态变化时更新本文件，不改规范正文。
+>
+> 分支提示：当前工作区是 `feat/review-batch-read-rounds`。部分能力只在 `origin/main` 或其他 feature 分支，
+> 下表会明确标“当前分支是否含该代码”，避免把 main 的状态误当成工作区状态。
 
 ## 1. worker 档位与接线状态
 
 | worker | 档位 | 接线状态 | 缺什么 / 证据 |
 |---|---|---|---|
 | review | 3 档 | D1 完成；研究链 + 影子 | D2 未观察（需生产 `review_research_shadow` ≥3 交易日） |
-| morning | 2 档 | T1 影子已实现（#194）；`morning_t1_shadow=false` | D2 未观察 |
+| morning | 2 档 | **T1 已在 `origin/main` 实现（#194）；当前分支未合入**；当前分支只有 `morning_judgment_shadow` 契约影子 | 合入 T1 或切到含 T1 的分支；D2 未观察 |
 | event | 2 档候选 | 自研 C+，未接研究内核 | 待评估是否接账本/PIT |
 | prediction（大盘） | 2→3 档候选 | 未接 | 历史预判检索、父子关系、账本 |
+| prediction（板块） | 1 档-A | 已接线级联 | confidence 门、统一契约/影子 |
 | midday / midday_broadcast / broadcast / rhythm_master | 1 档 | 未接统一契约/影子 | 契约、provenance、影子归档 |
 | stock / sector / wind_leader / trend_score / hot_burst | 1 档 | 未接统一契约 | 契约、provenance、影子归档 |
 | alert / stock_trace / sector_trace | 1 档-B | 结构化归因代码在 | 未接统一契约/影子；需证据锚定、并行降级、硬截止 |

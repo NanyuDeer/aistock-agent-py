@@ -262,6 +262,12 @@ src/aistock_agent/            # 六层组织
 - **生成物不手改**：`docs/架构清单/*`、`docs/统一报告对比评测台.html`、`docs/architecture/batch-flows.md` 由脚本生成；改 cron/channel/trigger 后运行 `python scripts/batch_flows.py validate`。
 - **交付说明**：AI 产出文档时必须说明落位；若目标目录不存在，先在文档地图登记再建，不得直接丢到 `docs/` 根目录。
 
+### 接入新架构（worker 开发入口，2026-12-01）
+- 开发 agent 只读 `docs/architecture/worker-integration-entry.md`，按其中流程先出 Execution Packet，不要读整个仓库。
+- 档位/契约/ID/flag/manifest 的权威定义在团队接入规范 §11.0 / §5.6 / §5.7 / §6.3 / §7.2；状态只看 `docs/architecture/integration-status.md`。
+- **prompt 里不要重复规范细节**：只指定 worker 和档位（缺省按 §11.0），细节由入口文档承担。
+- 红区改动（`research/`、`graph/`）必须另开平台 Packet；先 Packet 后 TDD。
+
 ### Langfuse 观测（2026-12-01，默认关闭）
 - **定位**：第三套计量，只做 trace / token / 时段归因；**不替代** `research/token_meter`（review 预算）与 `model/token_usage`（chat 计费），二者逻辑零改动。
 - **开关**：`.env.production` 设 `LANGFUSE_ENABLED=true` + `LANGFUSE_HOST/PUBLIC_KEY/SECRET_KEY`；缺 key 自动降级关闭并告警一次（不打断业务）。
