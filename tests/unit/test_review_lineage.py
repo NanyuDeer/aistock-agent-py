@@ -33,7 +33,7 @@ async def test_resolve_parents_both_reports_present(monkeypatch: pytest.MonkeyPa
 
     parents, parent_status = await review_module._resolve_review_parents("2026-12-01")
 
-    assert parents == ["briefing_morning:2026-12-01", "midday:2026-12-01"]
+    assert parents == ["morning:2026-12-01", "midday:2026-12-01"]
     assert parent_status == "ok"
 
 
@@ -47,7 +47,7 @@ async def test_resolve_parents_missing_one_marks_parent_missing(
 
     parents, parent_status = await review_module._resolve_review_parents("2026-12-01")
 
-    assert parents == ["briefing_morning:2026-12-01"]
+    assert parents == ["morning:2026-12-01"]
     assert parent_status == "parent_missing"
 
 
@@ -96,7 +96,7 @@ async def test_ensure_lineage_attached_before_cache(monkeypatch: pytest.MonkeyPa
     assert artifact.trace.lineage is not None
     assert artifact.trace.lineage.judgment_id == "review:2026-12-01"
     assert artifact.trace.lineage.parent_judgment_ids == [
-        "briefing_morning:2026-12-01",
+        "morning:2026-12-01",
         "midday:2026-12-01",
     ]
     assert artifact.trace.lineage.relation == "verify"
@@ -110,7 +110,7 @@ def test_build_review_report_exposes_lineage_top_level() -> None:
     review_module.attach_review_lineage(
         trace,
         "2026-12-01",
-        parent_judgment_ids=["briefing_morning:2026-12-01", "midday:2026-12-01"],
+        parent_judgment_ids=["morning:2026-12-01", "midday:2026-12-01"],
         parent_status="ok",
     )
     artifact = ReviewArtifact(
@@ -127,7 +127,7 @@ def test_build_review_report_exposes_lineage_top_level() -> None:
     assert content["judgment_id"] == "review:2026-12-01"
     assert content["artifact_id"] == "review_artifact:2026-12-01"
     assert content["parent_judgment_ids"] == [
-        "briefing_morning:2026-12-01",
+        "morning:2026-12-01",
         "midday:2026-12-01",
     ]
     assert content["relation"] == "verify"

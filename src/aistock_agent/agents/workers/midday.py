@@ -13,6 +13,7 @@
 
 import json
 from collections.abc import Mapping
+from typing import Literal
 
 import structlog
 
@@ -36,6 +37,7 @@ from aistock_agent.projection.midday import (
 )
 from aistock_agent.prompts.workers.midday import MIDDAY_PROMPT
 from aistock_agent.research.contracts.shadow import ShadowComparisonEnvelope, ShadowSide
+from aistock_agent.research.lineage import ParentSpec, resolve_persisted_parents
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.utils.date import is_trading_day, shanghai_today
@@ -143,20 +145,30 @@ def _attach_midday_judgment(
     report: dict[str, object],
     raw: Mapping[str, object] | None,
     report_date: str | None,
+    *,
+    parent_judgment_ids: list[str] | None = None,
+    parent_status: Literal["ok", "parent_missing"] | None = None,
 ) -> dict[str, object]:
-    """在已组装 report 上追加 midday_judgment（就地写入，旧字段不变）。"""
+    """在已组装 report 上追加 midday_judgment（就地写入，旧字段不变）。
+
+    父判断只由 ``resolve_persisted_parents`` 判定后传入（§5.7）；缺失时用
+    ``parent_status=parent_missing`` 表达，不硬编码、不伪造父 ID。
+    """
     display = report.get("display_report")
     summary = str(display.get("summary", "")) if isinstance(display, dict) else ""
     opportunities, risks = extract_midday_risk_opportunities(report)
     effective_date = report_date or shanghai_today().isoformat()
+    parents = list(parent_judgment_ids or [])
     judgment = build_midday_judgment(
         raw,
         report_date=effective_date,
         summary=summary,
         opportunities=opportunities,
         risks=risks,
-        parent_judgment_ids=[f"briefing_morning:{effective_date}"],
-        relation="carry_forward",
+        parent_judgment_ids=parents,
+        parent_status=parent_status,
+        # 午报承接晨报上下文：有父才写跨期继承，无父不写 relation
+        relation="carry_forward" if parents else None,
     )
     report["midday_judgment"] = judgment.to_dict()
     return report
@@ -171,6 +183,8 @@ def _build_midday_report(
     risks: list[str] | None = None,
     midday_judgment: Mapping[str, object] | None = None,
     report_date: str | None = None,
+    parent_judgment_ids: list[str] | None = None,
+    parent_status: Literal["ok", "parent_missing"] | None = None,
 ) -> dict[str, object]:
     """组装双层报告。
 
@@ -215,7 +229,13 @@ def _build_midday_report(
             "podcast_brief": podcast_brief or str(display_report.get("podcast_brief", "")),
             "schema_version": "2.1",
         }
-        return _attach_midday_judgment(report, midday_judgment, report_date)
+        return _attach_midday_judgment(
+            report,
+            midday_judgment,
+            report_date,
+            parent_judgment_ids=parent_judgment_ids,
+            parent_status=parent_status,
+        )
     report = {
         "display_report": {
             "summary": "",
@@ -227,7 +247,13 @@ def _build_midday_report(
         "podcast_brief": "",
         "schema_version": "1.0",
     }
-    return _attach_midday_judgment(report, midday_judgment, report_date)
+    return _attach_midday_judgment(
+        report,
+        midday_judgment,
+        report_date,
+        parent_judgment_ids=parent_judgment_ids,
+        parent_status=parent_status,
+    )
 
 
 async def _resolve_morning_context(report_date: str) -> str:
@@ -272,6 +298,8 @@ async def _invoke_agent(
     system_prompt: str,
     *,
     report_date: str | None = None,
+    parent_judgment_ids: list[str] | None = None,
+    parent_status: Literal["ok", "parent_missing"] | None = None,
 ) -> dict[str, object]:
     """用 quick_think + morning 工具集执行盘中报生成。
 
@@ -316,6 +344,8 @@ async def _invoke_agent(
         risks=risks,
         midday_judgment=raw_judgment,
         report_date=report_date,
+        parent_judgment_ids=parent_judgment_ids,
+        parent_status=parent_status,
     )
 
 
@@ -356,11 +386,31 @@ async def run(state: AgentState) -> dict[str, object]:
             "{{MORNING_CONTEXT}}", morning_context
         )
 
-        report = await _invoke_agent(system_prompt, report_date=report_date)
+        # 父判断只引用当天已落库的晨报 judgment（§5.7）；缺失标 parent_missing
+        resolution = await resolve_persisted_parents(
+            report_date, (ParentSpec("morning", "morning"),)
+        )
+        parent_ids = list(resolution.parent_judgment_ids)
+        parent_status: Literal["ok", "parent_missing"] = (
+            resolution.parent_status or "parent_missing"
+        )
+
+        report = await _invoke_agent(
+            system_prompt,
+            report_date=report_date,
+            parent_judgment_ids=parent_ids,
+            parent_status=parent_status,
+        )
         # 兜底：旧/降级路径（或被替换的实现）也必须带稳定 judgment 字段，
         # 保证前端/播报消费方无需判空分支。
         if "midday_judgment" not in report:
-            report = _attach_midday_judgment({**report}, None, report_date)
+            report = _attach_midday_judgment(
+                {**report},
+                None,
+                report_date,
+                parent_judgment_ids=parent_ids,
+                parent_status=parent_status,
+            )
 
         degraded = _is_degraded_report(report)
         # H5 降级不静默：落库前标记；不调用 persist_midday_report（内部也会拒存）

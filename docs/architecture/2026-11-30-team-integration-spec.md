@@ -951,7 +951,7 @@ P2 不再新增 `parent_prediction_ids` 等重复字段，避免两套父子口�
 | 前置 | 内容 | 未完成时 |
 |---|---|---|
 | P0 capability resolver + manifest loader | `Settings.*_mode` 枚举、`AGENT_OVERRIDES_JSON`、`ALL_AGENT_ROLLOUT`、manifest 加载与校验 | Worker Packet 标 `BLOCKED-ON-PLATFORM` |
-| P1 契约补齐 | `RankingArtifact`、`DualLayerScript` 最小字段；`BriefingEnvelope` 外层 `artifact_id/judgment_id` | 对应 worker 只能先做 adapter，不能算 D1 |
+| P1 契约补齐 | `RankingArtifact`、`DualLayerScript`；`BriefingEnvelope` 外层 `artifact_id/judgment_id/parent_status`；父判断统一走 `research/lineage.py:resolve_persisted_parents` | 对应 worker 只能先做 adapter，不能算 D1 |
 | P2 D2 门控适配 | ranking / briefing / dual-layer / attribution 评分器与 fixture 加载 | D2 标 `BLOCKED-ON-PLATFORM`，不得伪造 gate 证据 |
 | P3 关系选择器 | 按 §5.7 规则从父判断与当前结论确定性推导 `relation` | Packet 可写 `relation=UNSPECIFIED`，但不得自行挑值 |
 

@@ -12,6 +12,7 @@ from pydantic import Field, model_validator
 from aistock_agent.schemas.lineage import JudgmentLineage
 
 from . import V4Contract
+from .artifact import ParentStatus
 
 BriefingProfile = Literal["briefing_morning", "briefing_midday", "briefing_evening"]
 BriefingRelation = Literal[
@@ -71,8 +72,12 @@ class BriefingEnvelope(V4Contract):
     as_of: datetime
     data_cutoff: datetime
     run_id: str
+    # P1.1：与 ArtifactEnvelope 对齐的稳定外层字段；旧调用方无需填。
+    artifact_id: str | None = None
+    judgment_id: str | None = None
     parent_run_id: str | None = None
     parent_judgment_ids: list[str] = Field(default_factory=list)
+    parent_status: ParentStatus | None = None
     relation: BriefingRelation | None = None
     headline: str
     summary: str
@@ -84,18 +89,26 @@ class BriefingEnvelope(V4Contract):
 
     @model_validator(mode="after")
     def _midday_requires_parent_judgment(self) -> "BriefingEnvelope":
-        if self.profile == "briefing_midday" and not self.parent_judgment_ids:
-            raise ValueError("briefing_midday 必须携带 parent_judgment_ids")
+        # §5.7 规则 9：缺失父判断时用 parent_status 表达，不往 ID 列表塞占位字符串
+        if (
+            self.profile == "briefing_midday"
+            and not self.parent_judgment_ids
+            and self.parent_status != "parent_missing"
+        ):
+            raise ValueError(
+                "briefing_midday 必须携带 parent_judgment_ids 或 parent_status=parent_missing"
+            )
         return self
 
     @property
     def lineage(self) -> JudgmentLineage:
         """投影层读取的统一血缘视图：briefing_id 即 judgment_id，confidence 未定。"""
         return JudgmentLineage(
-            judgment_id=self.briefing_id,
+            judgment_id=self.judgment_id or self.briefing_id,
             profile=self.profile,
             trade_date=self.trading_date.isoformat(),
             parent_judgment_ids=list(self.parent_judgment_ids),
             relation=self.relation,
             confidence=None,
+            parent_status=self.parent_status,
         )

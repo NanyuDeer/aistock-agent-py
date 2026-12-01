@@ -43,7 +43,8 @@ def _report(**display_overrides: object) -> dict[str, object]:
             "extra": {"key_drivers": ["政策催化", "北向流入"]},
             "lineage": {
                 "judgment_id": f"midday:{REPORT_DATE}",
-                "parent_judgment_ids": [f"briefing_morning:{REPORT_DATE}"],
+                "parent_judgment_ids": [f"morning:{REPORT_DATE}"],
+                "parent_status": "ok",
                 "relation": "carry_forward",
             },
         },
@@ -65,7 +66,10 @@ def test_build_midday_envelope_maps_body_from_report() -> None:
     assert envelope.summary.startswith("上午指数分化")
     assert envelope.evidence_ids == []
     assert envelope.risk_flags == ["量能不足"]
-    assert envelope.parent_judgment_ids == [f"briefing_morning:{REPORT_DATE}"]
+    assert envelope.artifact_id == f"briefing_midday:{REPORT_DATE}"
+    assert envelope.judgment_id == f"midday:{REPORT_DATE}"
+    assert envelope.parent_judgment_ids == [f"morning:{REPORT_DATE}"]
+    assert envelope.parent_status == "ok"
     assert envelope.relation == "carry_forward"
     assert envelope.body.new_drivers == ["政策催化", "北向流入"]
     assert envelope.body.afternoon_opportunities == ["半导体", "光伏"]
@@ -81,13 +85,15 @@ def test_headline_clips_to_80_chars() -> None:
     assert envelope.headline == "一" * 80
 
 
-def test_parent_missing_marks_marker_and_drops_relation() -> None:
+def test_parent_missing_uses_status_not_marker_id() -> None:
     report = _report()
     report.pop("midday_judgment")
 
     envelope = build_midday_envelope(report=report, report_date=REPORT_DATE)
 
-    assert envelope.parent_judgment_ids == ["parent_missing"]
+    # §5.7 规则 9：父 ID 列表保持空，用 parent_status 表达缺失
+    assert envelope.parent_judgment_ids == []
+    assert envelope.parent_status == "parent_missing"
     assert envelope.relation is None
 
 
@@ -119,4 +125,5 @@ def test_d2_fixture_matches_adapter(path: Path) -> None:
     )
     assert envelope.headline == expected["headline"]
     assert envelope.parent_judgment_ids == expected["parent_judgment_ids"]
+    assert envelope.parent_status == expected["parent_status"]
     assert envelope.relation == expected["relation"]

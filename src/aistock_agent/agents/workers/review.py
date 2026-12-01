@@ -60,6 +60,7 @@ from aistock_agent.research.contracts import ShadowComparisonEnvelope, ShadowSid
 from aistock_agent.research.debate_gate import debate_gate
 from aistock_agent.research.judgment_writer import judgment_writer
 from aistock_agent.research.kernel import Stage, StageContext, run_profile
+from aistock_agent.research.lineage import ParentSpec, resolve_persisted_parents
 from aistock_agent.research.local_revision import apply_local_revision
 from aistock_agent.research.methods.card_interpreter import (
     failed_declarations,
@@ -191,50 +192,20 @@ def attach_review_lineage(
     )
 
 
-#: review 的规范上游：report_type → judgment_id 前缀（§5.7 表）。
+#: review 的规范上游（§5.7 表）：judgment_id 统一为 ``<profile>:<date>``。
 #: 只按「当天该类型报告是否已落库」决定是否引用，不解析报告内部字段。
-_REVIEW_PARENT_REPORTS: tuple[tuple[str, str], ...] = (
-    ("morning", "briefing_morning"),
-    ("midday", "midday"),
+_REVIEW_PARENT_SPECS: tuple[ParentSpec, ...] = (
+    ParentSpec("morning", "morning"),
+    ParentSpec("midday", "midday"),
 )
 
 
 async def _resolve_review_parents(
     report_date: str,
 ) -> tuple[list[str], Literal["ok", "parent_missing"] | None]:
-    """解析 review 的父 judgment_id；只引用当天已落库的上游。
-
-    返回 ``(parents, parent_status)``：
-    - 全部上游已落库 → ``(canonical_ids, "ok")``；
-    - 部分缺失 → 只返回已落库的 ID + ``parent_missing``；
-    - 全部缺失 → ``([], None)``（如手工补历史，无上游可比）；
-    - 读取异常 → ``([], "parent_missing")``（fail-closed，禁止伪造）。
-    """
-    parents: list[str] = []
-    missing = False
-    errored = False
-    for report_type, prefix in _REVIEW_PARENT_REPORTS:
-        try:
-            report = await node_api.get_analysis_report_quiet(report_type, report_date)
-        except Exception:  # noqa: BLE001 - 血缘是附加动作，读取失败不得阻断报告
-            logger.warning(
-                "review_parent_report_read_failed",
-                report_type=report_type,
-                report_date=report_date,
-                exc_info=True,
-            )
-            errored = True
-            continue
-        if report is None:
-            missing = True
-            continue
-        parents.append(f"{prefix}:{report_date}")
-
-    if errored:
-        return parents, "parent_missing"
-    if not parents:
-        return [], None
-    return parents, ("parent_missing" if missing else "ok")
+    """解析 review 的父 judgment_id；实现统一在 ``research/lineage.py``。"""
+    resolution = await resolve_persisted_parents(report_date, _REVIEW_PARENT_SPECS)
+    return list(resolution.parent_judgment_ids), resolution.parent_status
 
 
 async def _ensure_review_lineage(artifact: ReviewArtifact, report_date: str) -> None:
