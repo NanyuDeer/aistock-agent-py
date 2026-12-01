@@ -318,10 +318,10 @@ def _extract_envelope(raw: object) -> dict[str, object] | None:
 
 
 def _scan_runs(runs_dir: Path) -> list[dict[str, object]]:
-    """扫描 ``<runs_dir>/<date>/<profile>/*.json``，按 (date, profile, 文件名) 排序。"""
+    """扫描 ``<runs_dir>/<date>/<profile>/*.json``，按报告日 + 归档时间倒序。"""
     if not runs_dir.is_dir():
         return []
-    items: list[tuple[tuple[str, str, str], dict[str, object]]] = []
+    items: list[tuple[tuple[str, str, float, str], dict[str, object]]] = []
     for date_dir in sorted(runs_dir.iterdir()):
         if not date_dir.is_dir():
             continue
@@ -335,10 +335,15 @@ def _scan_runs(runs_dir: Path) -> list[dict[str, object]]:
                     continue
                 env = _extract_envelope(raw)
                 if env is not None:
-                    key = (str(env["report_date"]), str(env["feature_id"]), f.name)
+                    try:
+                        mtime = f.stat().st_mtime
+                    except OSError:
+                        mtime = 0.0
+                    key = (str(env["report_date"]), str(env["feature_id"]), mtime, f.name)
                     items.append((key, env))
-    # 日期倒序（新在前），同日按 feature 名，再按文件名稳定
-    items.sort(key=lambda kv: (kv[0][0], kv[0][1], kv[0][2]), reverse=True)
+    # 日期倒序（新在前），同日同 feature 按归档 mtime 倒序：run_id 不含时间，
+    # 用文件名排会把旧失败卡排到最前，容易被误读成「今天没报告」。
+    items.sort(key=lambda kv: kv[0], reverse=True)
     return [env for _, env in items]
 
 
