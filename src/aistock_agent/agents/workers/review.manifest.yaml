@@ -1,0 +1,47 @@
+id: review
+owner: 尹辰
+entry: aistock_agent.agents.workers.review:run
+status: legacy
+triggers:
+  - type: cron
+    job: review_quick
+  - type: cron
+    job: review_full
+  - type: event
+    event: review_quick
+  - type: event
+    event: review_full
+  - type: manual
+contracts:
+  input: market_trace_snapshot
+  output: MarketTraceResult+ReviewArtifact.v1
+  profile: review
+capabilities:
+  research_kernel: RESEARCH_KERNEL_MODE
+  shadow_archive: SHADOW_ARCHIVE_MODE
+rollout:
+  mode_flag: RESEARCH_KERNEL_MODE
+  override_key: review
+flags:
+  enabled: review_on_demand_search
+  shadow: review_research_shadow
+  shadow_full_report: review_shadow_full_report
+research_kernel: a2
+depends_on:
+  - research.on_demand_search
+  - research.contracts
+  - projection.long_form
+legacy:
+  adapter: legacy_review
+  callers:
+    - ReviewQuickConsumer
+    - ReviewFullConsumer
+    - domain.jobs.review_quick
+    - domain.jobs.review_full
+    - api.routes.trigger_review_briefing
+    - api.routes.trigger_review_quick
+    - api.routes.trigger_review_full
+  delete_when: D4
+degradation:
+  research_failure: legacy
+  contract_invalid: insufficient

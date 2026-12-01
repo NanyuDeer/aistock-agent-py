@@ -16,6 +16,7 @@ import pytest
 
 from aistock_agent.agents.workers import review as review_module
 from aistock_agent.config import settings
+from aistock_agent.research.contracts import ShadowComparisonEnvelope
 from aistock_agent.research.kernel import StageContext
 from aistock_agent.research.on_demand_search import EvidenceLedger, SearchItem
 from tests.unit.test_review_validation import _make_valid_snapshot, _make_valid_trace
@@ -101,45 +102,39 @@ async def test_flag_off_stage_disabled_and_single_generate(
 
 
 @pytest.mark.asyncio
-async def test_full_without_research_shadow_disabled_and_warns(
+async def test_full_without_research_shadow_implies_shadow_stage(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """只开 full 未开 research：stage 不启用，并打一次告警。"""
+    """REVIEW-02：只开 full 未开 research → 自动启用影子研究并生成 candidate。"""
     _set_flags(monkeypatch, full=True, research=False)
     snapshot = _make_valid_snapshot()
-    trace = _make_valid_trace()
-    warnings: list[str] = []
+    baseline_trace = _make_valid_trace()
+    candidate_trace = _make_valid_trace()
+    ledger = _ledger_with_one_evidence()
+    calls: list[list[object]] = []
 
-    class _Recorder:
-        def warning(self, event: str, **kwargs: object) -> None:
-            warnings.append(event)
-
-        def info(self, event: str, **kwargs: object) -> None:
-            pass
-
-        def error(self, event: str, **kwargs: object) -> None:
-            pass
-
-        def exception(self, event: str, **kwargs: object) -> None:
-            pass
+    async def fake_research(llm, snapshot_, **kwargs):  # noqa: ANN001, ARG001
+        return "研究小结", ledger
 
     async def fake_generate(llm, messages, snapshot_, **kwargs):  # noqa: ANN001, ARG001
-        return trace
+        calls.append(list(messages))
+        return baseline_trace if len(calls) == 1 else candidate_trace
 
-    monkeypatch.setattr(review_module, "logger", _Recorder())
-    monkeypatch.setattr(review_module, "_shadow_full_report_warned", False)
+    monkeypatch.setattr(review_module, "_run_review_research", fake_research)
     monkeypatch.setattr(review_module, "_generate_validated_trace", fake_generate)
 
     result = await review_module._generate_trace_entry_inner(None, snapshot)
 
-    assert result.shadow_status == "skipped"
-    assert "review_shadow_full_report_requires_research_shadow" in warnings
+    assert result.shadow_status == "valid"
+    assert result.trace is baseline_trace
+    assert result.shadow_trace is candidate_trace
+    assert len(calls) == 2
 
     stage = review_module._ReviewShadowCandidateStage()
     state = review_module._ReviewResearchState(
         llm=None, snapshot=snapshot, messages=[], generate=fake_generate
     )
-    assert stage.enabled(_context(snapshot, state)) is False
+    assert stage.enabled(_context(snapshot, state)) is True
 
 
 @pytest.mark.asyncio
@@ -356,7 +351,7 @@ def _capture_archive(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
 
 
 def test_archive_payload_valid_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
-    """RunArchive payload 完整：双 markdown、证据表、内容哈希 run_id、comparison。"""
+    """REVIEW-04：payload 必须通过 ShadowComparisonEnvelope 强校验。"""
     monkeypatch.setattr(settings, "review_shadow_full_report", True)
     monkeypatch.setattr(settings, "review_research_shadow", True)
     monkeypatch.setattr(settings, "review_on_demand_search", False)
@@ -388,42 +383,33 @@ def test_archive_payload_valid_candidate(monkeypatch: pytest.MonkeyPatch) -> Non
     )
 
     payload = captured["payload"]
+    envelope = ShadowComparisonEnvelope.model_validate(payload)
+
     assert captured["profile"] == "review"
     assert captured["report_date"] == "2026-07-17"
-    assert payload["profile"] == "review"
-    assert payload["role"] == "shadow"
-    assert payload["snapshot_id"] == snapshot.snapshot_id
-    assert payload["as_of"] == snapshot.captured_at.isoformat()
-    assert payload["data_cutoff"] == snapshot.captured_at.isoformat()
-    assert payload["timings"] == {}
-    assert payload["flags"] == {
-        "review_research_shadow": True,
-        "review_shadow_full_report": True,
-        "review_on_demand_search": False,
-        "review_v4_enhancement": False,
-    }
+    assert envelope.feature_id == "review"
+    assert envelope.profile == "review"
+    assert envelope.slot is None
+    assert envelope.as_of == snapshot.captured_at.isoformat()
 
-    assert payload["baseline"]["variant"] == "legacy_review"
-    assert payload["baseline"]["markdown"] == "BASELINE-MD"
-    assert payload["baseline"]["trace"]["primary_chain_id"] == "domestic_macro_policy"
-    assert payload["baseline"]["metrics"] == {
-        "tokens": {"prompt": 7, "completion": 4, "total": 11}
-    }
+    assert envelope.baseline.variant == "legacy_review"
+    assert envelope.baseline.content_type == "markdown"
+    assert envelope.baseline.content["markdown"] == "BASELINE-MD"
+    assert envelope.baseline.content["trace"]["primary_chain_id"] == "domestic_macro_policy"
 
-    assert payload["candidate"]["variant"] == "review_shadow_full"
-    assert payload["candidate"]["status"] == "valid"
-    assert payload["candidate"]["error_type"] is None
-    assert payload["candidate"]["markdown"]
-    assert payload["candidate"]["trace"]["primary_chain_id"] == "domestic_macro_policy"
-    assert payload["candidate"]["metrics"] == {
-        "tokens": {"prompt": 3, "completion": 2, "total": 5}
-    }
+    assert envelope.candidate.variant == "review_shadow_full"
+    assert envelope.candidate.status == "valid"
+    assert envelope.candidate.content_type == "markdown"
+    assert envelope.candidate.content["markdown"]
+    assert envelope.candidate.content["trace"]["primary_chain_id"] == "domestic_macro_policy"
 
     # 真实指标：baseline 用父 meter 的采集值，shadow 用影子 meter，不造假。
-    assert payload["token"]["baseline"] == {"prompt": 7, "completion": 4, "total": 11}
-    assert payload["token"]["shadow"] == {"prompt": 3, "completion": 2, "total": 5}
+    assert envelope.token == {
+        "baseline": {"prompt": 7, "completion": 4, "total": 11},
+        "shadow": {"prompt": 3, "completion": 2, "total": 5},
+    }
 
-    evidence = payload["evidence_ledger"]
+    evidence = envelope.candidate.content["evidence_ledger"]
     assert len(evidence) == 1
     assert evidence[0]["source_id"] == "SEARCH_01_01"
     assert evidence[0]["title"] == "降准落地"
@@ -431,22 +417,35 @@ def test_archive_payload_valid_candidate(monkeypatch: pytest.MonkeyPatch) -> Non
     assert evidence[0]["used_in"] == "candidate"
     assert "quality" in evidence[0]
     assert "captured_at" in evidence[0]
+    assert envelope.evidence_count == 1
 
     expected_digest = hashlib.sha1(
-        ("BASELINE-MD" + payload["candidate"]["markdown"]).encode("utf-8")
+        ("BASELINE-MD" + envelope.candidate.content["markdown"]).encode("utf-8")
     ).hexdigest()[:8]
     assert captured["run_id"] == f"review:2026-07-17:{expected_digest}"
 
-    comparison = payload["comparison"]
+    comparison = envelope.comparison
     assert comparison["comparable"] is True
     assert comparison["primary_cause_same"] is True
     assert comparison["status_same"] is True
     assert comparison["confidence_delta"] == 0.0
     assert comparison["candidate_evidence_count"] == 4
+    # 信封没有 role/snapshot_id/flags 槽位：运行上下文暂存 comparison.run_context。
+    assert comparison["run_context"] == {
+        "role": "shadow",
+        "snapshot_id": snapshot.snapshot_id,
+        "data_cutoff": snapshot.captured_at.isoformat(),
+        "flags": {
+            "review_research_shadow": True,
+            "review_shadow_full_report": True,
+            "review_on_demand_search": False,
+            "review_v4_enhancement": False,
+        },
+    }
 
 
 def test_archive_invalid_candidate_still_written(monkeypatch: pytest.MonkeyPatch) -> None:
-    """invalid candidate：仍归档，trace={}/markdown=""，证据从 generation.ledger 回退。"""
+    """invalid candidate：仍归档，content.trace=None/markdown=""，证据从账本回退。"""
     monkeypatch.setattr(settings, "review_shadow_full_report", True)
     monkeypatch.setattr(settings, "review_research_shadow", True)
 
@@ -474,21 +473,20 @@ def test_archive_invalid_candidate_still_written(monkeypatch: pytest.MonkeyPatch
     )
 
     payload = captured["payload"]
-    assert payload["snapshot_id"] == snapshot.snapshot_id
-    assert payload["candidate"]["status"] == "invalid"
-    assert payload["candidate"]["error_type"] == "RuntimeError"
-    assert payload["candidate"]["trace"] == {}
-    assert payload["candidate"]["markdown"] == ""
+    envelope = ShadowComparisonEnvelope.model_validate(payload)
+
+    assert envelope.candidate.status == "invalid"
+    assert envelope.candidate.content["trace"] is None
+    assert envelope.candidate.content["markdown"] == ""
     # 缺失的 shadow token 写 null，绝不写 0 冒充。
-    assert payload["token"]["baseline"] == {"prompt": 6, "completion": 3, "total": 9}
-    assert payload["token"]["shadow"] is None
-    assert payload["candidate"]["metrics"] == {"tokens": None}
-    assert payload["baseline"]["metrics"] == {
-        "tokens": {"prompt": 6, "completion": 3, "total": 9}
+    assert envelope.token == {
+        "baseline": {"prompt": 6, "completion": 3, "total": 9},
+        "shadow": None,
     }
-    assert len(payload["evidence_ledger"]) == 1
+    assert envelope.candidate.content["evidence_ledger"]
+    assert envelope.evidence_count == 1
     # 不可比：三处差异写 null 而不是 False/0.0。
-    comparison = payload["comparison"]
+    comparison = envelope.comparison
     assert comparison["comparable"] is False
     assert comparison["primary_cause_same"] is None
     assert comparison["status_same"] is None

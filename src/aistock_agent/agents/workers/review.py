@@ -56,6 +56,7 @@ from aistock_agent.research.collaboration.router import (
     compute_impact,
     route_collaboration,
 )
+from aistock_agent.research.contracts import ShadowComparisonEnvelope, ShadowSide
 from aistock_agent.research.debate_gate import debate_gate
 from aistock_agent.research.judgment_writer import judgment_writer
 from aistock_agent.research.kernel import Stage, StageContext, run_profile
@@ -157,8 +158,17 @@ _INDEX_TARGET: Target = make_target("上证指数") or Target(
 )
 
 
-def attach_review_lineage(trace: MarketTraceResult, report_date: str) -> None:
-    """写入复盘判断血缘：复用当日盘前简报与盘中判断，关系为 verify。
+def attach_review_lineage(
+    trace: MarketTraceResult,
+    report_date: str,
+    *,
+    parent_judgment_ids: Sequence[str] = (),
+    parent_status: Literal["ok", "parent_missing"] | None = None,
+) -> None:
+    """写入复盘判断血缘：judgment_id 固定为 ``review:<date>``。
+
+    REVIEW-03：父 ID 只能由 ``_resolve_review_parents`` 按「上游已落库」判定后传入，
+    禁止在这里硬编码；无父时不写 relation（§5.7 规则 5）。
 
     测试/兼容 stub 可能没有 ``confidence`` 字段，缺失时 lineage.confidence 留空，
     不影响 lineage 的 id/parent/relation。
@@ -169,16 +179,77 @@ def attach_review_lineage(trace: MarketTraceResult, report_date: str) -> None:
         if raw_confidence in {"high", "medium", "low"}
         else None
     )
+    parents = list(parent_judgment_ids)
     trace.lineage = JudgmentLineage(
         judgment_id=make_judgment_id("review", report_date),
         profile="review",
         trade_date=report_date,
-        parent_judgment_ids=[
-            f"briefing_morning:{report_date}",
-            f"midday:{report_date}",
-        ],
-        relation="verify",
+        parent_judgment_ids=parents,
+        relation="verify" if parents else None,
         confidence=confidence,
+        parent_status=parent_status,
+    )
+
+
+#: review 的规范上游：report_type → judgment_id 前缀（§5.7 表）。
+#: 只按「当天该类型报告是否已落库」决定是否引用，不解析报告内部字段。
+_REVIEW_PARENT_REPORTS: tuple[tuple[str, str], ...] = (
+    ("morning", "briefing_morning"),
+    ("midday", "midday"),
+)
+
+
+async def _resolve_review_parents(
+    report_date: str,
+) -> tuple[list[str], Literal["ok", "parent_missing"] | None]:
+    """解析 review 的父 judgment_id；只引用当天已落库的上游。
+
+    返回 ``(parents, parent_status)``：
+    - 全部上游已落库 → ``(canonical_ids, "ok")``；
+    - 部分缺失 → 只返回已落库的 ID + ``parent_missing``；
+    - 全部缺失 → ``([], None)``（如手工补历史，无上游可比）；
+    - 读取异常 → ``([], "parent_missing")``（fail-closed，禁止伪造）。
+    """
+    parents: list[str] = []
+    missing = False
+    errored = False
+    for report_type, prefix in _REVIEW_PARENT_REPORTS:
+        try:
+            report = await node_api.get_analysis_report_quiet(report_type, report_date)
+        except Exception:  # noqa: BLE001 - 血缘是附加动作，读取失败不得阻断报告
+            logger.warning(
+                "review_parent_report_read_failed",
+                report_type=report_type,
+                report_date=report_date,
+                exc_info=True,
+            )
+            errored = True
+            continue
+        if report is None:
+            missing = True
+            continue
+        parents.append(f"{prefix}:{report_date}")
+
+    if errored:
+        return parents, "parent_missing"
+    if not parents:
+        return [], None
+    return parents, ("parent_missing" if missing else "ok")
+
+
+async def _ensure_review_lineage(artifact: ReviewArtifact, report_date: str) -> None:
+    """artifact 落缓存/落库前补齐 lineage（幂等；已有则不重复解析）。
+
+    用 ``getattr`` 兼容测试里的轻量 artifact 替身（无 lineage 属性）。
+    """
+    if getattr(artifact.trace, "lineage", None) is not None:
+        return
+    parents, parent_status = await _resolve_review_parents(report_date)
+    attach_review_lineage(
+        artifact.trace,
+        report_date,
+        parent_judgment_ids=parents,
+        parent_status=parent_status,
     )
 
 
@@ -650,6 +721,35 @@ def _stage_research_state(context: StageContext) -> _ReviewResearchState:
     return cast(_ReviewResearchState, context.metadata["state"])
 
 
+@dataclass(frozen=True)
+class _ReviewStagePlan:
+    """REVIEW-02：把三个 rollout 布尔解析成显式 stage 开关。
+
+    为什么不让各 stage 直接读 ``settings``：``review_shadow_full_report`` 单独开启时
+    依赖 ``review_research_shadow`` 才能产出 candidate；分散读取会让「master 开了、
+    子能力静默失效」（team-integration-spec §6.2.5）。这里一次性解析，依赖显式化：
+    full ⇒ research shadow；A2 完整开关（on_demand）优先于两者。
+    """
+
+    on_demand: bool
+    research_shadow: bool
+    shadow_full: bool
+
+
+def _review_stage_plan() -> _ReviewStagePlan:
+    """解析 review 研究链的 stage 开关；默认全 false 与改造前逐字节一致。"""
+    on_demand = settings.review_on_demand_search
+    shadow_full = settings.review_shadow_full_report and not on_demand
+    research_shadow = (
+        settings.review_research_shadow or settings.review_shadow_full_report
+    ) and not on_demand
+    return _ReviewStagePlan(
+        on_demand=on_demand,
+        research_shadow=research_shadow,
+        shadow_full=shadow_full,
+    )
+
+
 class _ReviewResearchStage:
     """A2 研究阶段：多轮 ReAct + 按需搜索，产出研究小结与证据账本。
 
@@ -663,12 +763,13 @@ class _ReviewResearchStage:
 
     async def run(self, context: StageContext) -> StageContext:
         state = _stage_research_state(context)
-        # 两个 flag 都关 → 不做任何研究，合成阶段走与改造前一致的单次链路。
-        if not (settings.review_on_demand_search or settings.review_research_shadow):
+        plan = _review_stage_plan()
+        # 三个 flag 都关 → 不做任何研究，合成阶段走与改造前一致的单次链路。
+        if not (plan.on_demand or plan.research_shadow):
             return context
 
         try:
-            if settings.review_research_shadow and not settings.review_on_demand_search:
+            if plan.research_shadow and not plan.on_demand:
                 # 影子观察期：研究照跑，但 token 必须记到独立 meter——影子检索若计入
                 # base review_generate 预算，会把正式合成长文挤出 REVIEW_TOKEN_BUDGET，
                 # 让影子模式产生真实的行为变化（违背「零行为观察」前提）。
@@ -712,7 +813,8 @@ class _ReviewSynthesisStage:
 
     async def run(self, context: StageContext) -> StageContext:
         state = _stage_research_state(context)
-        research_enabled = settings.review_on_demand_search or settings.review_research_shadow
+        plan = _review_stage_plan()
+        research_enabled = plan.on_demand or plan.research_shadow
         if state.research_failed or not research_enabled:
             with phase_scope("synthesis"):
                 state.trace = await state.generate(state.messages)
@@ -722,7 +824,7 @@ class _ReviewSynthesisStage:
         # 影子模式（P0-RK-06）：研究照跑、账本照落，但输出必须与关闭 A2 时逐字节
         # 一致（同一 base synthesis，不拼接研究小结），用于零行为变化的观察期。
         # A2 完整开关优先：review_on_demand_search=True 时不走本分支。
-        if settings.review_research_shadow and not settings.review_on_demand_search:
+        if plan.research_shadow and not plan.on_demand:
             ledger = state.ledger
             assert ledger is not None
             logger.info(
@@ -800,12 +902,9 @@ class _ReviewShadowCandidateStage:
 
     def enabled(self, context: StageContext) -> bool:
         # A2 完整开启时输出已走研究汇总裁决，影子 candidate 失去对照意义（且会重复
-        # 一次 LLM），故与 A2 互斥：只在 research 影子且 A2 关闭时启用。
-        return (
-            settings.review_shadow_full_report
-            and settings.review_research_shadow
-            and not settings.review_on_demand_search
-        )
+        # 一次 LLM），故与 A2 互斥；full 隐含 research shadow（REVIEW-02）。
+        plan = _review_stage_plan()
+        return plan.shadow_full and not plan.on_demand
 
     async def run(self, context: StageContext) -> StageContext:
         state = _stage_research_state(context)
@@ -966,19 +1065,6 @@ class _ReviewSufficiencyStage:
         return context
 
 
-#: ``review_shadow_full_report`` 缺 ``review_research_shadow`` 的告警只打一次。
-_shadow_full_report_warned = False
-
-
-def _warn_shadow_full_report_requires_research_shadow() -> None:
-    """只开 full 未开 research 时告警一次（candidate stage 会因缺研究而禁用）。"""
-    global _shadow_full_report_warned
-    if _shadow_full_report_warned:
-        return
-    _shadow_full_report_warned = True
-    logger.warning("review_shadow_full_report_requires_research_shadow")
-
-
 async def _generate_trace_entry(
     llm: object,
     snapshot: MarketTraceSnapshot,
@@ -1063,9 +1149,10 @@ async def _generate_trace_entry_inner(
         snapshot_id=snapshot.snapshot_id,
         metadata={"state": state},
     )
-    # 只开 full 未开 research 时 candidate 永远无法生成：显式告警一次，不静默。
+    # REVIEW-02：完整 candidate 报告依赖影子研究；stage plan 已把依赖显式化，
+    # 这里只留一条结构化日志，便于灰度时确认「full-only」配置按预期生效。
     if settings.review_shadow_full_report and not settings.review_research_shadow:
-        _warn_shadow_full_report_requires_research_shadow()
+        logger.info("review_shadow_full_implies_research_shadow")
     stages: list[Stage] = [
         _ReviewResearchStage(),
         _ReviewSynthesisStage(),
@@ -1132,6 +1219,13 @@ def _persist_fact_ledger(
 
 #: 置信度数值rank（archive comparison.confidence_delta 用；确定性、零 LLM）。
 _CONFIDENCE_RANK: dict[str, float] = {"high": 1.0, "medium": 0.5, "low": 0.0}
+
+#: 影子 candidate 状态 → 信封允许的状态（skipped 不归档，故不在表内）。
+_SHADOW_STATUS: dict[str, Literal["valid", "invalid", "insufficient"]] = {
+    "valid": "valid",
+    "invalid": "invalid",
+    "insufficient": "insufficient",
+}
 
 
 def _shadow_evidence_rows(
@@ -1227,44 +1321,55 @@ def _archive_review_shadow(
         baseline_token_payload = generation.baseline_tokens
         shadow_token_payload = generation.shadow_tokens or None
         as_of = snapshot.captured_at.isoformat()
-        payload: dict[str, object] = {
-            "feature_id": "review",
-            "slot": None,
-            "run_id": run_id,
-            "profile": "review",
-            "report_date": report_date,
-            "snapshot_id": snapshot.snapshot_id,
-            "as_of": as_of,
-            "data_cutoff": as_of,
+        evidence_rows = _shadow_evidence_rows(resolved_sources)
+        comparison = _shadow_comparison(trace, generation.shadow_trace)
+        # 信封外层强约束（extra=forbid），role/snapshot_id/flags 没有独立槽位；
+        # 作为运行上下文暂存在 comparison.run_context，保证审计信息不丢。
+        comparison["run_context"] = {
             "role": "shadow",
+            "snapshot_id": snapshot.snapshot_id,
+            "data_cutoff": as_of,
             "flags": {
                 "review_research_shadow": settings.review_research_shadow,
                 "review_shadow_full_report": settings.review_shadow_full_report,
                 "review_on_demand_search": settings.review_on_demand_search,
                 "review_v4_enhancement": settings.review_v4_enhancement,
             },
-            "token": {
+        }
+        envelope = ShadowComparisonEnvelope(
+            feature_id="review",
+            report_date=report_date,
+            slot=None,
+            run_id=run_id,
+            profile="review",
+            as_of=as_of,
+            baseline=ShadowSide(
+                variant="legacy_review",
+                content_type="markdown",
+                content={
+                    "markdown": baseline_markdown,
+                    "trace": trace.model_dump(mode="json"),
+                },
+            ),
+            candidate=ShadowSide(
+                variant="review_shadow_full",
+                content_type="markdown",
+                content={
+                    "markdown": candidate_markdown,
+                    "trace": candidate_trace_dump or None,
+                    "evidence_ledger": evidence_rows,
+                },
+                status=_SHADOW_STATUS.get(generation.shadow_status),
+            ),
+            token={
                 "baseline": baseline_token_payload,
                 "shadow": shadow_token_payload,
             },
-            "timings": {},
-            "baseline": {
-                "variant": "legacy_review",
-                "trace": trace.model_dump(mode="json"),
-                "markdown": baseline_markdown,
-                "metrics": {"tokens": baseline_token_payload},
-            },
-            "candidate": {
-                "variant": "review_shadow_full",
-                "status": generation.shadow_status,
-                "error_type": generation.shadow_error,
-                "trace": candidate_trace_dump,
-                "markdown": candidate_markdown,
-                "metrics": {"tokens": shadow_token_payload},
-            },
-            "evidence_ledger": _shadow_evidence_rows(resolved_sources),
-            "comparison": _shadow_comparison(trace, generation.shadow_trace),
-        }
+            timings={},
+            evidence_count=len(evidence_rows),
+            comparison=comparison,
+        )
+        payload = envelope.model_dump(mode="json")
         path = write_run_archive(
             profile="review",
             run_id=run_id,
@@ -2584,7 +2689,10 @@ def _build_review_report(artifact: ReviewArtifact) -> dict[str, object]:
     schema v2：display_report 提供前端直接消费的字段，details 保留原始 markdown，
     market_trace 提供完整的事实快照与归因 trace，供下游快照构建器复用。
     不触发任何 LLM 调用——所有摘要/板块均从 artifact 中直接取值。
+    REVIEW-03：lineage 同时镜像到 content 顶层，下游无需深入
+    ``market_trace.trace.lineage`` 即可取到 judgment_id / parent。
     """
+    lineage = artifact.trace.lineage
     content: dict[str, object] = {
         "display_report": {
             "summary": artifact.trace_summary,
@@ -2596,6 +2704,15 @@ def _build_review_report(artifact: ReviewArtifact) -> dict[str, object]:
         "podcast_brief": "",
         "schema_version": "2.0",
         "snapshot_id": artifact.snapshot.snapshot_id,
+        "judgment_id": lineage.judgment_id if lineage is not None else None,
+        "artifact_id": (
+            f"review_artifact:{lineage.trade_date}" if lineage is not None else None
+        ),
+        "parent_judgment_ids": (
+            list(lineage.parent_judgment_ids) if lineage is not None else []
+        ),
+        "relation": lineage.relation if lineage is not None else None,
+        "parent_status": lineage.parent_status if lineage is not None else None,
         "market_trace": {
             "snapshot": artifact.snapshot.model_dump(mode="json"),
             "trace": artifact.trace.model_dump(mode="json"),
@@ -2620,7 +2737,7 @@ async def _persist_review_report(
     review_done / 返回 status=ok，禁止把「未写库」当成功（2026-11-20 事故：
     晚报因此读不到 review，降级为空壳）。
     """
-    attach_review_lineage(artifact.trace, report_date)
+    await _ensure_review_lineage(artifact, report_date)
     content = _build_review_report(artifact)
     for attempt in range(1, _REVIEW_PERSIST_ATTEMPTS + 1):
         try:
@@ -2768,6 +2885,8 @@ async def run(state: AgentState) -> dict[str, object]:
             # 而这份复盘的 data_source 和触发来源都不可控。
             persisted = False
             if state.get("trigger_source") in {"scheduler", "manual"}:
+                # 旧缓存可能没有 lineage：落库前补齐（幂等；读取失败只标 parent_missing）。
+                await _ensure_review_lineage(rebuilt_artifact, report_date)
                 persisted = await _persist_review_report(report_date, rebuilt_artifact)
             # 双保险：缓存命中且确认写库后才补发 review_done
             if persisted and state.get("trigger_source") in {"scheduler", "manual"}:
@@ -2897,6 +3016,9 @@ async def run(state: AgentState) -> dict[str, object]:
         search_sources=search_sources,
         local_revisions=revision_sink or None,
     )
+
+    # 5.5 REVIEW-03：lineage 必须在写缓存前附着，否则缓存里丢 judgment_id。
+    await _ensure_review_lineage(artifact, report_date)
 
     # 6. 归档复盘报告（仅在 facts.json 存在时创建 Markdown）
     #    严格失败顺序：归档失败 → 返回降级，不写 Redis / DB。
@@ -3163,6 +3285,9 @@ async def run_review(
         search_sources=search_sources,
         local_revisions=revision_sink or None,
     )
+
+    # REVIEW-03：lineage 必须在写缓存前附着，否则缓存里丢 judgment_id。
+    await _ensure_review_lineage(artifact, report_date)
 
     # 归档 + 缓存
     if not archive_review(markdown, snapshot.snapshot_id, report_date=report_date):
