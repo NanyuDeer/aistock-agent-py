@@ -1,8 +1,9 @@
-"""晨报研判影子模式测试（P1-3a）。
+"""晨报研判影子模式测试（P1-3a + MORNING-T1-02）。
 
 覆盖：
 - flag 关闭 → 不写 RunArchive
-- flag 开启 → 写入 baseline=旧报告 / candidate=契约信封，用户输出不变
+- flag 开启 → 写入 ShadowComparisonEnvelope（baseline=旧报告 / candidate=契约信封）
+- 父判断只引用已落库上游（缺失/异常标 parent_missing）
 - 归档异常 → 只告警，不改变 run() 返回的晨报
 - 缓存命中与全新生成两条 return 路径都接入影子归档
 """
@@ -17,8 +18,11 @@ import pytest
 
 from aistock_agent.agents.workers import morning
 from aistock_agent.config import settings
+from aistock_agent.research.contracts import ShadowComparisonEnvelope
+from aistock_agent.research.lineage import ParentResolution
 
 REPORT_DATE = "2026-11-28"
+PREV_DATE = "2026-11-27"
 
 
 def _normal_report() -> dict[str, object]:
@@ -39,33 +43,65 @@ def _cached_report_json() -> str:
     return json.dumps(_normal_report(), ensure_ascii=False)
 
 
+def _patch_parents(
+    *,
+    parents: tuple[str, ...] = (f"review:{PREV_DATE}",),
+    status: str = "ok",
+    prediction: dict[str, object] | None = None,
+) -> ExitStack:
+    """父判断依赖：resolver + prediction 报告可读性。"""
+    stack = ExitStack()
+    stack.enter_context(
+        patch.object(
+            morning,
+            "resolve_persisted_parents",
+            new=AsyncMock(return_value=ParentResolution(parents, status)),  # type: ignore[arg-type]
+        )
+    )
+    stack.enter_context(
+        patch.object(
+            morning.node_api,
+            "get_analysis_report_quiet",
+            new=AsyncMock(return_value=prediction),
+        )
+    )
+    return stack
+
+
 # ── 直接测试影子归档函数 ────────────────────────────────────
 
 
-def test_shadow_flag_off_skips_writer(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.asyncio
+async def test_shadow_flag_off_skips_writer(monkeypatch: pytest.MonkeyPatch) -> None:
     """flag 关闭 → 连归档函数都不调用。"""
     monkeypatch.setattr(settings, "morning_judgment_shadow", False)
-    report = _normal_report()
 
-    with patch.object(morning, "write_run_archive") as writer:
-        morning._maybe_archive_morning_shadow(
-            report, {"analysis_reports": {}}, REPORT_DATE, []
+    with (
+        _patch_parents(),
+        patch.object(morning, "write_run_archive") as writer,
+    ):
+        await morning._maybe_archive_morning_shadow(
+            _normal_report(), {"analysis_reports": {}}, REPORT_DATE, []
         )
 
     writer.assert_not_called()
 
 
-def test_shadow_flag_on_writes_baseline_and_candidate(
+@pytest.mark.asyncio
+async def test_shadow_flag_on_writes_baseline_and_candidate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """flag 开启 → 写入 baseline=旧报告、candidate=契约信封。"""
+    """flag 开启 → 写入统一影子信封（baseline=旧报告、candidate=契约信封）。"""
     monkeypatch.setattr(settings, "morning_judgment_shadow", True)
     report = _normal_report()
     major_events: list[dict[str, object]] = [{"event_id": "e1"}]
     writer = MagicMock(return_value=Path("archive.json"))
 
-    with patch.object(morning, "write_run_archive", writer):
-        morning._maybe_archive_morning_shadow(
+    with (
+        _patch_parents(),
+        patch.object(morning, "write_run_archive", writer),
+    ):
+        await morning._maybe_archive_morning_shadow(
             report, {"analysis_reports": {}}, REPORT_DATE, major_events
         )
 
@@ -77,33 +113,39 @@ def test_shadow_flag_on_writes_baseline_and_candidate(
     assert re.fullmatch(rf"morning:{REPORT_DATE}:[0-9a-f]{{8}}", run_id)
     assert kwargs["report_date"] == REPORT_DATE
 
-    payload = kwargs["payload"]
-    assert payload["run_id"] == run_id
-    assert payload["profile"] == "morning"
-    assert payload["role"] == "shadow"
-    assert payload["report_date"] == REPORT_DATE
-    assert payload["baseline"] == {"variant": "legacy_morning", "output": report}
+    container = ShadowComparisonEnvelope.model_validate(kwargs["payload"])
+    assert container.run_id == run_id
+    assert container.baseline.content_type == "dual_layer"
+    assert container.baseline.content == report
+    assert container.candidate.variant == "morning_contract_v1"
+    assert container.candidate.content_type == "briefing_v1"
 
-    candidate = payload["candidate"]
-    assert isinstance(candidate, dict)
-    assert candidate["variant"] == "morning_contract_v1"
-    output = candidate["output"]
+    output = container.candidate.content
     assert isinstance(output, dict)
     assert output["headline"] == "隔夜美股走弱，A股开盘承压。"
     body = output["body"]
     assert isinstance(body, dict)
     assert body["today_baseline"] == "隔夜美股走弱，A股开盘承压。"
     assert body["key_event_ids"] == ["e1"]
+    # review 已落库但 prediction 当前不可读 → 降级 parent_missing
+    assert output["parent_judgment_ids"] == [f"review:{PREV_DATE}"]
+    assert output["parent_status"] == "parent_missing"
 
 
-def test_shadow_writer_exception_is_swallowed(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.asyncio
+async def test_shadow_writer_exception_is_swallowed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """归档异常只记 warning，不向上抛。"""
     monkeypatch.setattr(settings, "morning_judgment_shadow", True)
 
-    with patch.object(
-        morning, "write_run_archive", side_effect=RuntimeError("archive boom")
+    with (
+        _patch_parents(),
+        patch.object(
+            morning, "write_run_archive", side_effect=RuntimeError("archive boom")
+        ),
     ):
-        morning._maybe_archive_morning_shadow(
+        await morning._maybe_archive_morning_shadow(
             _normal_report(), {"analysis_reports": {}}, REPORT_DATE, []
         )
 
@@ -122,19 +164,24 @@ def _degraded_report() -> dict[str, object]:
     }
 
 
-def test_shadow_skips_degraded_report(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.asyncio
+async def test_shadow_skips_degraded_report(monkeypatch: pytest.MonkeyPatch) -> None:
     """降级报告 flag 开启也不归档，避免污染基线/候选对比样本。"""
     monkeypatch.setattr(settings, "morning_judgment_shadow", True)
 
-    with patch.object(morning, "write_run_archive") as writer:
-        morning._maybe_archive_morning_shadow(
+    with (
+        _patch_parents(),
+        patch.object(morning, "write_run_archive") as writer,
+    ):
+        await morning._maybe_archive_morning_shadow(
             _degraded_report(), {"analysis_reports": {}}, REPORT_DATE, []
         )
 
     writer.assert_not_called()
 
 
-def test_shadow_run_id_changes_with_report_content(
+@pytest.mark.asyncio
+async def test_shadow_run_id_changes_with_report_content(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """同日不同内容的报告使用不同 run_id，避免覆盖档案。"""
@@ -146,11 +193,14 @@ def test_shadow_run_id_changes_with_report_content(
     display["summary"] = "另一个结论"
     writer = MagicMock(return_value=Path("archive.json"))
 
-    with patch.object(morning, "write_run_archive", writer):
-        morning._maybe_archive_morning_shadow(
+    with (
+        _patch_parents(),
+        patch.object(morning, "write_run_archive", writer),
+    ):
+        await morning._maybe_archive_morning_shadow(
             first, {"analysis_reports": {}}, REPORT_DATE, []
         )
-        morning._maybe_archive_morning_shadow(
+        await morning._maybe_archive_morning_shadow(
             second, {"analysis_reports": {}}, REPORT_DATE, []
         )
 
@@ -201,12 +251,18 @@ async def test_run_cache_hit_calls_shadow_writer(
     monkeypatch.setattr(settings, "morning_judgment_shadow", True)
     writer = MagicMock(return_value=Path("archive.json"))
 
-    with _patch_cache_hit_deps(), patch.object(morning, "write_run_archive", writer):
+    with (
+        _patch_cache_hit_deps(),
+        _patch_parents(),
+        patch.object(morning, "write_run_archive", writer),
+    ):
         result = await morning.run({"analysis_reports": {}})
 
     writer.assert_called_once()
-    payload = writer.call_args.kwargs["payload"]
-    assert payload["baseline"]["output"] == _normal_report()
+    container = ShadowComparisonEnvelope.model_validate(
+        writer.call_args.kwargs["payload"]
+    )
+    assert container.baseline.content == _normal_report()
     assert json.loads(str(result["final_response"])) == _normal_report()
     assert result["analysis_reports"]["cached"] is True
 
@@ -218,7 +274,11 @@ async def test_run_cache_hit_flag_off_skips_shadow_writer(
     """缓存命中路径：flag 关闭时不写归档。"""
     monkeypatch.setattr(settings, "morning_judgment_shadow", False)
 
-    with _patch_cache_hit_deps(), patch.object(morning, "write_run_archive") as writer:
+    with (
+        _patch_cache_hit_deps(),
+        _patch_parents(),
+        patch.object(morning, "write_run_archive") as writer,
+    ):
         await morning.run({"analysis_reports": {}})
 
     writer.assert_not_called()
@@ -233,6 +293,7 @@ async def test_run_cache_hit_shadow_failure_does_not_change_report(
 
     with (
         _patch_cache_hit_deps(),
+        _patch_parents(),
         patch.object(
             morning, "write_run_archive", side_effect=RuntimeError("archive boom")
         ),
@@ -302,11 +363,17 @@ async def test_run_fresh_generation_calls_shadow_writer(
     monkeypatch.setattr(settings, "morning_judgment_shadow", True)
     writer = MagicMock(return_value=Path("archive.json"))
 
-    with _patch_fresh_deps(), patch.object(morning, "write_run_archive", writer):
+    with (
+        _patch_fresh_deps(),
+        _patch_parents(),
+        patch.object(morning, "write_run_archive", writer),
+    ):
         result = await morning.run({"analysis_reports": {}})
 
     writer.assert_called_once()
-    payload = writer.call_args.kwargs["payload"]
-    assert payload["baseline"]["output"] == _normal_report()
+    container = ShadowComparisonEnvelope.model_validate(
+        writer.call_args.kwargs["payload"]
+    )
+    assert container.baseline.content == _normal_report()
     assert json.loads(str(result["final_response"])) == _normal_report()
     assert result["analysis_reports"]["cached"] is False

@@ -11,7 +11,7 @@
 | worker | 档位 | 接线状态 | 缺什么 / 证据 |
 |---|---|---|---|
 | review | 3 档 | D1 完成（已合入 `main`）；manifest / flag 依赖 / judgment_id 血缘 / 影子信封已补齐（REVIEW-01~04）；父判断已接统一 lineage resolver | D2 未观察（需服务器产 3 个冻结案例 + 人工 GT + 生产 `review_research_shadow` ≥3 交易日） |
-| morning | 2 档 | D1 完成：T1 已合入 `main`（#194/#197）；契约影子与 T1 影子两个 flag 独立，T1 影子统一 `ShadowComparisonEnvelope`；manifest 已登记 | D2 未观察；父判断仍硬编码 review/prediction，待接 lineage resolver |
+| morning | 2 档 | D1 完成：T1 已合入 `main`；两个影子 flag 独立，两条影子均走 `ShadowComparisonEnvelope`；父判断改接 `research/lineage`（review 落库校验 + prediction 可读性校验，缺失/异常标 `parent_missing`，prediction 不可读记 UNVERIFIED） | D2 未观察；prediction 报告当前无写入方，父判断按 `parent_missing` 处理 |
 | event | 2 档候选 | 自研 C+，未接研究内核 | 待评估是否接账本/PIT |
 | prediction（大盘） | 2→3 档候选 | 未接 | 历史预判检索、父子关系、账本 |
 | prediction（板块） | 1 档-A | 已接线级联 | confidence 门、统一契约/影子 |
