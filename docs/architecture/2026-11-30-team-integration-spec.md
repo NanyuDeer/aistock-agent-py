@@ -272,6 +272,10 @@ async def run_research_profile(
     - 跨期继承 → `carry_forward`。
     - **统一实现**：`research/relation_selector.py:select_relation`；worker 不得自写 relation 规则。
 11. **ID 产出方**：morning/midday 由 briefing writer 产出；evening 由 `build_and_persist_brief` 的 evening writer 产出；review 由 review worker 产出；prediction 由 prediction service 产出；sector_trace/stock_trace 由 trace writer 产出；wind_leader/stock/sector/trend/hot_burst 由各自 adapter 产出。broadcast 只投影，不新增 judgment。
+12. **morning 的 prediction 父是必需项**：`review:<prev>` 与 `prediction:<prev>:market` 都算上游；任一缺失/不可读 → `parent_status=parent_missing`，不得省略或伪造。prediction 当前无写入方时如实标缺失，写入方上线后自动恢复。
+13. **judgment_id 与 artifact_id 分离**：`briefing_id` 是 artifact id（`briefing_<profile>:<date>`、`DualLayerScript:<date>:<slot>`），`judgment_id` 固定 `<profile>:<date>`；两个字段都要写，下游按 `judgment_id` 聚合血缘。
+14. **无结构化父快照时**：用 `select_relation(intent=..., parent_available=True)` 表达「父已落库但只有 ID」；禁止构造空 `JudgmentSnapshot` 占位来绕过校验。
+15. **PIT/血缘断言不可删**：测试失败先判定是代码缺陷还是测试漂移；禁止删除或弱化 PIT、`captured_at<=as_of`、`parent_status`、退化保护类断言来让测试转绿。
 
 ---
 
@@ -949,7 +953,9 @@ P2 不再新增 `parent_prediction_ids` 等重复字段，避免两套父子口�
 - 禁止两个 writer 写同一 artifact，或同时产出两份并列结论；
 - 禁止伪造 `parent_judgment_ids` / `market_trace_judgment_id`；
 - 禁止影子证据进入 baseline artifact / 正式页面；
-- 禁止“先上图/先接图”再补契约和 ID。
+- 禁止“先上图/先接图”再补契约和 ID；
+- 禁止在主工作区切分支并行开发：每个 worker 会话必须用独立 worktree（`.worktrees/<name>`），共享文档（`integration-status.md`、`00-文档地图.md`、`CHANGELOG.md`）由平台统一合并，worker 只改自己那一行；
+- 禁止为让测试转绿而删除 PIT / 血缘 / 退化保护断言（见 §5.7 规则 15）。
 
 ### 18.4 平台前置 Packet（worker 接入前必须完成）
 
@@ -961,5 +967,7 @@ P2 不再新增 `parent_prediction_ids` 等重复字段，避免两套父子口�
 | P3 关系选择器 | `research/relation_selector.py:select_relation`：按 §5.7 规则 10 确定性推导 `relation` | Packet 可写 `relation=UNSPECIFIED`，但不得自行挑值 |
 
 **门控退化保护**：两臂输出都是 insufficient / 空（典型原因：该 agent 的回放切片未接通）时，`flag_gate` 必须 fail-closed，不得因 `0 == 0` 给出“可开”结论。
+
+**midday / broadcast 回放切片契约（待接线）**：切片 `window_before` 至少提供 `morning_report`（晨报分析报告）、`intraday_sectors`（盘中板块）、`evening_brief`（晚报 brief 工件）三个冻结字段；字段未定义前 `REPLAY_READY_AGENTS` 不含这两个 agent，gate 必须 `replay_unsupported`，不得用实时数据代跑。
 
 新 worker 的 Packet 必须显式写出依赖的前置 Packet；前置未合并时，只允许做只读调研或 adapter 草稿。

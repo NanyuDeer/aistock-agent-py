@@ -189,13 +189,14 @@ def attach_review_lineage(
         relation = None
     else:
         # review 只拿到父 judgment_id，没有父判断的结构化方向/条件字段；
-        # relation 是 profile 语义（复盘用于验证盘前/盘中判断），显式传 intent。
-        # 父快照占位只用于通过 select_relation 的「父存在」门槛，不参与数值比较。
+        # relation 是 profile 语义（复盘用于验证盘前/盘中判断），显式传 intent +
+        # parent_available，不用空快照占位。
         decision = select_relation(
             parent_judgment_ids=parents,
             current=JudgmentSnapshot(),
-            parent=JudgmentSnapshot() if parents else None,
+            parent=None,
             intent="verify",
+            parent_available=True,
         )
         resolved_status = decision.parent_status
         relation = decision.relation

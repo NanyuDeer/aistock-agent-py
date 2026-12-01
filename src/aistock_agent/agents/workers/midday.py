@@ -166,8 +166,9 @@ def _attach_midday_judgment(
     decision = select_relation(
         parent_judgment_ids=parents,
         current=JudgmentSnapshot(),
-        parent=JudgmentSnapshot() if has_parent else None,
+        parent=None,
         intent="carry_forward",
+        parent_available=has_parent,
     )
     judgment = build_midday_judgment(
         raw,
