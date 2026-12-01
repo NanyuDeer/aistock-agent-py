@@ -10,6 +10,7 @@ from aistock_agent.projection.briefing import (
     BriefType,
     attach_evening_lineage,
     build_brief,
+    maybe_archive_evening_shadow,
 )
 from aistock_agent.research.lineage import FetchReport
 from aistock_agent.tools.data.data_client import node_api
@@ -69,6 +70,16 @@ async def run_qa_brief_chain(
     )
     if saved is None:
         raise QaBriefingRunError("QA Brief 持久化失败")
+
+    # QA 链与主链写同一行 brief_evening：影子归档也复用同一 helper，
+    # 不允许出现第二套 envelope/档案逻辑（§5.8 步骤 1）。
+    if brief_type == "evening":
+        await maybe_archive_evening_shadow(
+            brief=brief,
+            persisted_content=content,
+            report_date=report_date,
+            api=api,
+        )
 
     runner = broadcast_runner
     if runner is None:

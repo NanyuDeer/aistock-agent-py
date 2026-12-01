@@ -271,7 +271,7 @@ async def run_research_profile(
     - 只做验证 → `verify`；
     - 跨期继承 → `carry_forward`。
     - **统一实现**：`research/relation_selector.py:select_relation`；worker 不得自写 relation 规则。
-11. **ID 产出方**：morning/midday 由 briefing writer 产出；evening 由 `build_and_persist_brief` 的 evening writer 产出；review 由 review worker 产出；prediction 由 prediction service 产出；sector_trace/stock_trace 由 trace writer 产出；wind_leader/stock/sector/trend/hot_burst 由各自 adapter 产出。broadcast 只投影，不新增 judgment。
+11. **ID 产出方**：morning/midday 由 briefing writer 产出；evening 由 `build_and_persist_brief` 的 evening writer 产出（`projection/briefing.py:attach_evening_lineage` + `agents/workers/evening_briefing.py` 映射 `BriefingEnvelope(EveningBody)`）；review 由 review worker 产出；prediction 由 prediction service 产出；sector_trace/stock_trace 由 trace writer 产出；wind_leader/stock/sector/trend/hot_burst 由各自 adapter 产出。broadcast 只投影，不新增 judgment。
 12. **morning 的 prediction 父是必需项**：`review:<prev>` 与 `prediction:<prev>:market` 都算上游；任一缺失/不可读 → `parent_status=parent_missing`，不得省略或伪造。prediction 当前无写入方时如实标缺失，写入方上线后自动恢复。
 13. **judgment_id 与 artifact_id 分离**：`briefing_id` 是 artifact id（`briefing_<profile>:<date>`、`DualLayerScript:<date>:<slot>`），`judgment_id` 固定 `<profile>:<date>`；两个字段都要写，下游按 `judgment_id` 聚合血缘。
 14. **无结构化父快照时**：用 `select_relation(intent=..., parent_available=True)` 表达「父已落库但只有 ID」；禁止构造空 `JudgmentSnapshot` 占位来绕过校验。
@@ -830,7 +830,7 @@ completion_evidence:
 6. **morning T1 packet**：5 stages、08:58 硬截止、独立 TokenMeter、flag 默认 false。**已完成（PR #194，2026-12-01 合并）。**
 7. **morning 影子 3 个交易日**：待生产观察；开启方式与检查项见 §17.4。预算对比后再定。
 8. **review shadow 生产验证**：待生产验证；需要 `REVIEW_RESEARCH_SHADOW=true`、`REVIEW_SHADOW_FULL_REPORT=true`、`REVIEW_ON_DEMAND_SEARCH=false`；查 18:30 归档与双栏页（见 §17.4）。
-9. **投影边界纳入 CI**：`brief_evening` 不携带 lineage。**已完成**（`tests/unit/test_brief_evening_projection.py` 在 CI 全量 pytest 中执行）。
+9. **投影边界纳入 CI**：`brief_evening` 的 content 顶层按 §5.7 携带血缘（judgment/artifact ID、父、relation），item 级不得携带 lineage。**已完成**（`tests/unit/test_brief_evening_projection.py` + `tests/unit/test_evening_lineage.py` 在 CI 全量 pytest 中执行）。
 
 ### P2 后续联动
 
@@ -903,7 +903,7 @@ P2 不再新增 `parent_prediction_ids` 等重复字段，避免两套父子口�
 
 **投影边界：**
 
-- `tests/unit/test_brief_evening_projection.py::test_brief_evening_has_no_lineage` 已在 CI 全量 pytest 中执行；任何把 lineage 带进 broadcast content 的改动会被该测试拦下。
+- `tests/unit/test_brief_evening_projection.py::test_brief_evening_has_no_lineage` 已在 CI 全量 pytest 中执行；它锁死 **item 级**不携带 lineage（content 顶层血缘由 §5.7 规定），任何把 lineage 混进 item 或播报正文的改动会被该测试拦下。
 
 ---
 
