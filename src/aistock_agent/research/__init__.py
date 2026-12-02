@@ -13,9 +13,10 @@ from __future__ import annotations
 
 import json
 import re
+from typing import Any
 
 
-def parse_llm_json(text: str) -> dict:
+def parse_llm_json(text: str) -> dict[str, Any]:
     """宽松解析 LLM 输出的 JSON：剥离代码围栏 + 提取首个 ``{...}``。
 
     失败返回空 dict（调用方自行降级，不抛异常）。

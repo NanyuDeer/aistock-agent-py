@@ -117,3 +117,10 @@ mypy_path = "src"
 [[tool.mypy.overrides]]
 module = ["requests", "requests.*", "ffmpeg", "ffmpeg.*"]
 ignore_missing_imports = true
+
+# PyYAML 无官方类型存根（types-PyYAML 未装）：方法卡/方法与 prompt 用 yaml.safe_load。
+# 用模块级 override 而不是逐文件 `# type: ignore[import-untyped]`：装了存根也不会
+# 变成 unused-ignore（那会让 CI 反向报错）。
+[[tool.mypy.overrides]]
+module = ["yaml", "yaml.*"]
+ignore_missing_imports = true

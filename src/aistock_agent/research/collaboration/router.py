@@ -13,7 +13,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:  # pragma: no cover - 仅类型提示
     from aistock_agent.schemas.market_trace import MarketTraceResult, MarketTraceSnapshot
@@ -63,20 +63,22 @@ def compute_conflict_score(trace: MarketTraceResult) -> float:
         return 0.0
 
     competitor_id = trace.alternative_chain_id
-    competitor: object | None = None
+    competitor: Any | None = None
     if competitor_id is not None:
         competitor = next((c for c in trace.candidates if c.id == competitor_id), None)
     if competitor is None:
         # 无显式 alternative：取除主假设外强度最高的候选
         competitor = max(
-            (c for c in trace.candidates if c.id != main_id),
-            key=lambda c: _STATUS_STRENGTH.get(c.status, 0.0),
+            (c for c in trace.candidates if c is not None and c.id != main_id),
+            # getattr：候选集合元素类型为 Any | None，lambda 无形参标注，
+            # 直接 .status 会被 mypy 判成 union-attr（None 上取属性）
+            key=lambda c: _STATUS_STRENGTH.get(getattr(c, "status", ""), 0.0),
             default=None,
         )
 
     if competitor is None:
         return 0.0
-    competitor_strength = _STATUS_STRENGTH.get(competitor.status, 0.0)  # type: ignore[union-attr]
+    competitor_strength = _STATUS_STRENGTH.get(competitor.status, 0.0)
     # 主假设必为 supported（强度 1.0），接近度 = 竞争强度 / 1.0
     return competitor_strength
 
@@ -86,7 +88,7 @@ def compute_impact(snapshot: MarketTraceSnapshot) -> Impact:
     discovery = snapshot.phenomenon_discovery
     primary = discovery.primary
     if primary is not None and primary.severity in {"high", "medium", "low"}:
-        return primary.severity  # type: ignore[return-value]
+        return primary.severity
     return "low"
 
 

@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from typing import cast
+from typing import Any, cast
 
 import redis.asyncio as aioredis
 from fastapi import FastAPI
@@ -80,7 +80,9 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             load_trace_history,
         )
 
-        set_historical_trace_provider(load_trace_history)
+        # 注入契约声明为 Callable[..., Awaitable[list[Any]]]，实际实现返回 TraceHistory
+        # （历史回看用）。运行期一致，类型层面显式收窄。
+        set_historical_trace_provider(cast("Any", load_trace_history))
     except Exception:
         logger.error("historical_trace_provider_inject_failed", exc_info=True)
 
@@ -163,7 +165,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
                 max_connections=settings.redis_max_connections,
             )
             insight_consumer = InsightConsumer(
-                insight_redis, InsightWorker()
+                cast("Any", insight_redis), InsightWorker()
             )
             insight_consumer_task = asyncio.create_task(insight_consumer.run_forever())
             logger.info("insight_consumer_started_in_process")

@@ -5,7 +5,7 @@
 """
 
 import asyncio
-from typing import cast
+from typing import Any, cast
 
 from langchain_core.tools import tool
 
@@ -41,7 +41,7 @@ async def search_finance_news(
     """
     # failover 链是同步阻塞（最多 SEARCH_BUDGET_SECONDS），必须 to_thread 防阻塞事件循环。
     # 只在明确要求 as-of 窗口时才追加参数：其它调用方的请求形态保持逐字不变。
-    extra: dict[str, object] = {}
+    extra: dict[str, Any] = {}
     if end_date is not None or filter_by_published_date:
         extra["end_date"] = end_date
         extra["filter_by_published_date"] = filter_by_published_date

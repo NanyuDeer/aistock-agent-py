@@ -279,7 +279,8 @@ def _snapshot_amount(snapshot: object) -> float | None:
     """
     if not isinstance(snapshot, dict):
         return None
-    raw = snapshot.get("raw") if isinstance(snapshot.get("raw"), dict) else snapshot
+    raw_obj = snapshot.get("raw")
+    raw: dict[str, Any] = raw_obj if isinstance(raw_obj, dict) else snapshot
     breadth = raw.get("breadth")
     if not isinstance(breadth, dict):
         return None
@@ -361,7 +362,9 @@ async def _load_policy_catalyst(
             records = await load_event_scrape(probe_date, node=src)
         except Exception:  # noqa: BLE001
             continue
-        candidate = detect_policy_catalyst(records, hit_date=probe_date)
+        candidate = detect_policy_catalyst(
+            cast("list[dict[str, Any]]", records), hit_date=probe_date
+        )
         if candidate.active:
             return candidate
     return PolicyCatalyst(active=False)
@@ -1344,7 +1347,9 @@ async def _compose_card(
         # 盘中反转窗口信号（spec §5.4）：只出提示、不改档位。
         intraday_signal = derive_intraday_signal(
             intraday_factors,
-            amounts=amounts,
+            # amounts 已是「close 非空行」的成交额，元素必有值；形参为兼容缺数写成
+            # list[float | None]，这里显式声明协变关系（不是传了 None）
+            amounts=cast("list[float | None]", amounts),
             intr_amount=_snapshot_amount(snapshot_payload),
             elapsed_ratio=_elapsed_ratio(slot),
         )
@@ -1422,7 +1427,7 @@ async def _compose_card(
         probe_before = _probe_from_report(prev_close_report)
         reversal = detect_reversal_confirmation(
             closes,
-            amounts,
+            cast("list[float | None]", amounts),
             _breadth_ratio(breadth),
         )
         policy_catalyst = await _load_policy_catalyst(target_date, src)
