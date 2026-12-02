@@ -85,6 +85,42 @@ def evaluate_briefing(
     return round(sum(w * s for w, s in checks) / weight_sum, 4) if weight_sum else 0.0
 
 
+def evaluate_report(
+    output: Mapping[str, object], ground_truth: Mapping[str, object]
+) -> float:
+    """报告型（ReportArtifact）：summary / sections 的关键词覆盖率，0–1。
+
+    GT 形状：``{"summary_keywords": [...], "section_keywords": [...]}``；只做确定性
+    子串匹配，不调用 LLM。两层都缺失 → 0 分（没有可比信号）。
+    """
+    payload = _as_payload(output)
+    summary = _normalize(payload.get("summary"))
+    raw_sections = payload.get("sections")
+    sections = (
+        " ".join(
+            _normalize(item.get("body"))
+            for item in raw_sections
+            if isinstance(item, Mapping)
+        )
+        if isinstance(raw_sections, Sequence) and not isinstance(raw_sections, str | bytes)
+        else ""
+    )
+    checks: list[tuple[float, float]] = []
+    for key, weight, text in (
+        ("summary_keywords", 0.5, summary),
+        ("section_keywords", 0.5, summary + " " + sections),
+    ):
+        expected = {_normalize(x) for x in _items(ground_truth, key)}
+        if not expected:
+            continue
+        hit = sum(1 for keyword in expected if keyword and keyword in text)
+        checks.append((weight, hit / len(expected)))
+    if not checks:
+        return 0.0
+    weight_sum = sum(weight for weight, _ in checks)
+    return round(sum(weight * score for weight, score in checks) / weight_sum, 4)
+
+
 def evaluate_dual_layer(
     output: Mapping[str, object], ground_truth: Mapping[str, object]
 ) -> float:

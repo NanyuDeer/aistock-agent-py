@@ -41,11 +41,21 @@ def _write_case(
     )
     gt_dir = base / "ground_truths"
     gt_dir.mkdir(parents=True, exist_ok=True)
+    default_gt: dict[str, object] = {
+        "gt_id": f"gt_{case_id}",
+        "case_id": case_id,
+        "gt_version": 2,
+        "confidence": "high",
+        "attribution": {"direction": "bullish", "drivers": ["测试驱动"]},
+        "signoff": {
+            "reviewer": "测试签核人",
+            "reviewed_at": "2026-11-20T18:00:00+08:00",
+            "decision": "approved",
+        },
+    }
     (gt_dir / f"gt_{case_id}.json").write_text(
         json.dumps(
-            ground_truth
-            if ground_truth is not None
-            else {"direction": "bullish", "drivers": ["测试驱动"]},
+            ground_truth if ground_truth is not None else default_gt,
             ensure_ascii=False,
         ),
         encoding="utf-8",
@@ -181,6 +191,71 @@ async def test_gate_fail_closed_on_missing_case(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_gate_fail_closed_on_unsigned_ground_truth(tmp_path: Path) -> None:
+    """GT 无人工签核：不得跑两臂、不得判可开（D2 硬门槛 §9.1）。"""
+    _write_case(
+        tmp_path,
+        agent_id="review",
+        case_id="case_a",
+        ground_truth={
+            "gt_id": "gt_case_a",
+            "case_id": "case_a",
+            "gt_version": 2,
+            "confidence": "high",
+            "attribution": {"direction": "bullish"},
+        },
+    )
+    calls: list[tuple[str, str, dict[str, str]]] = []
+
+    run = await run_flag_gate(
+        agent_id="review",
+        flag="review_v4_enhancement",
+        case_ids=["case_a"],
+        data_dir=tmp_path,
+        replay=_replay_echo(calls),
+        score=_score_by_response({}),
+    )
+
+    assert run.safe_to_enable is False
+    assert run.skipped_reason.startswith("ground_truth_invalid:case_a")
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_gate_fail_closed_on_low_confidence_ground_truth(tmp_path: Path) -> None:
+    """低置信 GT 即使补了签核也不得放行（§18.1 第 5 条）。"""
+    _write_case(
+        tmp_path,
+        agent_id="review",
+        case_id="case_a",
+        ground_truth={
+            "gt_id": "gt_case_a",
+            "case_id": "case_a",
+            "gt_version": 2,
+            "confidence": "low",
+            "attribution": {"direction": "bullish"},
+            "signoff": {
+                "reviewer": "测试签核人",
+                "reviewed_at": "2026-11-20T18:00:00+08:00",
+                "decision": "approved",
+            },
+        },
+    )
+
+    run = await run_flag_gate(
+        agent_id="review",
+        flag="review_v4_enhancement",
+        case_ids=["case_a"],
+        data_dir=tmp_path,
+        replay=_replay_echo([]),
+        score=_score_by_response({}),
+    )
+
+    assert run.safe_to_enable is False
+    assert "confidence=low" in run.skipped_reason
+
+
+@pytest.mark.asyncio
 async def test_gate_fail_closed_on_replay_failure(tmp_path: Path) -> None:
     _write_case(tmp_path, agent_id="review", case_id="case_a")
 
@@ -268,6 +343,69 @@ async def test_default_score_attribution_forwards_structured(
     assert score == 0.75
     assert captured["output"] == "归因正文"
     assert captured["structured"] == {"sectors": [{"name": "AI芯片"}]}
+
+
+@pytest.mark.asyncio
+async def test_default_score_attribution_prefers_structured_report_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """event 等归因 worker：评分文本优先取 structured.report_text，而非播报摘要。"""
+    captured: dict[str, object] = {}
+
+    async def _fake_evaluate(
+        agent_output: str,
+        ground_truth: dict[str, object],
+        *,
+        agent_structured: dict[str, object] | None = None,
+    ) -> object:
+        captured["output"] = agent_output
+        return type("D", (), {"total": 0.8})()
+
+    monkeypatch.setattr(flag_gate, "evaluate_attribution", _fake_evaluate)
+    gate_case = flag_gate.GateCase(
+        case_id="case_e", case={"case_id": "case_e"}, ground_truth={"direction": "bearish"}
+    )
+    score = await flag_gate._default_score(
+        gate_case,
+        {
+            "final_response": "150 字播报摘要",
+            "structured": {"report_text": "完整事件归因报告：驱动与传导链……"},
+        },
+        agent_id="event_analyst",
+    )
+
+    assert score == 0.8
+    assert captured["output"] == "完整事件归因报告：驱动与传导链……"
+
+
+@pytest.mark.asyncio
+async def test_default_score_attribution_falls_back_without_report_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """structured 无 report_text / 为空时，仍用 final_response（兼容旧 worker）。"""
+    captured: dict[str, object] = {}
+
+    async def _fake_evaluate(
+        agent_output: str,
+        ground_truth: dict[str, object],
+        *,
+        agent_structured: dict[str, object] | None = None,
+    ) -> object:
+        captured["output"] = agent_output
+        return type("D", (), {"total": 0.5})()
+
+    monkeypatch.setattr(flag_gate, "evaluate_attribution", _fake_evaluate)
+    gate_case = flag_gate.GateCase(
+        case_id="case_r", case={"case_id": "case_r"}, ground_truth={"direction": "bearish"}
+    )
+
+    for structured in ({}, {"report_text": ""}, None):
+        await flag_gate._default_score(
+            gate_case,
+            {"final_response": "归因正文", "structured": structured},
+            agent_id="review",
+        )
+        assert captured["output"] == "归因正文"
 
 
 @pytest.mark.asyncio

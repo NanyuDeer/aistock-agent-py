@@ -29,11 +29,13 @@ def test_registry_contains_review_and_event_analyst_and_prediction() -> None:
         "stock_prediction",
         "wind_leader",
         "hot_burst",
+        "sector",
         "midday",
+        "midday_broadcast",
         "broadcast_evening",
         "morning",
     }
-    assert len(ITERABLE_AGENTS) == 12
+    assert len(ITERABLE_AGENTS) == 14
 
 
 def test_review_adapter_fields() -> None:
@@ -98,7 +100,14 @@ def test_case_sourcing_agents_declare_sources() -> None:
     # 二期硬约束：case_sources 非空才参与产片。
     # P2 例外：gate-only adapter（P2 门控接入）案例来自 worker 冻结 fixture，
     # 不声明产片源；scheduler 会跳过它们。
-    gate_only = {"wind_leader", "hot_burst", "midday", "broadcast_evening", "morning"}
+    gate_only = {
+        "wind_leader",
+        "hot_burst",
+        "midday",
+        "midday_broadcast",
+        "broadcast_evening",
+        "morning",
+    }
     for agent_id, adapter in ITERABLE_AGENTS.items():
         if agent_id in gate_only:
             assert not adapter.case_sources, f"{agent_id} 应为 gate-only，不应声明产片源"

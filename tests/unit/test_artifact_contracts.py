@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from aistock_agent.research.contracts import (
+    AttributionArtifact,
     DualLayerScript,
     RankingArtifact,
     RankingItem,
@@ -167,3 +168,44 @@ def test_report_artifact_requires_title_summary_and_section_text() -> None:
 def test_report_artifact_rejects_unknown_field() -> None:
     with pytest.raises(ValidationError):
         _report_artifact(unknown=True)
+
+
+def _attribution_artifact(**overrides: object) -> AttributionArtifact:
+    payload: dict[str, object] = {
+        "artifact_id": "report_sector_trace:2026-12-01:半导体",
+        "profile": "sector_trace",
+        "report_date": date(2026, 12, 1),
+        "as_of": AS_OF,
+        "data_cutoff": CUTOFF,
+        "run_id": "run-1",
+        "status": "ok",
+        "confidence": "medium",
+        "judgment_id": "sector_trace:2026-12-01:半导体",
+        "target": "半导体",
+        "primary_cause": "存储涨价叠加政策监管预期",
+        "evidence_quotes": ["存储芯片涨价 | https://example.com/a"],
+        "source_level": "event_evidence",
+    }
+    payload.update(overrides)
+    return AttributionArtifact(**payload)
+
+
+def test_attribution_artifact_valid() -> None:
+    artifact = _attribution_artifact()
+    assert artifact.judgment_id == "sector_trace:2026-12-01:半导体"
+    assert artifact.evidence_quotes
+    assert artifact.source_level == "event_evidence"
+
+
+def test_attribution_artifact_requires_target_and_cause() -> None:
+    with pytest.raises(ValidationError):
+        _attribution_artifact(target="")
+    with pytest.raises(ValidationError):
+        _attribution_artifact(primary_cause="")
+    with pytest.raises(ValidationError):
+        _attribution_artifact(source_level="")
+
+
+def test_attribution_artifact_rejects_unknown_field() -> None:
+    with pytest.raises(ValidationError):
+        _attribution_artifact(unknown=True)

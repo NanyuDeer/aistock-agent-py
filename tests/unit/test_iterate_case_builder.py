@@ -400,3 +400,27 @@ def test_list_cases_excludes_iterated_marks(iterate_data_dir: object) -> None:
     assert "case_real.iterated" not in ids  # 标记文件不得冒充切片 id
     # case_real 前缀范围内精确集合：只映射到切片本身（"只含 case_real"）
     assert {cid for cid in ids if cid.startswith("case_real")} == {"case_real"}
+
+
+@pytest.mark.asyncio
+async def test_build_case_merges_window_extra(iterate_data_dir: object) -> None:
+    """T02-T05：手工产片把 morning_report / intraday_sectors 等冻结字段并入切片。"""
+    t = datetime(2026, 7, 31, 12, 15, tzinfo=TZ)
+    adapter = get_adapter("midday")
+    case = await build_case(
+        adapter,
+        event_title="午报",
+        event_time=t,
+        telegraph_records=[],
+        window_extra={
+            "morning_report": {"report_type": "morning", "content": {}},
+            "intraday_sectors": {"gainers": []},
+        },
+    )
+    window = case["window_before"]
+    assert isinstance(window, dict)
+    assert window["morning_report"] == {"report_type": "morning", "content": {}}
+    assert window["intraday_sectors"] == {"gainers": []}
+    # 默认字段仍存在，未被覆盖
+    assert window["cls_telegraph"] == []
+    assert window["market_snapshot"] == {}

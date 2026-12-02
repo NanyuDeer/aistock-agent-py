@@ -53,3 +53,16 @@ class ReportArtifact(ArtifactEnvelope):
     title: str = Field(min_length=1)
     summary: str = Field(min_length=1)
     sections: list[ReportSection] = Field(default_factory=list)
+
+
+class AttributionArtifact(ArtifactEnvelope):
+    """sector_trace / stock_trace 的归因契约（规范 §5.6）。
+
+    ``primary_cause`` 是因果结论（不是现象描述）；``evidence_quotes`` 保存可核验的
+    来源摘录；``source_level`` 标明证据层级（如 ``market_fact`` / ``event_evidence``）。
+    """
+
+    target: str = Field(min_length=1)
+    primary_cause: str = Field(min_length=1)
+    evidence_quotes: list[str] = Field(default_factory=list)
+    source_level: str = Field(default="market_fact", min_length=1)

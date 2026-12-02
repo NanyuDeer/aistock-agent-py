@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from aistock_agent.common import intraday_snapshot_archive as archive
+from aistock_agent.tools.data.data_client import NodeApiClient
 
 SNAPSHOT_DATE = date(2026, 11, 4)
 CAPTURED_AT = datetime(2026, 11, 4, 12, 25, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
@@ -44,10 +45,12 @@ def archive_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _set_fetch(monkeypatch: pytest.MonkeyPatch, result: object) -> None:
-    async def _fetch() -> object:
+    async def _fetch(_self: object, *args: object, **kwargs: object) -> object:
         return result
 
-    monkeypatch.setattr(archive.node_api, "get_intraday_sectors", _fetch)
+    # 必须 patch 类方法：patch 实例会把「绑定方法」写成实例属性，monkeypatch
+    # 撤销后仍残留为实例属性，遮蔽 replay_layer 的类级回放补丁（跨测试污染）。
+    monkeypatch.setattr(NodeApiClient, "get_intraday_sectors", _fetch)
 
 
 def _read(target: Path) -> dict[str, object]:
@@ -102,10 +105,10 @@ async def test_archive_writes_nulls_when_fetch_raises(
 ) -> None:
     """取数抛异常 → 吞掉，仍落盘含 null 的样本，不向上抛。"""
 
-    async def _raise() -> object:
+    async def _raise(_self: object, *args: object, **kwargs: object) -> object:
         raise RuntimeError("node api down")
 
-    monkeypatch.setattr(archive.node_api, "get_intraday_sectors", _raise)
+    monkeypatch.setattr(NodeApiClient, "get_intraday_sectors", _raise)
 
     result = await archive.archive_intraday_snapshot()
 

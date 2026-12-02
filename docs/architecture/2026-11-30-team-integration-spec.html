@@ -540,6 +540,13 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 -apple-system,
 <td><code>verify / reverse</code></td>
 </tr>
 <tr>
+<td>event</td>
+<td><code>event:&lt;event_id&gt;</code>（app 权威 ID；缺省 <code>evt_&lt;md5&gt;</code>）</td>
+<td><code>report_event:&lt;event_id&gt;</code></td>
+<td>可选 review / sector_trace；无强制父</td>
+<td><code>explain</code></td>
+</tr>
+<tr>
 <td>prediction（大盘）</td>
 <td><code>prediction:&lt;date&gt;:market</code></td>
 <td>—</td>
@@ -795,10 +802,10 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 -apple-system,
 <tr>
 <td>sector_trace</td>
 <td><code>agents/workers/sector_trace.py:_attach_sector_trace_lineage</code></td>
-<td>✅ <code>judgment_ids: {板块: sector_trace:&lt;date&gt;:&lt;板块&gt;}</code>（一天多板块，无单顶层 ID）</td>
+<td>✅ <code>judgment_ids: {板块: sector_trace:&lt;date&gt;:&lt;板块&gt;}</code>（一天多板块，无单顶层 ID）；✅ <code>AttributionArtifact</code>（T08）</td>
 <td>✅ review resolver + <code>select_relation(explain)</code>；缺失 <code>parent_missing</code></td>
-<td>✅</td>
-<td>❌</td>
+<td>✅ 影子/provenance 定向测试</td>
+<td>❌ D2</td>
 </tr>
 <tr>
 <td>wind_leader</td>
@@ -825,12 +832,20 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 -apple-system,
 <td>❌</td>
 </tr>
 <tr>
-<td>stock / sector</td>
-<td><code>agents/workers/stock.py</code> / <code>sector.py</code></td>
+<td>stock</td>
+<td><code>agents/workers/stock.py</code></td>
 <td>❌</td>
 <td>❌</td>
 <td>无接线性测试</td>
 <td>❌</td>
+</tr>
+<tr>
+<td>sector</td>
+<td><code>agents/workers/sector.py</code>（<code>sector_report_artifact.py</code>）</td>
+<td>✅ <code>sector:&lt;date&gt;:&lt;code&gt;</code>（run-scoped <code>ReportArtifact</code>，交互无落库）</td>
+<td>—（无上游不伪造 parent_missing）</td>
+<td>✅ T07 契约/影子/回放测试</td>
+<td>❌ D2</td>
 </tr>
 <tr>
 <td>insight（fast/deep）</td>
@@ -858,11 +873,11 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 -apple-system,
 </tr>
 <tr>
 <td>midday_broadcast</td>
-<td><code>agents/workers/midday_broadcast.py</code></td>
-<td>❌ 无 DualLayerScript/judgment</td>
-<td>❌ 只消费 <code>midday_judgment</code> 文本</td>
-<td>旧链测试</td>
-<td>❌</td>
+<td><code>agents/workers/midday_broadcast.py</code>（<code>midday_broadcast_dual_layer.py</code>）</td>
+<td>—（投影，不新增 judgment）；✅ <code>DualLayerScript:&lt;date&gt;:mid</code>（T06）</td>
+<td>✅ 读午报 <code>midday_judgment.lineage</code> 的 <code>midday:&lt;date&gt;</code>，缺失 <code>parent_missing</code></td>
+<td>✅ T06 契约/影子/回放测试</td>
+<td>❌ D2</td>
 </tr>
 <tr>
 <td>rhythm_master</td>
@@ -971,8 +986,8 @@ owner 需用 <code>scripts/build_iterate_cases.py</code> / <code>build_case</cod
 </tr>
 <tr>
 <td><code>AttributionArtifact</code></td>
-<td>event_analyst / sector_trace</td>
-<td><code>cls_telegraph</code>、<code>market_snapshot</code>；event 另需 <code>meta.trade_date</code></td>
+<td>sector_trace</td>
+<td><code>cls_telegraph</code>、<code>market_snapshot</code></td>
 <td>已接线</td>
 </tr>
 <tr>
@@ -989,9 +1004,9 @@ owner 需用 <code>scripts/build_iterate_cases.py</code> / <code>build_case</cod
 </tr>
 <tr>
 <td><code>BriefingEnvelope(EveningBody)</code> / <code>DualLayerScript</code></td>
-<td>evening / broadcast_evening</td>
-<td><code>market_snapshot</code>、<code>brief_evening</code>（与 <code>get_analysis_report("brief_evening")</code> 对齐；display/podcast 源，producer 待定）</td>
-<td>已接线（D1；<code>brief_evening</code> producer 待定）</td>
+<td>evening / broadcast_evening / midday_broadcast</td>
+<td>evening/broadcast：<code>market_snapshot</code>、<code>brief_evening</code>；midday_broadcast：<code>market_snapshot</code>、<code>midday_report</code>（与 <code>get_analysis_report("midday")</code> 对齐；producer 待定）</td>
+<td>已接线（D1；<code>brief_evening</code> / <code>midday_report</code> producer 待定）</td>
 </tr>
 <tr>
 <td><code>RankingArtifact</code></td>
@@ -1013,8 +1028,14 @@ owner 需用 <code>scripts/build_iterate_cases.py</code> / <code>build_case</cod
 </tr>
 <tr>
 <td><code>ReportArtifact</code></td>
-<td>stock / sector / event</td>
-<td>快照 + 电报（sector/event 另需 <code>industry_graph</code>）</td>
+<td>event_analyst</td>
+<td><code>market_snapshot</code> + <code>cls_telegraph</code> + <code>industry_graph</code> + <code>meta.trade_date</code></td>
+<td>已批准（2026-12-02，<code>PREREQ-EVENT-CONTRACT</code>）</td>
+</tr>
+<tr>
+<td><code>ReportArtifact</code></td>
+<td>stock / sector</td>
+<td>快照 + 电报（另需 <code>industry_graph</code>）</td>
 <td>待定义</td>
 </tr>
 </tbody>
@@ -1455,6 +1476,11 @@ degradation:
 <td>固定 fixture 字段 diff</td>
 </tr>
 <tr>
+<td><code>ReportArtifact</code>（event / stock / sector）</td>
+<td>event：归因评分文本<strong>优先取 <code>structured.report_text</code></strong>（缺失回退 <code>final_response</code>，避免拿 150 字播报摘要当长文评分导致假退化）；sector：summary/sections 关键词覆盖</td>
+<td>固定 fixture 断言</td>
+</tr>
+<tr>
 <td><code>AttributionArtifact</code></td>
 <td>primary_cause / confidence / source 一致性</td>
 <td>固定 fixture 断言</td>
@@ -1785,8 +1811,8 @@ degradation:
 <td>交互/定时</td>
 <td>S1–S2</td>
 <td>D2–D3</td>
-<td><strong>2 档候选</strong></td>
-<td>5 段流水线 + 传导/历史工具；升级需账本+PIT</td>
+<td><strong>1 档-A 底座（本轮）→ 2 档候选</strong></td>
+<td>5 段流水线 + 传导/历史工具；本轮只接契约/血缘/影子/flag，2 档升级需账本+PIT（§17.2）</td>
 </tr>
 <tr>
 <td>prediction（大盘/foresight）</td>
@@ -2474,6 +2500,7 @@ P2 不再新增 <code>parent_prediction_ids</code> 等重复字段，避免两�
 - morning 影子 ≥3 交易日且 <code>shadow_status=ok</code> 占比可接受；
 - review shadow 归档可回读、统一评测台对比无异常；
 - event 的 manifest/契约稳定，且有明确的“检索缺口”场景（例如事件原因未知、来源冲突）。</p>
+<p><strong>2026-12-02 裁决</strong>：event 本轮接 <strong>1 档-A 底座</strong>（manifest / <code>ReportArtifact</code> / <code>judgment_id</code> / 血缘 / 影子 / flag 收敛）；<strong>2 档研究内核维持“暂不接”</strong>，待上述三条重评条件满足后再评估。</p>
 <h3>17.3 陈菲安排（已确认）</h3>
 <ul>
 <li>陈菲承接<strong>个股详情页前端实现</strong>（<code>aistock-app-frontend</code> 的 <code>favorites/pages/detail.vue</code> 及详情页相关组件），与产品 owner 高婧雯配合。</li>

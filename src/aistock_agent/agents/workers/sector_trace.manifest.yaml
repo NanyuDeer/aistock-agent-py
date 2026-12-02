@@ -1,0 +1,34 @@
+id: sector_trace
+owner: 尹辰
+entry: aistock_agent.agents.workers.sector_trace:run
+status: legacy
+triggers:
+  - type: event
+    event: review_done
+  - type: manual
+contracts:
+  input: market_trace.v1
+  output: AttributionArtifact.v1
+  profile: sector_trace
+  judgment_profile: sector_trace
+capabilities:
+  attribution: ATTRIBUTION_MODE
+  shadow_archive: SHADOW_ARCHIVE_MODE
+rollout:
+  mode_flag: ATTRIBUTION_MODE
+  override_key: sector_trace
+flags: {}
+research_kernel: none
+depends_on:
+  - research.contracts
+  - research.lineage
+  - research.relation_selector
+legacy:
+  adapter: legacy_sector_trace
+  callers:
+    - domain.event.event_consumers.SectorTraceConsumer
+    - iterate.replay_runner
+  delete_when: D4
+degradation:
+  research_failure: legacy
+  contract_invalid: insufficient

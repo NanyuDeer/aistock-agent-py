@@ -62,8 +62,8 @@ async def build_case(
     market_snapshot: dict[str, object] | None = None,
     industry_graph: dict[str, object] | None = None,
     meta: dict[str, object] | None = None,
-    data_dir: Path | None = None,
     window_extra: dict[str, object] | None = None,
+    data_dir: Path | None = None,
 ) -> dict[str, object]:
     """生成并落盘一个历史切片。
 
@@ -72,10 +72,11 @@ async def build_case(
     industry_graph：B-5（2026-08-14）——构建期采集的行业图谱快照（含
     snapshot_generated_at/graph_update_time/event_time 三时间戳 + posterior_exposure
     标记）；采集失败传 None（快照侧降级，不阻断产片）。
+    window_extra：附加切片键并入 window_before（如 rhythm_responses / rhythm_frames /
+    morning_report / intraday_sectors / brief_evening / midday_report / wind_leaders）。
+    非 review 系 agent 的输入不是「电报+快照」，硬塞进固定四键会丢数据；用附加键
+    而不是改固定结构，保证既有切片形状零变化。
     data_dir 覆盖 iterate 数据根目录（测试隔离用）；None 走 get_data_dir()。
-    window_extra：附加切片键并入 window_before（新链 T11 用：rhythm_responses /
-    rhythm_frames）。非 review 系 agent 的输入不是「电报+快照」，硬塞进固定四键
-    会丢数据；用附加键而不是改固定结构，保证既有切片形状零变化。
     """
     if event_time.tzinfo is None:
         event_time = event_time.replace(tzinfo=_TZ)
@@ -91,7 +92,11 @@ async def build_case(
         "industry_graph": industry_graph,
     }
     if window_extra:
-        window_before.update(window_extra)
+        # 手工产片（case_sources=() 的 briefing/broadcast/ranking 类）：由 owner
+        # 显式提供 morning_report / intraday_sectors / brief_evening / wind_leaders
+        # 等冻结字段；不得在评估期用实时数据补齐。
+        for key, value in window_extra.items():
+            window_before[str(key)] = value
     case: dict[str, object] = {
         "case_id": case_id,
         "agent_id": adapter.agent_id,

@@ -81,7 +81,12 @@ async def test_sector_agent_extracts_final_ai_response():
         with patch(_CREATE_REACT_AGENT, return_value=mock_agent):
             result = await run({"messages": [HumanMessage(content="分析白酒板块")]})
 
-    assert result == {"final_response": "板块最终结论"}
+    assert result["final_response"] == "板块最终结论"
+    # T07：1 档契约随结果回传（不影响 final_response）
+    structured = result.get("structured")
+    assert isinstance(structured, dict)
+    assert structured["profile"] == "sector"
+    assert structured["summary"]
 
 
 @pytest.mark.asyncio
