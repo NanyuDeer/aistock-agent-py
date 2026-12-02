@@ -13,6 +13,7 @@
 import hashlib
 import json
 from dataclasses import dataclass
+from datetime import date
 from typing import Literal, cast, overload
 
 import structlog
@@ -871,7 +872,7 @@ async def _maybe_archive_event_shadow(
                     else "invalid"
                 ),
             )
-            evidence_count = len(report_artifact.sections)
+            evidence_count = None  # 1 档无证据账本：采不到就写 None，绝不写 0 冒充
             notes = [
                 f"status={report_artifact.status}",
                 f"sections={len(report_artifact.sections)}",
@@ -886,7 +887,7 @@ async def _maybe_archive_event_shadow(
                 content=None,
                 status="insufficient",
             )
-            evidence_count = 0
+            evidence_count = None
             notes = ["insufficient: artifact not built"]
 
         envelope = ShadowComparisonEnvelope(
@@ -1215,12 +1216,18 @@ async def run(state: AgentState) -> dict[str, object]:
         # EVENT-D1-01：1 档-A 契约（ReportArtifact）。纯映射，失败不影响主链路；
         # 只在影子开关打开时消费（见 _maybe_archive_event_shadow）。
         report_date_str = str(state.get("report_date") or shanghai_today().isoformat())
+        # 回放态 state["report_date"] 是案例日期；契约必须沿用它，否则历史案例
+        # 会被标成"今天"（run_id 与 report_date 自相矛盾）。
+        try:
+            artifact_report_date = date.fromisoformat(report_date_str)
+        except ValueError:
+            artifact_report_date = shanghai_today()
         report_artifact = None
         try:
             report_artifact = build_event_report_artifact(
                 analysis_reports,
                 event_meta=event_meta,
-                report_date=shanghai_today(),
+                report_date=artifact_report_date,
                 run_started_at=shanghai_now(),
                 run_id=f"event:{report_date_str}:{event_meta.get('eventId', '')}",
             )

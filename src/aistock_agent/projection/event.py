@@ -212,6 +212,7 @@ def event_gate_structured(
         "confidence": artifact.confidence,
         "status": artifact.status,
         "judgment_id": artifact.judgment_id,
+        "report_date": artifact.report_date.isoformat(),
         "report_text": "\n".join(line for line in report_lines if line),
     }
 

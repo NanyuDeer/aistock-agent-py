@@ -32,7 +32,7 @@ def _reports() -> dict[str, object]:
     }
 
 
-def _artifact(monkeypatch: pytest.MonkeyPatch):
+def _artifact():
     from aistock_agent.projection.event import build_event_report_artifact
 
     return build_event_report_artifact(
@@ -56,7 +56,7 @@ async def test_no_archive_when_attribution_off(monkeypatch: pytest.MonkeyPatch) 
     await event_mod._maybe_archive_event_shadow(
         final_response="播报摘要",
         analysis_reports=_reports(),
-        report_artifact=_artifact(monkeypatch),
+        report_artifact=_artifact(),
         event_id="evt_abc",
         report_date="2026-12-02",
     )
@@ -76,7 +76,7 @@ async def test_archive_envelope_when_shadow(monkeypatch: pytest.MonkeyPatch) -> 
     await event_mod._maybe_archive_event_shadow(
         final_response="播报摘要",
         analysis_reports=_reports(),
-        report_artifact=_artifact(monkeypatch),
+        report_artifact=_artifact(),
         event_id="evt_abc",
         report_date="2026-12-02",
     )
@@ -92,6 +92,8 @@ async def test_archive_envelope_when_shadow(monkeypatch: pytest.MonkeyPatch) -> 
     # 采不到的量必须写 None，不得写 0 冒充（shadow.py 约定）
     assert payload["token"] is None
     assert payload["timings"] is None
+    # 1 档无证据账本：evidence_count 必须为 None，不能用"段落数"冒充证据条数
+    assert payload["evidence_count"] is None
 
 
 @pytest.mark.asyncio
@@ -106,7 +108,7 @@ async def test_no_archive_in_replay_mode(monkeypatch: pytest.MonkeyPatch) -> Non
     await event_mod._maybe_archive_event_shadow(
         final_response="播报摘要",
         analysis_reports=_reports(),
-        report_artifact=_artifact(monkeypatch),
+        report_artifact=_artifact(),
         event_id="evt_abc",
         report_date="2026-12-02",
     )
