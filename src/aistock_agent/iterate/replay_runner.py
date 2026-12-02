@@ -193,6 +193,26 @@ def _build_state(agent_id: str, case: dict[str, object]) -> dict[str, object]:
             "report_date": _report_date_from_case(case),
             "sector": sector_row if isinstance(sector_row, dict) else {},
         }
+    if agent_id == "rhythm_master":
+        # 节奏大师回放态（新链 D1 / T11）：取切片里的四时点帧，当前帧喂给 run()。
+        # 输入全部由 run() 的取数接缝（ReplayRhythmSource）从 case["window_before"]
+        # ["rhythm_responses"] 读，**不发任何 Node 请求**。
+        window = case.get("window_before")
+        window = window if isinstance(window, dict) else {}
+        frames = window.get("rhythm_frames")
+        frame = frames[0] if isinstance(frames, list) and frames else {}
+        frame = frame if isinstance(frame, dict) else {}
+        responses = window.get("rhythm_responses")
+        if not isinstance(responses, dict):
+            responses = frame.get("rhythm_responses")
+        meta = case.get("meta")
+        meta = meta if isinstance(meta, dict) else {}
+        return {
+            "refresh_slot": str(frame.get("slot") or meta.get("slot") or "after_close"),
+            "report_date": str(frame.get("run_date") or meta.get("run_date") or ""),
+            "target_date": frame.get("target_date") or meta.get("target_date"),
+            "rhythm_responses": responses if isinstance(responses, dict) else {},
+        }
     if agent_id == "sector_prediction":
         # 板块预判回放态：REPLAY 标记 + meta.trade_date + target（predict_sector
         # 顶部按 env REPLAY_CASE_ID 转调 _replay_predict_sector_from_case，从 case meta 重建输入）。

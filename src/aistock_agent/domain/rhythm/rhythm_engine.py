@@ -556,6 +556,8 @@ def derive_position_index(
     # 不改 _build_position_ledger 签名：它拿不到 reversal_activated 这类定档局部结论。
     ledger = ledger.model_copy(update={"probe": probe_new})
     if reversal is not None:
+        # 显示类型收窄到 LedgerItem.status 的 Literal（值域即这三档，见 schemas）
+        reversal_status: Literal["supporting", "neutral", "missing"]
         if reversal_activated:
             reversal_status = "supporting"
         elif reversal.missing:

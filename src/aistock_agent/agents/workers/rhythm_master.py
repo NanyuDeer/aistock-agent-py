@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Mapping
 from datetime import date as date_cls
 from datetime import timedelta
 from pathlib import Path
@@ -22,8 +23,14 @@ from typing import Any, cast, get_args
 
 from pydantic import ValidationError
 
+from aistock_agent.agents.workers.rhythm_source import (
+    LiveRhythmSource,
+    RhythmSource,
+    source_from_state,
+)
 from aistock_agent.common import intraday_snapshot_archive as intraday_archive
 from aistock_agent.common import thermal_archive
+from aistock_agent.common.run_archive import write_run_archive
 from aistock_agent.config import settings
 from aistock_agent.domain.event.event_calendar import (
     EventWindow,
@@ -85,6 +92,7 @@ from aistock_agent.utils.date import (
     CALENDAR_MAX_YEAR,
     add_trading_days,
     prev_trading_day,
+    shanghai_now,
     shanghai_today,
     trading_days_between,
 )
@@ -204,7 +212,7 @@ BASIS_FALLBACK_NOTE = "早盘卡缺失或没有有效仓位，改用收盘那次
 
 
 async def _resolve_basis_card(
-    slot: str, target_date: str
+    slot: str, target_date: str, src: RhythmSource | None = None
 ) -> tuple[dict[str, object] | None, str | None]:
     """按期次解析要沿用的上游卡（职责重定义 spec §4.1：串联继承链，非并行）。
 
@@ -224,24 +232,26 @@ async def _resolve_basis_card(
     已回退到更上游」，调用方**必须**写入 `data_missing`（不许静默回退）。全部读不到
     时返回 `(None, None)`，由调用方的「上一交易日的收盘仓位没取到」统一留痕（不重复报回退）。
     """
+    if src is None:
+        src = LiveRhythmSource(client=node_api)
     if slot == "morning":
-        return await node_api.get_rhythm_report(target_date, "after_close"), None
+        return await src.get_rhythm_report(target_date, "after_close"), None
     if slot == "tail":
         for fallback_slot in ("midday", "morning"):
-            report = await node_api.get_rhythm_report(target_date, fallback_slot)
+            report = await src.get_rhythm_report(target_date, fallback_slot)
             if _report_position_index(report) is not None:
                 note = None if fallback_slot == "midday" else BASIS_FALLBACK_NOTE
                 return report, note
-        basis = await node_api.get_rhythm_report(target_date, "after_close")
+        basis = await src.get_rhythm_report(target_date, "after_close")
         if basis is None:
             return None, None
         return basis, BASIS_FALLBACK_NOTE
     if slot != "midday":
         return None, None
-    morning = await node_api.get_rhythm_report(target_date, "morning")
+    morning = await src.get_rhythm_report(target_date, "morning")
     if _report_position_index(morning) is not None:
         return morning, None
-    basis = await node_api.get_rhythm_report(target_date, "after_close")
+    basis = await src.get_rhythm_report(target_date, "after_close")
     if basis is None:
         return None, None
     return basis, BASIS_FALLBACK_NOTE
@@ -269,7 +279,8 @@ def _snapshot_amount(snapshot: object) -> float | None:
     """
     if not isinstance(snapshot, dict):
         return None
-    raw = snapshot.get("raw") if isinstance(snapshot.get("raw"), dict) else snapshot
+    raw_obj = snapshot.get("raw")
+    raw: dict[str, Any] = raw_obj if isinstance(raw_obj, dict) else snapshot
     breadth = raw.get("breadth")
     if not isinstance(breadth, dict):
         return None
@@ -329,7 +340,9 @@ def _probe_from_report(report: object) -> ProbeState:
         return ProbeState()
 
 
-async def _load_policy_catalyst(target_date: str) -> PolicyCatalyst:
+async def _load_policy_catalyst(
+    target_date: str, src: RhythmSource | None = None
+) -> PolicyCatalyst:
     """取政策催化（spec §4.4）：T 日 → T-1 日两轮，T-2 及更早失效。
 
     复现 11-27（周五）命中国常会、11-30（周一）按 T-1 仍然有效的场景。
@@ -346,10 +359,12 @@ async def _load_policy_catalyst(target_date: str) -> PolicyCatalyst:
         pass
     for probe_date in probe_dates:
         try:
-            records = await load_event_scrape(probe_date)
+            records = await load_event_scrape(probe_date, node=src)
         except Exception:  # noqa: BLE001
             continue
-        candidate = detect_policy_catalyst(records, hit_date=probe_date)
+        candidate = detect_policy_catalyst(
+            cast("list[dict[str, Any]]", records), hit_date=probe_date
+        )
         if candidate.active:
             return candidate
     return PolicyCatalyst(active=False)
@@ -847,6 +862,7 @@ INTRADAY_NO_WORSENING_NOTE = "盘中未见恶化"
 async def _load_intraday_snapshot(
     target_date: str,
     suffix: str = intraday_archive.SNAPSHOT_SUFFIX_MIDDAY,
+    src: RhythmSource | None = None,
 ) -> dict[str, Any] | None:
     """盘中快照：优先读 T0 归档（midday=12:25 / tail=14:25），归档缺失才实时取数。
 
@@ -856,14 +872,21 @@ async def _load_intraday_snapshot(
     「盘中数据不可用」处理——不得默认按「未恶化」处理，也不得伪造中性输入。
     """
     path = intraday_archive.archive_dir / f"{target_date}-{suffix}.json"
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):  # 不存在 / 权限 / 坏 JSON / 编码错误
-        payload = None
+    # 回放期禁止读归档：归档是「运行时刻的本地文件」，回放时它装的是**最新**数据，
+    # 不是该案例时刻的数据 —— 读它等于把未来泄漏进历史案例（同 thermal_prev 的坑）。
+    # 只在生产（src 为 None 或 Live）路径读归档。
+    payload = None
+    if src is None or isinstance(src, LiveRhythmSource):
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):  # 不存在 / 权限 / 坏 JSON / 编码错误
+            payload = None
     if isinstance(payload, dict):
         return payload
+    if src is None:
+        src = LiveRhythmSource(client=node_api)
     try:
-        fetched = await node_api.get_intraday_sectors()
+        fetched = await src.get_intraday_sectors()
     except Exception:
         logger.warning("rhythm_master.intraday_fetch_failed", exc_info=True)
         return None
@@ -872,7 +895,7 @@ async def _load_intraday_snapshot(
 
 
 async def _compose_card(
-    run_date: str, slot: str, target_date: str | None = None
+    run_date: str, slot: str, target_date: str | None = None, *, src: RhythmSource | None = None
 ) -> tuple[
     MasterRhythmCard,
     list[dict[str, object]],
@@ -896,6 +919,8 @@ async def _compose_card(
     intraday_factors 仅 midday 有值（spec §4.4，不可用时也返回含 null 的模型），
     其他时点为 None。
     """
+    if src is None:
+        src = LiveRhythmSource(client=node_api)
     target_date = target_date or (
         add_trading_days(date_cls.fromisoformat(run_date), 1).isoformat()
         if slot == "after_close"
@@ -907,7 +932,7 @@ async def _compose_card(
     stage_inherit_note: str | None = None
     run_ymd = date_cls.fromisoformat(run_date).strftime("%Y%m%d")
     kline = (
-        await node_api.get_index_kline(INDEX_CODE, days=KLINE_LOOKBACK, end_date=run_ymd) or []
+        await src.get_index_kline(INDEX_CODE, days=KLINE_LOOKBACK, end_date=run_ymd) or []
     )
     rows = [r for r in kline if r.get("close") is not None]
     # 未完成 bar 剔除（spec §5.4.2）：盘中档剔除 trade_date==run_ymd 的行，
@@ -936,7 +961,7 @@ async def _compose_card(
         )
         for r in rows[-120:]
     ]
-    fg_payload = await node_api.get_fear_greed() or {}
+    fg_payload = await src.get_fear_greed() or {}
     fg = fg_payload.get("index")
     # 退潮闸门的数据源（2026-11-13 裁决 C）：恐贪 indicators 的 break_rate。
     # 只在「当日盘后正常调度」时启用 —— `get_fear_greed()` 返回的是**最新**快照，
@@ -950,7 +975,7 @@ async def _compose_card(
     # 年末截断，G3 越年留痕），再切 ≤5 交易日分析子窗喂 event_confirm/event_d/锚点/
     # 分支——A2 裁决：单请求超集 + 交易日差口径切分，HTTP 仍 1 次/卡/时点，且分析
     # 链路永不接触全量（"临近=证据"语义不被远期事件污染）。
-    win_full = await load_event_timeline(target_date, horizon_days=None)
+    win_full = await load_event_timeline(target_date, horizon_days=None, node=src)
     win = split_analysis_window(win_full.events, target_date)
     # getattr 兜底：兼容只声明 events 的旧测试替身（缺这两键时按 False）。
     win.source_missing = getattr(win_full, "source_missing", False)
@@ -974,7 +999,7 @@ async def _compose_card(
         if not ok:
             mainline_notes.append("主线板块清单缺失")  # 降级 1：候选清单缺失
         else:
-            index_resp = await node_api.get_ths_index_map()
+            index_resp = await src.get_ths_index_map()
             index_map = index_resp if isinstance(index_resp, list) else []
             # 板块表同码重复 → 保留首次（确定性：以接口声明序为准），并留痕。
             # 原先的字典推导是静默 last-wins（结果随接口返回序漂移，不可复现）。
@@ -1007,7 +1032,7 @@ async def _compose_card(
                 if not candidate_name_matches(c, idx_by_code[code]):
                     name_skipped += 1
                     continue  # §5.10.3 名称不一致 → 剔除（防"代码存在但语义错"）
-                rows_b = await node_api.get_ths_daily_range(code, start, evidence_date)
+                rows_b = await src.get_ths_daily_range(code, start, evidence_date)
                 if rows_b is None:
                     fetch_failed += 1
                     continue  # 降级 5：取数失败（≠ 数据不足，硬约束 12 禁混写归因）
@@ -1084,7 +1109,7 @@ async def _compose_card(
     if last_trade_date is None:
         snapshot_missing = True
     else:
-        snap = await node_api.get_close_snapshot(last_trade_date)
+        snap = await src.get_close_snapshot(last_trade_date)
         if isinstance(snap, dict):
             # cast：快照 breadth 为外部 JSON 字典；保留 | None —— 「breadth 键缺失」
             # 时必须仍是 None，不能伪装成非空（下游 engine 形参本身即接受 None）。
@@ -1112,7 +1137,7 @@ async def _compose_card(
         prev_stage: Stage | None = None
         if slot == "after_close":
             prev_date = prev_trading_day(date_cls.fromisoformat(run_date)).isoformat()
-            prev_resp = await node_api.get_rhythm_report(prev_date, "after_close")
+            prev_resp = await src.get_rhythm_report(prev_date, "after_close")
             # D2 双闸（2026-11-03）：时效 + 拒绝二手阶段，防止错卡沿链传播
             prev_stage = ev.resolve_prev_phase(
                 prev_resp,
@@ -1171,7 +1196,7 @@ async def _compose_card(
     inherited_basis = False
     position_source_hint: str | None = None
     if slot in {"morning", "midday", "tail"}:
-        basis_resp, fallback_note = await _resolve_basis_card(slot, target_date)
+        basis_resp, fallback_note = await _resolve_basis_card(slot, target_date, src)
         if fallback_note:
             basis_inherit_note = fallback_note
         inherited = _inherit_basis_stage(slot, basis_resp)
@@ -1200,7 +1225,7 @@ async def _compose_card(
     if slot == "after_close" and prev_close_report is None and basis_lagged:
         try:
             prev_day = prev_trading_day(date_cls.fromisoformat(run_date)).isoformat()
-            prev_close_report = await node_api.get_rhythm_report(prev_day, "after_close")
+            prev_close_report = await src.get_rhythm_report(prev_day, "after_close")
         except Exception:  # noqa: BLE001
             prev_close_report = None
     if basis_lagged:
@@ -1257,6 +1282,7 @@ async def _compose_card(
             intraday_archive.SNAPSHOT_SUFFIX_TAIL
             if slot == "tail"
             else intraday_archive.SNAPSHOT_SUFFIX_MIDDAY,
+            src,
         )
         intraday_factors = derive_intraday_factors(
             snapshot_payload,
@@ -1321,7 +1347,9 @@ async def _compose_card(
         # 盘中反转窗口信号（spec §5.4）：只出提示、不改档位。
         intraday_signal = derive_intraday_signal(
             intraday_factors,
-            amounts=amounts,
+            # amounts 已是「close 非空行」的成交额，元素必有值；形参为兼容缺数写成
+            # list[float | None]，这里显式声明协变关系（不是传了 None）
+            amounts=cast("list[float | None]", amounts),
             intr_amount=_snapshot_amount(snapshot_payload),
             elapsed_ratio=_elapsed_ratio(slot),
         )
@@ -1399,10 +1427,10 @@ async def _compose_card(
         probe_before = _probe_from_report(prev_close_report)
         reversal = detect_reversal_confirmation(
             closes,
-            amounts,
+            cast("list[float | None]", amounts),
             _breadth_ratio(breadth),
         )
-        policy_catalyst = await _load_policy_catalyst(target_date)
+        policy_catalyst = await _load_policy_catalyst(target_date, src)
         position_index, position_ledger = engine.derive_position_index(
             index_closes=closes, mainline=mainline,
             event_d=event_d, event_result=event_result, breadth=breadth,
@@ -1575,18 +1603,21 @@ async def _build_delta_payload(
     basis_date: str,
     mainline_facts: dict[str, Any] | None,
     rows: list[dict[str, object]],
+    src: RhythmSource | None = None,
 ) -> tuple[dict[str, Any] | None, str | None]:
     """取上一条卡 → 算 delta → 生成叙事。永不抛异常，缺什么就留痕什么。"""
     if not settings.rhythm_delta_enabled:
         return None, None
+    if src is None:
+        src = LiveRhythmSource(client=node_api)
     try:
         prev_date, prev_slot, allow_fallback = delta_svc.resolve_prev(
             target_date=card.target_date, slot=slot, basis_date=basis_date,
         )
-        prev_resp = await node_api.get_rhythm_report(prev_date, prev_slot)
+        prev_resp = await src.get_rhythm_report(prev_date, prev_slot)
         fallback = False
         if not isinstance(prev_resp, dict) and allow_fallback:
-            prev_resp = await node_api.get_rhythm_report(card.target_date, "after_close")
+            prev_resp = await src.get_rhythm_report(card.target_date, "after_close")
             fallback = True
         prev_content = prev_resp.get("content") if isinstance(prev_resp, dict) else None
         if not isinstance(prev_content, dict):
@@ -1736,8 +1767,8 @@ def _build_rhythm_card(
     # None，build_technical_branches 回退旧极值法（零回归）。开启后按 index 剔除 high/low/close
     # 的 None 行，四列等长对齐后调 dense_band 统计历史密集触碰带；insufficient=True（数据不足）
     # 时同样不传带值，回退旧法，绝不产伪带。
-    dense_support: float | None = None
-    dense_pressure: float | None = None
+    _dense_support: float | None = None
+    _dense_pressure: float | None = None
     if settings.rhythm_dense_band_enabled:
         db_closes: list[float] = []
         db_highs: list[float] = []
@@ -1762,8 +1793,9 @@ def _build_rhythm_card(
             db_closes, db_highs, db_lows, db_amounts, window=40,
         )
         if not band_insufficient:
-            dense_support = band_support
-            dense_pressure = band_pressure
+            # 稠密成交带已算出但尚未接线（owner 接线时去掉下划线前缀并消费到档位/卡面）
+            _dense_support = band_support
+            _dense_pressure = band_pressure
     try:
         # 只用事件情景：high 级事件 → 「超预期 / 符合 / 不及预期」三档互斥情景。
         # 没有临近 high 事件时 branches 保持空，前端整块不渲染（不退回点位分支）。
@@ -1992,10 +2024,70 @@ def _build_rhythm_card(
     }
 
 
+def _write_shadow_archive(
+    *,
+    src: RhythmSource,
+    slot: str,
+    content: Mapping[str, object],
+    target_date: str,
+    basis_date: str,
+) -> None:
+    """影子归档（新链 §8）：候选卡 + **本次录制的冻结响应**落 RunArchive。
+
+    本阶段行为零变化，baseline 与 candidate 内容相同；归档的价值在
+    ``rhythm_responses`` —— 它是回放与产片所需的输入切片，没有它回放只能拿到 None。
+    永不阻断主流程（归档失败只记日志）。
+    """
+    try:
+        responses = getattr(src, "responses", None)
+        run_id = f"rhythm_master:{target_date}:{slot}:{shanghai_now():%Y%m%dT%H%M%S}"
+        payload: dict[str, object] = {
+            "run_id": run_id,
+            "profile": "rhythm_master",
+            "role": "shadow",
+            "slot": slot,
+            "target_date": target_date,
+            "basis_date": basis_date,
+            "data_cutoff": basis_date,
+            "as_of": basis_date,
+            "flags": {"rhythm_master_judgment_shadow": True},
+            "baseline": {
+                "variant": "legacy_rhythm",
+                "output": content,
+                "metrics": {"calls": getattr(src, "calls", 0)},
+            },
+            "candidate": {
+                "variant": "rhythm_card_v1",
+                "output": content,
+                "metrics": {"calls": getattr(src, "calls", 0)},
+            },
+            "comparison": {
+                "changed": False,
+                "notes": [
+                    "D1 接缝阶段：行为零变化；responses 为本次录制的输入切片，供回放/产片使用",
+                ],
+            },
+            "input_schema_version": "rhythm_responses.v1",
+            "rhythm_responses": responses if isinstance(responses, dict) else {},
+        }
+        path = write_run_archive(
+            profile="rhythm_master",
+            run_id=run_id,
+            report_date=target_date,
+            payload=payload,
+        )
+        logger.info("rhythm_master_shadow_archive path=%s slot=%s", path, slot)
+    except Exception:  # noqa: BLE001
+        logger.warning("rhythm_master_shadow_archive_failed slot=%s", slot, exc_info=True)
+
+
 async def run(state: AgentState) -> dict[str, object]:
     """生成并落库节奏大师卡。
 
     state 为 scheduler 注入的 AgentState（含 refresh_slot/target_date）。
+
+    新链 D1（T11）：取数统一走 :mod:`rhythm_source` 接缝。回放时 state 带
+    ``rhythm_responses`` 即零网络；影子开启时把本次响应录成冻结切片落 RunArchive。
     """
     try:
         slot = str(state.get("refresh_slot") or "after_close")
@@ -2005,8 +2097,11 @@ async def run(state: AgentState) -> dict[str, object]:
         target_override = state.get("target_date")
         if not (isinstance(target_override, str) and target_override):
             target_override = None
+        shadow = bool(settings.rhythm_master_judgment_shadow)
+        # client 显式传模块全局：既有测试用 monkeypatch 替换 worker_mod.node_api，必须取当前值
+        src = source_from_state(state, client=node_api, record=shadow)
         card, rows, win, position_source, intraday_factors, extra = await _compose_card(
-            basis, slot, target_override
+            basis, slot, target_override, src=src
         )
         # A1 基准日状态（spec §3.1）：lagged = 当日 K 线未到位，档位沿用上一交易日
         basis_status = "lagged" if _is_basis_lagged(slot, basis, rows) else "exact"
@@ -2019,7 +2114,7 @@ async def run(state: AgentState) -> dict[str, object]:
         # 而 _build_rhythm_card 会把这份留痕带进 payload。
         delta_payload, narrative_text = await _build_delta_payload(
             card=card, slot=slot, basis_date=card.basis_date,
-            mainline_facts=card.mainline_facts, rows=rows,
+            mainline_facts=card.mainline_facts, rows=rows, src=src,
         )
         content = {
             "schema_version": "1.0",
@@ -2045,11 +2140,16 @@ async def run(state: AgentState) -> dict[str, object]:
                 thermal_limit_down=cast("int | None", extra.get("thermal_limit_down")),
             ),
         }
-        await node_api.save_analysis_report(
+        await src.save_analysis_report(
             report_type="rhythm_master", report_date=card.target_date,
             user_id=slot, content=content, data_source="rhythm_master_agent",
             update_cache=False,
         )
+        if shadow:
+            _write_shadow_archive(
+                src=src, slot=slot, content=content,
+                target_date=card.target_date, basis_date=card.basis_date,
+            )
         return {"final_response": json.dumps(content, ensure_ascii=False),
                 "analysis_reports": {"rhythm_master": content}}
     except Exception:

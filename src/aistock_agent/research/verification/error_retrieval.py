@@ -271,7 +271,7 @@ async def filter_applicable(
         return []
     from aistock_agent.model import llm as llm_service
 
-    cards = [
+    cards: list[dict[str, Any]] = [
         {"method_id": h.method_id, "card": load_method_card(h.method_id)}
         for h in hits
     ]

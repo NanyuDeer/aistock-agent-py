@@ -28,13 +28,13 @@ from aistock_agent.iterate.adapters import IterableAgentAdapter, get_adapter
 from aistock_agent.iterate.case_builder import get_data_dir
 from aistock_agent.iterate.evaluator import (
     ScoreDetail,
-    VerificationScore,
     evaluate_attribution,
     evaluate_verification,
     score_detail_payload,
     verification_gt_from_case,
 )
 from aistock_agent.model import llm as llm_service
+from aistock_agent.research.verification.verification_score import VerificationScore
 from aistock_agent.utils.date import shanghai_today
 
 logger = structlog.get_logger()

@@ -23,7 +23,10 @@ def test_snapshot_uses_evidence_date_helper():
     assert "def get_close_snapshot" in text
     assert "/internal/market/close-snapshot?date=" in text
     worker_text = (SRC / "agents" / "workers" / "rhythm_master.py").read_text(encoding="utf-8")
-    assert "node_api.get_close_snapshot(" in worker_text
+    # 新链 D1 后取数走 rhythm_source 接缝，生产实现在 LiveRhythmSource 里转发 node_api
+    assert ".get_close_snapshot(" in worker_text
+    source_text = (SRC / "agents" / "workers" / "rhythm_source.py").read_text(encoding="utf-8")
+    assert "get_close_snapshot" in source_text
 
 
 def test_run_synthesis_wires_prune_invalid():

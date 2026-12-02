@@ -303,7 +303,7 @@ def _structured_confidence(agent_structured: dict[str, object] | None) -> str | 
     if not agent_structured:
         return None
     value = agent_structured.get("confidence")
-    return value if value in {"high", "medium", "low"} else None
+    return value if isinstance(value, str) and value in {"high", "medium", "low"} else None
 
 
 def _quote_traceable(quote: str, corpus: str) -> bool:

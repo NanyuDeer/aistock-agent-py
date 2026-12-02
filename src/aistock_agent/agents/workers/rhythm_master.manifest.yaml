@@ -1,0 +1,45 @@
+id: rhythm_master
+owner: 王昌泽
+entry: aistock_agent.agents.workers.rhythm_master:run
+status: legacy
+triggers:
+  - type: cron
+    job: rhythm_master_after_close
+  - type: cron
+    job: rhythm_master_morning
+  - type: cron
+    job: rhythm_master_midday
+  - type: cron
+    job: rhythm_master_tail
+  - type: interactive
+    intent: rhythm_master
+  - type: manual
+contracts:
+  input: rhythm_snapshot
+  output: RhythmCard.v1
+  profile: rhythm_master
+capabilities:
+  judgment_contract: RHYTHM_JUDGMENT_CONTRACT_MODE
+  shadow_archive: SHADOW_ARCHIVE_MODE
+rollout:
+  mode_flag: RHYTHM_JUDGMENT_CONTRACT_MODE
+  override_key: rhythm_master
+flags:
+  enabled: rhythm_master_judgment_enabled
+  shadow: rhythm_master_judgment_shadow
+research_kernel: none
+depends_on:
+  - domain.rhythm
+  - agents.workers.rhythm_source
+legacy:
+  adapter: legacy_rhythm_card
+  callers:
+    - domain.jobs.run_rhythm_master_after_close
+    - domain.jobs.run_rhythm_master_morning
+    - domain.jobs.run_rhythm_master_midday
+    - domain.jobs.run_rhythm_master_tail
+    - api.routes.trigger_rhythm_master
+  delete_when: D4
+degradation:
+  research_failure: legacy
+  contract_invalid: insufficient

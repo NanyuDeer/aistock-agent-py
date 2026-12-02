@@ -18,10 +18,12 @@ def test_registry_contains_review_and_event_analyst_and_prediction() -> None:
     # P2/§5.9：wind_leader / midday / broadcast_evening / morning 只接 D2 门控
     # （案例由 worker 冻结 fixture 或手工产片提供，无自动产片源），因此也登记在
     # 这里供 flag_gate 解析。
+    # 新链 D1 / T11：节奏大师接入回放（取数走 rhythm_source 接缝，切片直塞）
     assert set(iterable_agent_ids()) == {
         "review",
         "event_analyst",
         "prediction",
+        "rhythm_master",
         "sector_trace",
         "sector_prediction",
         "stock_prediction",
@@ -30,7 +32,7 @@ def test_registry_contains_review_and_event_analyst_and_prediction() -> None:
         "broadcast_evening",
         "morning",
     }
-    assert len(ITERABLE_AGENTS) == 10
+    assert len(ITERABLE_AGENTS) == 11  # 远端 10 个 + 2026-12-02 新增 rhythm_master（T11）
 
 
 def test_review_adapter_fields() -> None:
