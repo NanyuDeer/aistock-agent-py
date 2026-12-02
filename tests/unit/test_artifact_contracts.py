@@ -1,4 +1,4 @@
-"""P1：RankingArtifact / DualLayerScript 契约的失败测试。"""
+"""P1：RankingArtifact / DualLayerScript / ReportArtifact 契约的失败测试。"""
 
 from datetime import UTC, date, datetime
 
@@ -9,6 +9,8 @@ from aistock_agent.research.contracts import (
     DualLayerScript,
     RankingArtifact,
     RankingItem,
+    ReportArtifact,
+    ReportSection,
 )
 
 AS_OF = datetime(2026, 12, 1, 15, 30, tzinfo=UTC)
@@ -115,3 +117,53 @@ def test_dual_layer_requires_text() -> None:
             display_report="",
             podcast_brief="",
         )
+
+
+def _report_artifact(**overrides: object) -> ReportArtifact:
+    payload: dict[str, object] = {
+        "artifact_id": "report_event:evt-1",
+        "profile": "event",
+        "report_date": date(2026, 12, 1),
+        "as_of": AS_OF,
+        "data_cutoff": CUTOFF,
+        "run_id": "run-1",
+        "status": "ok",
+        "confidence": "medium",
+        "judgment_id": "event:evt-1",
+        "title": "政策事件解读",
+        "summary": "事件影响与传导路径",
+        "sections": [
+            ReportSection(heading="传导", body="上游→中游→下游", evidence_ids=["ev-1"])
+        ],
+    }
+    payload.update(overrides)
+    return ReportArtifact(**payload)
+
+
+def test_report_artifact_valid() -> None:
+    artifact = _report_artifact()
+    assert artifact.judgment_id == "event:evt-1"
+    assert artifact.sections[0].heading == "传导"
+    assert artifact.sections[0].evidence_ids == ["ev-1"]
+    assert artifact.parent_status == "ok"
+
+
+def test_report_artifact_requires_outer_fields() -> None:
+    with pytest.raises(ValidationError):
+        ReportArtifact(title="t", summary="s", sections=[])  # type: ignore[call-arg]
+
+
+def test_report_artifact_requires_title_summary_and_section_text() -> None:
+    with pytest.raises(ValidationError):
+        _report_artifact(title="")
+    with pytest.raises(ValidationError):
+        _report_artifact(summary="")
+    with pytest.raises(ValidationError):
+        _report_artifact(sections=[ReportSection(heading="", body="b")])
+    with pytest.raises(ValidationError):
+        _report_artifact(sections=[ReportSection(heading="h", body="")])
+
+
+def test_report_artifact_rejects_unknown_field() -> None:
+    with pytest.raises(ValidationError):
+        _report_artifact(unknown=True)

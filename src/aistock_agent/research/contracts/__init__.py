@@ -20,6 +20,15 @@ class V4Contract(BaseModel):
 
 
 # ---- 子模块 re-export（必须在 V4Contract 定义之后）----
+from .artifact import (  # noqa: E402
+    ArtifactEnvelope,
+    ArtifactRelation,
+    ArtifactStatus,
+    ConfidenceLevel,
+    ParentStatus,
+    ReportArtifact,
+    ReportSection,
+)
 from .briefing import (  # noqa: E402
     BriefingEnvelope,
     EveningBody,
@@ -27,6 +36,7 @@ from .briefing import (  # noqa: E402
     MorningBody,
     Scenario,
 )
+from .dual_layer import DualLayerScript  # noqa: E402
 from .events import (  # noqa: E402
     CanonicalEventRecord,
     EventObservation,
@@ -38,6 +48,7 @@ from .evidence import (  # noqa: E402
     QualityLevel,
 )
 from .judgment import V4Judgment  # noqa: E402
+from .ranking import RankingArtifact, RankingItem  # noqa: E402
 from .research import (  # noqa: E402
     CausalEdge,
     EdgeType,
@@ -51,15 +62,6 @@ from .research import (  # noqa: E402
     RoundLedger,
 )
 from .shadow import ShadowComparisonEnvelope, ShadowSide  # noqa: E402
-from .artifact import (  # noqa: E402
-    ArtifactEnvelope,
-    ArtifactRelation,
-    ArtifactStatus,
-    ConfidenceLevel,
-    ParentStatus,
-)
-from .ranking import RankingArtifact, RankingItem  # noqa: E402
-from .dual_layer import DualLayerScript  # noqa: E402
 
 __all__ = [
     "V4Contract",
@@ -98,6 +100,8 @@ __all__ = [
     "ArtifactStatus",
     "ConfidenceLevel",
     "ParentStatus",
+    "ReportArtifact",
+    "ReportSection",
     "RankingArtifact",
     "RankingItem",
     "DualLayerScript",

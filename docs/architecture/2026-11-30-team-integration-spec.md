@@ -251,6 +251,7 @@ async def run_research_profile(
 | midday | `midday:<date>` | `briefing_midday:<date>` | `morning:<date>` | `confirm / weaken / revise / reverse` |
 | evening | `evening:<date>` | `briefing_evening:<date>` | `review:<date>` | `explain / verify` |
 | review | `review:<date>`（沿用现有 trace_id） | `review_artifact:<date>` | morning / midday / event | `verify / reverse` |
+| event | `event:<event_id>`（app 权威 ID；缺省 `evt_<md5>`） | `report_event:<event_id>` | 可选 review / sector_trace；无强制父 | `explain` |
 | prediction（大盘） | `prediction:<date>:market` | — | `review:<date>` | `confirm / weaken / revise / reverse` |
 | prediction（板块） | `prediction:<date>:sector:<code>` | — | `sector_trace:<date>:<code>` | `confirm / weaken / revise` |
 | sector_trace | `sector_trace:<date>:<sector>` | — | `review:<date>` | `explain` |
@@ -423,14 +424,15 @@ owner 需用 `scripts/build_iterate_cases.py` / `build_case` 手工产片，并�
 |---|---|---|---|
 | `MarketTraceResult` | review | `market_snapshot`（完整 `MarketTraceSnapshot`）、`cls_telegraph`、`global_markets` | 已接线 |
 | `RankingArtifact` | wind_leader | `market_snapshot`（榜单由 `/internal/wind-leaders` 切片提供） | 已接线 |
-| `AttributionArtifact` | event_analyst / sector_trace | `cls_telegraph`、`market_snapshot`；event 另需 `meta.trade_date` | 已接线 |
+| `AttributionArtifact` | sector_trace | `cls_telegraph`、`market_snapshot` | 已接线 |
 | `BriefingEnvelope(MorningBody)` | morning | `market_snapshot`、`cls_telegraph`、`global_markets`（事件库缺失须显式降级；global producer 待定） | 已接线（D1；`global_markets` producer 待定） |
 | `BriefingEnvelope(MiddayBody)` | midday | `market_snapshot`、`morning_report`、`intraday_sectors`（后两者 producer 待定） | 已接线（D1；reader 按类型+日期命中，字段缺失 None） |
 | `BriefingEnvelope(EveningBody)` / `DualLayerScript` | evening / broadcast_evening | `market_snapshot`、`brief_evening`（与 `get_analysis_report("brief_evening")` 对齐；display/podcast 源，producer 待定） | 已接线（D1；`brief_evening` producer 待定） |
 | `RankingArtifact` | hot_burst / trend_score | 榜单条目快照（`items` + `as_of`） | 待定义 |
 | `AttributionArtifact` | alert / stock_trace | 事件链（触发→传导→暴露→重定价）+ 快照 + 电报 | 待定义 |
 | `ScoreCard` | rhythm_master | 前一日节奏卡 + 当日快照 | 待定义 |
-| `ReportArtifact` | stock / sector / event | 快照 + 电报（sector/event 另需 `industry_graph`） | 待定义 |
+| `ReportArtifact` | event_analyst | `market_snapshot` + `cls_telegraph` + `industry_graph` + `meta.trade_date` | 已批准（2026-12-02，`PREREQ-EVENT-CONTRACT`） |
+| `ReportArtifact` | stock / sector | 快照 + 电报（另需 `industry_graph`） | 待定义 |
 
 > 「待定义」不等于可以跳过：owner 在 Packet 里写 `slice_field: UNSPECIFIED`，先提交最小切片契约提案
 > （字段名 + 数据来源 + 时间边界），由平台 owner 批准后再实现。**不得用实时数据 / 生产缓存兜底回放。**
@@ -869,7 +871,7 @@ review（3 档样板，D1 完成）
 | stock_trace | 事件 | S3 | D2 | **1 档-B** | 结构化归因 + 校验；可升 2 档加新闻补证 |
 | prediction（板块） | 事件级联 | S2–S3 | D1–D2 | 1 档 | 单次预判 + confidence 门 |
 | morning | 定时 08:50 | S2 | D3 | **2 档** | T1 账本+1 轮补搜+轻量充分性；08:58 硬截止 |
-| event | 交互/定时 | S1–S2 | D2–D3 | **2 档候选** | 5 段流水线 + 传导/历史工具；升级需账本+PIT |
+| event | 交互/定时 | S1–S2 | D2–D3 | **1 档-A 底座（本轮）→ 2 档候选** | 5 段流水线 + 传导/历史工具；本轮只接契约/血缘/影子/flag，2 档升级需账本+PIT（§17.2） |
 | prediction（大盘/foresight） | review_done | S2–S3 | D3–D4 | **2 档候选→3 档** | 需历史预判+跨期检索+账本 |
 | review | 定时 15:30/18:30 | S2–S3 | D4 | **3 档** | 多轮+门禁+回改+协作+跨模块 |
 | insight（自选股洞察） | 事件/卡片 | S0 + S3 | D2 + D3 | **4 档** | fast 先出 provisional，deep 后修 |
@@ -1214,6 +1216,8 @@ P2 不再新增 `parent_prediction_ids` 等重复字段，避免两套父子口�
 - morning 影子 ≥3 交易日且 `shadow_status=ok` 占比可接受；
 - review shadow 归档可回读、统一评测台对比无异常；
 - event 的 manifest/契约稳定，且有明确的“检索缺口”场景（例如事件原因未知、来源冲突）。
+
+**2026-12-02 裁决**：event 本轮接 **1 档-A 底座**（manifest / `ReportArtifact` / `judgment_id` / 血缘 / 影子 / flag 收敛）；**2 档研究内核维持“暂不接”**，待上述三条重评条件满足后再评估。
 
 ### 17.3 陈菲安排（已确认）
 
