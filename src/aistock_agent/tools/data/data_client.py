@@ -923,18 +923,6 @@ class NodeApiClient:
             path += f"&limit={limit}"
         return await self.get_list(path)
 
-    async def get_insight(self, openid: str, event_id: str) -> dict[str, object] | None:
-        """自选股洞察详情（阶段 2.1 读层：事件 + 归因结果 + 证据包，只读）。
-
-        Args:
-            openid: 登录用户 openid（归属校验，无归属返回 None）
-            event_id: 洞察事件 ID
-
-        Returns:
-            详情 dict（含 primary_driver/evidence_package 等）或 None（无归属/失败）
-        """
-        return await self.get(f"/internal/insight/events/{event_id}?openid={openid}")
-
     async def list_stock_traces(
         self,
         openid: str,
@@ -1253,16 +1241,6 @@ class NodeApiClient:
         except Exception as exc:
             logger.error("industry_chain_read_invalid_response", url=url, error=str(exc))
             return IndustryChainReadResult("invalid_response")
-
-    async def cleanup_expired_reports(self) -> int:
-        """清理过期报告
-
-        Returns:
-            已删除的报告数量（失败返回 0）
-        """
-        result = await self.delete("/internal/analysis-reports/cleanup")
-        deleted_count = result.get("deleted_count") if result else None
-        return deleted_count if isinstance(deleted_count, int) else 0
 
     async def get_user_profile(self, user_id: str) -> dict[str, object] | None:
         """按 user_id 拉取用户画像（Phase 4-3 全局用户记忆）。

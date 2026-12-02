@@ -17,6 +17,26 @@ from aistock_agent.iterate.replay_layer import apply_replay_patches
 
 logger = structlog.get_logger()
 
+#: D2 门控可回放的 agent（adapter + _build_state + 切片读取三件套齐备）。
+#: 未登记 = flag_gate fail-closed（replay_unsupported），绝不假通过。
+REPLAY_READY_AGENTS: frozenset[str] = frozenset(
+    {
+        "review",
+        "event_analyst",
+        "prediction",
+        "sector_trace",
+        "sector_prediction",
+        "stock_prediction",
+        "wind_leader",
+        # §5.9 回放就绪波次 1（morning/midday/broadcast_evening）：
+        # adapter + _build_state 分支 + 共享切片读取已齐；切片字段缺失时
+        # replay_layer 返回 None（离线降级），绝不回退实时数据。
+        "morning",
+        "midday",
+        "broadcast_evening",
+    }
+)
+
 
 async def run_once(agent_id: str, case_id: str, variant_hash: str) -> dict[str, object]:
     """构造最小 state → 应用回放 patch → 调用 agent run → 返回结果。
@@ -102,6 +122,11 @@ async def run_once(agent_id: str, case_id: str, variant_hash: str) -> dict[str, 
     # A-5 N2：结构化结果回传（review 返回 sectors），evaluator 提取优先级
     # structured > 文本；无结构化键的 agent（如 event）保持原样。
     structured: dict[str, object] = {}
+    # 通用透传：worker 自行产出的 structured dict 原样回传（如 wind_leader 的
+    # RankingArtifact items，供 flag_gate.evaluate_ranking 读取）。
+    passthrough = result.get("structured")
+    if isinstance(passthrough, dict):
+        structured.update(passthrough)
     sectors = result.get("sectors")
     if isinstance(sectors, list):
         structured["sectors"] = sectors
@@ -207,6 +232,28 @@ def _build_state(agent_id: str, case: dict[str, object]) -> dict[str, object]:
             "REPLAY": True,
             "trade_date": str(meta.get("trade_date") or ""),
             "target": str(meta.get("target") or ""),
+        }
+    if agent_id == "wind_leader":
+        # 风口龙头回放态：manual 触发跳过预检/落库；榜单数据由 replay_layer
+        # 的 /internal/wind-leaders 切片读取提供，绝不触网。
+        return {
+            "report_date": _report_date_from_case(case),
+            "trigger_source": "manual",
+        }
+    if agent_id == "morning":
+        # §5.9：晨报回放只依赖 report_date（T 日）；数据由 replay_layer 的
+        # news 切片 + 缓存/归档隔离提供，事件库缺失时 worker 自行显式降级。
+        return {"report_date": _report_date_from_case(case)}
+    if agent_id == "midday":
+        # §5.9：午报回放只依赖 report_date；morning_report / intraday_sectors
+        # 由共享切片读取提供，字段缺失返回 None（worker 走既有空串/空板块降级）。
+        return {"report_date": _report_date_from_case(case)}
+    if agent_id == "broadcast_evening":
+        # §5.9：晚报播报必须 brief_type=evening 才会走 evening 分支并读
+        # brief_evening；report_date 用于切片匹配与归档隔离。
+        return {
+            "brief_type": "evening",
+            "report_date": _report_date_from_case(case),
         }
     return {
         "messages": [{"role": "user", "content": str(case.get("event_title", ""))}]

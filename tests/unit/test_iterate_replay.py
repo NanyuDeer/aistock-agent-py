@@ -783,3 +783,54 @@ async def test_run_once_stock_prediction_branch_calls_keyword_only_signature() -
     parsed = json.loads(result["final_response"])
     assert parsed["prediction_status"] == "hypothesis"
     assert parsed["horizons"][0]["target"] == "600519"
+
+
+# ---- P2.1：wind_leader 回放接线（_build_state + /internal/wind-leaders 切片）----
+
+
+def test_build_state_wind_leader_reads_report_date() -> None:
+    from aistock_agent.iterate.replay_runner import _build_state
+
+    state = _build_state(
+        "wind_leader",
+        {"window_before": {"market_snapshot": {"trade_date": "2026-07-31"}}},
+    )
+
+    # manual 触发：跳过预检/落库，只跑分析；数据由切片读取提供
+    assert state == {"report_date": "2026-07-31", "trigger_source": "manual"}
+
+
+@pytest.mark.asyncio
+async def test_node_reader_serves_wind_leaders_slice(
+    iterate_data_dir: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """窗口切片含 wind_leaders 时按精确路径返回；缺失时 fail-closed。"""
+    _enable_replay(monkeypatch, "wind_leader")
+    case_path = (
+        Path(iterate_data_dir) / "cases" / "review" / f"{_REPLAY_CASE_ID}.json"
+    )
+    payload = json.loads(case_path.read_text(encoding="utf-8"))
+    payload["window_before"]["wind_leaders"] = {
+        "hot_sectors": [{"name": "AI芯片", "code": "BK0001", "score": 1.2}]
+    }
+    case_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    apply_replay_patches(get_adapter("wind_leader"))
+    from aistock_agent.tools.data.data_client import node_api
+
+    out = await node_api.get("/internal/wind-leaders")
+    assert isinstance(out, dict)
+    assert out["hot_sectors"][0]["name"] == "AI芯片"
+    remove_replay_patches()
+
+
+@pytest.mark.asyncio
+async def test_node_reader_wind_leaders_missing_returns_none(
+    iterate_data_dir: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _enable_replay(monkeypatch, "wind_leader")
+    apply_replay_patches(get_adapter("wind_leader"))
+    from aistock_agent.tools.data.data_client import node_api
+
+    assert await node_api.get("/internal/wind-leaders") is None
+    remove_replay_patches()

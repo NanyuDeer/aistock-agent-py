@@ -1,7 +1,7 @@
 """token 用量采集 — callback 层写入，synth_answer 收口到 state（P10 线 2）。
 
 为什么用 contextvar 而非 state 传参：
-- TokenUsageCallback 挂在 ChatOpenAI 的 callbacks= 上（services/llm.py），
+- TokenUsageCallback 挂在 ChatOpenAI 的 callbacks= 上（model/llm.py），
   回调层无法访问节点 state；
 - contextvar 随 asyncio.create_task 继承：ws 后台图任务（routes.py
   _run_graph_to_queue）与节点内部 LLM 调用都发生在同一 context 副本，

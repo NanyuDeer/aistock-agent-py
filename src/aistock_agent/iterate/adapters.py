@@ -87,7 +87,7 @@ ITERABLE_AGENTS: dict[str, IterableAgentAdapter] = {
         module_path="aistock_agent.domain.prediction.prediction_service",
         run_entry="predict_from_trace",
         prompt_files=("src/aistock_agent/prompts/workers/prediction.py",),
-        workflow_files=("src/aistock_agent/services/prediction_service.py",),
+        workflow_files=("src/aistock_agent/domain/prediction/prediction_service.py",),
         tool_categories=("prediction",),
         data_deps={"market": "market_snapshot"},
         ground_truth_kind="verification",
@@ -99,7 +99,7 @@ ITERABLE_AGENTS: dict[str, IterableAgentAdapter] = {
     # - sector_prediction：板块预判（conditions[] 条件化输出）→ 验证驱动（verification，
     #   evaluate_verification）——绝不混用评分器。
     # 产片源 sector_close_snapshot 名与 TARGET_PROFILES["sector"].case_sourcer 一致
-    # （services/target_profile.py:48 已预留），避免 profile 引用悬空。
+    # （domain/target_profile.py:48 已预留），避免 profile 引用悬空。
     # 回放接线（2026-09-02）：replay_runner._build_state 已建两 adapter 的 state 分支
     # （sector_trace 取切片快照 trade_date + meta.sector_row；sector_prediction 取
     # meta.trade_date/target + REPLAY 标记）；sector_trace.run() 返回 final_response
@@ -138,7 +138,7 @@ ITERABLE_AGENTS: dict[str, IterableAgentAdapter] = {
         module_path="aistock_agent.domain.prediction.prediction_service",
         run_entry="predict_sector",
         prompt_files=("src/aistock_agent/prompts/workers/prediction.py",),
-        workflow_files=("src/aistock_agent/services/prediction_service.py",),
+        workflow_files=("src/aistock_agent/domain/prediction/prediction_service.py",),
         tool_categories=("prediction",),
         data_deps={"market": "market_snapshot"},
         ground_truth_kind="verification",
@@ -160,7 +160,7 @@ ITERABLE_AGENTS: dict[str, IterableAgentAdapter] = {
         module_path="aistock_agent.domain.prediction.prediction_service",
         run_entry="predict_stock",
         prompt_files=("src/aistock_agent/prompts/workers/prediction.py",),
-        workflow_files=("src/aistock_agent/services/prediction_service.py",),
+        workflow_files=("src/aistock_agent/domain/prediction/prediction_service.py",),
         tool_categories=("prediction",),
         # 回放输入全部来自 case.meta（recorded prediction + verification），无需市场快照 reader
         data_deps={},
@@ -169,6 +169,62 @@ ITERABLE_AGENTS: dict[str, IterableAgentAdapter] = {
         description=(
             "个股预判：predict_stock 统一入口（对话/个股预判共用落点），"
             "验证驱动迭代；回放已接线（_build_state 分支 + predict_stock REPLAY 转调）。"
+        ),
+    ),
+    # P2：1 档-A 的 D2 门控适配。案例由 worker 自己的冻结 fixture 提供，
+    # 不绑定新的产片源；评分器见 iterate/artifact_scorers.py。
+    "wind_leader": IterableAgentAdapter(
+        agent_id="wind_leader",
+        module_path="aistock_agent.agents.workers.wind_leader",
+        run_entry="run",
+        workflow_files=("src/aistock_agent/agents/workers/wind_leader.py",),
+        tool_categories=("wind_leader",),
+        data_deps={"market": "market_snapshot"},
+        ground_truth_kind="ranking",
+        case_sources=(),
+        description="风口龙头榜单：RankingArtifact，top-k 命中率评分",
+    ),
+    "midday": IterableAgentAdapter(
+        agent_id="midday",
+        module_path="aistock_agent.agents.workers.midday",
+        run_entry="run",
+        workflow_files=("src/aistock_agent/agents/workers/midday.py",),
+        tool_categories=("midday",),
+        data_deps={"market": "market_snapshot"},
+        ground_truth_kind="briefing",
+        case_sources=(),
+        description="午报：BriefingEnvelope，关键字段 diff 评分",
+    ),
+    "broadcast_evening": IterableAgentAdapter(
+        agent_id="broadcast_evening",
+        module_path="aistock_agent.agents.workers.broadcast",
+        run_entry="run",
+        workflow_files=("src/aistock_agent/agents/workers/broadcast.py",),
+        tool_categories=("broadcast",),
+        data_deps={},
+        ground_truth_kind="dual_layer",
+        case_sources=(),
+        description="晚报播报：DualLayerScript，display/podcast 字段 diff 评分",
+    ),
+    # §5.9 回放就绪波次 1：morning 只接 D2 门控；产片方式见 Packet（手工 build_case，
+    # case_sources 暂空，scheduler 会跳过）。
+    "morning": IterableAgentAdapter(
+        agent_id="morning",
+        module_path="aistock_agent.agents.workers.morning",
+        run_entry="run",
+        prompt_files=("src/aistock_agent/prompts/workers/morning.py",),
+        workflow_files=("src/aistock_agent/agents/workers/morning.py",),
+        tool_categories=("morning",),
+        data_deps={
+            "news": "cls_telegraph",
+            "market": "market_snapshot",
+            "global": "global_markets",
+        },
+        ground_truth_kind="briefing",
+        case_sources=(),
+        description=(
+            "晨报：BriefingEnvelope，关键字段 diff 评分；"
+            "回放已接线（news 切片；global 字段 producer 待定）"
         ),
     ),
 }

@@ -1,0 +1,35 @@
+id: wind_leader
+owner: 尹辰
+entry: aistock_agent.agents.workers.wind_leader:run
+status: legacy
+triggers:
+  - type: cron
+    job: _run_broadcast_task
+  - type: interactive
+    intent: wind_leader
+contracts:
+  input: internal/wind-leaders
+  output: RankingArtifact.v1
+  profile: wind_leader
+  judgment_profile: wind_leader
+capabilities:
+  interactive_analysis: INTERACTIVE_ANALYSIS_MODE
+rollout:
+  mode_flag: INTERACTIVE_ANALYSIS_MODE
+  override_key: wind_leader
+flags: {}
+research_kernel: none
+depends_on:
+  - research.contracts
+  - common.run_archive
+legacy:
+  adapter: wind_leader_dual_layer
+  callers:
+    - scheduler_broadcast
+    - trigger_broadcast
+    - interactive_wind_leader
+    - broadcast_downstream
+  delete_when: D4
+degradation:
+  research_failure: legacy
+  contract_invalid: insufficient

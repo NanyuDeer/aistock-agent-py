@@ -1,0 +1,40 @@
+{
+  "case_id": "midday_normal_2026-07-31",
+  "profile": "midday",
+  "notes": "正常午报：完整 display_report + 午后前瞻 + lineage 父判断",
+  "inputs": {
+    "report_date": "2026-07-31",
+    "morning_context": "隔夜美股走强，A股开盘预期偏暖。",
+    "report": {
+      "display_report": {
+        "summary": "上午指数震荡上行，午后关注量能能否延续。",
+        "sections": [
+          {"title": "上午盘面", "content": "三大指数小幅上涨，科技领涨。"},
+          {"title": "午后前瞻", "opportunities": ["半导体", "光模块"]}
+        ],
+        "details": "上午两市成交额温和放大，北向资金小幅流入，科技板块表现活跃，午后关注量能与持续性。",
+        "stocks": [],
+        "risks": ["量能不足"]
+      },
+      "podcast_brief": "午间简报：指数震荡上行。",
+      "schema_version": "2.1",
+      "midday_judgment": {
+        "confidence": "medium",
+        "extra": {"key_drivers": ["北向流入", "科技领涨"]},
+        "lineage": {
+          "judgment_id": "midday:2026-07-31",
+          "parent_judgment_ids": ["morning:2026-07-31"],
+          "parent_status": "ok",
+          "relation": "carry_forward"
+        }
+      }
+    }
+  },
+  "expected": {
+    "headline": "上午指数震荡上行，午后关注量能能否延续。",
+    "invalidators": [],
+    "parent_judgment_ids": ["morning:2026-07-31"],
+    "parent_status": "ok",
+    "relation": "carry_forward"
+  }
+}

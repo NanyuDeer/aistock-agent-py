@@ -281,3 +281,5 @@ class ReviewArtifact(BaseModel):
     # A1 局部回改留痕：每项含 event（RevisionEvent）+ decision（改口前后/振荡/影响）。
     # 加性可选字段，旧缓存缺省 None 兼容；回放时据此还原「何时因何证据改口」。
     local_revisions: list[dict[str, object]] | None = None
+    # §5.6 契约外层必填 artifact id；加性默认 None，旧缓存兼容。
+    artifact_id: str | None = None

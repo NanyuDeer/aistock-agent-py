@@ -7,6 +7,60 @@
 > 规范（可观测性 / API / 配置 / 代码风格）+ 目录结构与常用命令速查。本文件不重复其内容，
 > 仅保留入口地图、目录结构速览与异常降级规范。
 
+## 文档完成状态标记（spec / plan 强制）
+
+> 目的：让后续会话一眼区分「已完成 / 进行中 / 未开始」的 spec，避免重复做或漏做。
+
+1. **文件头状态块**：spec / plan / 执行包 / 未接线清单 / 盘点报告等任务型文档，标题下方必须写：
+   - `> 状态：✅ 已完成（YYYY-MM-DD，证据：<测试命令/commit/PR>）`
+   - `> 状态：🚧 进行中（已完成 X/Y；下一步：<...>）`
+   - `> 状态：⏳ 未开始`
+2. **完成即打勾**：每完成一个任务/阶段/清单项，立即在对应标题或列表项后加 `✅`，并补完成日期与证据（命令输出 / commit / PR）。
+3. **部分完成**：文件头标 `🚧 部分完成`，正文分「已完成 / 未完成」两段；禁止只改正文不更新文件头。
+4. **证据门槛**：没有验证命令输出或可观察状态，不得打 ✅（遵循 `verification-before-completion`）。
+5. **废弃项**：标 `❌ 已废弃` + 一行原因，保留历史，禁止直接删除让文档「看起来完成」。
+6. **同步**：状态变化时同步更新 `docs/00-文档地图.md` / `CHANGELOG.md`（若该仓库存在）。
+7. **文档门禁**：改完文档 / 工作台 / 渲染 HTML 后必须运行 `python scripts/check_docs.py`；失败不得声称完成。改了先读 MD 还要运行 `uv run --with markdown python scripts/render_docs.py`。
+
+## 开发智能体行为规范（跨工具通用，最高优先）
+
+> 与 aistock-app-api / aistock-app-frontend / aistock-frontend 共用同一套规则；工具配置各异，但以本文件为唯一事实源。
+
+### 流程铁律（spec-driven：先画图再动手）
+
+1. **spec 触发门槛**：大任务（新页面/跨模块/跨仓库/新功能/改契约）写完整 spec（目标+阶段+验收+依赖+红线）→ 人审 → 拆 plan → 逐 phase 执行；中任务（新组件/接口/单模块重构/涉及≥3文件或跨层）写轻量 spec（目标+验收+影响面）→ 人审；小任务（改文案/配置/单文件 bug）免 spec，做完说明。判定：≥3 文件 或 跨层 或 改契约/flag → 至少按中任务。
+2. **spec 必须人审**：中/大任务的 spec 写完须人工 review 通过后才能进入 plan/编码。禁止跳过 spec 直接编码；禁止「分析完直接给最容易实现的改动」。
+3. **一次只改一个维度**：prompt / 工具集 / 预算 / 循环策略 / 契约分开改，一次一个可归因维度。
+
+### 验证与完成
+
+- 每个 phase 结束先跑验证再进入下一个；声称「完成/通过/修复」前必须贴真实命令输出或 CI 绿，禁止「我这边通过」。
+- 禁止删除/跳过/放宽测试来变绿。小任务用 git diff 作证；中/大任务跑 pytest/ruff/mypy。
+
+### 机器门禁 vs 提示词
+
+- 机器硬卡（绕不过）：红区无 packet 拒绝、lint/type/test 必过、secret 扫描、禁 `git add .`、PR 必贴验证输出。
+- 提示词规范（靠人审，不硬卡）：spec 流程、优先级、大白话总结、遇阻决策。
+
+### 优先级与遇阻
+
+- 优先级：P0 阻断故障 > P1 证据/正确性 > P2 体验 > P3 技术债；一个 PR 只做一件事。
+- 遇阻：停下 + 报告 + 给选项；禁止自行降级/绕过/反复硬跑同一失败；拿不到证据标「未核实」。
+
+### 分支与合并
+
+feature 分支开发；合并前 CI 绿 + 至少 1 人 review；敏感改动走红黄绿约束。
+
+### 收尾总结五段式（大白话）
+
+每次任务收尾用大白话 + 打比方讲清：做了什么 / 为什么 / 影响哪层 / 打个比方 / 待你确认的。
+
+### 反模式（禁止）
+
+- 禁止猜：拿不到代码/数据证据就标「未核实」，不编造。
+- 禁止降级目标：实现与目标冲突时改架构，不改目标。
+- 禁止堆砌字段行话而不解释；必须让人看得懂在做什么。
+
 ## 新链路必读（2026-11-30）
 
 > 本节是现行架构摘要。下方历史段落保留用于追背景，但**架构事实以本节 + 代码为准**。
@@ -40,11 +94,22 @@ projection/     投影层：只读 JudgmentArtifact / BriefingEnvelope，只渲�
 | 黄区 | `projection/`、`memory/`、`tools/`、`domain/`、`common/`、`prompts/shared` | capability owner 改 + 平台联审 + 受影响 profile 回放 |
 | 绿区 | `agents/workers/<name>.py`、`prompts/workers/<name>.py`、该 worker tests、manifest | 功能 owner 自主 |
 
+### 组长专属文件（其他人不得直接改）
+
+> 这些文件影响全员规则、状态口径或生成物一致性，只有组长/平台 owner 能改；其他人只能提 PR + 证据，由平台合并。
+
+- 规则/门禁：`AGENTS.md`、`.trae/rules/**`、`.trae/hooks*`、`.trae/agents/**`、CI 配置、`scripts/brain_v4/pre_commit_guard.py`
+- 规范/状态：`docs/00-文档地图.md`、`docs/architecture/2026-11-30-team-integration-spec.md`、`worker-integration-entry.md`、`integration-status.md`、`2026-11-30-worker-ownership.md`、`docs/architecture/audit/**`、`2026-11-30-linkage-design.md`、`2026-12-01-影子报告对比统一结构方案.md`
+- 架构图/工作台：`docs/架构清单/**`、`docs/智慧大脑-完整架构图.html`、`docs/项目工作台.html`、`scripts/render_docs.py`、`docs/architecture/*.html`（渲染版）
+- 红区：`research/**`、`graph/**`（按 §3.1 红区规则，平台 owner 主改）
+
+功能 owner 只改自己绿区内的 worker / prompt / tests / manifest，以及 PR 里说明需要平台同步的共享文档行。
+
 ### worker 负责人
 
 完整表见 `docs/architecture/2026-11-30-worker-ownership.md`。要点：
 
-- review → 王昌泽；event → 徐思云；stock_trace / alert / insight_worker → 李俊良；hot_burst → 吴涵晶；stock / 个股情报 / 个股详情 / 业绩预测 → 高婧雯；即时通知 → 林晓研。
+- review → 尹辰；event → 徐思云；stock_trace / alert / insight_worker → 李俊良；hot_burst → 吴涵晶；stock / 个股情报 / 个股详情（含前端）/ 业绩预测 → 高婧雯；即时通知 → 林晓研。
 - morning / midday / broadcast / midday_broadcast / sector / sector_trace / trend_score / wind_leader / iterate / prediction / event_scraper → 尹辰。
 
 ### 新链路入口
@@ -53,19 +118,23 @@ projection/     投影层：只读 JudgmentArtifact / BriefingEnvelope，只渲�
 - 影子归档：`src/aistock_agent/common/run_archive.py` → `docs/agent-outputs/runs/<date>/<profile>/<run_id>.json`
 - review 双栏页：`scripts/render_review_shadow.py`
 - worker manifest：`src/aistock_agent/agents/workers/<name>.manifest.yaml`
+- 回放三件套（D2 前置，规范 §5.9）：`iterate/adapters.py` + `iterate/replay_runner.py::_build_state` + `iterate/replay_layer.py` 切片读取
+- 回放隔离（规范 §5.9.8）：直连 `_get_dict/_request` 的方法必须进 `_SERVICE_ISOLATION_TARGETS`；worker 顶层 from-import 的缓存/归档函数要 patch 绑定名；缺切片字段标 `UNSPECIFIED`，不得用实时数据兜底。
 - 研究零件：`research/on_demand_search.py`、`research/debate_gate.py`、`research/local_revision.py`、`research/judgment_writer.py`、`research/risk_override.py`、`research/stop_check.py`、`research/token_meter.py`
 
 ### flag 规则
 
-- 命名：`<profile>_research_enabled` / `<profile>_research_shadow`；不接研究用 `<profile>_judgment_shadow`。
-- 默认必须 `false`；一个 flag 只控制一个可归因行为。
+- **禁止新增逐 worker 布尔开关**：16 个 worker 全接入后 env 会爆炸；统一用 capability 枚举（`RESEARCH_KERNEL_MODE`、`BRIEFING_CONTRACT_MODE`、`INTERACTIVE_ANALYSIS_MODE` 等，见规范 §6.3）。
+- 单 worker 例外只走 `AGENT_OVERRIDES_JSON`；全局回滚用 `ALL_AGENT_ROLLOUT`。
+- 存量 `<profile>_research_enabled` / `<profile>_judgment_shadow` 只读保留，不再新增。
+- 默认必须 `off`/`false`；一个开关只控制一个可归因行为。
 - flag 只在 worker/profile 边界读取；`research/` 内部不直接读 `settings`。
-- 回滚只关 flag，不回滚代码。
+- 回滚只关开关，不回滚代码。
 
 ### 完成定义
 
-- **D1**：代码合并、测试绿、flag 默认 false。
-- **D2**：≥3 冻结案例 + 影子归档 + 双栏对比 + `flag_gate` exit 0。
+- **D1**：代码合并、测试绿、flag 默认 false，**且自己 agent 的回放三件套已齐（规范 §5.9）**。
+- **D2**：该 agent 在 `REPLAY_READY_AGENTS` 内 + ≥3 冻结案例（GT 人工签核）+ 影子归档 + 双栏对比 + `flag_gate` exit 0。
 - **D3**：灰度 100%、旧链只读、回滚演练。
 - **D4**：稳定 N 个交易日、无调用方、删旧链。
 
@@ -113,7 +182,7 @@ AiStock Agent 推理服务，基于 Python FastAPI + LangGraph，负责多 Agent
 | 个股异动溯源 | agents/workers/stock_trace.py | deep_think | P0 |
 | 机构调研热门股 | agents/workers/hot_burst.py | deep_think | P1 |
 | 播报生成 | agents/workers/broadcast.py | deep_think | P0（核心特色） |
-| 交易复盘/大盘溯源 | agents/workers/review.py | deep_think + research/kernel | D2 影子中 |
+| 交易复盘/大盘溯源 | agents/workers/review.py | deep_think + research/kernel | 生产影子 2 日（11-30/12-01）；D2 未通过（2/3 案例、无 flag_gate） |
 | 统一事件抓取中台 | domain/event/event_scraper.py（非 LLM Agent，pipeline：采集→规则评分→LLM 精评→归一化→筛选→入库→传导；Phase-2 LLM 精评 2026-08-13，默认关闭灰度开启；Phase-3 事件传导过滤 2026-08-25：event_scope=STOCK 事件跳过事件传导，不执行 event_agent，UNKNOWN 放行；Phase-4 纯个股事件过滤 2026-08-25：Call1 事件传导价值判断 is_stock_only/transmission_needed，纯个股事件在 Agent 内立即终止（不执行图谱查询/Call2-5、不落库、不进 GI、不进传导前端），字段缺失默认放行；L3 前瞻 2026-08-30：采集层前瞻查询走 `/internal/calendar/events` 事件日历，含 earnings-density；**Phase-5 外围资讯标记 2026-10-16**：采集层新增金十快讯源（fail-safe、仅当日、逐条日期过滤）；`event_scope` 由 STOCK/UNKNOWN 扩为 STOCK/MARKET/UNKNOWN（单一裁决 `resolve_event_scope`），新增 `event_origin` 三键（单一真源 `derive_event_origin`）；评分口径收敛到 `event_scoring`（`apply_source_score`，peripheral 恒 neutral）；外围资讯（MARKET+peripheral）在 `_trigger_conduction` 跳过事件传导/GI（reason=peripheral_event），但保留在事件库；大盘归因链 root 增 `peripheral_events` 通道、children 匹配池则剔除外围。**已知边界**：晨报兜底重放与手动触发两条旁路未做外围门控，列入下批待办） | 无（代码管线） | P0（中台底座） |
 | 趋势股评分 | agents/workers/trend_score.py | deep_think | P2 |
 | 兜底对话 | agents/general/node.py | quick_think | P0 |
@@ -586,6 +655,12 @@ src/aistock_agent/
 > 完整规范见 [AGENT_STANDARDS.md](./AGENT_STANDARDS.md)。以下为速览，新增 Agent / Tool
 > 时以 AGENT_STANDARDS.md 为准。
 
+### 接入新架构（worker 开发入口，2026-12-01）
+- 开发 agent 只读 `docs/architecture/worker-integration-entry.md`，按其中流程先出 Execution Packet，不要读整个仓库。
+- 档位/契约/ID/flag/manifest 的权威定义在团队接入规范 §11.0 / §5.6 / §5.7 / §6.3 / §7.2；状态只看 `docs/architecture/integration-status.md`。
+- **prompt 里不要重复规范细节**：只指定 worker 和档位（缺省按 §11.0），细节由入口文档承担。
+- 红区改动（`research/`、`graph/`）必须另开平台 Packet；先 Packet 后 TDD。
+
 ### Langfuse 观测（2026-12-01，默认关闭）
 - **定位**：第三套计量，只做 trace / token / 时段归因；**不替代** `research/token_meter`（review 预算）与 `model/token_usage`（chat 计费），二者逻辑零改动。
 - **开关**：`.env.production` 设 `LANGFUSE_ENABLED=true` + `LANGFUSE_HOST/PUBLIC_KEY/SECRET_KEY`；缺 key 自动降级关闭并告警一次（不打断业务）。
@@ -860,7 +935,7 @@ content = {
   - `registry.py`：`get_projector(form, **deps)`；未知形态抛 `KeyError`。
 - **flag**：`PROJECTION_LAYER_ENABLED`（默认 `False`）。关闭时 review 仍走 `judgment_writer`（零回归）；开启后 review 经注册中心取 `long_form` 投影器，两条路径输出逐字节一致。
 - **边界**：投影层只做表达转换，不改判断；`MarketTraceResult` schema 不动。
-- **阶段 3 收口（2026-11-29）**：review 走 `get_projector`；morning 复用 `projection.dual_layer`、alert 复用 `projection.reasoning_stream`（投影 helper，不是三形态接口）；**midday / event 已落「附加 judgment」**——`content.midday_judgment`（同一次 LLM 输出追加 market_view/primary_cause/key_drivers/confidence/next_steps，opportunities/risks 由代码注入）与 `analysis_reports.event_judgment`（从 investment + counter + transmission 确定性归一化，反证透出），既有报告与 `final_response` 不变；`judgment-first`（报告由 judgment 投影）列为后续阶段，见 `docs/superpowers/specs/2026-11-29-c13-projection-layer-spec.md` §8 与 gap-inventory C13。
+- **阶段 3 收口（2026-11-29）**：review 走 `get_projector`；morning 复用 `projection.dual_layer`、alert 复用 `projection.reasoning_stream`（投影 helper，不是三形态接口）；**midday / event 已落「附加 judgment」**——`content.midday_judgment`（同一次 LLM 输出追加 market_view/primary_cause/key_drivers/confidence/next_steps，opportunities/risks 由代码注入）与 `analysis_reports.event_judgment`（从 investment + counter + transmission 确定性归一化，反证透出），既有报告与 `final_response` 不变；`judgment-first`（报告由 judgment 投影）列为后续阶段，见 `docs/archive/2026-11/specs/2026-11-29-c13-projection-layer-spec.md` §8 与 gap-inventory C13。
 - **测试**：`tests/unit/test_projection_layer.py`（契约 / 注册 / 逐字节等价 / flag 接线）、`tests/unit/test_projection_forms.py`（同一 trace 三形态 / 确定性 / 空字段降级）。
 
 ### iterate（迭代 Agent 自动闭环）

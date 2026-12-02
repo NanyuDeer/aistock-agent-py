@@ -183,7 +183,6 @@ register("morning", get_cls_news, capabilities=["news"])
 register("stock", search_cls_news, capabilities=["news"])
 register("event", search_cls_news)
 register("event", get_news_fulltext, capabilities=["news"])
-register("alert", search_cls_news)
 register("alert_news", search_cls_news)
 # advisor agent 复用
 register("advisor", get_cls_news)

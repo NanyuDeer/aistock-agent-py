@@ -1,0 +1,77 @@
+{
+  "case_id": "broadcast_evening_normal_2026-07-31",
+  "profile": "broadcast_evening",
+  "notes": "正常晚报播报：受控 brief.v1 + 双人对话 + 音频生成成功",
+  "inputs": {
+    "report_date": "2026-07-31",
+    "audio_expected": true,
+    "dialogue_text": "主持人：今日指数分化。\n分析师：主因是量能不足。",
+    "dialogue": [
+      {"role": "host", "content": "今日指数分化。"},
+      {"role": "analyst", "content": "主因是量能不足。"}
+    ],
+    "audio_path": "audio/2026-07-31.mp3",
+    "brief_report": {
+      "id": 7,
+      "content": {
+        "schema_version": "brief.v1",
+        "brief_type": "evening",
+        "as_of": "2026-07-31T18:00:00+08:00",
+        "items": [
+          {
+            "title": "归因结论",
+            "conclusion": "量能不足导致指数分化。",
+            "evidence": [
+              {
+                "report_type": "review",
+                "id": "42",
+                "data_source": "review_agent",
+                "created_at": "2026-07-31T16:00:00+08:00"
+              }
+            ],
+            "as_of": "2026-07-31T16:00:00+08:00",
+            "confidence": "medium",
+            "uncertainty": "数据源有限"
+          },
+          {
+            "title": "市场快照",
+            "conclusion": "科技板块领涨。",
+            "evidence": [
+              {
+                "report_type": "market_snapshot",
+                "id": "43",
+                "data_source": "market_snapshot",
+                "created_at": "2026-07-31T15:35:00+08:00"
+              }
+            ],
+            "as_of": "2026-07-31T15:35:00+08:00",
+            "confidence": "medium",
+            "uncertainty": "快照维度有限"
+          },
+          {
+            "title": "收盘复盘",
+            "conclusion": "沪指收涨，成交额温和放大。",
+            "evidence": [
+              {
+                "report_type": "review",
+                "id": "42",
+                "data_source": "review_agent",
+                "created_at": "2026-07-31T16:00:00+08:00"
+              }
+            ],
+            "as_of": "2026-07-31T16:00:00+08:00",
+            "confidence": "medium",
+            "uncertainty": "数据源有限"
+          }
+        ],
+        "degraded": false,
+        "missing_sources": []
+      }
+    }
+  },
+  "expected": {
+    "status": "ok",
+    "parent_status": "parent_missing",
+    "keywords": ["量能", "分化"]
+  }
+}

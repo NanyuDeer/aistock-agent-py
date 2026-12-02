@@ -1,0 +1,1497 @@
+{
+  "layer": "L4",
+  "layer_name": "记忆与知识",
+  "generated_at": "2026-12-01",
+  "scope_root": "src/aistock_agent/memory",
+  "path_note": "所有 evidence 为仓库 aistock-agent-py 相对路径；跨仓路径显式标注 aistock-app-api。",
+  "stats": {
+    "modules": 6,
+    "source_files": 10,
+    "package_init_files_listed": 2,
+    "symbols_listed": 45,
+    "public_symbols_nonmethod": 43,
+    "edges": 83,
+    "unwired": 21,
+    "verified": 7
+  },
+  "modules": [
+    {
+      "name": "state",
+      "path": "src/aistock_agent/memory/state",
+      "description": "短期状态：AgentState（supervisor 图）与 QuestionState（chat QA 子图）两套独立 TypedDict。",
+      "files": [
+        {
+          "path": "src/aistock_agent/memory/state/schema.py",
+          "symbols": [
+            {
+              "name": "AgentState",
+              "kind": "class(TypedDict)",
+              "line": 130,
+              "public": true
+            },
+            {
+              "name": "judgment_single_writer",
+              "kind": "function(reducer)",
+              "line": 81,
+              "public": true
+            }
+          ],
+          "private_symbols": [
+            {
+              "name": "_normalize_revision_event",
+              "line": 37
+            },
+            {
+              "name": "_REVISION_EVENT_REQUIRED_FIELDS",
+              "line": 17
+            },
+            {
+              "name": "_REVISION_EVENT_OPTIONAL_FIELDS",
+              "line": 28
+            },
+            {
+              "name": "_REVISION_EVENT_FIELDS",
+              "line": 32
+            }
+          ]
+        },
+        {
+          "path": "src/aistock_agent/memory/state/chat_schema.py",
+          "symbols": [
+            {
+              "name": "DeepReportRef",
+              "kind": "class(TypedDict,total=False)",
+              "line": 23,
+              "public": true
+            },
+            {
+              "name": "PendingClarification",
+              "kind": "class(TypedDict)",
+              "line": 40,
+              "public": true
+            },
+            {
+              "name": "ConfirmRequest",
+              "kind": "class(TypedDict)",
+              "line": 52,
+              "public": true
+            },
+            {
+              "name": "UserProfile",
+              "kind": "class(TypedDict,total=False)",
+              "line": 63,
+              "public": true
+            },
+            {
+              "name": "QuestionState",
+              "kind": "class(TypedDict,total=False)",
+              "line": 76,
+              "public": true
+            }
+          ]
+        },
+        {
+          "path": "src/aistock_agent/memory/state/__init__.py",
+          "symbols": [],
+          "note": "仅包 docstring，无导出。"
+        }
+      ]
+    },
+    {
+      "name": "cache",
+      "path": "src/aistock_agent/memory/cache",
+      "description": "缓存：Redis 业务缓存（晨报/复盘/事件/画像/推送去重）、RedisPool 单例、进程内报告缓存、L3 前瞻查询缓存。",
+      "files": [
+        {
+          "path": "src/aistock_agent/memory/cache/cache.py",
+          "symbols": [
+            {
+              "name": "get_cached_briefing",
+              "kind": "async function",
+              "line": 22,
+              "public": true
+            },
+            {
+              "name": "set_cached_briefing",
+              "kind": "async function",
+              "line": 51,
+              "public": true
+            },
+            {
+              "name": "get_cached_review",
+              "kind": "async function",
+              "line": 70,
+              "public": true
+            },
+            {
+              "name": "set_cached_review",
+              "kind": "async function",
+              "line": 98,
+              "public": true
+            },
+            {
+              "name": "get_cached_morning_forecast",
+              "kind": "async function",
+              "line": 126,
+              "public": true
+            },
+            {
+              "name": "set_cached_morning_forecast",
+              "kind": "async function",
+              "line": 145,
+              "public": true
+            },
+            {
+              "name": "get_cached_event",
+              "kind": "async function",
+              "line": 173,
+              "public": true
+            },
+            {
+              "name": "try_set_cached_market_push_sent",
+              "kind": "async function",
+              "line": 202,
+              "public": true
+            },
+            {
+              "name": "set_cached_market_push_sent",
+              "kind": "async function",
+              "line": 227,
+              "public": true
+            },
+            {
+              "name": "release_cached_market_push_sent",
+              "kind": "async function",
+              "line": 239,
+              "public": true
+            },
+            {
+              "name": "set_cached_event",
+              "kind": "async function",
+              "line": 255,
+              "public": true
+            },
+            {
+              "name": "get_cached_validation_profile",
+              "kind": "async function",
+              "line": 294,
+              "public": true
+            },
+            {
+              "name": "set_cached_validation_profile",
+              "kind": "async function",
+              "line": 313,
+              "public": true
+            }
+          ],
+          "private_symbols": [
+            {
+              "name": "_event_cache_key",
+              "line": 167
+            },
+            {
+              "name": "_profile_cache_key",
+              "line": 285
+            }
+          ]
+        },
+        {
+          "path": "src/aistock_agent/memory/cache/redis_pool.py",
+          "symbols": [
+            {
+              "name": "RedisPool",
+              "kind": "class",
+              "line": 27,
+              "public": true
+            },
+            {
+              "name": "RedisPool.init",
+              "kind": "async classmethod",
+              "line": 38,
+              "public": true
+            },
+            {
+              "name": "RedisPool.get_client",
+              "kind": "async classmethod",
+              "line": 57,
+              "public": true
+            },
+            {
+              "name": "RedisPool.close",
+              "kind": "async classmethod",
+              "line": 73,
+              "public": true
+            }
+          ]
+        },
+        {
+          "path": "src/aistock_agent/memory/cache/report_cache.py",
+          "symbols": [
+            {
+              "name": "REPORT_META",
+              "kind": "constant(dict)",
+              "line": 16,
+              "public": true
+            },
+            {
+              "name": "set_report",
+              "kind": "function",
+              "line": 26,
+              "public": true
+            },
+            {
+              "name": "get_report",
+              "kind": "function",
+              "line": 37,
+              "public": true
+            },
+            {
+              "name": "list_reports",
+              "kind": "function",
+              "line": 42,
+              "public": true
+            }
+          ],
+          "private_symbols": [
+            {
+              "name": "_cache",
+              "line": 14
+            }
+          ]
+        },
+        {
+          "path": "src/aistock_agent/memory/cache/search_cache.py",
+          "symbols": [
+            {
+              "name": "SearchCache",
+              "kind": "class",
+              "line": 19,
+              "public": true
+            },
+            {
+              "name": "SearchCache.normalize_key",
+              "kind": "staticmethod",
+              "line": 36,
+              "public": true
+            },
+            {
+              "name": "SearchCache.get",
+              "kind": "method",
+              "line": 41,
+              "public": true
+            },
+            {
+              "name": "SearchCache.record",
+              "kind": "method",
+              "line": 54,
+              "public": true
+            },
+            {
+              "name": "SearchCache.cleanup",
+              "kind": "method",
+              "line": 60,
+              "public": true
+            }
+          ],
+          "private_symbols": [
+            {
+              "name": "SearchCache._evict_oldest",
+              "line": 72
+            }
+          ]
+        },
+        {
+          "path": "src/aistock_agent/memory/cache/__init__.py",
+          "symbols": [],
+          "note": "仅包 docstring，无导出。"
+        }
+      ]
+    },
+    {
+      "name": "facts",
+      "path": "src/aistock_agent/memory",
+      "description": "长期事实账本（FACT）：证据 -> FactEntry 确定性转换、quality 派生、JSONL 只读查询。",
+      "files": [
+        {
+          "path": "src/aistock_agent/memory/facts.py",
+          "symbols": [
+            {
+              "name": "FactQuality",
+              "kind": "type alias(Literal)",
+              "line": 32,
+              "public": true
+            },
+            {
+              "name": "FactEntry",
+              "kind": "class(BaseModel)",
+              "line": 57,
+              "public": true
+            },
+            {
+              "name": "derive_quality",
+              "kind": "function",
+              "line": 83,
+              "public": true
+            },
+            {
+              "name": "facts_from_evidence_ledger",
+              "kind": "function",
+              "line": 158,
+              "public": true
+            },
+            {
+              "name": "list_facts",
+              "kind": "function",
+              "line": 280,
+              "public": true,
+              "wired": true
+            },
+            {
+              "name": "list_facts_by_source",
+              "kind": "function",
+              "line": 297,
+              "public": true,
+              "wired": true
+            }
+          ],
+          "private_symbols": [
+            {
+              "name": "_ensure_shanghai",
+              "line": 50
+            },
+            {
+              "name": "_parse_datetime",
+              "line": 127
+            },
+            {
+              "name": "_make_fact_id",
+              "line": 137
+            },
+            {
+              "name": "_validate_fact_records",
+              "line": 262
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "checkpointer",
+      "path": "src/aistock_agent/memory",
+      "description": "LangGraph checkpointer 工厂与线程删除（memory/sqlite/redis 三后端，缺失时降级 MemorySaver）。",
+      "files": [
+        {
+          "path": "src/aistock_agent/memory/checkpointer.py",
+          "symbols": [
+            {
+              "name": "get_checkpointer",
+              "kind": "function(singleton factory)",
+              "line": 125,
+              "public": true
+            },
+            {
+              "name": "delete_thread",
+              "kind": "function",
+              "line": 192,
+              "public": true
+            }
+          ],
+          "private_symbols": [
+            {
+              "name": "_run_coro_sync",
+              "line": 56
+            },
+            {
+              "name": "_close_sqlite_conn_on_exit",
+              "line": 75
+            },
+            {
+              "name": "_build_async_sqlite_saver",
+              "line": 95
+            },
+            {
+              "name": "_checkpointer",
+              "line": 42
+            },
+            {
+              "name": "_checkpointer_cm",
+              "line": 49
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "session_store",
+      "path": "src/aistock_agent/memory",
+      "description": "会话消息历史 Redis 存取（session:{session_id}:messages）。",
+      "files": [
+        {
+          "path": "src/aistock_agent/memory/session_store.py",
+          "symbols": [
+            {
+              "name": "save_session",
+              "kind": "async function",
+              "line": 19,
+              "public": true
+            },
+            {
+              "name": "load_session",
+              "kind": "async function",
+              "line": 29,
+              "public": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "preferences",
+      "path": "src/aistock_agent/memory",
+      "description": "用户自选股偏好 Redis 存取（user:{user_id}:favorites）。",
+      "files": [
+        {
+          "path": "src/aistock_agent/memory/preferences.py",
+          "symbols": [
+            {
+              "name": "get_user_favorites",
+              "kind": "async function",
+              "line": 19,
+              "public": true
+            },
+            {
+              "name": "set_user_favorites",
+              "kind": "async function",
+              "line": 33,
+              "public": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "agent_state_fields": [
+    {
+      "field": "messages",
+      "writer": "入口播种 deps.py:53 / routes.py:2205 / jobs.py:145 ; add_messages reducer 追加(schema.py:149)",
+      "reader": "supervisor/node.py:25,33 ; qa_router.py:1395,2125 ; synth_answer.py:1137 ; general_fallback.py:41",
+      "wired": true
+    },
+    {
+      "field": "session_id",
+      "writer": "deps.py:54 ; routes.py:528,937,1012,1145,1213,1280,1371,1455 ; jobs.py:146,557,864,918,968 ; task_runner.py:111 ; jobs.py:333 改写",
+      "reader": "ws.py:238 context ; 未见图节点读取",
+      "wired": true
+    },
+    {
+      "field": "user_id",
+      "writer": "deps.py:55 ; task_runner.py:112 ; ws.py:721 ; routes.py:152,401",
+      "reader": "未见 AgentState 节点读取（chat 侧另有 QuestionState.user_id）",
+      "wired": true
+    },
+    {
+      "field": "favorites",
+      "writer": "deps.py:56 ; routes.py:530,939,1014,1147,1215,1282,1373,1457 ; jobs.py:148,559,866,920,970 ; task_runner.py:113 ; qa_briefing.py:68",
+      "reader": "无（src 全仓无 state.get(\"favorites\") / state[\"favorites\"] 读取）",
+      "wired": false
+    },
+    {
+      "field": "intent",
+      "writer": "supervisor/node.py:28,41,50（parse_intent 结果直接返回，含 intent/symbol/tag_code）",
+      "reader": "intent_router.py:23",
+      "wired": true
+    },
+    {
+      "field": "symbol",
+      "writer": "supervisor/node.py:41（parse_intent） ; routes.py:1375,1459 播种",
+      "reader": "stock.py:25 ; alert.py:288,320,498",
+      "wired": true
+    },
+    {
+      "field": "tag_code",
+      "writer": "supervisor/node.py:41（parse_intent） ; routes.py:1376,1460 播种",
+      "reader": "sector.py:29 ; alert.py:76",
+      "wired": true
+    },
+    {
+      "field": "analysis_reports",
+      "writer": "event.py:818,832,892,918,954,1152,1169 ; morning.py:583,682 ; hot_burst.py:139,152,210,225 ; alert.py:604,612 ; midday.py:246,276,293 ; wind_leader.py:117 ; trend_score.py:103 ; rhythm_master.py:1801",
+      "reader": "broadcast.py:206 ; event.py:842,893,955,1050,1153 ; wind_leader.py:118 ; trend_score.py:104 ; routes.py:301",
+      "wired": true
+    },
+    {
+      "field": "wind_leaders_data",
+      "writer": "仅 deps.py:61 播种 None",
+      "reader": "无（全仓仅 schema 与 deps 出现）",
+      "wired": false
+    },
+    {
+      "field": "institution_research_data",
+      "writer": "仅 deps.py:62 播种 None",
+      "reader": "无（全仓仅 schema 与 deps 出现）",
+      "wired": false
+    },
+    {
+      "field": "trigger_source",
+      "writer": "deps.py:64 ; routes.py:536,945,1020,1153,1221,1288,1379,1463 ; jobs.py:152,563,870,924,974 ; task_runner.py:119 ; qa_briefing.py:75",
+      "reader": "wind_leader.py:52,86 ; trend_score.py:46,73 ; hot_burst.py:121,193,201 ; review.py:2633,2636,2783,2787 ; broadcast.py:298 ; alert.py:560",
+      "wired": true
+    },
+    {
+      "field": "report_date",
+      "writer": "routes.py:537,946,1021,1154,1222,1289,1380 ; jobs.py:152,563,870,924,974 ; task_runner.py:118 ; qa_briefing.py:76",
+      "reader": "morning.py:533 ; review.py:2564 ; broadcast.py:205 ; alert.py:300 ; wind_leader.py:87 ; trend_score.py:74 ; hot_burst.py:123,177 ; rhythm_master.py:1754 ; iterate.py:29 ; sector_trace.py:435 ; midday.py:233",
+      "wired": true
+    },
+    {
+      "field": "brief_type",
+      "writer": "routes.py:1087 ; qa_briefing.py:77",
+      "reader": "broadcast.py:30",
+      "wired": true
+    },
+    {
+      "field": "trace_id",
+      "writer": "routes.py:1381",
+      "reader": "alert.py:586",
+      "wired": true
+    },
+    {
+      "field": "refresh_slot",
+      "writer": "routes.py:864-866（请求体透传）",
+      "reader": "rhythm_master.py:1751",
+      "wired": true
+    },
+    {
+      "field": "target_date",
+      "writer": "routes.py:864-866（请求体透传）",
+      "reader": "rhythm_master.py:1755",
+      "wired": true
+    },
+    {
+      "field": "fact_layer",
+      "writer": "无",
+      "reader": "无（仅 schema.py:182 声明与 :177 注释）",
+      "wired": false
+    },
+    {
+      "field": "hypothesis_layer",
+      "writer": "无",
+      "reader": "无（仅 schema.py:183 声明与 :178 注释）",
+      "wired": false
+    },
+    {
+      "field": "judgment_layer",
+      "writer": "无（reducer 已挂 schema.py:184-186，但无任何节点返回该键）",
+      "reader": "无（仅 schema.py 与测试）",
+      "wired": false
+    },
+    {
+      "field": "evidence_ledger",
+      "writer": "review.py:2805（review 为调度型 worker，且默认 flag 关）",
+      "reader": "无（全仓无读取；routes.py:950 与 jobs.py:655 均丢弃返回键）",
+      "wired": false
+    },
+    {
+      "field": "revision_events",
+      "writer": "review.py:2807（同上，默认 flag 关）",
+      "reader": "无",
+      "wired": false
+    },
+    {
+      "field": "final_response",
+      "writer": "general/node.py:45,54 ; review.py:2798 ; routes.py:2211 播种空串",
+      "reader": "synth_answer.py:1039,1067 ; chat_builder.py:56 ; routes.py:300 ; review 调用方 routes.py:951",
+      "wired": true
+    }
+  ],
+  "question_state_fields": [
+    {
+      "field": "messages",
+      "writer": "入口播种（ws/routes/deps）",
+      "reader": "qa_router.py:1395,2125 ; synth_answer.py:1137 ; general_fallback.py:41",
+      "wired": true
+    },
+    {
+      "field": "user_id",
+      "writer": "ws.py:721 ; routes.py:152,401",
+      "reader": "chat 落库/追问链路（注释 chat_schema.py:103-105）",
+      "wired": true
+    },
+    {
+      "field": "user_profile_inferences",
+      "writer": "ws.py:626,733 ; routes.py:161,409",
+      "reader": "qa_router.py:1816",
+      "wired": true
+    },
+    {
+      "field": "pending_clarification",
+      "writer": "qa_router.py:812,1451,1858,2120",
+      "reader": "qa_router.py:1419,2117",
+      "wired": true
+    },
+    {
+      "field": "messages_summary",
+      "writer": "qa_router.py:2127",
+      "reader": "无（synth_answer.py:221,1134 明确不读）",
+      "wired": false
+    }
+  ],
+  "edges": [
+    {
+      "consumer": "graph.builder",
+      "target": "memory.state.schema.AgentState",
+      "kind": "import",
+      "evidence": "src/aistock_agent/graph/builder.py:16",
+      "wired": true
+    },
+    {
+      "consumer": "graph.chat_builder",
+      "target": "memory.state.chat_schema.QuestionState",
+      "kind": "import",
+      "evidence": "src/aistock_agent/graph/chat_builder.py:20",
+      "wired": true
+    },
+    {
+      "consumer": "api.routes",
+      "target": "memory.state.schema.AgentState",
+      "kind": "import",
+      "evidence": "src/aistock_agent/api/routes.py:36",
+      "wired": true
+    },
+    {
+      "consumer": "api.deps",
+      "target": "memory.state.chat_schema.QuestionState",
+      "kind": "import",
+      "evidence": "src/aistock_agent/api/deps.py:22",
+      "wired": true
+    },
+    {
+      "consumer": "api.ws",
+      "target": "memory.state.chat_schema.QuestionState",
+      "kind": "import",
+      "evidence": "src/aistock_agent/api/ws.py:19",
+      "wired": true
+    },
+    {
+      "consumer": "agents.registry",
+      "target": "memory.state.schema.AgentState",
+      "kind": "import",
+      "evidence": "src/aistock_agent/agents/registry.py:66",
+      "wired": true
+    },
+    {
+      "consumer": "agents.supervisor.node",
+      "target": "memory.state.schema.AgentState",
+      "kind": "import",
+      "evidence": "src/aistock_agent/agents/supervisor/node.py:10",
+      "wired": true
+    },
+    {
+      "consumer": "agents.task_runner",
+      "target": "memory.state.schema.AgentState",
+      "kind": "import",
+      "evidence": "src/aistock_agent/agents/task_runner.py:52",
+      "wired": true
+    },
+    {
+      "consumer": "graph.nodes.qa_router",
+      "target": "memory.state.chat_schema.QuestionState",
+      "kind": "import",
+      "evidence": "src/aistock_agent/graph/nodes/qa_router.py:16",
+      "wired": true
+    },
+    {
+      "consumer": "graph.nodes.synth_answer",
+      "target": "memory.state.chat_schema.QuestionState",
+      "kind": "import",
+      "evidence": "src/aistock_agent/graph/nodes/synth_answer.py:19",
+      "wired": true
+    },
+    {
+      "consumer": "api.routes.trigger_morning",
+      "target": "AgentState",
+      "kind": "write",
+      "evidence": "src/aistock_agent/api/routes.py:527",
+      "wired": true
+    },
+    {
+      "consumer": "api.routes.trigger_review",
+      "target": "AgentState",
+      "kind": "write",
+      "evidence": "src/aistock_agent/api/routes.py:935",
+      "wired": true
+    },
+    {
+      "consumer": "api.deps.build_agent_state",
+      "target": "AgentState",
+      "kind": "write",
+      "evidence": "src/aistock_agent/api/deps.py:53",
+      "wired": true
+    },
+    {
+      "consumer": "domain.jobs.scheduled_morning",
+      "target": "AgentState",
+      "kind": "write",
+      "evidence": "src/aistock_agent/domain/jobs.py:145",
+      "wired": true
+    },
+    {
+      "consumer": "agents.task_runner",
+      "target": "AgentState",
+      "kind": "write",
+      "evidence": "src/aistock_agent/agents/task_runner.py:110",
+      "wired": true
+    },
+    {
+      "consumer": "api.ws",
+      "target": "QuestionState.user_id",
+      "kind": "write",
+      "evidence": "src/aistock_agent/api/ws.py:721",
+      "wired": true
+    },
+    {
+      "consumer": "api.routes",
+      "target": "QuestionState.user_id",
+      "kind": "write",
+      "evidence": "src/aistock_agent/api/routes.py:152",
+      "wired": true
+    },
+    {
+      "consumer": "agents.supervisor.node",
+      "target": "AgentState.intent/symbol/tag_code",
+      "kind": "write",
+      "evidence": "src/aistock_agent/agents/supervisor/node.py:41",
+      "wired": true
+    },
+    {
+      "consumer": "graph.routers.intent_router",
+      "target": "AgentState.intent",
+      "kind": "read",
+      "evidence": "src/aistock_agent/graph/routers/intent_router.py:23",
+      "wired": true
+    },
+    {
+      "consumer": "agents.workers.stock",
+      "target": "AgentState.symbol",
+      "kind": "read",
+      "evidence": "src/aistock_agent/agents/workers/stock.py:25",
+      "wired": true
+    },
+    {
+      "consumer": "agents.workers.sector",
+      "target": "AgentState.tag_code",
+      "kind": "read",
+      "evidence": "src/aistock_agent/agents/workers/sector.py:29",
+      "wired": true
+    },
+    {
+      "consumer": "agents.general.node",
+      "target": "AgentState.final_response",
+      "kind": "write",
+      "evidence": "src/aistock_agent/agents/general/node.py:45",
+      "wired": true
+    },
+    {
+      "consumer": "agents.workers.review",
+      "target": "AgentState.final_response",
+      "kind": "write",
+      "evidence": "src/aistock_agent/agents/workers/review.py:2798",
+      "wired": true
+    },
+    {
+      "consumer": "agents.workers.broadcast",
+      "target": "AgentState.analysis_reports",
+      "kind": "read",
+      "evidence": "src/aistock_agent/agents/workers/broadcast.py:206",
+      "wired": true
+    },
+    {
+      "consumer": "api.routes.get_analysis",
+      "target": "AgentState.analysis_reports/final_response",
+      "kind": "read",
+      "evidence": "src/aistock_agent/api/routes.py:300",
+      "wired": true
+    },
+    {
+      "consumer": "agents.workers.review",
+      "target": "AgentState.evidence_ledger",
+      "kind": "write",
+      "evidence": "src/aistock_agent/agents/workers/review.py:2805",
+      "wired": false
+    },
+    {
+      "consumer": "agents.workers.review",
+      "target": "AgentState.revision_events",
+      "kind": "write",
+      "evidence": "src/aistock_agent/agents/workers/review.py:2807",
+      "wired": false
+    },
+    {
+      "consumer": "memory.state.schema.AgentState",
+      "target": "judgment_single_writer",
+      "kind": "import",
+      "evidence": "src/aistock_agent/memory/state/schema.py:185",
+      "wired": false
+    },
+    {
+      "consumer": "agents.workers.morning",
+      "target": "cache.get_cached_briefing",
+      "kind": "read",
+      "evidence": "src/aistock_agent/agents/workers/morning.py:557",
+      "wired": true
+    },
+    {
+      "consumer": "agents.workers.midday",
+      "target": "cache.get_cached_briefing",
+      "kind": "read",
+      "evidence": "src/aistock_agent/agents/workers/midday.py:141",
+      "wired": true
+    },
+    {
+      "consumer": "skills.report_lookup",
+      "target": "cache.get_cached_briefing",
+      "kind": "read",
+      "evidence": "src/aistock_agent/skills/report_lookup.py:92",
+      "wired": true
+    },
+    {
+      "consumer": "agents.workers.morning",
+      "target": "cache.set_cached_briefing",
+      "kind": "write",
+      "evidence": "src/aistock_agent/agents/workers/morning.py:667",
+      "wired": true
+    },
+    {
+      "consumer": "agents.workers.review",
+      "target": "cache.get_cached_review",
+      "kind": "read",
+      "evidence": "src/aistock_agent/agents/workers/review.py:2569",
+      "wired": true
+    },
+    {
+      "consumer": "agents.workers.review",
+      "target": "cache.set_cached_review",
+      "kind": "write",
+      "evidence": "src/aistock_agent/agents/workers/review.py:2773",
+      "wired": true
+    },
+    {
+      "consumer": "agents.workers.review",
+      "target": "cache.set_cached_review",
+      "kind": "write",
+      "evidence": "src/aistock_agent/agents/workers/review.py:3041",
+      "wired": true
+    },
+    {
+      "consumer": "skills.report_lookup",
+      "target": "cache.get_cached_review",
+      "kind": "read",
+      "evidence": "src/aistock_agent/skills/report_lookup.py:60",
+      "wired": true
+    },
+    {
+      "consumer": "skills.evidence_resolver",
+      "target": "cache.get_cached_review",
+      "kind": "read",
+      "evidence": "src/aistock_agent/skills/evidence_resolver.py:110",
+      "wired": true
+    },
+    {
+      "consumer": "domain.prediction.prediction_service",
+      "target": "cache.get_cached_review",
+      "kind": "read",
+      "evidence": "src/aistock_agent/domain/prediction/prediction_service.py:1117",
+      "wired": true
+    },
+    {
+      "consumer": "domain.briefing.morning_forecast_extractor",
+      "target": "cache.get_cached_morning_forecast",
+      "kind": "read",
+      "evidence": "src/aistock_agent/domain/briefing/morning_forecast_extractor.py:118",
+      "wired": true
+    },
+    {
+      "consumer": "domain.briefing.morning_forecast_extractor",
+      "target": "cache.set_cached_morning_forecast",
+      "kind": "write",
+      "evidence": "src/aistock_agent/domain/briefing/morning_forecast_extractor.py:186",
+      "wired": true
+    },
+    {
+      "consumer": "agents.workers.event",
+      "target": "cache.get_cached_event",
+      "kind": "read",
+      "evidence": "src/aistock_agent/agents/workers/event.py:852",
+      "wired": true
+    },
+    {
+      "consumer": "agents.workers.event",
+      "target": "cache.set_cached_event",
+      "kind": "write",
+      "evidence": "src/aistock_agent/agents/workers/event.py:888",
+      "wired": true
+    },
+    {
+      "consumer": "agents.workers.event",
+      "target": "cache.set_cached_event",
+      "kind": "write",
+      "evidence": "src/aistock_agent/agents/workers/event.py:1122",
+      "wired": true
+    },
+    {
+      "consumer": "agents.workers.event",
+      "target": "cache.set_cached_event",
+      "kind": "write",
+      "evidence": "src/aistock_agent/agents/workers/event.py:1129",
+      "wired": true
+    },
+    {
+      "consumer": "agents.workers.morning",
+      "target": "cache.try_set_cached_market_push_sent",
+      "kind": "write",
+      "evidence": "src/aistock_agent/agents/workers/morning.py:374",
+      "wired": true
+    },
+    {
+      "consumer": "agents.workers.morning",
+      "target": "cache.release_cached_market_push_sent",
+      "kind": "write",
+      "evidence": "src/aistock_agent/agents/workers/morning.py:331",
+      "wired": true
+    },
+    {
+      "consumer": "agents.workers.morning",
+      "target": "cache.release_cached_market_push_sent",
+      "kind": "write",
+      "evidence": "src/aistock_agent/agents/workers/morning.py:382",
+      "wired": true
+    },
+    {
+      "consumer": "tests.unit.test_market_event_push",
+      "target": "cache.set_cached_market_push_sent",
+      "kind": "import",
+      "evidence": "tests/unit/test_market_event_push.py:234",
+      "wired": false
+    },
+    {
+      "consumer": "skills.prediction_validation",
+      "target": "cache.get_cached_validation_profile",
+      "kind": "read",
+      "evidence": "src/aistock_agent/skills/prediction_validation.py:212",
+      "wired": true
+    },
+    {
+      "consumer": "skills.prediction_validation",
+      "target": "cache.set_cached_validation_profile",
+      "kind": "write",
+      "evidence": "src/aistock_agent/skills/prediction_validation.py:222",
+      "wired": true
+    },
+    {
+      "consumer": "verification.prediction_validator",
+      "target": "cache.set_cached_validation_profile",
+      "kind": "write",
+      "evidence": "src/aistock_agent/verification/prediction_validator.py:1217",
+      "wired": true
+    },
+    {
+      "consumer": "agents.workers.alert",
+      "target": "cache.report_cache.set_report",
+      "kind": "write",
+      "evidence": "src/aistock_agent/agents/workers/alert.py:304",
+      "wired": true
+    },
+    {
+      "consumer": "agents.workers.hot_burst",
+      "target": "cache.report_cache.set_report",
+      "kind": "write",
+      "evidence": "src/aistock_agent/agents/workers/hot_burst.py:196",
+      "wired": true
+    },
+    {
+      "consumer": "tools.data.data_client",
+      "target": "cache.report_cache.set_report",
+      "kind": "write",
+      "evidence": "src/aistock_agent/tools/data/data_client.py:475",
+      "wired": true
+    },
+    {
+      "consumer": "api.routes.list_reports",
+      "target": "cache.report_cache.list_reports",
+      "kind": "read",
+      "evidence": "src/aistock_agent/api/routes.py:1507",
+      "wired": true
+    },
+    {
+      "consumer": "api.routes.get_report",
+      "target": "cache.report_cache.get_report",
+      "kind": "read",
+      "evidence": "src/aistock_agent/api/routes.py:1522",
+      "wired": true
+    },
+    {
+      "consumer": "domain.event.event_scraper",
+      "target": "cache.search_cache.SearchCache",
+      "kind": "write",
+      "evidence": "src/aistock_agent/domain/event/event_scraper.py:41",
+      "wired": true
+    },
+    {
+      "consumer": "domain.event.event_scraper",
+      "target": "forward_event_sources.collect_l3_forward",
+      "kind": "read",
+      "evidence": "src/aistock_agent/domain/event/event_scraper.py:258",
+      "wired": true
+    },
+    {
+      "consumer": "domain.event.forward_event_sources",
+      "target": "SearchCache.normalize_key",
+      "kind": "read",
+      "evidence": "src/aistock_agent/domain/event/forward_event_sources.py:107",
+      "wired": true
+    },
+    {
+      "consumer": "domain.event.forward_event_sources",
+      "target": "SearchCache.get",
+      "kind": "read",
+      "evidence": "src/aistock_agent/domain/event/forward_event_sources.py:108",
+      "wired": true
+    },
+    {
+      "consumer": "domain.event.forward_event_sources",
+      "target": "SearchCache.record",
+      "kind": "write",
+      "evidence": "src/aistock_agent/domain/event/forward_event_sources.py:122",
+      "wired": true
+    },
+    {
+      "consumer": "domain.event.forward_event_sources",
+      "target": "SearchCache.record",
+      "kind": "write",
+      "evidence": "src/aistock_agent/domain/event/forward_event_sources.py:124",
+      "wired": true
+    },
+    {
+      "consumer": "domain.jobs",
+      "target": "SearchCache",
+      "kind": "write",
+      "evidence": "src/aistock_agent/domain/jobs.py:366",
+      "wired": true
+    },
+    {
+      "consumer": "domain.jobs",
+      "target": "forward_event_sources.collect_l3_forward",
+      "kind": "read",
+      "evidence": "src/aistock_agent/domain/jobs.py:367",
+      "wired": true
+    },
+    {
+      "consumer": "domain.jobs",
+      "target": "forward_event_sources.collect_jiuyan",
+      "kind": "read",
+      "evidence": "src/aistock_agent/domain/jobs.py:370",
+      "wired": true
+    },
+    {
+      "consumer": "main.lifespan",
+      "target": "cache.redis_pool.RedisPool.init",
+      "kind": "write",
+      "evidence": "src/aistock_agent/main.py:50",
+      "wired": true
+    },
+    {
+      "consumer": "main.lifespan",
+      "target": "cache.redis_pool.RedisPool.close",
+      "kind": "write",
+      "evidence": "src/aistock_agent/main.py:216",
+      "wired": true
+    },
+    {
+      "consumer": "api.deps",
+      "target": "RedisPool.get_client",
+      "kind": "read",
+      "evidence": "src/aistock_agent/api/deps.py:131",
+      "wired": true
+    },
+    {
+      "consumer": "api.routes.health",
+      "target": "RedisPool.get_client",
+      "kind": "read",
+      "evidence": "src/aistock_agent/api/routes.py:1613",
+      "wired": true
+    },
+    {
+      "consumer": "consumers.stock_trace_consumer",
+      "target": "RedisPool.init",
+      "kind": "write",
+      "evidence": "src/aistock_agent/consumers/stock_trace_consumer.py:305",
+      "wired": true
+    },
+    {
+      "consumer": "consumers.stock_trace_consumer",
+      "target": "RedisPool.close",
+      "kind": "write",
+      "evidence": "src/aistock_agent/consumers/stock_trace_consumer.py:312",
+      "wired": true
+    },
+    {
+      "consumer": "agents.workers.review",
+      "target": "memory.facts.facts_from_evidence_ledger",
+      "kind": "read",
+      "evidence": "src/aistock_agent/agents/workers/review.py:1023",
+      "wired": true
+    },
+    {
+      "consumer": "common.archiver.archive_fact_entries",
+      "target": "facts JSONL 落盘",
+      "kind": "write",
+      "evidence": "src/aistock_agent/agents/workers/review.py:1029",
+      "wired": true
+    },
+    {
+      "consumer": "research.on_demand_search",
+      "target": "memory.facts.derive_quality",
+      "kind": "read",
+      "evidence": "src/aistock_agent/research/on_demand_search.py:491",
+      "wired": true
+    },
+    {
+      "consumer": "domain.attribution.market_trace_snapshot",
+      "target": "memory.facts.derive_quality",
+      "kind": "read",
+      "evidence": "src/aistock_agent/domain/attribution/market_trace_snapshot.py:57",
+      "wired": true
+    },
+    {
+      "consumer": "graph.builder",
+      "target": "memory.checkpointer.get_checkpointer",
+      "kind": "read",
+      "evidence": "src/aistock_agent/graph/builder.py:91",
+      "wired": true
+    },
+    {
+      "consumer": "graph.chat_builder",
+      "target": "memory.checkpointer.get_checkpointer",
+      "kind": "read",
+      "evidence": "src/aistock_agent/graph/chat_builder.py:125",
+      "wired": true
+    },
+    {
+      "consumer": "api.routes.delete_session",
+      "target": "memory.checkpointer.delete_thread",
+      "kind": "write",
+      "evidence": "src/aistock_agent/api/routes.py:468",
+      "wired": true
+    },
+    {
+      "consumer": "aistock-app-api.modules.chat.agentThreadClient",
+      "target": "DELETE /api/agent/internal/chat/threads/{session_id} -> delete_thread",
+      "kind": "write",
+      "evidence": "aistock-app-api/src/modules/chat/agentThreadClient.ts:20",
+      "wired": true
+    },
+    {
+      "consumer": "tests.integration.test_memory",
+      "target": "memory.session_store.save_session",
+      "kind": "import",
+      "evidence": "tests/integration/test_memory.py:200",
+      "wired": false
+    },
+    {
+      "consumer": "tests.integration.test_memory",
+      "target": "memory.session_store.load_session",
+      "kind": "import",
+      "evidence": "tests/integration/test_memory.py:207",
+      "wired": false
+    },
+    {
+      "consumer": "tests.integration.test_memory",
+      "target": "memory.preferences.set_user_favorites",
+      "kind": "import",
+      "evidence": "tests/integration/test_memory.py:240",
+      "wired": false
+    },
+    {
+      "consumer": "tests.integration.test_memory",
+      "target": "memory.preferences.get_user_favorites",
+      "kind": "import",
+      "evidence": "tests/integration/test_memory.py:246",
+      "wired": false
+    }
+  ],
+  "unwired": [
+    {
+      "symbol": "session_store.save_session",
+      "file": "src/aistock_agent/memory/session_store.py:19",
+      "reason": "本仓零生产调用，仅 tests/integration/test_memory.py:200 使用",
+      "wired": false
+    },
+    {
+      "symbol": "session_store.load_session",
+      "file": "src/aistock_agent/memory/session_store.py:29",
+      "reason": "本仓零生产调用，仅 tests/integration/test_memory.py:207 使用",
+      "wired": false
+    },
+    {
+      "symbol": "preferences.get_user_favorites",
+      "file": "src/aistock_agent/memory/preferences.py:19",
+      "reason": "本仓零生产调用，仅 tests/integration/test_memory.py:246 使用",
+      "wired": false
+    },
+    {
+      "symbol": "preferences.set_user_favorites",
+      "file": "src/aistock_agent/memory/preferences.py:33",
+      "reason": "本仓零生产调用，仅 tests/integration/test_memory.py:240 使用",
+      "wired": false
+    },
+    {
+      "symbol": "cache.set_cached_market_push_sent",
+      "file": "src/aistock_agent/memory/cache/cache.py:227",
+      "reason": "src 零调用；仅 tests/unit/test_market_event_push.py:234",
+      "wired": false
+    },
+    {
+      "symbol": "cache.SearchCache.cleanup",
+      "file": "src/aistock_agent/memory/cache/search_cache.py:60",
+      "reason": "全仓无 .cleanup( 调用点；过期仅靠 get 惰性清除 + record 时 _evict_oldest",
+      "wired": false
+    },
+    {
+      "symbol": "state.judgment_single_writer",
+      "file": "src/aistock_agent/memory/state/schema.py:81",
+      "reason": "已挂 Annotated reducer(schema.py:185)，但无任何节点返回 judgment_layer，生产永不触发；仅 tests/unit/test_state_judgment_single_writer.py 直接调用",
+      "wired": false
+    },
+    {
+      "symbol": "AgentState.fact_layer",
+      "file": "src/aistock_agent/memory/state/schema.py:182",
+      "reason": "src 全仓零读写",
+      "wired": false
+    },
+    {
+      "symbol": "AgentState.hypothesis_layer",
+      "file": "src/aistock_agent/memory/state/schema.py:183",
+      "reason": "src 全仓零读写",
+      "wired": false
+    },
+    {
+      "symbol": "AgentState.judgment_layer",
+      "file": "src/aistock_agent/memory/state/schema.py:184",
+      "reason": "src 全仓零读写（含 reducer 输入）",
+      "wired": false
+    },
+    {
+      "symbol": "AgentState.evidence_ledger",
+      "file": "src/aistock_agent/memory/state/schema.py:191",
+      "reason": "仅 review.py:2805 写入且默认 flag 关（review_on_demand_search=False, config.py:550）；无任何读取方",
+      "wired": false
+    },
+    {
+      "symbol": "AgentState.revision_events",
+      "file": "src/aistock_agent/memory/state/schema.py:194",
+      "reason": "仅 review.py:2807 写入且默认 flag 关（review_local_revision=False, config.py:575）；无任何读取方",
+      "wired": false
+    },
+    {
+      "symbol": "AgentState.favorites",
+      "file": "src/aistock_agent/memory/state/schema.py:152",
+      "reason": "入口播种后无读取方（无 state.get('favorites')）",
+      "wired": false
+    },
+    {
+      "symbol": "AgentState.wind_leaders_data",
+      "file": "src/aistock_agent/memory/state/schema.py:162",
+      "reason": "仅 deps.py:61 播种 None，无读取方",
+      "wired": false
+    },
+    {
+      "symbol": "AgentState.institution_research_data",
+      "file": "src/aistock_agent/memory/state/schema.py:164",
+      "reason": "仅 deps.py:62 播种 None，无读取方",
+      "wired": false
+    },
+    {
+      "symbol": "QuestionState.messages_summary",
+      "file": "src/aistock_agent/memory/state/chat_schema.py:153",
+      "reason": "仅 qa_router.py:2127 写入；synth_answer 明确不读（synth_answer.py:221,1134）",
+      "wired": false
+    },
+    {
+      "symbol": "facts.FactQuality",
+      "file": "src/aistock_agent/memory/facts.py:32",
+      "reason": "仅在 facts.py 内部与 __all__ 使用，无外部 import",
+      "wired": false
+    },
+    {
+      "symbol": "cache.get_cached_briefing(report_type=...)",
+      "file": "src/aistock_agent/memory/cache/cache.py:22",
+      "reason": "参数化 key 隔离(H2)无调用方传非默认值：get 调用均为无参(morning.py:557/midday.py:141/report_lookup.py:92)，set 仅 morning.py:667 默认值",
+      "wired": false
+    },
+    {
+      "symbol": "cache.set_cached_briefing(report_type=...)",
+      "file": "src/aistock_agent/memory/cache/cache.py:51",
+      "reason": "同 H2：唯一生产写入 morning.py:667 未传 report_type，midday 键隔离未落地",
+      "wired": false
+    }
+  ],
+  "verified": [
+    {
+      "item": "evidence_ledger / revision_events 是否在研究子图 analyst_kernel 的 InputAgentState/OutputAgentState 真正写入并回传",
+      "conclusion": "前提不成立：研究内核用的是 langchain.agents.middleware 的通用 AgentState/InputAgentState/OutputAgentState（analyst_kernel.py:20-28），不是 L4 schema.AgentState；该文件全文无 evidence_ledger/revision_events 字样。两者仅为 L4 AgentState 字段（schema.py:191/194）。实际写入者是调度型 review worker（review.py:2805/2807），review 被 registry.py:144 的 intents 过滤排除在交互图之外，调用方 routes.py:950 只读 final_response、jobs.py:655 丢弃返回；故既未进图持久化也无读取方。",
+      "evidence": [
+        "src/aistock_agent/research/analyst_kernel.py:20",
+        "src/aistock_agent/research/analyst_kernel.py:23",
+        "src/aistock_agent/research/analyst_kernel.py:48",
+        "src/aistock_agent/memory/state/schema.py:191",
+        "src/aistock_agent/memory/state/schema.py:194",
+        "src/aistock_agent/agents/workers/review.py:2805",
+        "src/aistock_agent/agents/workers/review.py:2807",
+        "src/aistock_agent/agents/registry.py:120",
+        "src/aistock_agent/agents/registry.py:144",
+        "src/aistock_agent/api/routes.py:950",
+        "src/aistock_agent/domain/jobs.py:655"
+      ],
+      "status": "已核实"
+    },
+    {
+      "item": "preferences.py / session_store.py 是否被跨仓（app-api/Node 侧）间接调用",
+      "conclusion": "本仓零生产调用（仅 tests/integration/test_memory.py）。全仓 d:\\aistock 检索 Redis key 模式 session:{id}:messages / user:{id}:favorites，仅命中本模块及其 worktree/备份副本；app-api 自选股走 DB（StockTraceService.getFavoriteSecurities），无该 Redis key；app-api 无调用 agent-py 会话存储的端点（仅 DELETE chat thread 调 checkpointer.delete_thread）。判定未接线；跨仓运行时是否另有直连 Redis 未实测，标注未核实。",
+      "evidence": [
+        "src/aistock_agent/memory/session_store.py:23",
+        "src/aistock_agent/memory/preferences.py:23",
+        "tests/integration/test_memory.py:200",
+        "aistock-app-api/src/modules/stock-trace/StockTraceService.ts:340",
+        "aistock-app-api/src/modules/chat/agentThreadClient.ts:20"
+      ],
+      "status": "已核实（本仓）/未核实（跨仓运行时直连 Redis）"
+    },
+    {
+      "item": "研究层三层字段 fact_layer / hypothesis_layer / judgment_layer 是否零生产读写",
+      "conclusion": "确认零生产读写：src 全仓仅 schema.py 定义与注释命中；judgment_single_writer 仅测试直接调用，无节点写入 judgment_layer。",
+      "evidence": [
+        "src/aistock_agent/memory/state/schema.py:177",
+        "src/aistock_agent/memory/state/schema.py:182",
+        "src/aistock_agent/memory/state/schema.py:183",
+        "src/aistock_agent/memory/state/schema.py:184",
+        "tests/unit/test_state_judgment_single_writer.py:52"
+      ],
+      "status": "已核实"
+    },
+    {
+      "item": "facts.list_facts / list_facts_by_source 是否只有测试引用",
+      "conclusion": "确认：src 零调用；引用仅 tests/unit/test_fact_ledger_query.py 与 README/AGENTS/架构图文档。",
+      "evidence": [
+        "src/aistock_agent/memory/facts.py:280",
+        "src/aistock_agent/memory/facts.py:297",
+        "tests/unit/test_fact_ledger_query.py:70",
+        "tests/unit/test_fact_ledger_query.py:144"
+      ],
+      "status": "已核实"
+    },
+    {
+      "item": "AgentState 每个字段写入者反向排查",
+      "conclusion": "见 agent_state_fields：18 个字段有生产读写；favorites / wind_leaders_data / institution_research_data / fact_layer / hypothesis_layer / judgment_layer / evidence_ledger / revision_events 无有效读取方或零读写。",
+      "evidence": [
+        "src/aistock_agent/memory/state/schema.py:149",
+        "src/aistock_agent/api/deps.py:53",
+        "src/aistock_agent/agents/supervisor/node.py:41",
+        "src/aistock_agent/agents/workers/review.py:2805"
+      ],
+      "status": "已核实"
+    },
+    {
+      "item": "cache 系列所有 get/set 调用点补全",
+      "conclusion": "13 个 get/set 函数中 12 个有生产调用点（见 edges）；set_cached_market_push_sent 仅测试；SearchCache.cleanup 零调用；report_type 参数无生产非默认调用。",
+      "evidence": [
+        "src/aistock_agent/memory/cache/cache.py:22",
+        "src/aistock_agent/memory/cache/cache.py:227",
+        "src/aistock_agent/memory/cache/search_cache.py:60"
+      ],
+      "status": "已核实"
+    },
+    {
+      "item": "checkpointer.delete_thread 是否跨仓被调用",
+      "conclusion": "是：app-api SessionController.remove 删除 PG 会话后联动 agentThreadClient.deleteChatThread，请求 agent-py DELETE /api/agent/internal/chat/threads/{session_id}，路由调 delete_thread。",
+      "evidence": [
+        "aistock-app-api/src/modules/chat/sessionController.ts:145",
+        "aistock-app-api/src/modules/chat/agentThreadClient.ts:20",
+        "src/aistock_agent/api/routes.py:468"
+      ],
+      "status": "已核实"
+    }
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "finding": "review 不在 supervisor 交互图中：registry.py:144 用 intents 过滤，review spec 的 intents 为空（registry.py:118-122），因此 review.run 返回的 evidence_ledger/revision_events 不会经 LangGraph checkpointer 持久化；调用方也不消费这两个键。",
+      "evidence": [
+        "src/aistock_agent/agents/registry.py:118",
+        "src/aistock_agent/agents/registry.py:144",
+        "src/aistock_agent/api/routes.py:950",
+        "src/aistock_agent/domain/jobs.py:655"
+      ]
+    },
+    {
+      "id": "F2",
+      "finding": "FACT 落盘链路默认关闭：facts_from_evidence_ledger 的生产调用 review.py:1023 受 settings.review_fact_ledger_enabled 守卫，而该配置默认 False（config.py:564）。",
+      "evidence": [
+        "src/aistock_agent/agents/workers/review.py:1020",
+        "src/aistock_agent/config.py:564"
+      ]
+    },
+    {
+      "id": "F3",
+      "finding": "H2 的 report_type 缓存键隔离是死参数：get/set_cached_briefing 均无生产非默认调用，midday.py:141 读的是 morning 默认键，文档声称的 midday 键隔离未落地。",
+      "evidence": [
+        "src/aistock_agent/memory/cache/cache.py:22",
+        "src/aistock_agent/memory/cache/cache.py:51",
+        "src/aistock_agent/agents/workers/midday.py:141",
+        "src/aistock_agent/agents/workers/morning.py:667"
+      ]
+    },
+    {
+      "id": "F4",
+      "finding": "session_store/preferences 未接入 RedisPool，每次 aioredis.from_url + aclose，与模块 docstring 的『Phase 5 改 lifespan 池后统一复用』不符，且与 cache 层连接池策略分裂。",
+      "evidence": [
+        "src/aistock_agent/memory/session_store.py:21",
+        "src/aistock_agent/memory/preferences.py:21",
+        "src/aistock_agent/memory/cache/redis_pool.py:27"
+      ]
+    },
+    {
+      "id": "F5",
+      "finding": "SearchCache.cleanup 无调用方，进程内缓存只有 get 惰性过期与 record 超限淘汰；事件抓取进程长期运行时过期项只能被动清理。",
+      "evidence": [
+        "src/aistock_agent/memory/cache/search_cache.py:60",
+        "src/aistock_agent/memory/cache/search_cache.py:41"
+      ]
+    },
+    {
+      "id": "F6",
+      "finding": "QuestionState.messages_summary 为 write-only 字段：仅 qa_router.py:2127 写，synth_answer 明确不读。",
+      "evidence": [
+        "src/aistock_agent/memory/state/chat_schema.py:153",
+        "src/aistock_agent/graph/nodes/qa_router.py:2127",
+        "src/aistock_agent/graph/nodes/synth_answer.py:1134"
+      ]
+    },
+    {
+      "id": "F7",
+      "finding": "AgentState.favorites 仅播种从不读取；wind_leaders_data/institution_research_data 注释称『Agent读取』但实际只播种 None，属声明与实现漂移。",
+      "evidence": [
+        "src/aistock_agent/memory/state/schema.py:137",
+        "src/aistock_agent/memory/state/schema.py:142",
+        "src/aistock_agent/api/deps.py:61"
+      ]
+    },
+    {
+      "id": "F8",
+      "finding": "collect_jiuyan(forward_event_sources) 被 jobs.py:370 调用，但实现为降级空实现（只告警不抓取、不使用 cache），cache 参数在此路径无效。",
+      "evidence": [
+        "src/aistock_agent/domain/event/forward_event_sources.py:134",
+        "src/aistock_agent/domain/jobs.py:370"
+      ]
+    }
+  ]
+}

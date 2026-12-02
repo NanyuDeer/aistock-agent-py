@@ -1,0 +1,30 @@
+{
+  "case_id": "broadcast_evening_degraded_brief_2026-08-04",
+  "profile": "broadcast_evening",
+  "notes": "brief.v1 自身降级（missing_sources 非空）：影子候对应标 insufficient",
+  "inputs": {
+    "report_date": "2026-08-04",
+    "audio_expected": false,
+    "dialogue_text": "主持人：今日部分数据缺失，仅播报已确认信息。",
+    "dialogue": [
+      {"role": "host", "content": "今日部分数据缺失，仅播报已确认信息。"}
+    ],
+    "audio_path": null,
+    "brief_report": {
+      "id": 8,
+      "content": {
+        "schema_version": "brief.v1",
+        "brief_type": "evening",
+        "as_of": "2026-08-04T18:00:00+08:00",
+        "items": [],
+        "degraded": true,
+        "missing_sources": ["review.attribution"]
+      }
+    }
+  },
+  "expected": {
+    "status": "insufficient",
+    "parent_status": "parent_missing",
+    "keywords": ["数据缺失"]
+  }
+}

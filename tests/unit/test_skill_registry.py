@@ -121,6 +121,6 @@ def test_qa_router_prompt_renders_dynamic_list():
     # 适配 skill 描述 = tool docstring 首行
     assert "- get_quote：查询 A 股个股实时行情\n" in SYSTEM_PROMPT
     assert (
-        "- tavily_finance_search：全网财经新闻搜索（Tavily），用于宏观事件/政策/经济数据搜索"
+        "- tavily_finance_search：全网财经新闻搜索（多源自动路由：anysearch / doubao / Tavily）"
         "\n\n指数行情：" in SYSTEM_PROMPT
     )

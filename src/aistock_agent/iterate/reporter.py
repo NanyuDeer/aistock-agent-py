@@ -1,6 +1,6 @@
 """每日汇总报告 —— 聚合实验结果 + 待标注清单 + 系统状态，SMTP 发到 QQ 邮箱。
 
-SMTP 发送复用 services/mail_sender（QQ 邮箱已验证模式：SSL + 授权码 + HTML 正文），
+SMTP 发送复用 common/mail_sender（QQ 邮箱已验证模式：SSL + 授权码 + HTML 正文），
 报告以 HTML <pre> 正文发送，保留格式可读性。
 """
 

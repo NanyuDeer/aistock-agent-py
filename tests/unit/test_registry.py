@@ -172,7 +172,6 @@ def test_tool_capabilities_spot_check():
     assert get_tool_capabilities("predict_sector_trend") == ("indicator",)
     assert get_tool_capabilities("get_concepts") == ("relation",)
     assert get_tool_capabilities("get_performance_report") == ("fundamental",)
-    assert get_tool_capabilities("get_alert_history") == ("monitor",)
 
 
 def test_all_tools_have_valid_capabilities():

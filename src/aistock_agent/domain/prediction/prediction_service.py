@@ -15,6 +15,7 @@ approximate（wire 键 due_dates_approximate），其余档精确。理由：验
 import json
 import os
 import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Literal, cast
@@ -42,6 +43,9 @@ from aistock_agent.prompts.workers.prediction import (
     PREDICTION_FORESIGHT_PROMPT,
     PREDICTION_PROMPT,
 )
+from aistock_agent.research.contracts.artifact import ParentStatus
+from aistock_agent.research.lineage import extract_judgment_id
+from aistock_agent.research.relation_selector import JudgmentSnapshot, select_relation
 from aistock_agent.schemas.lineage import (
     ConfidenceLevel,
     JudgmentLineage,
@@ -1247,9 +1251,10 @@ def attach_prediction_lineage(
     profile: str,
     report_date: str,
     parent_judgment_ids: list[str],
-    relation: JudgmentRelation,
+    relation: JudgmentRelation | None,
     scope: str = "market",
     confidence: ConfidenceLevel | None = None,
+    parent_status: ParentStatus | None = None,
 ) -> None:
     """写入预测判断血缘：judgment id 由 profile/date/scope 确定性生成。"""
     prediction.lineage = JudgmentLineage(
@@ -1259,7 +1264,39 @@ def attach_prediction_lineage(
         parent_judgment_ids=parent_judgment_ids,
         relation=relation,
         confidence=confidence,
+        parent_status=parent_status,
     )
+
+
+def extract_sector_trace_judgment_id(
+    report: object, sector_names: Sequence[str]
+) -> str | None:
+    """从 sector_trace 落库报告读指定板块的规范 judgment_id。
+
+    sector_trace 一天一份、含多个板块，ID 存在 ``content.judgment_ids`` 映射；
+    兼容单板块旧报告的 ``display_report.sector_traces[板块].judgment_id``。
+    """
+    if not isinstance(report, Mapping):
+        return None
+    content = report.get("content")
+    if not isinstance(content, Mapping):
+        return None
+    judgment_ids = content.get("judgment_ids")
+    if isinstance(judgment_ids, Mapping):
+        for name in sector_names:
+            value = judgment_ids.get(name)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    display = content.get("display_report")
+    traces = display.get("sector_traces") if isinstance(display, Mapping) else None
+    if isinstance(traces, Mapping):
+        for name in sector_names:
+            trace = traces.get(name)
+            if isinstance(trace, Mapping):
+                value = trace.get("judgment_id")
+                if isinstance(value, str) and value.strip():
+                    return value.strip()
+    return None
 
 
 async def predict_from_trace(
@@ -1299,12 +1336,30 @@ async def predict_from_trace(
     result = await run_predict(trace, snapshot)
     if result.status == "ok":
         assert result.prediction is not None
+        review_id = f"review:{trade_date}"
+        # 规则 16：只有已加载的 review artifact 自身带规范 judgment_id 才引用
+        review_found = extract_judgment_id(trace.model_dump(mode="json"))
+        if review_found == review_id:
+            parent_ids = [review_id]
+            parent_status: ParentStatus = "ok"
+            parent_relation = select_relation(
+                parent_judgment_ids=parent_ids,
+                current=JudgmentSnapshot(),
+                parent=None,
+                intent="carry_forward",
+                parent_available=True,
+            ).relation
+        else:
+            parent_ids = []
+            parent_status = "parent_missing"
+            parent_relation = None
         attach_prediction_lineage(
             result.prediction,
             profile="prediction_market",
             report_date=trade_date,
-            parent_judgment_ids=[f"review:{trade_date}"],
-            relation="carry_forward",
+            parent_judgment_ids=parent_ids,
+            relation=parent_relation,
+            parent_status=parent_status,
         )
         payload: dict[str, object] = {
             "source_type": "market_trace",
@@ -2063,13 +2118,38 @@ async def predict_sector(
         due_dates, approximate_horizons = _compute_due_dates(
             report_date, prediction.horizons,
         )
+        # 规则 3/16：只引用 sector_trace 落库报告里真实存在的板块 judgment_id。
+        try:
+            sector_trace_report = await node_api.get_analysis_report_quiet(
+                "sector_trace", report_date
+            )
+        except Exception:  # noqa: BLE001 - 血缘读取失败不阻断预测
+            sector_trace_report = None
+        sector_trace_id = extract_sector_trace_judgment_id(
+            sector_trace_report, [sector_name, target.name]
+        )
+        if sector_trace_id:
+            sector_parent_ids = [sector_trace_id]
+            sector_parent_status: ParentStatus = "ok"
+            sector_relation = select_relation(
+                parent_judgment_ids=sector_parent_ids,
+                current=JudgmentSnapshot(),
+                parent=None,
+                intent="explain",
+                parent_available=True,
+            ).relation
+        else:
+            sector_parent_ids = []
+            sector_parent_status = "parent_missing"
+            sector_relation = None
         attach_prediction_lineage(
             prediction,
             profile="prediction_sector",
             report_date=report_date,
-            parent_judgment_ids=[f"sector_trace:{report_date}:{sector_name}"],
-            relation="explain",
+            parent_judgment_ids=sector_parent_ids,
+            relation=sector_relation,
             scope=f"sector:{sector_name}",
+            parent_status=sector_parent_status,
         )
         payload: dict[str, object] = {
             "source_type": "sector_prediction",

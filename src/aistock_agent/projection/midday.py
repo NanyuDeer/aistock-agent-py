@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Literal
 
 from aistock_agent.projection.contract import EvidenceRef
 from aistock_agent.projection.judgment import Judgment
@@ -78,6 +79,7 @@ def build_midday_judgment(
     opportunities: list[str],
     risks: list[str],
     parent_judgment_ids: list[str] | None = None,
+    parent_status: Literal["ok", "parent_missing"] | None = None,
     relation: JudgmentRelation | None = None,
     confidence: ConfidenceLevel | None = None,
 ) -> Judgment:
@@ -141,7 +143,8 @@ def build_midday_judgment(
             profile="briefing_midday",
             trade_date=report_date,
             parent_judgment_ids=parent_judgment_ids or [],
-            relation=relation or "carry_forward",
+            relation=relation,
             confidence=confidence,
+            parent_status=parent_status,
         ),
     )

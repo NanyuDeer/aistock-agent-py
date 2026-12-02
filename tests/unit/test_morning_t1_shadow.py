@@ -24,10 +24,27 @@ from aistock_agent.agents.workers.morning_t1 import (
 )
 from aistock_agent.config import settings
 from aistock_agent.memory.facts import FactEntry
+from aistock_agent.research.contracts import ShadowComparisonEnvelope
+from aistock_agent.research.lineage import ParentResolution
 from aistock_agent.utils.date import prev_trading_day
 
 REPORT_DATE = "2026-11-28"
 AS_OF = datetime.fromisoformat(f"{REPORT_DATE}T08:30:00+08:00")
+
+
+@pytest.fixture(autouse=True)
+def _default_parents(monkeypatch: pytest.MonkeyPatch) -> None:
+    """父判断默认走「无上游」：避免单测触网，分支细节见 test_morning_parents.py。"""
+    monkeypatch.setattr(
+        morning,
+        "resolve_persisted_parents",
+        AsyncMock(return_value=ParentResolution((), None)),
+    )
+    monkeypatch.setattr(
+        morning.node_api,
+        "get_analysis_report_quiet",
+        AsyncMock(return_value=None),
+    )
 
 
 def _normal_report() -> dict[str, object]:
@@ -252,18 +269,19 @@ async def test_t1_shadow_writes_candidate_and_keeps_output(
     run_t1.assert_awaited_once()
     writer.assert_called_once()
     payload = writer.call_args.kwargs["payload"]
-    assert payload["profile"] == "morning"
-    assert payload["role"] == "shadow"
-    assert payload["baseline"] == {"variant": "legacy_morning", "output": _normal_report()}
-    candidate = payload["candidate"]
-    assert candidate["variant"] == "morning_t1"
-    assert candidate["output"] == envelope.model_dump(mode="json")
-    assert payload["shadow_status"] == "ok"
-    assert payload["shadow_error"] is None
-    assert payload["evidence"] is None
-    assert payload["ambiguities"] == []
-    assert payload["sufficiency"] == []
-    assert payload["tokens"]["meter"] == "morning_t1"
+    doc = ShadowComparisonEnvelope.model_validate(payload)
+    assert doc.profile == "morning"
+    assert doc.baseline.content == _normal_report()
+    assert doc.candidate.variant == "morning_t1"
+    assert doc.candidate.content == envelope.model_dump(mode="json")
+    assert doc.comparison is not None
+    assert doc.comparison["shadow_status"] == "ok"
+    assert doc.comparison["shadow_error"] is None
+    assert doc.evidence_count is None
+    assert doc.comparison["ambiguities"] == []
+    assert doc.comparison["sufficiency"] == []
+    assert doc.token is not None
+    assert doc.token["meter"] == "morning_t1"
     assert json.loads(str(result["final_response"])) == _normal_report()
     assert result["analysis_reports"]["cached"] is False
 
@@ -292,9 +310,11 @@ async def test_t1_timeout_falls_back_to_adapter_candidate(
 
     writer.assert_called_once()
     payload = writer.call_args.kwargs["payload"]
-    assert payload["candidate"]["variant"] == "morning_contract_v1"
-    assert payload["shadow_status"] == "timeout"
-    assert payload["shadow_error"] is None
+    doc = ShadowComparisonEnvelope.model_validate(payload)
+    assert doc.candidate.variant == "morning_contract_v1"
+    assert doc.comparison is not None
+    assert doc.comparison["shadow_status"] == "timeout"
+    assert doc.comparison["shadow_error"] is None
     assert json.loads(str(result["final_response"])) == _normal_report()
     assert result["analysis_reports"]["cached"] is True
 
@@ -383,4 +403,79 @@ async def test_facts_flag_on_loads_prev_trading_day(
     list_facts.assert_called_once_with(expected_date)
     assert run_t1.await_args.kwargs["fact_records"] == [fact.model_dump(mode="json")]
     payload = writer.call_args.kwargs["payload"]
-    assert payload["flags"]["morning_t1_facts_enabled"] is True
+    assert payload["comparison"]["flags"]["morning_t1_facts_enabled"] is True
+
+
+# ── MORNING-T1-01：统一影子信封 + 双 flag 独立 ────────────────
+
+
+@pytest.mark.asyncio
+async def test_t1_shadow_writes_shadow_comparison_envelope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T1 影子必须落 ShadowComparisonEnvelope（含 content_type），而非裸 output。"""
+    monkeypatch.setattr(settings, "morning_t1_shadow", True)
+    writer = MagicMock(return_value=Path("archive.json"))
+    run_t1 = AsyncMock(return_value=_t1_result("ok", envelope=_t1_envelope()))
+
+    with (
+        patch.object(morning, "run_morning_t1", run_t1),
+        patch.object(
+            morning, "_load_morning_t1_overnight_text", new=AsyncMock(return_value="")
+        ),
+        patch.object(morning, "write_run_archive", writer),
+    ):
+        await morning._maybe_archive_morning_t1_shadow(
+            _normal_report(), REPORT_DATE, [], []
+        )
+
+    payload = writer.call_args.kwargs["payload"]
+    # 外层 extra=forbid：字段漂移必须在这里直接失败
+    envelope = ShadowComparisonEnvelope.model_validate(payload)
+    assert envelope.feature_id == "morning"
+    assert envelope.slot == "pre"
+    assert envelope.profile == "morning"
+    assert envelope.baseline.content_type == "dual_layer"
+    assert envelope.baseline.content == _normal_report()
+    assert envelope.candidate.content_type == "briefing_v1"
+    assert envelope.candidate.variant == "morning_t1"
+    assert envelope.candidate.status == "valid"
+    assert envelope.comparison is not None
+    assert envelope.comparison["shadow_status"] == "ok"
+    assert envelope.token is not None
+    assert envelope.token["meter"] == "morning_t1"
+    assert envelope.evidence_count is None
+    assert writer.call_args.kwargs["run_id"].endswith(":t1")
+
+
+@pytest.mark.asyncio
+async def test_both_shadow_flags_write_independent_archives(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """两个 flag 同时开启：必须各写一份，run_id 不互相覆盖（§12.6 #8）。"""
+    monkeypatch.setattr(settings, "morning_t1_shadow", True)
+    monkeypatch.setattr(settings, "morning_judgment_shadow", True)
+    writer = MagicMock(return_value=Path("archive.json"))
+    run_t1 = AsyncMock(return_value=_t1_result("ok", envelope=_t1_envelope()))
+
+    with (
+        _patch_cache_hit_deps(),
+        patch.object(morning, "run_morning_t1", run_t1),
+        patch.object(
+            morning, "_load_morning_t1_overnight_text", new=AsyncMock(return_value="")
+        ),
+        patch.object(morning, "write_run_archive", writer),
+    ):
+        result = await morning.run({"analysis_reports": {}})
+
+    assert writer.call_count == 2
+    run_ids = [call.kwargs["run_id"] for call in writer.call_args_list]
+    assert len(set(run_ids)) == 2
+    # 两份都必须走统一影子信封（fail-closed：裸 output 不再允许）
+    envelope_count = sum(
+        1
+        for call in writer.call_args_list
+        if "content_type" in call.kwargs["payload"]["baseline"]
+    )
+    assert envelope_count == 2
+    assert json.loads(str(result["final_response"])) == _normal_report()

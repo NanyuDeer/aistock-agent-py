@@ -163,7 +163,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
                 max_connections=settings.redis_max_connections,
             )
             insight_consumer = InsightConsumer(
-                insight_redis, InsightWorker()  # type: ignore[arg-type]
+                insight_redis, InsightWorker()
             )
             insight_consumer_task = asyncio.create_task(insight_consumer.run_forever())
             logger.info("insight_consumer_started_in_process")

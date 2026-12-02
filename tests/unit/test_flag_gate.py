@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from aistock_agent.iterate import flag_gate
-from aistock_agent.iterate.flag_gate import FlagGateRun, flag_env_name, run_flag_gate
+from aistock_agent.iterate.flag_gate import FlagGateRun, run_flag_gate
 
 
 def _write_case(
@@ -80,24 +80,6 @@ def _score_by_response(
         return mapping[str(output.get("final_response", ""))]
 
     return _score
-
-
-@pytest.mark.asyncio
-async def test_flag_env_name_accepts_bool_setting() -> None:
-    assert flag_env_name("review_v4_enhancement") == "REVIEW_V4_ENHANCEMENT"
-
-
-@pytest.mark.asyncio
-async def test_flag_env_name_rejects_unknown_flag() -> None:
-    with pytest.raises(ValueError, match="未知 flag"):
-        flag_env_name("not_a_real_flag")
-
-
-@pytest.mark.asyncio
-async def test_flag_env_name_rejects_non_bool_setting() -> None:
-    # iterate_data_dir 是 str，不是开关——误传必须在跑回放前就拒绝
-    with pytest.raises(ValueError, match="不是 bool"):
-        flag_env_name("iterate_data_dir")
 
 
 @pytest.mark.asyncio
@@ -323,3 +305,54 @@ async def test_default_score_verification_rejects_unparsable_output() -> None:
     )
 
     assert score == 0.0
+
+
+@pytest.mark.asyncio
+async def test_gate_fail_closed_when_replay_not_ready(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """回放三件套未齐的 agent → 直接 fail-closed。
+
+    midday 已在 §5.9 波次 1 登记 REPLAY_READY_AGENTS；本测试用空集合显式
+    验证 fail-closed 分支仍存在（防止误删 replay_unsupported 防线）。
+    """
+    monkeypatch.setattr(flag_gate, "REPLAY_READY_AGENTS", frozenset())
+    _write_case(tmp_path, agent_id="midday", case_id="case_m")
+
+    run = await run_flag_gate(
+        agent_id="midday",
+        flag="briefing_contract_mode",
+        case_ids=["case_m"],
+        data_dir=tmp_path,
+        replay=_replay_echo([]),
+        score=_score_by_response({}),
+    )
+
+    assert run.safe_to_enable is False
+    assert run.skipped_reason == "replay_unsupported:midday"
+    assert run.evidence_path == ""
+
+
+@pytest.mark.asyncio
+async def test_gate_fail_closed_on_degenerate_evidence(tmp_path: Path) -> None:
+    """两臂全 0 分（切片未接通/全 insufficient）不得因 0==0 判可开。"""
+    _write_case(tmp_path, agent_id="review", case_id="case_a")
+    _write_case(tmp_path, agent_id="review", case_id="case_b")
+
+    run = await run_flag_gate(
+        agent_id="review",
+        flag="review_v4_enhancement",
+        case_ids=["case_a", "case_b"],
+        data_dir=tmp_path,
+        replay=_replay_echo([]),
+        score=_score_by_response(
+            {
+                _arm_response("false"): 0.0,
+                _arm_response("true"): 0.0,
+            }
+        ),
+    )
+
+    assert run.safe_to_enable is False
+    assert run.skipped_reason == "degenerate_evidence"
+    assert run.evidence_path == ""

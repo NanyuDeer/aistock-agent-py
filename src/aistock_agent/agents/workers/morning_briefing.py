@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
+from aistock_agent.research.contracts.artifact import ParentStatus
 from aistock_agent.research.contracts.briefing import (
     BriefingEnvelope,
     MorningBody,
@@ -149,6 +150,7 @@ def build_morning_envelope(
     report_date: str,
     major_events: list[dict[str, object]] | None = None,
     parent_judgment_ids: list[str] | None = None,
+    parent_status: ParentStatus | None = None,
     relation: JudgmentRelation | None = None,
 ) -> BriefingEnvelope:
     """把既有晨报 dict 确定性映射为 BriefingEnvelope。
@@ -172,12 +174,15 @@ def build_morning_envelope(
 
     return BriefingEnvelope(
         briefing_id=f"briefing_morning:{report_date}",
+        artifact_id=f"briefing_morning:{report_date}",
+        judgment_id=f"morning:{report_date}",
         trading_date=date.fromisoformat(report_date),
         profile="briefing_morning",
         as_of=as_of,
         data_cutoff=as_of,
         run_id=f"morning:{report_date}",
         parent_judgment_ids=parent_judgment_ids or [],
+        parent_status=parent_status,
         relation=relation,
         headline=_headline(summary),
         summary=summary,

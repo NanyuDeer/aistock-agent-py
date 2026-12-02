@@ -27,15 +27,21 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, get_args, get_origin
 
 import structlog
 
 from aistock_agent.config import Settings
 from aistock_agent.iterate.adapters import get_adapter, iterable_agent_ids
+from aistock_agent.iterate.artifact_scorers import (
+    evaluate_briefing,
+    evaluate_dual_layer,
+    evaluate_ranking,
+)
 from aistock_agent.iterate.case_builder import get_data_dir, load_case
 from aistock_agent.iterate.evaluator import evaluate_attribution
 from aistock_agent.iterate.ground_truth import load_ground_truth
+from aistock_agent.iterate.replay_runner import REPLAY_READY_AGENTS
 from aistock_agent.research.methods.evaluator import ABComparison, compare_method_ab
 from aistock_agent.research.verification.verification_score import (
     evaluate_verification,
@@ -100,19 +106,45 @@ class FlagGateRun:
         }
 
 
-def flag_env_name(flag: str) -> str:
-    """Settings 字段名 → 环境变量名；非 bool 或未知字段一律拒绝（防手误开错东西）。
+def _literal_values(flag: str) -> list[str] | None:
+    """返回 Settings 字段的 Literal 允许值；非 Literal 返回 None。"""
+    field_info = Settings.model_fields.get(flag)
+    if field_info is None:
+        return None
+    annotation = field_info.annotation
+    if get_origin(annotation) is Literal:
+        return [str(v) for v in get_args(annotation)]
+    return None
 
-    pydantic-settings 读环境变量大小写不敏感，这里统一用大写（与 ``.env`` 习惯一致）。
-    """
+
+def mode_env_name(flag: str) -> str:
+    """capability 枚举/布尔字段 → 环境变量名；其他类型拒绝。"""
     field_info = Settings.model_fields.get(flag)
     if field_info is None:
         raise ValueError(f"未知 flag: {flag}（必须是 Settings 的字段名）")
-    if field_info.annotation is not bool:
-        raise ValueError(
-            f"{flag} 不是 bool 开关（annotation={field_info.annotation!r}），拒绝当灰度 flag"
-        )
-    return flag.upper()
+    if field_info.annotation is bool or _literal_values(flag) is not None:
+        return flag.upper()
+    raise ValueError(
+        f"{flag} 不是 bool/Literal 开关（annotation={field_info.annotation!r}），拒绝当灰度 flag"
+    )
+
+
+def default_arm_values(flag: str) -> tuple[str, str]:
+    """布尔→false/true；枚举→off/首个 shadow（无 shadow 则第二个值）。"""
+    values = _literal_values(flag)
+    if values is None:
+        return "false", "true"
+    off = "off" if "off" in values else values[0]
+    on = "shadow" if "shadow" in values else next(
+        (value for value in values if value != off), off
+    )
+    return off, on
+
+
+def _validate_arm_value(flag: str, value: str) -> None:
+    values = _literal_values(flag)
+    if values is not None and value not in values:
+        raise ValueError(f"{flag} 不支持取值 {value!r}，允许：{values}")
 
 
 def _parse_prediction_payload(raw: str) -> dict[str, object] | None:
@@ -128,8 +160,16 @@ async def _default_score(
     gate_case: GateCase, output: Mapping[str, object], *, agent_id: str
 ) -> float:
     """默认打分：归因型走 evaluate_attribution（LLM judge），验证型走 evaluate_verification。"""
+    kind = get_adapter(agent_id).ground_truth_kind
+    if kind == "ranking":
+        return evaluate_ranking(output, gate_case.ground_truth)
+    if kind == "briefing":
+        return evaluate_briefing(output, gate_case.ground_truth)
+    if kind == "dual_layer":
+        return evaluate_dual_layer(output, gate_case.ground_truth)
+
     final_response = str(output.get("final_response", ""))
-    if get_adapter(agent_id).ground_truth_kind == "verification":
+    if kind == "verification":
         prediction = _parse_prediction_payload(final_response)
         if prediction is None:
             return 0.0
@@ -193,6 +233,8 @@ async def run_flag_gate(
     replay: ReplayFn | None = None,
     score: ScoreFn | None = None,
     eps: float = 0.0,
+    off_value: str | None = None,
+    on_value: str | None = None,
 ) -> FlagGateRun:
     """同一冻结案例集上跑 flag 关/开两臂，判定「开」是否不劣于「关」。
 
@@ -203,17 +245,39 @@ async def run_flag_gate(
     - 案例集为空；
     - flag 名非法（不是 Settings 的 bool 字段）；
     - 案例或标准答案读不到；
-    - 任一臂回放超时/子进程失败/重试后仍无有效输出。
+    - 任一臂回放超时/子进程失败/重试后仍无有效输出；
+    - flag 不是 bool/Literal 字段，或两臂取值不在枚举内。
+
+    两臂取值：bool flag 默认 false/true；capability 枚举默认 off/shadow
+    （没有 shadow 时取第一个非基线值），不会默认直接推到 active。
     """
+    off_arm = off_value or ""
+    on_arm = on_value or ""
     try:
-        env_name = flag_env_name(flag)
+        env_name = mode_env_name(flag)
         get_adapter(agent_id)  # 未注册 agent 直接 KeyError
+        default_off, default_on = default_arm_values(flag)
+        off_arm = off_value if off_value is not None else default_off
+        on_arm = on_value if on_value is not None else default_on
+        _validate_arm_value(flag, off_arm)
+        _validate_arm_value(flag, on_arm)
     except (ValueError, KeyError) as e:
         return FlagGateRun(
             flag=flag,
             agent_id=agent_id,
             case_ids=tuple(case_ids),
             skipped_reason=f"invalid_target:{e}",
+            eps=eps,
+        )
+
+    if agent_id not in REPLAY_READY_AGENTS:
+        # adapter 已登记但回放三件套未齐（_build_state/切片读取缺失）：
+        # 直接 fail-closed，绝不拿真实调用或 0==0 当门控证据。
+        return FlagGateRun(
+            flag=flag,
+            agent_id=agent_id,
+            case_ids=tuple(case_ids),
+            skipped_reason=f"replay_unsupported:{agent_id}",
             eps=eps,
         )
 
@@ -251,8 +315,8 @@ async def run_flag_gate(
             )
 
         for arm, value, bucket in (
-            ("off", "false", off_scores),
-            ("on", "true", on_scores),
+            ("off", off_arm, off_scores),
+            ("on", on_arm, on_scores),
         ):
             variant_hash = f"flag_{arm}:{flag}"
             output = await replay_fn(agent_id, case_id, variant_hash, {env_name: value})
@@ -282,6 +346,25 @@ async def run_flag_gate(
                     eps=eps,
                 )
             bucket[case_id] = await score_fn(gate_case, output)
+
+    # 退化证据保护：两臂对每个案例都是 0 分（典型原因：回放切片未接通 /
+    # 输出全 insufficient）→ 没有可比信号，必须 fail-closed，不能因 0==0 放行。
+    degenerate = [
+        case_id
+        for case_id in case_list
+        if off_scores.get(case_id, 0.0) <= 0 and on_scores.get(case_id, 0.0) <= 0
+    ]
+    if len(degenerate) == len(case_list):
+        logger.warning("flag_gate_degenerate_evidence", flag=flag, agent_id=agent_id)
+        return FlagGateRun(
+            flag=flag,
+            agent_id=agent_id,
+            case_ids=tuple(case_list),
+            off_scores=off_scores,
+            on_scores=on_scores,
+            skipped_reason="degenerate_evidence",
+            eps=eps,
+        )
 
     comparison = compare_method_ab(
         case_ids=case_list, old_scores=off_scores, new_scores=on_scores, eps=eps
@@ -330,6 +413,16 @@ def main(argv: list[str]) -> int:
         default=0.0,
         help="单案例容差（默认 0：低于基线即不放行；LLM 抖动大时可放宽，需在 runbook 留痕）",
     )
+    gate.add_argument(
+        "--off-value",
+        default=None,
+        help="基线臂取值；bool flag 默认 false，枚举 flag 默认 off",
+    )
+    gate.add_argument(
+        "--on-value",
+        default=None,
+        help="开启臂取值；bool flag 默认 true，枚举 flag 默认 shadow",
+    )
     args = parser.parse_args(argv)
 
     if args.command != "gate":  # pragma: no cover - argparse 已拦截
@@ -342,6 +435,8 @@ def main(argv: list[str]) -> int:
             case_ids=case_ids,
             data_dir=Path(args.data_dir) if args.data_dir else None,
             eps=args.eps,
+            off_value=args.off_value,
+            on_value=args.on_value,
         )
     )
     print(json.dumps(run.to_payload(), ensure_ascii=False, indent=2))

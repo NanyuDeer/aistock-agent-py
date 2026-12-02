@@ -1,18 +1,22 @@
 """Redis Stream Consumer：消费 Node 发布的自选股洞察（watchlist insight）Job。"""
 
+from __future__ import annotations
+
 import asyncio
 import os
 import socket
 from collections.abc import Mapping
-from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import redis.asyncio as aioredis
 import structlog
 from redis.typing import EncodableT
 
 from aistock_agent.config import settings
+
+if TYPE_CHECKING:
+    from aistock_agent.consumers.insight_worker import InsightOutcome
 
 STREAM = "watchlist-insight.jobs"
 DLQ_STREAM = "watchlist-insight.jobs.dlq"
@@ -45,14 +49,6 @@ def _attempt_count(resp: dict[str, object] | None) -> int:
         return 1
 
 
-@dataclass
-class InsightWorkerOutcome:
-    """``analyze`` 返回契约：快照未就绪可重试；result 为待写入的洞察结果。"""
-
-    retryable_snapshot_not_ready: bool = False
-    result: object | None = None
-
-
 class InsightWorkerProtocol(Protocol):
     """insight worker 接口（真实实现见 workers.insight_worker.InsightWorker）。"""
 
@@ -60,7 +56,7 @@ class InsightWorkerProtocol(Protocol):
         self, job_id: str, status: str, error: str | None = None
     ) -> dict[str, object] | None: ...
 
-    async def analyze(self, event_id: str, analysis_version: str) -> InsightWorkerOutcome: ...
+    async def analyze(self, event_id: str, analysis_version: str) -> InsightOutcome: ...
 
     async def write_result(self, result: object) -> dict[str, object] | None: ...
 

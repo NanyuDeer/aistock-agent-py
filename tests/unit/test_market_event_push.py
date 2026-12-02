@@ -229,13 +229,6 @@ class TestMarketPushSentCache:
             result = await try_set_cached_market_push_sent("美股", "abc")
         assert result is False
 
-    @pytest.mark.asyncio
-    async def test_set_market_push_sent_delegates_to_try_set(self):
-        from aistock_agent.memory.cache.cache import set_cached_market_push_sent
-        with patch(f"{CACHE_MODULE}.try_set_cached_market_push_sent", new_callable=AsyncMock) as mock_try:
-            mock_try.return_value = True
-            await set_cached_market_push_sent("美股", "abc")
-
 
 # ── 4. _dispatch_market_event_push 分发测试 ─────────────────────
 

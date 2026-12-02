@@ -28,7 +28,6 @@ from aistock_agent.iterate.candidates import (
     record_replay,
     reject_candidate,
 )
-from aistock_agent.research.contracts.deliberation import BeliefUpdate
 from aistock_agent.research.contracts.evidence import EvidenceItem
 from aistock_agent.research.contracts.judgment import V4Judgment
 from aistock_agent.verification.error_tags import classify_error
@@ -268,27 +267,6 @@ def test_candidate_rejects_invalid_direct_state() -> None:
             rationale="y",
             status="ab_passed",
         )
-
-
-def _belief(
-    belief_update_id: str,
-    *,
-    action: str,
-    round_no: int,
-) -> BeliefUpdate:
-    return BeliefUpdate(
-        belief_update_id=belief_update_id,
-        issue_id="issue_1",
-        analyst_role="structural_analyst",
-        case_version=1,
-        deliberation_round=round_no,
-        prior_hypothesis_ref="hyp_liquidity:v1",
-        prior_confidence=0.56,
-        action=action,  # type: ignore[arg-type]
-        posterior_hypothesis_refs=["hyp_style_divergence:v1"],
-        posterior_confidence=[0.6],
-        reason_summary=f"{action} after cross exam",
-    )
 
 
 def _evidence(

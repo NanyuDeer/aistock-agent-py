@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>接入状态（2026-12-02 更新）</title><style>
+:root{--bg:#f5f7fb;--card:#fff;--ink:#1f2937;--muted:#6b7280;--line:#e5e7eb;--brand:#4d7cfe}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:20px}
+.nav{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:12px;font-size:13px;color:var(--muted)}
+.nav a{color:var(--brand);text-decoration:none}
+.doc{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:26px 32px}
+.doc h1,.doc h2,.doc h3,.doc h4{line-height:1.4;margin:20px 0 8px}
+.doc h1{font-size:26px;border-bottom:2px solid var(--line);padding-bottom:8px}
+.doc h2{font-size:21px;border-bottom:1px solid var(--line);padding-bottom:6px}
+.doc h3{font-size:17px}
+.doc p{margin:9px 0}
+.doc ul,.doc ol{padding-left:26px}
+.doc li{margin:4px 0}
+.doc code{background:#f3f4f6;padding:1px 5px;border-radius:4px;font-family:Consolas,monospace;font-size:13px}
+.doc pre{background:#f6f8fa;border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow:auto}
+.doc pre code{background:none;padding:0}
+.doc blockquote{margin:10px 0;padding:6px 14px;border-left:3px solid var(--brand);background:#f8faff;color:var(--muted)}
+.doc table{border-collapse:collapse;width:100%;font-size:13.5px;margin:12px 0}
+.doc th,.doc td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+.doc th{background:#f9fafb}
+.doc a{color:var(--brand)}
+</style></head><body><div class="wrap">
+<div class="nav"><a href="../项目工作台.html">← 项目工作台</a><span>源文件：docs/architecture/integration-status.md</span></div>
+<article class="doc"><h1>接入状态（2026-12-02 更新）</h1>
+<blockquote>
+<p>本文件只记录状态；<strong>规范见 <a href="2026-11-30-team-integration-spec.html">团队接入规范</a></strong>。
+状态变化时更新本文件，不改规范正文。</p>
+<p>平台前置 P0–P3 与 P1.1/P2.1 已完成并合入 <code>main</code>：P0 manifest loader / capability resolver、P1 契约、
+P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放接线、P3 relation selector。</p>
+</blockquote>
+<h2>1. worker 档位与接线状态</h2>
+<table>
+<thead>
+<tr>
+<th>worker</th>
+<th>档位</th>
+<th>接线状态</th>
+<th>缺什么 / 证据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>review</td>
+<td>3 档</td>
+<td>D1 完成（已合入 <code>main</code>）；manifest / flag 依赖 / judgment_id 血缘 / 影子信封已补齐（REVIEW-01~04）；父判断已接统一 lineage resolver；relation 改由 <code>select_relation(intent="verify")</code> 推导</td>
+<td>D2 未通过：生产影子已观察 2 个交易日（11-30、12-01，7 个 run，1 个 candidate invalid）；<code>data/cases/review</code> 已有 2 个案例（需 ≥3）+ 2 份 GT（无签核字段）；<code>data/flag_gates</code> 不存在</td>
+</tr>
+<tr>
+<td>morning</td>
+<td>2 档</td>
+<td>D1 完成：T1 已合入 <code>main</code>；两个影子 flag 独立，两条影子均走 <code>ShadowComparisonEnvelope</code>；父判断改接 <code>research/lineage</code>；按 §5.7 规则 12，review + prediction 均为必需父，prediction 不可读即 <code>parent_missing</code>（不是缺陷）；落库副本代码写 <code>judgment_id="morning:&lt;date&gt;"</code> + <code>artifact_id="briefing_morning:&lt;date&gt;"</code>，下游按 ID 校验（规则 16）；生产存量 12-01 报告无 <code>judgment_id</code>，12-02 01:25 重启后待下一轮</td>
+<td>D2 未通过：12-01 生产合同影子 1 次；<code>morning_t1_shadow=true</code> 但 T1 影子 0 次（12-02 01:25 重启后待下一轮）；回放三件套已齐（§5.9，D1；<code>flag_gate --case-ids ""</code> → <code>no_cases</code>），但 <code>global_markets</code> producer 待定；prediction writer 已上线（#226），morning 从 prediction_records 校验 <code>lineage.judgment_id</code></td>
+</tr>
+<tr>
+<td>event</td>
+<td>2 档候选</td>
+<td>自研 C+，未接研究内核</td>
+<td>待评估是否接账本/PIT</td>
+</tr>
+<tr>
+<td>prediction（大盘）</td>
+<td>2→3 档候选</td>
+<td>研究内核未接；lineage 已写：<code>prediction:&lt;date&gt;:market</code> 写入 prediction 记录，review 父经 resolver + <code>select_relation</code>（#226）；生产 62 条，最新 12-01 有 judgment_id/父 review，更早记录无 lineage</td>
+<td>历史预判检索、证据账本、研究内核；生产记录无 <code>parent_status</code></td>
+</tr>
+<tr>
+<td>prediction（板块）</td>
+<td>1 档-A</td>
+<td>已接线级联；lineage 已写：<code>prediction:&lt;date&gt;:sector:&lt;name&gt;</code>，父读 sector_trace 落库 <code>judgment_ids</code>（#226）；生产 896 条，最新 12-01 有 judgment_id/父 sector_trace</td>
+<td>confidence 门、统一契约/影子、冻结案例；生产记录无 <code>parent_status</code>；sector_trace 存量无 <code>judgment_ids</code>，父 ID 来源待下一轮复核</td>
+</tr>
+<tr>
+<td>midday</td>
+<td>1 档-A</td>
+<td><strong>D1 完成</strong>：<code>BriefingEnvelope(MiddayBody)</code> + 影子已接，<code>BRIEFING_CONTRACT_MODE</code> 默认 off；父判断走 <code>resolve_persisted_parents</code>，父存在时 <code>relation</code> 由 <code>select_relation(intent=carry_forward)</code> 推导，缺失 <code>parent_status=parent_missing</code> + 空列表 + <code>relation=None</code>；旧链输出/落库不变</td>
+<td><strong>D2 未通过</strong>：回放已接线（§5.9，D1；<code>flag_gate --case-ids ""</code> → <code>no_cases</code>），但 <code>morning_report</code> / <code>intraday_sectors</code> producer 待定；生产 <code>BRIEFING_CONTRACT_MODE=off</code>，影子 0 次；存量 12-01 报告父为 <code>briefing_morning:</code>（非规范 <code>morning:</code>）；仍需 3 个 iterate 格式案例（人工 GT）+ 生产 shadow ≥3 交易日</td>
+</tr>
+<tr>
+<td>broadcast（evening 分支）</td>
+<td>1 档-A</td>
+<td><strong>D1 完成</strong>：<code>DualLayerScript</code>（<code>artifact_id=DualLayerScript:&lt;date&gt;:post</code>）+ 影子已接，默认 off；<code>brief.v1</code> 缺失/degraded → <code>insufficient</code>，音频应有缺失 → <code>partial</code>；父 <code>evening:&lt;date&gt;</code> 仅引用 brief 工件显式落库值，父存在时 <code>relation</code> 由 <code>select_relation(intent=explain)</code> 推导，否则 <code>parent_missing</code>；manual/interactive 有 <code>report_date</code> 时同样归档，缺失时显式告警 <code>broadcast_shadow_skipped</code></td>
+<td>D2：回放已接线（§5.9，D1；<code>flag_gate --case-ids ""</code> → <code>no_cases</code>），但 <code>brief_evening</code> producer 待定；生产 <code>BRIEFING_CONTRACT_MODE=off</code>，影子 0 次；需 3 个 iterate 格式案例 + 生产 shadow；<code>tests/fixtures/d2/broadcast_evening/</code> 只是 adapter 夹具，不能当 gate 案例；<code>evening:&lt;date&gt;</code> writer 已实现（2026-12-01）：<code>projection/briefing.py:attach_evening_lineage</code> 写 <code>judgment_id</code>/<code>artifact_id</code> + review 父 resolver，主链 <code>build_and_persist_brief</code> 与 QA 链 <code>run_qa_brief_chain</code> 共用；父缺失 → <code>parent_missing</code> + 空列表 + brief <code>degraded=true</code>；生产存量 <code>brief_evening</code> 无 <code>judgment_id</code></td>
+</tr>
+<tr>
+<td>evening（brief_evening 投影）</td>
+<td>1 档-A</td>
+<td><strong>D1 完成</strong>（2026-12-01）：无独立 LLM worker，<code>build_brief</code> 聚合 review 报告 → <code>agents/workers/evening_briefing.py:build_evening_envelope</code> 映射 <code>BriefingEnvelope(EveningBody)</code>；<code>brief_evening</code> 落库 content 顶层写 <code>judgment_id=evening:&lt;date&gt;</code> / <code>artifact_id=briefing_evening:&lt;date&gt;</code> / <code>parent_judgment_ids=[review:&lt;date&gt;]</code>（父 resolver）/ <code>relation=explain</code>；影子 <code>ShadowComparisonEnvelope(feature_id=evening, slot=post, content_type=briefing_v1)</code> 由 <code>BRIEFING_CONTRACT_MODE</code> 控制（默认 off），主链与 QA 链共用同一 helper；<code>research_kernel: none</code></td>
+<td>D2 未通过：生产 <code>BRIEFING_CONTRACT_MODE=off</code>，影子 0 次；需 3 个 iterate 格式案例 + 生产 shadow ≥3 交易日；回放切片 <code>evening_brief</code> 字段未定义前 <code>flag_gate</code> fail-closed；生产存量 <code>brief_evening</code> 无 <code>judgment_id</code></td>
+</tr>
+<tr>
+<td>midday_broadcast / rhythm_master</td>
+<td>1 档</td>
+<td>未接统一契约/影子；<code>midday</code> / <code>broadcast_evening</code> 已登记 iterate adapter 且回放已接线（§5.9，D1）</td>
+<td>契约、provenance、影子归档；生产影子 0 次；冻结案例</td>
+</tr>
+<tr>
+<td>wind_leader</td>
+<td>1 档-A</td>
+<td><strong>D1 完成</strong>（已合入 <code>main</code>）：<code>RankingArtifact</code> + 影子已接，<code>interactive_analysis_mode</code> 默认 off；<code>_build_state</code> 与 <code>/internal/wind-leaders</code> 切片读取已接线（P2.1）；落库副本代码写 <code>judgment_id=wind_leader:&lt;date&gt;</code> / <code>artifact_id=ranking_wind_leader:&lt;date&gt;</code> 与可选父（无父 <code>ok</code> + <code>relation=None</code>，§5.8）；生产 <code>INTERACTIVE_ANALYSIS_MODE=off</code>，影子 0 次；存量 12-01 报告无 <code>judgment_id</code></td>
+<td>D2：3 个 iterate 格式案例 + 生产 shadow；gate 可直接评 <code>structured.items</code></td>
+</tr>
+<tr>
+<td>stock / sector / trend_score / hot_burst</td>
+<td>1 档</td>
+<td>未接统一契约</td>
+<td>契约、provenance、影子归档；冻结案例</td>
+</tr>
+<tr>
+<td>alert / stock_trace / sector_trace</td>
+<td>1 档-B</td>
+<td>结构化归因代码在；sector_trace 已接 judgment_ids writer（#226），但生产存量 12-01 报告 <code>display_report.sector_traces[*].lineage=null</code>、无 <code>judgment_ids</code>，需下一轮复核</td>
+<td>未接统一契约/影子；需证据锚定、并行降级、硬截止；生产影子 0 次</td>
+</tr>
+<tr>
+<td>insight（自选股洞察）</td>
+<td>4 档</td>
+<td>fast lane 已有；deep lane 未接线</td>
+<td>deep lane + 两阶段写 + parent/relation</td>
+</tr>
+<tr>
+<td>iterate</td>
+<td>0 档</td>
+<td><code>iterate_enabled=false</code>；未登记 manifest（仅 registry/config）</td>
+<td>只登记：如需接入按 0 档补 manifest</td>
+</tr>
+<tr>
+<td>general/chat、sector_wind_prediction、global_importance</td>
+<td>0 档</td>
+<td>legacy；未登记 manifest（general 在 <code>AGENT_REGISTRY</code>，后两者为 domain 服务）</td>
+<td>0 档不要求研究内核；如需接入先补 manifest</td>
+</tr>
+</tbody>
+</table>
+<h3>1.1 生产实况（2026-12-02 01:40 CST，SSH <code>aistock@121.37.46.229</code>）</h3>
+<blockquote>
+<p>代码 HEAD <code>148ea64c</code>，2026-12-02 01:24 拉取，pm2 <code>aistock-agent</code> 01:25 重启。12-01 及以前的报告由旧代码生成，不能代表当前 HEAD 的落库行为。</p>
+</blockquote>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>生产实况</th>
+<th>证据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>进程/调度</td>
+<td><code>aistock-agent</code> online；<code>scheduler_started</code> 注册 27 个 job（含 <code>prediction_validate</code>）</td>
+<td><code>pm2 status</code>；<code>/home/aistock/logs/aistock-agent-out.log</code></td>
+</tr>
+<tr>
+<td>关键 flag</td>
+<td><code>review_research_shadow=true</code>、<code>review_shadow_full_report=true</code>、<code>morning_judgment_shadow=true</code>、<code>morning_t1_shadow=true</code>、<code>langfuse_enabled=true</code>、<code>quick_snapshot_enabled=true</code>；<code>briefing_contract_mode=off</code>、<code>interactive_analysis_mode=off</code>、<code>iterate_enabled=false</code>、<code>method_learning_enabled=false</code>、<code>projection_layer_enabled=false</code>、<code>prediction_foresight_enabled=false</code>、<code>event_v4_enhancement=false</code></td>
+<td><code>APP_ENV=production .venv/bin/python</code> 读取 Settings</td>
+</tr>
+<tr>
+<td>review 影子</td>
+<td>2026-11-30 5 个 run、2026-12-01 2 个 run；12-01 15:32 一个 candidate <code>invalid</code>（<code>SEARCH_02_02</code> 中基协新规被误判 peripheral；已加境内标记 + 回归测试，待下一轮影子复验）；无 <code>data/flag_gates</code></td>
+<td><code>docs/agent-outputs/runs/**</code>；日志 <code>review_shadow_full_report_failed</code></td>
+</tr>
+<tr>
+<td>morning 影子</td>
+<td>12-01 合同影子 1 次（<code>morning_contract_v1</code>，父 <code>review:2026-11-30</code> + <code>prediction:2026-11-30:market</code>）；T1 影子 0 次（日志无 <code>morning_t1_shadow</code>；12-02 01:25 重启后待下一轮）</td>
+<td><code>docs/agent-outputs/runs/2026-12-01/morning/...</code>；日志无 <code>morning_t1_shadow</code></td>
+</tr>
+<tr>
+<td>其他 worker 影子</td>
+<td>midday/evening/broadcast/wind_leader 生产未开：<code>BRIEFING_CONTRACT_MODE=off</code> / <code>INTERACTIVE_ANALYSIS_MODE=off</code></td>
+<td>Settings</td>
+</tr>
+<tr>
+<td>冻结案例/GT</td>
+<td><code>data/cases/review</code> 2 个案例；<code>data/ground_truths</code> 2 份 review GT；GT 文件只有 <code>attribution/case_id/confidence/gt_id/gt_version</code>，无签核字段；D2 需 ≥3 案例</td>
+<td><code>ls</code> + JSON keys</td>
+</tr>
+<tr>
+<td>评测台</td>
+<td>服务器 <code>docs/统一报告对比评测台.html</code> 540,252 bytes（2026-12-01 21:16）；<code>docs/agent-outputs/shadow/2026-11-30/review.html</code> 47KB 双栏</td>
+<td><code>ls -lh</code></td>
+</tr>
+<tr>
+<td>Langfuse</td>
+<td>生产开启，health OK，ClickHouse <code>traces=23</code>，API 可见 2026-12-01 <code>review</code> trace</td>
+<td>curl + docker exec</td>
+</tr>
+<tr>
+<td>预测到期验证</td>
+<td><code>prediction_records</code>: verified 837 / pending 390 / skipped 12</td>
+<td>PostgreSQL</td>
+</tr>
+<tr>
+<td>生产落库 ID</td>
+<td>morning 12-01 无 <code>judgment_id</code>；midday 有 <code>midday:2026-12-01</code> 但父为 <code>briefing_morning:2026-12-01</code>；review 有 <code>review:2026-12-01</code>，父含 <code>briefing_morning</code> + <code>midday</code>；brief_evening/wind_leader/sector_trace 存量无规范 ID；prediction market 62 条/sector 896 条，最新 12-01 有 lineage，但无 <code>parent_status</code></td>
+<td>PostgreSQL <code>agent_analysis_reports</code> / <code>prediction_records</code></td>
+</tr>
+</tbody>
+</table>
+<h2>2. 方法卡与离线闭环</h2>
+<ul>
+<li><strong>方法卡接线</strong>：<code>review</code> 已接 prompt 注入（<code>method_card_injection_enabled=false</code>）与硬约束驱动（<code>method_card_drive_enabled=false</code>）；其他 worker 无静态路由，<code>select_method</code> 只映射 <code>review → market_trace</code>。</li>
+<li><strong>卡文件</strong>：<code>src/aistock_agent/prompts/methods/market_trace.yaml</code>、<code>general_verification.yaml</code>；后者暂无 agent 路由。</li>
+<li><strong>method_learning</strong>：错误轴聚合 → draft 候选 → 离线 A/B → <code>ab_passed</code>（仅可提交人工复核）；不自动写生产卡。</li>
+<li><strong>开关</strong>：<code>ITERATE_ENABLED</code>、<code>METHOD_LEARNING_ENABLED</code>、<code>METHOD_CARD_INJECTION_ENABLED</code>、<code>METHOD_CARD_DRIVE_ENABLED</code> 默认全 false；<code>method_learning</code> 周 job 需前两者同时开启。</li>
+<li><strong>fail-closed</strong>：<code>METHOD_LEARNING_AB_CASE_IDS</code> 为空时不跑 A/B、不产出 <code>ab_passed</code>。</li>
+<li><strong>当前验证</strong>：2026-12-02 复核，方法卡/方法学习/iterate 相关 24 个测试文件 <strong>341 passed</strong>（含 <code>tests/integration/test_iterate_agent.py</code>、<code>test_iterate_loop.py</code>）；血缘相关 13 个测试文件 <strong>84 passed</strong>。</li>
+<li><strong>生产运行</strong>：生产 Settings <code>iterate_enabled=false</code>、<code>method_learning_enabled=false</code>；无 <code>data/method_candidates/</code>；<code>iterate</code> 报告来自晚间链，不是 iterate scheduler 产物。</li>
+</ul>
+<h2>3. 接了链但未跑通 / 未验证</h2>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>状态</th>
+<th>缺什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>review 影子 D2</td>
+<td>已接，生产已开</td>
+<td>已观察 2 个交易日（11-30、12-01，7 run，1 invalid）；缺 1 个案例、GT 签核、<code>flag_gate</code></td>
+</tr>
+<tr>
+<td>morning T1 影子 D2</td>
+<td>已接，生产已开</td>
+<td>12-01 合同影子 1 次；T1 影子 0 次（12-02 01:25 重启后待下一轮）</td>
+</tr>
+<tr>
+<td>回放就绪（D2 前置，规范 §5.9）</td>
+<td>review ✅ / wind_leader ✅ / morning ✅ / midday ✅ / broadcast_evening ✅（D1；<code>flag_gate --case-ids ""</code> 均返回 <code>no_cases</code>）</td>
+<td>D2 仍需案例/GT 与切片 producer：morning <code>global_markets</code>、midday <code>morning_report</code> / <code>intraday_sectors</code>、broadcast <code>brief_evening</code>；review/wind_leader 只需补案例</td>
+</tr>
+<tr>
+<td>方法卡注入/驱动</td>
+<td>已接，生产 false</td>
+<td>打开 flag + 影子验证</td>
+</tr>
+<tr>
+<td>method_learning</td>
+<td>已接，生产 false，无 <code>data/method_candidates</code></td>
+<td>固定 <code>METHOD_LEARNING_AB_CASE_IDS</code> + 生产证据</td>
+</tr>
+<tr>
+<td>iterate 日常</td>
+<td>生产 false，job 未注册</td>
+<td><code>ITERATE_ENABLED=true</code> + 产物</td>
+</tr>
+<tr>
+<td>判断血缘 L1/L2</td>
+<td>morning / midday / evening / review / wind_leader / sector_trace / prediction（大盘/板块）代码已写规范 ID；prediction 写 prediction 记录（非 analysis-report）；生产存量：morning/brief_evening/wind_leader/sector_trace 无规范 ID；midday/review 有 judgment_id 但父为 <code>briefing_morning:</code>；prediction 最新有 lineage 无 <code>parent_status</code></td>
+<td>端到端回放核对；生产 shadow 仅 review 2 日、morning 合同 1 日（见 §1.1）</td>
+</tr>
+<tr>
+<td><code>ShadowComparisonEnvelope</code></td>
+<td>契约已接：morning（含 T1）、midday、evening、review、broadcast 均已用统一信封；生产实际只开 review/morning，midday/evening/broadcast/wind_leader 因开关 off 未开</td>
+<td>其余 worker 影子未接</td>
+</tr>
+<tr>
+<td>Langfuse</td>
+<td>生产已开启</td>
+<td>health OK；ClickHouse <code>traces=23</code>；API 可见 2026-12-01 <code>review</code> trace</td>
+</tr>
+<tr>
+<td><code>flag_gate</code></td>
+<td>CLI 已接；支持 capability 枚举与 ranking/briefing/dual-layer 评分（P2）；P2.1 增加退化证据保护（两臂全 0 → fail-closed）与 replay readiness（未接线 agent 直接 <code>replay_unsupported</code>）；通用透传 worker <code>structured</code>（wind_leader 已回传 <code>RankingArtifact.items</code>）</td>
+<td>未进调度；morning/midday/broadcast_evening 回放已接线（§5.9，D1）；生产无 <code>data/flag_gates</code>；三家都需 iterate 格式案例</td>
+</tr>
+<tr>
+<td>relation selector</td>
+<td>已实现（<code>research/relation_selector.py</code>，P3）：按 §5.7 规则 10 确定性推导 relation</td>
+<td>morning/midday/evening/review/wind_leader/prediction（大盘/板块）已调用；生产 review/morning 影子已开，midday/evening/broadcast/wind 影子 off</td>
+</tr>
+<tr>
+<td>lineage resolver</td>
+<td>已实现（<code>research/lineage.py</code>，P1.1）：只引用已落库上游，且必须校验报告内 <code>judgment_id</code> 与规范 ID 一致（规则 16），缺失/不匹配/异常一律 <code>parent_missing</code>；morning/review/midday/evening/wind_leader/sector_trace 已接入；prediction 读 prediction_records 的 <code>lineage.judgment_id</code>，板块 prediction 读 sector_trace 落库 <code>judgment_ids</code>；<code>BriefingEnvelope</code> 补 <code>artifact_id/judgment_id/parent_status</code></td>
+<td>prediction 不写 analysis-report（morning 已改读 records）；其余 1 档 worker 仍无 judgment writer；生产存量见 §1.1</td>
+</tr>
+<tr>
+<td>insight deep lane</td>
+<td>未接线</td>
+<td>只有 fast lane</td>
+</tr>
+<tr>
+<td>alert / stock / sector / trend / hot_burst 契约/provenance</td>
+<td>未接线</td>
+<td>1 档 Packet（wind_leader 已接，见上表）</td>
+</tr>
+<tr>
+<td>midday / broadcast 研究内核</td>
+<td>未接线</td>
+<td>2 档 Packet</td>
+</tr>
+<tr>
+<td>event 研究内核</td>
+<td>未接线</td>
+<td>2 档候选评估</td>
+</tr>
+<tr>
+<td>general_verification 卡</td>
+<td>文件存在</td>
+<td>无 agent 静态路由</td>
+</tr>
+</tbody>
+</table></article></div></body></html>

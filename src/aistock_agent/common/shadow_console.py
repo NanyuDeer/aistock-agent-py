@@ -1,0 +1,381 @@
+"""影子对比评测台生成器：扫描 RunArchive 目录，生成单文件自包含 HTML。
+
+与 ``render_review_shadow.py``（review 单点渲染）不同，本模块把**所有**
+profile 的影子对比（review / morning / 后续接入的 agent）聚合到**同一个**
+``统一报告对比评测台.html``，按 ``content_type`` 分派渲染。
+
+设计约束：
+- 只读文件系统、只写一个 HTML，不 import 业务包（避免 common → research 反向依赖）；
+- 宽松解析：旧归档缺少新字段也能渲染，采不到的量显示「—」；
+- 幂等：同一输入重复生成，页面内容一致（除生成时间戳）；
+- 由 ``common/run_archive.write_run_archive`` 写成功后延迟 import 调用本模块，
+  实现「落库即自动刷新」，失败只告警、不阻断归档主链路。
+"""
+
+from __future__ import annotations
+
+import html
+import json
+from datetime import datetime
+from pathlib import Path
+
+from aistock_agent.common.markdown_lite import render_markdown
+from aistock_agent.utils.paths import project_root
+
+# 默认归档根（相对仓库根）
+DEFAULT_RUNS_DIR = Path("docs/agent-outputs/runs")
+# 输出文件名
+CONSOLE_FILENAME = "统一报告对比评测台.html"
+
+# content_type → 左侧栏标题
+CONTENT_LABEL = {
+    "briefing_v1": "简报信封",
+    "markdown": "溯源正文",
+    "dual_layer": "双层（文字+音频）",
+    "json": "结构化内容",
+}
+
+_HTML_TEMPLATE = """<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>统一报告对比评测台 · aistock</title>
+<style>
+:root{--bg:#f5f7fb;--card:#fff;--ink:#1f2937;--muted:#6b7280;--line:#e5e7eb;
+--brand:#4d7cfe;--ok:#16a34a;--bad:#dc2626;--warn:#d97706;--neutral:#64748b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.notice{position:sticky;top:0;z-index:10;padding:9px 20px;background:#fff3cd;border-bottom:1px solid #f0d58c;color:#7a4b00;font-weight:700;font-size:13px}
+header{padding:16px 20px 12px;background:var(--card);border-bottom:1px solid var(--line)}
+header h1{margin:0 0 4px;font-size:20px}
+header .sub{color:var(--muted);font-size:13px}
+.toolbar{position:sticky;top:36px;z-index:9;display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:8px 20px;background:rgba(245,247,251,.96);border-bottom:1px solid var(--line)}
+.toolbar input{flex:0 0 220px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;font-size:14px;outline:none}
+.toolbar select{padding:6px 8px;border:1px solid var(--line);border-radius:8px;font-size:13px}
+.wrap{max-width:1180px;margin:0 auto;padding:16px 20px 60px}
+.stats{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px}
+.stat .k{font-size:11px;color:var(--muted)}
+.stat .v{font-size:20px;font-weight:700}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;margin-bottom:16px;overflow:hidden}
+.card-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line);cursor:pointer}
+.card-head .name{font-weight:700}
+.card-head .meta{color:var(--muted);font-size:12.5px}
+.badge{font-size:11px;font-weight:600;padding:1px 9px;border-radius:999px;white-space:nowrap}
+.b-valid{background:#e9f9ef;color:var(--ok)}.b-invalid{background:#fdeaea;color:var(--bad)}
+.b-insufficient{background:#f1f5f9;color:var(--neutral)}.b-unknown{background:#fdf3e4;color:var(--warn)}
+.b-pre{background:#eef3ff;color:var(--brand)}.b-mid{background:#e6f7fd;color:#0ea5e9}.b-post{background:#fdf3e4;color:var(--warn)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line)}
+.col{background:var(--card);padding:14px 16px;min-width:0}
+.col h3{font-size:12px;margin:0 0 8px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted)}
+.col .ct{font-size:11px;color:var(--brand);margin-bottom:6px}
+.col .status{margin-bottom:8px}
+pre{white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12.5px;line-height:1.5;color:#374151;background:#fafbfc;border:1px solid var(--line);border-radius:8px;padding:10px 12px;max-height:460px;overflow:auto;margin:0}
+.diff{border-top:1px solid var(--line);padding:12px 16px;background:#fcfcfd}
+.diff h4{margin:0 0 6px;font-size:12px;color:var(--muted)}
+.diff pre{max-height:200px}
+.empty{color:var(--muted);font-style:italic;font-size:13px;padding:20px;text-align:center}
+.md{font-size:13.5px;line-height:1.65;max-height:460px;overflow:auto;background:#fafbfc;border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+.md h3,.md h4,.md h5,.md h6{margin:14px 0 6px;line-height:1.45}
+.md h3{font-size:16px;padding-bottom:5px;border-bottom:1px solid var(--line)}
+.md h4{font-size:14.5px}.md h5{font-size:13.5px;color:#1f2937}.md h6{font-size:13px;color:#374151}
+.md p{margin:7px 0}
+.md ul{margin:5px 0 9px;padding-left:22px}.md ul ul{margin:3px 0}
+.md li{margin:3px 0}.md li::marker{color:#9ca3af}
+.md strong{color:#0f172a}
+.md code{padding:1px 5px;background:#f3f4f6;border-radius:4px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px}
+.md pre.code{padding:10px 12px;background:#f3f4f6;border-radius:6px;overflow:auto;margin:8px 0}
+.md pre.code code{padding:0;background:none}
+.md blockquote{margin:8px 0;padding:4px 12px;border-left:3px solid var(--line);color:var(--muted)}
+.md hr{margin:12px 0;border:0;border-top:1px solid var(--line)}
+.md table{border-collapse:collapse;width:100%;font-size:12.5px;margin:8px 0}
+.md th,.md td{border:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}
+.md th{background:#f3f4f6}
+.bf-meta{color:var(--muted);font-size:12px;margin:6px 0 0}
+@media(max-width:820px){.cols{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="notice">内部评测页 · 左栏旧链仅作对照，不是新链证据或正确答案</div>
+<header>
+  <h1>统一报告对比评测台</h1>
+  <div class="sub">所有出报告 Agent 的旧链 vs 新链单页并排对比 · 由 shadow_console 扫描 RunArchive 自动生成</div>
+</header>
+<div class="toolbar">
+  <input id="q" placeholder="搜索 feature / 日期 / run_id…">
+  <select id="sel"><option value="">全部类型</option></select>
+</div>
+<div class="wrap">
+  <div class="stats" id="stats"></div>
+  <div id="list"></div>
+</div>
+<script>
+const DATA = /*__DATA__*/[];
+const CONTENT_LABEL = /*__LABEL__*/{};
+
+function esc(s){return (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function statusBadge(s){if(!s)return '<span class="badge b-unknown">未知</span>';const m={'valid':'b-valid','invalid':'b-invalid','insufficient':'b-insufficient'};return '<span class="badge '+(m[s]||'b-unknown')+'">'+esc(s)+'</span>';}
+function slotBadge(s){if(!s)return '';const m={'pre':'b-pre','mid':'b-mid','post':'b-post'};return '<span class="badge '+(m[s]||'')+'">'+esc(s)+'</span>';}
+
+function renderSide(side){
+  const ct = side.content_type || 'json';
+  const label = CONTENT_LABEL[ct] || ct;
+  let body = '';
+  if(side.html){ body = '<div class="md">'+side.html+'</div>'; }
+  else if(side.content == null){ body = '<pre>（无内容）</pre>'; }
+  else if(typeof side.content === 'string'){ body = '<pre>'+esc(side.content)+'</pre>'; }
+  else { body = '<pre>'+esc(JSON.stringify(side.content, null, 2))+'</pre>'; }
+  return '<div class="ct">'+esc(label)+' · '+esc(side.variant||'')+'</div>'
+    + '<div class="status">'+statusBadge(side.status)+'</div>'
+    + body;
+}
+
+function renderCard(d){
+  return '<div class="card" data-q="'+esc((d.feature_id+' '+d.report_date+' '+d.run_id+' '+d.profile).toLowerCase())+'" data-feature="'+esc(d.feature_id)+'">'
+    + '<div class="card-head">'
+    +   '<span class="name">'+esc(d.feature_id)+'</span>'
+    +   '<span class="meta">'+esc(d.report_date)+'</span>'
+    +   slotBadge(d.slot)
+    +   '<span class="meta">'+esc(d.profile)+'</span>'
+    +   '<span class="meta" style="margin-left:auto">'+esc(d.run_id)+'</span>'
+    + '</div>'
+    + '<div class="cols">'
+    +   '<div class="col"><h3>旧链 Baseline</h3>'+renderSide(d.baseline)+'</div>'
+    +   '<div class="col"><h3>新链 Candidate</h3>'+renderSide(d.candidate)+'</div>'
+    + '</div>'
+    + '<div class="diff"><h4>指标 / 差异</h4><pre>'+esc(JSON.stringify({token:d.token,timings:d.timings,evidence_count:d.evidence_count,comparison:d.comparison}, null, 2))+'</pre></div>'
+    + '</div>';
+}
+
+function render(){
+  const q = document.getElementById('q').value.trim().toLowerCase();
+  const feat = document.getElementById('sel').value;
+  const list = DATA.filter(d => {
+    const mq = !q || (d.feature_id+' '+d.report_date+' '+d.run_id+' '+d.profile).toLowerCase().includes(q);
+    const mf = !feat || d.feature_id === feat;
+    return mq && mf;
+  });
+  document.getElementById('stats').innerHTML =
+    '<div class="stat"><div class="k">对比总数</div><div class="v">'+DATA.length+'</div></div>'
+    +'<div class="stat"><div class="k">当前显示</div><div class="v">'+list.length+'</div></div>'
+    +'<div class="stat"><div class="k">feature 数</div><div class="v">'+new Set(DATA.map(d=>d.feature_id)).size+'</div></div>';
+  document.getElementById('list').innerHTML = list.length ? list.map(renderCard).join('') : '<div class="empty">无匹配（可能 runs 目录尚无影子归档）</div>';
+}
+
+document.getElementById('q').addEventListener('input', render);
+const feats = [...new Set(DATA.map(d=>d.feature_id))].sort();
+document.getElementById('sel').innerHTML = '<option value="">全部类型</option>' + feats.map(f=>'<option value="'+esc(f)+'">'+esc(f)+'</option>').join('');
+document.getElementById('sel').addEventListener('change', render);
+render();
+</script>
+</body>
+</html>"""
+
+
+def _esc(value: object) -> str:
+    """HTML 转义（含引号）。"""
+    return html.escape(str(value), quote=True)
+
+
+def _text_items(value: object) -> list[str]:
+    """列表 → 非空字符串列表；非列表按空处理。"""
+    if not isinstance(value, list):
+        return []
+    return [str(item).strip() for item in value if str(item).strip()]
+
+
+def _render_briefing(content: dict[str, object]) -> str | None:
+    """把 briefing 契约信封 / 旧晨报 output 渲染成可读 HTML；无法识别返回 None。
+
+    旧晨报（legacy_morning）的真实报告在 ``display_report.details`` markdown；
+    契约信封（morning_contract_v1）的结构在 headline/body。两者都直接展示关键
+    字段，避免评测台只看到一大坨 JSON。
+    """
+    blocks: list[str] = []
+
+    display = content.get("display_report")
+    if isinstance(display, dict):
+        summary = display.get("summary")
+        details = display.get("details")
+        if isinstance(summary, str) and summary.strip():
+            blocks.append(f"<p><strong>摘要：</strong>{_esc(summary.strip())}</p>")
+        if isinstance(details, str) and details.strip():
+            blocks.append(render_markdown(details, heading_offset=3))
+
+    headline = content.get("headline")
+    summary = content.get("summary")
+    if isinstance(headline, str) and headline.strip():
+        blocks.append(f"<p><strong>标题：</strong>{_esc(headline.strip())}</p>")
+    elif isinstance(summary, str) and summary.strip():
+        blocks.append(f"<p><strong>摘要：</strong>{_esc(summary.strip())}</p>")
+
+    body = content.get("body")
+    body_dict = body if isinstance(body, dict) else {}
+
+    scenarios = body_dict.get("scenarios")
+    if isinstance(scenarios, list):
+        items: list[str] = []
+        for scenario in scenarios:
+            if not isinstance(scenario, dict):
+                continue
+            label = scenario.get("label") or scenario.get("scenario_id") or "情景"
+            trigger = "、".join(_text_items(scenario.get("trigger_conditions")))
+            expected = scenario.get("expected_path")
+            invalidator = scenario.get("invalidator")
+            parts = [f"<strong>{_esc(label)}</strong>"]
+            if trigger:
+                parts.append(f"触发：{_esc(trigger)}")
+            if isinstance(expected, str) and expected.strip():
+                parts.append(f"路径：{_esc(expected.strip())}")
+            if isinstance(invalidator, str) and invalidator.strip():
+                parts.append(f"失效：{_esc(invalidator.strip())}")
+            items.append("<li>" + "；".join(parts) + "</li>")
+        if items:
+            blocks.append("<h4>情景</h4><ul>" + "".join(items) + "</ul>")
+
+    risks = content.get("risk_flags")
+    if not isinstance(risks, list):
+        risks = body_dict.get("risk_flags")
+    risk_items = _text_items(risks)
+    if risk_items:
+        blocks.append(
+            "<h4>风险</h4>"
+            + "<ul>"
+            + "".join(f"<li>{_esc(item)}</li>" for item in risk_items)
+            + "</ul>"
+        )
+
+    insufficient = _text_items(body_dict.get("insufficient_evidence"))
+    if insufficient:
+        blocks.append(
+            "<h4>证据不足</h4>"
+            + "<ul>"
+            + "".join(f"<li>{_esc(item)}</li>" for item in insufficient)
+            + "</ul>"
+        )
+
+    event_ids = _text_items(body_dict.get("key_event_ids"))
+    if event_ids:
+        blocks.append(f'<p class="bf-meta">关键事件：{len(event_ids)} 条</p>')
+
+    return "\n".join(blocks) if blocks else None
+
+
+def _extract_side(raw: object) -> dict[str, object]:
+    """宽松提取单侧（baseline/candidate），兼容旧归档缺字段。"""
+    side = raw if isinstance(raw, dict) else {}
+    content = side.get("content", side.get("output", side.get("markdown")))
+    content_type = side.get("content_type")
+    if content_type is None:
+        # 旧归档没有 content_type：按现有字段推断
+        if "markdown" in side:
+            content_type = "markdown"
+        elif "output" in side:
+            content_type = "briefing_v1"
+        else:
+            content_type = "json"
+    rendered_html: str | None = None
+    if content_type == "markdown" and isinstance(content, str):
+        rendered_html = render_markdown(content, heading_offset=3)
+    elif content_type == "briefing_v1" and isinstance(content, dict):
+        rendered_html = _render_briefing(content)
+    return {
+        "variant": side.get("variant", ""),
+        "content_type": content_type,
+        "content": content,
+        "html": rendered_html,
+        "status": side.get("status"),
+    }
+
+
+def _extract_envelope(raw: object) -> dict[str, object] | None:
+    """宽松提取一个影子归档为对比条目；非 dict 或缺关键字段返回 None。"""
+    if not isinstance(raw, dict):
+        return None
+    baseline = raw.get("baseline")
+    candidate = raw.get("candidate")
+    if not isinstance(baseline, dict) or not isinstance(candidate, dict):
+        return None
+    feature_id = raw.get("feature_id") or raw.get("profile") or raw.get("report_type") or ""
+    report_date = raw.get("report_date") or ""
+    if not feature_id or not report_date:
+        return None
+    return {
+        "feature_id": str(feature_id),
+        "report_date": str(report_date),
+        "slot": raw.get("slot"),
+        "run_id": str(raw.get("run_id", "")),
+        "profile": str(raw.get("profile", "")),
+        "as_of": raw.get("as_of"),
+        "baseline": _extract_side(baseline),
+        "candidate": _extract_side(candidate),
+        "token": raw.get("token"),
+        "timings": raw.get("timings"),
+        "evidence_count": raw.get("evidence_count"),
+        "comparison": raw.get("comparison"),
+    }
+
+
+def _scan_runs(runs_dir: Path) -> list[dict[str, object]]:
+    """扫描 ``<runs_dir>/<date>/<profile>/*.json``，按报告日 + 归档时间倒序。"""
+    if not runs_dir.is_dir():
+        return []
+    items: list[tuple[tuple[str, str, float, str], dict[str, object]]] = []
+    for date_dir in sorted(runs_dir.iterdir()):
+        if not date_dir.is_dir():
+            continue
+        for profile_dir in sorted(date_dir.iterdir()):
+            if not profile_dir.is_dir():
+                continue
+            for f in sorted(profile_dir.glob("*.json")):
+                try:
+                    raw = json.loads(f.read_text(encoding="utf-8"))
+                except (json.JSONDecodeError, OSError):
+                    continue
+                env = _extract_envelope(raw)
+                if env is not None:
+                    try:
+                        mtime = f.stat().st_mtime
+                    except OSError:
+                        mtime = 0.0
+                    key = (str(env["report_date"]), str(env["feature_id"]), mtime, f.name)
+                    items.append((key, env))
+    # 日期倒序（新在前），同日同 feature 按归档 mtime 倒序：run_id 不含时间，
+    # 用文件名排会把旧失败卡排到最前，容易被误读成「今天没报告」。
+    items.sort(key=lambda kv: kv[0], reverse=True)
+    return [env for _, env in items]
+
+
+def refresh_shadow_console(
+    *,
+    runs_dir: Path | None = None,
+    out_path: Path | None = None,
+) -> Path:
+    """扫描 RunArchive 目录并重生成评测台 HTML，返回输出路径。
+
+    Args:
+        runs_dir: 归档根；None 时用仓库根 ``docs/agent-outputs/runs``。
+        out_path: 输出文件；None 时输出到仓库根 ``docs/统一报告对比评测台.html``。
+
+    幂等；扫描到空目录时也生成一个空列表页面（不报错）。
+    """
+    root = runs_dir if runs_dir is not None else project_root() / DEFAULT_RUNS_DIR
+    out = out_path if out_path is not None else project_root() / "docs" / CONSOLE_FILENAME
+
+    data = _scan_runs(root)
+    data_json = json.dumps(data, ensure_ascii=False)
+    label_json = json.dumps(CONTENT_LABEL, ensure_ascii=False)
+
+    html = (
+        _HTML_TEMPLATE.replace("/*__DATA__*/[]", data_json)
+        .replace("/*__LABEL__*/{}", label_json)
+    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(html, encoding="utf-8")
+    return out
+
+
+def _console_generated_at_note() -> str:
+    """供 HTML 页脚使用（当前模板未内嵌，保留便于扩展）。"""
+    return datetime.now().astimezone().isoformat(timespec="seconds")

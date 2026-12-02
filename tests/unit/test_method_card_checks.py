@@ -1,6 +1,6 @@
 """B6 阶段 2：check 算子库 + stop_conditions 确定性检查节点。
 
-对齐 `docs/superpowers/specs/2026-11-29-b6-s2-stop-condition-node-spec.md`：
+对齐 `docs/archive/2026-11/specs/2026-11-29-b6-s2-stop-condition-node-spec.md`：
 
 1. 第一批 4 个 check 函数确定性可测（通过 / 失败 / 边界）；
 2. ``run_check`` 按声明分派；未注册的 check 类型不崩、标记 skipped（人写的算子库，

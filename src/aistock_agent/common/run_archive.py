@@ -13,7 +13,11 @@ import json
 import re
 from pathlib import Path
 
+import structlog
+
 from aistock_agent.utils.paths import project_root
+
+logger = structlog.get_logger(__name__)
 
 # 文件名只保留 alnum 与 -_.，其余（冒号、斜杠、空格等）统一替换为 _
 _RUN_ID_UNSAFE = re.compile(r"[^A-Za-z0-9\-_.]")
@@ -35,6 +39,7 @@ def write_run_archive(
     report_date: str,
     payload: dict[str, object],
     base_dir: Path | None = None,
+    refresh_console: bool = True,
 ) -> Path:
     """写出 RunArchive JSON 并返回落盘路径。
 
@@ -44,6 +49,9 @@ def write_run_archive(
         report_date: 报告日期 ``YYYY-MM-DD``（路径分层）。
         payload: 需要落盘的完整 JSON 结构。
         base_dir: 归档根；None 时使用仓库根下的 ``docs/agent-outputs/runs``。
+        refresh_console: 写成功后是否刷新影子对比评测台。仅在生产路径
+            （``base_dir is None``）生效；测试传 base_dir 时自动跳过，避免写生产
+            输出。刷新失败只告警，绝不阻断归档主链路。
 
     Returns:
         实际写入的文件路径。
@@ -55,4 +63,20 @@ def write_run_archive(
         json.dumps(payload, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+
+    if refresh_console and base_dir is None:
+        # 延迟 import：shadow_console 只读文件系统，但避免模块级循环依赖；
+        # 任何异常只告警，不影响归档返回（落库即刷新是附加动作）。
+        try:
+            from aistock_agent.common.shadow_console import refresh_shadow_console
+
+            refresh_shadow_console(runs_dir=root)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "shadow_console_refresh_failed",
+                error=str(exc),
+                report_date=report_date,
+                profile=profile,
+            )
+
     return path

@@ -224,18 +224,6 @@ async def try_set_cached_market_push_sent(market: str, event_hash: str) -> bool:
     return False
 
 
-async def set_cached_market_push_sent(market: str, event_hash: str) -> None:
-    """标记某条市场事件已成功推送（用于 _dispatch_market_event_push 成功后）。
-
-    内部委托给 :func:`try_set_cached_market_push_sent`。
-
-    Args:
-        market: 市场标识
-        event_hash: 事件稳定摘要的 MD5 前 12 位
-    """
-    await try_set_cached_market_push_sent(market, event_hash)
-
-
 async def release_cached_market_push_sent(market: str, event_hash: str) -> None:
     """释放市场事件推送预占（推送失败时调用，允许后续补发）。
 

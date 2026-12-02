@@ -1,0 +1,35 @@
+id: broadcast
+owner: 尹辰
+entry: aistock_agent.agents.workers.broadcast:run
+status: legacy
+triggers:
+  - type: cron
+    job: _run_evening_chain
+  - type: interactive
+    intent: broadcast
+  - type: manual
+contracts:
+  input: brief_evening.v1
+  output: DualLayerScript.v1
+  profile: broadcast_evening
+  judgment_profile: broadcast
+capabilities:
+  briefing_contract: BRIEFING_CONTRACT_MODE
+  shadow_archive: SHADOW_ARCHIVE_MODE
+rollout:
+  mode_flag: BRIEFING_CONTRACT_MODE
+  override_key: broadcast
+flags: {}
+research_kernel: none
+depends_on:
+  - research.contracts
+  - projection.briefing
+legacy:
+  adapter: legacy_broadcast
+  callers:
+    - domain.jobs._run_evening_chain
+    - agents.registry.broadcast
+  delete_when: D4
+degradation:
+  research_failure: legacy
+  contract_invalid: insufficient

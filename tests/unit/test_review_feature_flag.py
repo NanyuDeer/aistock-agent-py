@@ -80,6 +80,61 @@ def test_no_flags_means_no_enhancement(monkeypatch):
     assert _enhancement_plan() is None
 
 
+# ============================================================================
+# REVIEW-02：影子完整 candidate 的 flag 依赖收敛
+# ============================================================================
+
+
+def _set_stage_flags(
+    monkeypatch,
+    *,
+    on_demand: bool = False,
+    research_shadow: bool = False,
+    shadow_full: bool = False,
+) -> None:
+    monkeypatch.setattr(settings, "review_on_demand_search", on_demand)
+    monkeypatch.setattr(settings, "review_research_shadow", research_shadow)
+    monkeypatch.setattr(settings, "review_shadow_full_report", shadow_full)
+
+
+def test_stage_plan_defaults_off(monkeypatch):
+    """三个 flag 全关 → 研究链完全不启用。"""
+    _set_stage_flags(monkeypatch)
+
+    plan = review_module._review_stage_plan()
+
+    assert plan.on_demand is False
+    assert plan.research_shadow is False
+    assert plan.shadow_full is False
+
+
+def test_stage_plan_full_implies_research_shadow(monkeypatch):
+    """只开完整 candidate 报告 → 自动启用影子研究阶段（不再静默失效）。"""
+    _set_stage_flags(monkeypatch, shadow_full=True)
+
+    plan = review_module._review_stage_plan()
+
+    assert plan.on_demand is False
+    assert plan.research_shadow is True
+    assert plan.shadow_full is True
+
+
+def test_stage_plan_on_demand_takes_precedence(monkeypatch):
+    """A2 完整开关开启时优先，影子研究/候选同时关闭。"""
+    _set_stage_flags(
+        monkeypatch,
+        on_demand=True,
+        research_shadow=True,
+        shadow_full=True,
+    )
+
+    plan = review_module._review_stage_plan()
+
+    assert plan.on_demand is True
+    assert plan.research_shadow is False
+    assert plan.shadow_full is False
+
+
 @pytest.mark.parametrize(
     ("flag", "field"),
     [

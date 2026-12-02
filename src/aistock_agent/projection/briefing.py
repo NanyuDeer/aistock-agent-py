@@ -2,14 +2,47 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
-from typing import Literal, Protocol
+from typing import Literal, Protocol, cast
 
+import structlog
+
+from aistock_agent.agents.manifest import load_manifest
+from aistock_agent.agents.rollout import resolve_capability
+from aistock_agent.agents.workers.evening_briefing import (
+    build_evening_envelope,
+    evening_body_missing_fields,
+)
+from aistock_agent.common.run_archive import write_run_archive
+from aistock_agent.config import settings
+from aistock_agent.research.contracts.artifact import ParentStatus
+from aistock_agent.research.contracts.briefing import BriefingRelation, EveningBody
+from aistock_agent.research.contracts.shadow import (
+    ShadowComparisonEnvelope,
+    ShadowSide,
+    ShadowStatus,
+)
+from aistock_agent.research.lineage import (
+    FetchReport,
+    ParentSpec,
+    resolve_persisted_parents,
+)
+from aistock_agent.research.relation_selector import JudgmentSnapshot, select_relation
+from aistock_agent.schemas.lineage import make_judgment_id
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.utils.brief_contract import extract_controlled_brief_summary
 from aistock_agent.utils.report_parser import extract_podcast_brief
 
+logger = structlog.get_logger()
+
 BriefType = Literal["morning", "evening"]
+
+#: evening 的规范上游（§5.7 表）：父 judgment_id 固定 ``review:<date>``。
+_EVENING_REVIEW_PARENT = ParentSpec("review", "review")
+_BRIEFING_RELATIONS = frozenset(
+    {"confirm", "weaken", "revise", "reverse", "explain", "verify", "carry_forward"}
+)
 
 _REQUIRED_TYPES: dict[BriefType, tuple[str, ...]] = {
     "morning": ("morning", "wind_leader", "hot_burst", "trend_score"),
@@ -333,19 +366,193 @@ async def build_brief(
     }
 
 
+async def attach_evening_lineage(
+    brief: dict[str, object],
+    report_date: str,
+    *,
+    parent_fetch: FetchReport | None = None,
+) -> dict[str, object]:
+    """解析 review 父并返回带 §5.7 血缘的 evening 落库副本。
+
+    - ``judgment_id`` / ``artifact_id`` 按 §5.7 固定命名（规则 13 两字段都写）；
+    - evening 的父是必填项：resolver 返回 ``None``（review 报告确实不存在）也归一为
+      ``parent_missing``，不省略字段、不伪造父 ID；
+    - ``relation`` 只由 ``select_relation`` 推导（晚报是解释当日复盘结论，
+      intent=``explain``）；父缺失时为 ``None``（规则 5）；
+    - 父血缘不可信时把 brief 显式降级（规则 9 的 ``brief.v1`` 等价物），
+      但不伪造 ``missing_sources``（源内容可能仍然完整）。
+
+    返回副本，不污染 ``build_brief`` 的投影输出/缓存/影子基线。
+    """
+    resolution = await resolve_persisted_parents(
+        report_date, (_EVENING_REVIEW_PARENT,), fetch=parent_fetch
+    )
+    parents = list(resolution.parent_judgment_ids)
+    parent_status = resolution.parent_status or "parent_missing"
+    relation: str | None = None
+    if parents and parent_status == "ok":
+        relation = select_relation(
+            parent_judgment_ids=parents,
+            current=JudgmentSnapshot(),
+            parent=None,
+            intent="explain",
+            parent_available=True,
+        ).relation
+    persisted = dict(brief)
+    persisted["judgment_id"] = make_judgment_id("evening", report_date)
+    persisted["artifact_id"] = f"briefing_evening:{report_date}"
+    persisted["parent_judgment_ids"] = parents
+    persisted["parent_status"] = parent_status
+    persisted["relation"] = relation
+    if parent_status != "ok":
+        persisted["degraded"] = True
+    return persisted
+
+
+def _briefing_contract_mode() -> str:
+    """读取 capability 枚举（§6.3）：manifest 缺失/非法一律 off（fail-closed）。"""
+    try:
+        manifest = load_manifest("evening")
+    except (FileNotFoundError, ValueError, OSError):
+        return "off"
+    return resolve_capability(settings, "evening", "briefing_contract", manifest)
+
+
+def _shadow_run_id(report_date: str, seed: str) -> str:
+    """同日不同内容使用不同 run_id，避免影子档案互相覆盖。"""
+    digest = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:8]
+    return f"evening:{report_date}:{digest}"
+
+
+def _parent_status(value: object) -> ParentStatus | None:
+    if value == "ok" or value == "parent_missing":
+        return cast(ParentStatus, value)
+    return None
+
+
+def _relation(value: object) -> BriefingRelation | None:
+    return cast(BriefingRelation, value) if value in _BRIEFING_RELATIONS else None
+
+
+async def maybe_archive_evening_shadow(
+    *,
+    brief: dict[str, object],
+    persisted_content: dict[str, object],
+    report_date: str,
+    api: BriefingClient = node_api,
+) -> None:
+    """EVENING-ENVELOPE-01 影子归档：仅 capability=shadow 时写统一影子信封。
+
+    只写审计 JSON（baseline=旧链 brief.v1 / candidate=BriefingEnvelope），不改变
+    落库 content 与旧链输出；任何异常只告警，绝不阻断 brief 持久化。父/relation
+    直接取落库副本里 ``attach_evening_lineage`` 的结果，不重复解析。
+    """
+    mode = _briefing_contract_mode()
+    if mode == "active":
+        logger.warning(
+            "evening_briefing_contract_active_unsupported", report_date=report_date
+        )
+        return
+    if mode != "shadow":
+        return
+    try:
+        review_report = await api.get_analysis_report("review", report_date)
+        raw_parents = persisted_content.get("parent_judgment_ids")
+        parents = (
+            [item for item in raw_parents if isinstance(item, str)]
+            if isinstance(raw_parents, list)
+            else []
+        )
+        envelope = build_evening_envelope(
+            brief=brief,
+            review_report=review_report,
+            report_date=report_date,
+            parent_judgment_ids=parents,
+            parent_status=_parent_status(persisted_content.get("parent_status")),
+            relation=_relation(persisted_content.get("relation")),
+        )
+        missing = evening_body_missing_fields(cast(EveningBody, envelope.body))
+        notes = [
+            f"parent_status={envelope.parent_status or 'none'}",
+            f"relation={envelope.relation or 'none'}",
+        ]
+        if missing:
+            notes.append(f"missing={','.join(missing)}")
+        seed = json.dumps(
+            {"brief": brief, "review": (review_report or {}).get("content")},
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        run_id = _shadow_run_id(report_date, seed)
+        candidate_status: ShadowStatus = "insufficient" if missing else "valid"
+        container = ShadowComparisonEnvelope(
+            feature_id="evening",
+            report_date=report_date,
+            slot="post",
+            run_id=run_id,
+            profile="briefing_evening",
+            as_of=envelope.as_of.isoformat(),
+            baseline=ShadowSide(
+                variant="legacy_evening_brief",
+                content_type="json",
+                content=persisted_content,
+            ),
+            candidate=ShadowSide(
+                variant="evening_briefing_v1",
+                content_type="briefing_v1",
+                content=envelope.model_dump(mode="json"),
+                status=candidate_status,
+            ),
+            token=None,
+            timings=None,
+            evidence_count=len(envelope.evidence_ids),
+            comparison={"changed": True, "notes": notes},
+        )
+        path = write_run_archive(
+            profile="evening",
+            run_id=run_id,
+            report_date=report_date,
+            payload=container.model_dump(mode="json"),
+        )
+        logger.info("evening_judgment_shadow", path=str(path), report_date=report_date)
+    except Exception:  # noqa: BLE001 — 影子失败不得影响业务
+        logger.warning(
+            "evening_judgment_shadow_failed",
+            report_date=report_date,
+            exc_info=True,
+        )
+
+
 async def build_and_persist_brief(
     brief_type: BriefType,
     report_date: str,
     *,
     api: BriefingClient = node_api,
+    parent_fetch: FetchReport | None = None,
 ) -> bool:
-    """聚合并持久化 Brief，供公开读取与播报消费。"""
+    """聚合并持久化 Brief，供公开读取与播报消费。
+
+    evening 落库副本额外携带 §5.7 血缘（judgment/artifact ID + review 父解析）；
+    morning 输出保持原样。``parent_fetch`` 仅用于测试注入父读取，生产走 ``node_api``。
+    """
     brief = await build_brief(brief_type, report_date, api=api)
+    content: dict[str, object] = brief
+    if brief_type == "evening":
+        content = await attach_evening_lineage(
+            brief, report_date, parent_fetch=parent_fetch
+        )
     saved = await api.save_analysis_report(
         report_type=f"brief_{brief_type}",
         report_date=report_date,
-        content=brief,
+        content=content,
         data_source="brief_aggregator",
         status="completed",
     )
+    if brief_type == "evening":
+        await maybe_archive_evening_shadow(
+            brief=brief,
+            persisted_content=content,
+            report_date=report_date,
+            api=api,
+        )
     return saved is not None

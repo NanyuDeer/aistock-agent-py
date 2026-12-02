@@ -871,6 +871,21 @@ def test_source_records_have_stable_ids_and_pit_origin():
     assert records["SEARCH_01_01"].provider == "search:tavily_finance_search"  # type: ignore[union-attr,attr-defined]
 
 
+def test_prompt_registry_marks_origin_per_source():
+    """登记表必须逐条标出境内/外围：否则模型看不到 origin，无法遵守地域约束。"""
+    ledger = _ledger_with(
+        [
+            ("央行降准落地", "人民银行宣布降准 0.5 个百分点"),  # domestic
+            ("美联储暗示降息", "美联储官员讲话，纳指上涨"),  # peripheral
+        ]
+    )
+
+    registry = ledger.to_prompt_registry()
+
+    assert "SEARCH_01_01｜境内" in registry
+    assert "SEARCH_02_01｜外围" in registry
+
+
 def test_validate_accepts_registered_search_source():
     """引用了登记表里的 SEARCH_* → 校验通过（不再视为「臆造 source_id」）。"""
     from aistock_agent.agents.workers.review import validate_trace_against_snapshot

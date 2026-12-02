@@ -150,3 +150,42 @@ async def test_scan_active_triggers_on_two_consecutive_breaks():
     assert entry["early_exit"]["state"] == "armed"
     assert entry["early_exit"]["below_streak"] == 2
     assert "triggered_at" in entry["early_exit"]
+
+
+@pytest.mark.asyncio
+async def test_scan_active_only_scans_bounded_records():
+    """limit 生效：pending 超过上限时只扫描前 SCAN_PENDING_LIMIT 条。
+
+    scan 每条 pending 都要拉 130 天 K 线，全量扫描会打爆 Node；必须显式传上限。
+    """
+    cap = prediction_invalidation.SCAN_PENDING_LIMIT
+    records = [_pending_record(i) for i in range(1, cap + 51)]
+    assert len(records) > cap
+    closes = [100.0 + i for i in range(130)]
+
+    async def _fake_list(**kwargs):
+        # 断言 scan 显式传入上限（而非依赖 data_client 默认值）
+        limit = kwargs.get("limit")
+        assert limit == cap
+        return records[:limit]
+
+    with (
+        patch.object(
+            prediction_invalidation.node_api,
+            "list_pending_predictions",
+            new=_fake_list,
+        ),
+        patch.object(
+            prediction_invalidation.node_api,
+            "get_index_kline",
+            new=AsyncMock(return_value=_kline(closes)),
+        ) as kline,
+        patch.object(
+            prediction_invalidation.node_api,
+            "update_prediction_verification",
+            new=AsyncMock(),
+        ),
+    ):
+        triggered = await scan_active_pending()
+    assert triggered == []
+    assert kline.await_count == cap

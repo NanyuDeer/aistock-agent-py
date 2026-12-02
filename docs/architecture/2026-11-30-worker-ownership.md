@@ -5,26 +5,27 @@
 > 数据来源：飞书 Base「股票AI项目管理系统」（项目全貌表 / 团队成员表）+ `aistock-agent-py` 代码调研  
 > 原则：**同一套接入动作，人人对自己名下的 worker 做一遍；尹辰作为组长额外负责红区、模板与评审。**
 
-## 1. 统一接入作业包（8 人同一套）
+## 1. 统一接入作业包（7 人同一套）
 
 对名下每个 worker/功能，按顺序执行：
 
 1. **盘点入口**：从功能找到代码入口（`agents/workers/<name>.py` 或 `domain/*` 服务）与触发方式（cron / EventBus / trigger / 交互）。
-2. **写 manifest**：`src/aistock_agent/agents/workers/<name>.manifest.yaml`，声明 `owner / entry / triggers / contracts / flags / research_kernel / legacy / degradation`。
+2. **写 manifest**：`src/aistock_agent/agents/workers/<name>.manifest.yaml`，声明 `owner / entry / triggers / contracts / capabilities / rollout / research_kernel / legacy / degradation`。
 3. **定契约与 provenance**：明确输入快照与输出契约；结论只能引用本 run 账本内的 `evidence_id`，必须带 `as_of / data_cutoff / snapshot_id`。
-4. **单写者 + flag**：每个 profile 一个 writer；不接研究用 `<profile>_judgment_shadow`，接研究用 `<profile>_research_shadow`；默认 `false`，一个 flag 只控制一个行为。
+4. **单写者 + 开关**：每个 profile 一个 writer；开关只用 capability 枚举（`BRIEFING_CONTRACT_MODE` / `RESEARCH_KERNEL_MODE` / `INTERACTIVE_ANALYSIS_MODE` 等，见规范 §6.3），默认 `off`；**不得新增逐 worker 布尔**，单 worker 例外走 `AGENT_OVERRIDES_JSON`。
 5. **影子归档**：baseline + candidate 写入 `docs/agent-outputs/runs/<date>/<profile>/<run_id>.json`；用户输出不变，影子数据不得进入正式页面/API。
-6. **测试**：正常 / partial / insufficient / timeout + flag off 零回归。
-7. **提 PR 并申 D 阶段**：D1 合并；D2 影子通过（≥3 冻结案例 + 双栏 + `flag_gate` exit 0）；D3 灰度；D4 删旧链。
+6. **回放就绪（D2 前置）**：按规范 §5.9 在自己 agent 的 `iterate/adapters.py` 条目、`replay_runner._build_state` 分支、`window_before` 切片字段三处补齐；用 `flag_gate --agent <id>` 自测不再 `replay_unsupported`。
+7. **测试**：正常 / partial / insufficient / timeout + flag off 零回归。
+8. **提 PR 并申 D 阶段**：D1 合并；D2 影子通过（≥3 冻结案例 + 双栏 + `flag_gate` exit 0）；D3 灰度；D4 删旧链。
 
-接入深度由 manifest 的 `research_kernel` 声明决定，不由人决定：`full` 目前只有 review；`a2` 是 event / prediction 的候选；其余为 `none`（只接契约/投影）。
+接入深度由 manifest 的 `research_kernel` 声明决定，不由人决定：review 为 `full`（3 档/T2 全链）；morning 为 `t1`；event / prediction 是 `a2` 候选；其余为 `none`（只接契约/投影）。
 
 ## 2. 16 个 worker 负责人
 
 | # | worker | 作用 | 触发 / 消费 | 负责人 | 接入深度 |
 |---|---|---|---|---|---|
-| 1 | `review` | 收盘溯源归因（复盘Agent） | cron 18:30 / review_done / trigger | 王昌泽 | full（D2 生产影子中） |
-| 2 | `morning` | 晨报（早午晚报） | cron 08:50 / 交互 | 尹辰 | T1（影子，M2；5 阶段 + L3 facts，flag 默认 false） |
+| 1 | `review` | 收盘溯源归因（复盘Agent） | cron 18:30 / review_done / trigger | 尹辰 | full（manifest: full；生产影子 2 日，D2 未通过） |
+| 2 | `morning` | 晨报（早午晚报） | cron 08:50 / 交互 | 尹辰 | T1（生产 flag 已开；12-01 合同影子 1 次，T1 影子 0 次，待下一轮晨报） |
 | 3 | `midday` | 盘中报（早午晚报） | cron 12:05 | 尹辰 | none（契约/投影） |
 | 4 | `broadcast` | 双人对话播报 | cron / EventBus | 尹辰 | none（契约/投影） |
 | 5 | `midday_broadcast` | 午报双人播报 | cron 12:15 | 尹辰 | none（契约/投影） |
@@ -37,7 +38,7 @@
 | 12 | `stock` | 个股综合分析（聊天 intent=`stock`） | 交互 `/api/agent/chat/*` | 高婧雯 | none（契约/投影） |
 | 13 | `stock_trace` | 个股异动溯源 | EventBus | 李俊良 | none（契约/投影） |
 | 14 | `trend_score` | 趋势股评分 | 交互 / cron | 尹辰 | none（契约/投影） |
-| 15 | `wind_leader` | 风口龙头 | 交互 / cron | 尹辰 | none（契约/投影） |
+| 15 | `wind_leader` | 风口龙头 | 交互 / cron | 尹辰 | 1 档-A（契约/影子 + 生产落库血缘） |
 | 16 | `iterate` | 迭代Agent（偏差分析） | cron / EventBus | 尹辰 | none（契约/投影） |
 
 ## 3. 非 `agents/workers` 但同属链路的服务
@@ -49,6 +50,10 @@
 | `domain/event/event_scraper` | 服务 | 事件抓取中台；cron | 尹辰 |
 | `event_graph_resolver` / `graph_tools` | 服务 | 知识图谱 | 徐思云 |
 | `tools/stock_tools` + `performance_tools` | 工具 | 业绩预测 / 业绩报告 | 高婧雯 |
+| `projection/briefing.py`（`brief_evening`） | 投影 | review 报告 → 晚报 brief；content 顶层携带 `evening:<date>` 血缘 | 尹辰 |
+| `agents/workers/evening_briefing.py` | 契约适配 | 晚报 brief → `BriefingEnvelope(EveningBody)`；不属于 16 worker 名单 | 尹辰 |
+
+> evening 不是独立 LLM worker：按 `research_kernel: none` 的 1 档-A 投影/契约接入（`brief_evening`），不占 16 worker 名单。
 
 ## 4. app-api / 前端功能归属
 
@@ -76,14 +81,13 @@
 
 | 成员 | 名下 worker / 功能 | 本轮动作 |
 |---|---|---|
-| **尹辰（组长）** | morning、midday、broadcast、midday_broadcast、sector、sector_trace、trend_score、wind_leader、iterate、event_scraper、prediction；行情/自选/K线/WebSocket/认证/资讯/推送 | 自己功能走同一作业包；额外维护 `research/kernel`、`graph`、flag_gate、RunArchive/渲染器、CI；评审红/黄区改动 |
-| 王昌泽 | review、rhythm_master、市场洞见、AI 投顾、抖音视频抓取与解读 | review 保持 full；其余 manifest + 契约/投影 |
+| **尹辰（组长）** | review、morning、midday、broadcast、midday_broadcast、sector、sector_trace、trend_score、wind_leader、iterate、event_scraper、prediction；行情/自选/K线/WebSocket/认证/资讯/推送 | 自己功能走同一作业包；额外维护 `research/kernel`、`graph`、flag_gate、RunArchive/渲染器、CI；评审红/黄区改动 |
+| 王昌泽 | rhythm_master、市场洞见、AI 投顾、抖音视频抓取与解读 | manifest + 契约/投影 |
 | 吴涵晶 | hot_burst、选股 Agent（app-api） | manifest + 契约/投影；选股 Agent 只做边界/消费，不碰 agent-py |
 | 李俊良 | alert、stock_trace、insight_worker（自选股洞察归因） | manifest + 契约/投影；stock_trace 影子归档 |
 | 徐思云 | event、知识图谱 | event 先出评估报告；manifest + 契约/投影 |
-| 高婧雯 | stock、个股情报、个股详情页、业绩预测、业绩报告 | manifest + 契约/投影；个股情报/详情按 app-api 消费边界接入 |
+| 高婧雯 | stock、个股情报、个股详情页（含前端实现）、业绩预测、业绩报告 | manifest + 契约/投影；个股情报/详情按 app-api 消费边界接入 |
 | 林晓研 | 即时通知、前端组件库、市场恐慌贪婪指数 | 消费侧接入；影子数据不进正式页面 |
-| 陈菲 | 个股详情页前端实现（与产品 owner 高婧雯配合） | 承接详情页前端实现；不新增 agent-py worker 归属 |
 
 ## 7. 红黄绿与门禁（摘录）
 
@@ -97,6 +101,6 @@
 
 ## 8. 已确认安排
 
-- **陈菲**：承接个股详情页前端实现（与产品 owner 高婧雯配合）；不新增 agent-py worker 归属。
+- **高婧雯**：个股详情页前端实现已由高婧雯负责（产品 owner 与前端实现同一人）；原承接人陈菲已退出团队，其名下不再保留任何 worker/功能。
 - 其余 worker/功能负责人已确认，无空位。
 - 飞书 Base 的人事字段需人工同步一次（仓库文档已更新）。

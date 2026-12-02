@@ -79,7 +79,7 @@ def compile_graph(
         callbacks: LangChain 回调 handler 列表，绑定到编译后的图，用于图级
             可观测性（on_chain_start/end 等）。不传（默认）时自动挂载
             ``get_default_callbacks()``，使图级事件默认可追踪。LLM/工具级回调
-            已在 ``services/llm.py`` 挂载到 ChatOpenAI 实例；图级回调追踪链路
+            已在 ``model/llm.py`` 挂载到 ChatOpenAI 实例；图级回调追踪链路
             事件（on_chain_*），与 LLM 级回调（on_llm_*）事件类型不同，不会
             重复计数 token 用量（on_llm_end 仅由 LLM 自身回调链触发）。
             传 ``None`` 等价于默认——也会挂载默认回调；如需禁用图级回调，

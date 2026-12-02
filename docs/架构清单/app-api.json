@@ -1,0 +1,363 @@
+{
+  "layer": "app-api",
+  "repoRoot": "aistock-app-api",
+  "modules": [
+    {
+      "name": "报告读接口",
+      "responsibility": "旧链报告读写 agent_analysis_reports；内部只读接口 + 公开 briefing/report 统一出口（briefing.v1 信封）",
+      "files": [
+        {
+          "path": "src/core/routes/internal.ts",
+          "symbols": [
+            {
+              "kind": "const",
+              "name": "VALID_REPORT_TYPES",
+              "line": 58,
+              "responsibility": "合法 report_type 枚举（21类）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "getReportTtlDays",
+              "line": 68,
+              "responsibility": "报告保留期（rhythm_master=90天，其余7天）",
+              "wired": true
+            },
+            {
+              "kind": "route",
+              "name": "POST /internal/analysis-reports",
+              "line": 1568,
+              "responsibility": "报告 upsert（公共 user_id=null；event_conduction 用 event_id 作 user_id）",
+              "wired": true
+            },
+            {
+              "kind": "route",
+              "name": "GET /internal/analysis-reports/:type/:date",
+              "line": 1655,
+              "responsibility": "查公共报告（user_id IS NULL）",
+              "wired": true
+            },
+            {
+              "kind": "route",
+              "name": "GET /internal/analysis-reports/:type/:date/list",
+              "line": 1692,
+              "responsibility": "同日同类型全部报告（事件传导/节奏大师用）",
+              "wired": true
+            },
+            {
+              "kind": "route",
+              "name": "GET /internal/analysis-reports/:type/:date/:userId",
+              "line": 1725,
+              "responsibility": "按 userId 查个性化报告（含 rhythm_master slot 三元组）",
+              "wired": true
+            },
+            {
+              "kind": "route",
+              "name": "DELETE /internal/analysis-reports/cleanup",
+              "line": 1767,
+              "responsibility": "清理 expires_at<NOW() 的过期报告",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "getAnalysisReport",
+              "line": 2120,
+              "responsibility": "公开查询公共报告，user_id IS NULL，按 +08:00 日期范围",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "getLatestAnalysisReport",
+              "line": 2146,
+              "responsibility": "降级取最近一份公共报告",
+              "wired": true
+            },
+            {
+              "kind": "route",
+              "name": "GET /api/agent/briefing/:slot/:date",
+              "line": 2572,
+              "responsibility": "早/午/晚报统一出口（briefing.v1），只读 agent_analysis_reports",
+              "wired": true
+            },
+            {
+              "kind": "route",
+              "name": "GET /api/agent/report/chat/:reportId",
+              "line": 2653,
+              "responsibility": "深度分析详情，JWT 鉴权+黑名单，user_id=openid 隔离",
+              "wired": true
+            },
+            {
+              "kind": "route",
+              "name": "GET /api/agent/report/:intent/:date",
+              "line": 2719,
+              "responsibility": "公开报告查询，缺失时降级最近一份",
+              "wired": true
+            },
+            {
+              "kind": "route",
+              "name": "GET /api/agent/report/alert/:symbol/:date",
+              "line": 2764,
+              "responsibility": "异动报告（user_id=symbol）按 symbol+date 查询",
+              "wired": true
+            }
+          ]
+        },
+        {
+          "path": "src/core/routes/briefingEnvelope.ts",
+          "symbols": [
+            {
+              "kind": "function",
+              "name": "buildBriefEnvelope",
+              "line": 280,
+              "responsibility": "早/晚报只读投影为 briefing.v1 信封",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "buildMiddayEnvelope",
+              "line": 347,
+              "responsibility": "午报只读投影为 briefing.v1 信封",
+              "wired": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "权威数据快照",
+      "responsibility": "A 股大盘收盘事实聚合（Tushare/腾讯）+ 内部权威数据快照端点 close-snapshot/last-close-snapshot/sectors/quick-snapshot",
+      "files": [
+        {
+          "path": "src/modules/quote/MarketSnapshotService.ts",
+          "symbols": [
+            {
+              "kind": "class",
+              "name": "MarketSnapshotUnavailableError",
+              "line": 241,
+              "responsibility": "快照不可用（status=not_ready/incomplete，映射409）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "getStateRarity",
+              "line": 282,
+              "responsibility": "读 state_rarity_daily 现象罕见度，失败降级 null",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "isAtOrAfterClose",
+              "line": 378,
+              "responsibility": "Asia/Shanghai ≥15:30 收盘门禁判断",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "mergeIndustryInflow",
+              "line": 431,
+              "responsibility": "cnt_ths 概念板块按名归一补 ind_dc 行业净流入（仅展示层）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "computeMainForceNetYuan",
+              "line": 497,
+              "responsibility": "大单+特大单净额（万元→元）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "hasCompleteMainForceFields",
+              "line": 519,
+              "responsibility": "校验 moneyflow_ths 主力字段完整性",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "sumAmountYuan",
+              "line": 564,
+              "responsibility": "全市场日线 amount（千元→元）求和",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "toCoverageSummary",
+              "line": 573,
+              "responsibility": "CompleteDailyResult→覆盖摘要（剥离 rows）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "getLastCloseSnapshot",
+              "line": 595,
+              "responsibility": "最近一个已完成交易日快照（跳过15:30门禁）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "getCloseSnapshotByDate",
+              "line": 622,
+              "responsibility": "按 YYYY-MM-DD 重建历史收盘快照",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "getTodayCloseSnapshot",
+              "line": 653,
+              "responsibility": "构建当日收盘事实快照（门禁/6指数/日线/涨跌停/板块/主力）",
+              "wired": true
+            }
+          ]
+        },
+        {
+          "path": "src/core/routes/internal.ts",
+          "symbols": [
+            {
+              "kind": "route",
+              "name": "GET /internal/market/close-snapshot",
+              "line": 1375,
+              "responsibility": "当日/按date A股收盘事实快照（409 not_ready/incomplete）",
+              "wired": true
+            },
+            {
+              "kind": "route",
+              "name": "GET /internal/market/last-close-snapshot",
+              "line": 1406,
+              "responsibility": "最近已完成交易日收盘快照（跳过门禁）",
+              "wired": true
+            },
+            {
+              "kind": "route",
+              "name": "GET /internal/market/sectors",
+              "line": 1434,
+              "responsibility": "盘内板块快照（腾讯源，include_breadth 可关宽度）",
+              "wired": true
+            },
+            {
+              "kind": "route",
+              "name": "GET /internal/market/quick-snapshot",
+              "line": 1508,
+              "responsibility": "15:30后腾讯简版收盘快照（snapshot_kind=quick）",
+              "wired": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "src/index.ts app.use('/internal', internalRouter)",
+      "to": "core/routes/internal.ts 全部 /internal/*",
+      "kind": "route",
+      "evidence": "index.ts:679"
+    },
+    {
+      "from": "core/routes/internal.ts GET /market/close-snapshot",
+      "to": "MarketSnapshotService.getCloseSnapshotByDate / getTodayCloseSnapshot",
+      "kind": "call",
+      "evidence": "internal.ts:1379/1380"
+    },
+    {
+      "from": "core/routes/internal.ts GET /market/last-close-snapshot",
+      "to": "MarketSnapshotService.getLastCloseSnapshot",
+      "kind": "call",
+      "evidence": "internal.ts:1408"
+    },
+    {
+      "from": "core/routes/internal.ts GET /market/sectors",
+      "to": "TencentSnapshotService.fetchIndexes/fetchMarketBreadth/fetchTencentBoardRank",
+      "kind": "call",
+      "evidence": "internal.ts:1442-1447"
+    },
+    {
+      "from": "core/routes/internal.ts GET /market/quick-snapshot",
+      "to": "TencentSnapshotService.buildQuickSnapshot",
+      "kind": "call",
+      "evidence": "internal.ts:1511"
+    },
+    {
+      "from": "core/routes/internal.ts getAnalysisReport/getLatestAnalysisReport",
+      "to": "table agent_analysis_reports",
+      "kind": "call",
+      "evidence": "internal.ts:2126/2147"
+    },
+    {
+      "from": "core/routes/internal.ts POST /internal/analysis-reports",
+      "to": "table agent_analysis_reports",
+      "kind": "call",
+      "evidence": "internal.ts:1601（upsert ON CONFLICT）"
+    },
+    {
+      "from": "core/routes/internal.ts GET /api/agent/briefing/:slot/:date",
+      "to": "getAnalysisReport → buildBriefEnvelope/buildMiddayEnvelope",
+      "kind": "call",
+      "evidence": "internal.ts:2585/2603-2605/2618"
+    },
+    {
+      "from": "core/routes/internal.ts GET /api/agent/report/:intent/:date",
+      "to": "getAnalysisReport / getLatestAnalysisReport",
+      "kind": "call",
+      "evidence": "internal.ts:2736/2739"
+    },
+    {
+      "from": "agent-py data_client.py get_close_snapshot",
+      "to": "app-api GET /internal/market/close-snapshot",
+      "kind": "http",
+      "evidence": "data_client.py:1086; 消费方 domain/attribution/market_trace_snapshot.py:1113"
+    },
+    {
+      "from": "agent-py data_client.py get_last_close_snapshot",
+      "to": "app-api GET /internal/market/last-close-snapshot",
+      "kind": "http",
+      "evidence": "data_client.py:1072"
+    },
+    {
+      "from": "agent-py data_client.py get_intraday_sectors",
+      "to": "app-api GET /internal/market/sectors",
+      "kind": "http",
+      "evidence": "data_client.py:1029; 消费方 agents/workers/midday.py:205, rhythm_master.py:730, common/intraday_snapshot_archive.py:118"
+    },
+    {
+      "from": "agent-py data_client.py save_analysis_report",
+      "to": "app-api POST /internal/analysis-reports",
+      "kind": "http",
+      "evidence": "data_client.py:470; 另 domain/briefing/morning_persister.py:49, event_persister.py:51, midday_persister.py:70"
+    },
+    {
+      "from": "agent-py data_client.py get_analysis_report",
+      "to": "app-api GET /internal/analysis-reports/{type}/{date}",
+      "kind": "http",
+      "evidence": "data_client.py:880"
+    },
+    {
+      "from": "agent-py data_client.py get_analysis_report_quiet",
+      "to": "app-api GET /internal/analysis-reports/{type}/{date} (404静默)",
+      "kind": "http",
+      "evidence": "data_client.py:961"
+    },
+    {
+      "from": "agent-py data_client.py list_analysis_reports",
+      "to": "app-api GET /internal/analysis-reports/{type}/{date}/list",
+      "kind": "http",
+      "evidence": "data_client.py:1005"
+    },
+    {
+      "from": "agent-py data_client.py get_review_analysis_report",
+      "to": "app-api GET /internal/analysis-reports/review/{date}",
+      "kind": "http",
+      "evidence": "data_client.py:1109; 消费方 tools/data/trace_loader.py:48"
+    }
+  ],
+  "unwired": [],
+  "verified": [
+    {
+      "item": "get_review_analysis_report 是否属 agent-py 侧函数",
+      "conclusion": "是。定义为 agent-py data_client.py:1109，走 GET /internal/analysis-reports/review/{date}；app-api 全仓 grep 零匹配，不属 app-api"
+    }
+  ],
+  "newFindings": [
+    "额外端点 GET /internal/market/quick-snapshot（internal.ts:1508）— 任务清单未列，但属权威快照族，走 TencentSnapshotService.buildQuickSnapshot",
+    "getAnalysisReport 用 +08:00 起止日期范围查询 agent_analysis_reports（internal.ts:2124-2133），避免 UTC 跨时区漏记录；report/alert 同法（2780-2791）"
+  ]
+}

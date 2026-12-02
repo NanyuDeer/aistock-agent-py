@@ -19,7 +19,6 @@ import datetime
 import pytest
 
 from aistock_agent.iterate.candidates import (
-    MethodCandidate,
     create_candidate,
     record_replay,
 )
@@ -28,7 +27,6 @@ from aistock_agent.research.controller import evaluate_stop, impacted_refs
 from aistock_agent.research.methods.evaluator import (
     ABComparison,
     MethodCardEvaluation,
-    candidate_from_error_tags,
     compare_method_ab,
     evaluate_method_card,
     promote_after_ab,
@@ -264,24 +262,8 @@ def test_compare_method_ab_requires_paired_scores() -> None:
 
 
 # ---------------------------------------------------------------------------
-# ErrorTags → MethodCandidate → 离线 A/B 晋级
+# MethodCandidate → 离线 A/B 晋级
 # ---------------------------------------------------------------------------
-
-
-def test_candidate_from_error_tags_is_draft() -> None:
-    candidate = candidate_from_error_tags(
-        candidate_id="cand_p4",
-        feature_id="market_trace",
-        new_method_version="2",
-        error_tags=["direction_wrong", "overconfidence"],
-        source_run_ids=["run_1"],
-    )
-    assert isinstance(candidate, MethodCandidate)
-    assert candidate.status == "draft"
-    assert candidate.draft is True
-    assert candidate.applied_to_production is False
-    assert "方向判定" in candidate.change_summary
-    assert "置信校准" in candidate.change_summary
 
 
 def test_promote_after_ab_gates_on_comparison() -> None:

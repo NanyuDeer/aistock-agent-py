@@ -60,11 +60,17 @@ def _item(event_id: str = "e1") -> EvidenceItem:
 def _state(
     *,
     sufficiency: list[SufficiencyResult] | None = None,
+    parent_judgment_ids: list[str] | None = None,
+    parent_status: str | None = None,
+    relation: str | None = None,
 ) -> MorningT1State:
     return MorningT1State(
         report_date=REPORT_DATE,
         as_of=AS_OF,
         snapshot_id=f"morning:{REPORT_DATE}",
+        parent_judgment_ids=list(parent_judgment_ids or []),
+        parent_status=parent_status,  # type: ignore[arg-type]
+        relation=relation,  # type: ignore[arg-type]
         event_records=[
             {
                 "event_id": "e1",
@@ -117,8 +123,12 @@ def _payload(**overrides: object) -> dict[str, object]:
 
 
 def test_writer_builds_envelope_with_evidence_binding() -> None:
-    state = _state()
     prev = prev_trading_day(datetime.fromisoformat(REPORT_DATE).date()).isoformat()
+    state = _state(
+        parent_judgment_ids=[f"review:{prev}", f"prediction:{prev}:market"],
+        parent_status="ok",
+        relation="carry_forward",
+    )
 
     envelope = build_morning_t1_envelope(_payload(), state=state)
 
@@ -126,6 +136,7 @@ def test_writer_builds_envelope_with_evidence_binding() -> None:
     assert envelope.profile == "briefing_morning"
     assert envelope.as_of == AS_OF
     assert envelope.data_cutoff == AS_OF
+    assert envelope.parent_status == "ok"
     assert envelope.relation == "carry_forward"
     assert envelope.parent_judgment_ids == [
         f"review:{prev}",
@@ -297,3 +308,12 @@ def test_parse_writer_json_tolerates_code_fence_and_whitespace() -> None:
 def test_parse_writer_json_rejects_non_object() -> None:
     with pytest.raises(ValueError, match="JSON object"):
         parse_writer_json("```json\n[1, 2, 3]\n```")
+
+
+def test_writer_does_not_fabricate_parents_when_state_empty() -> None:
+    """父判断只能由调用方注入；state 为空时不得凭空写 review/prediction。"""
+    envelope = build_morning_t1_envelope(_payload(), state=_state())
+
+    assert envelope.parent_judgment_ids == []
+    assert envelope.parent_status is None
+    assert envelope.relation is None
