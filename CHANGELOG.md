@@ -1,5 +1,27 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/event-report-artifact] 2026-12-02 — 平台前置：新增 ReportArtifact 契约（PREREQ-EVENT-CONTRACT）
+
+**开发者**: Aria
+
+### 新增
+
+- `research/contracts/artifact.py`：新增 `ReportSection`（heading/body/evidence_ids）与 `ReportArtifact`（继承 `ArtifactEnvelope`，加 title/summary/sections）；字段名按 event owner 适配器口径固定。
+- `research/contracts/__init__.py`：re-export `ReportArtifact` / `ReportSection`。
+
+### 规范
+
+- §5.7 新增 event ID 行：`event:<event_id>` / `report_event:<event_id>`，父可选 review/sector_trace，默认 relation `explain`。
+- §5.9.3 把 `event_analyst` 从 `AttributionArtifact` 行移到 `ReportArtifact` 行，切片批准为 `market_snapshot + cls_telegraph + industry_graph + meta.trade_date`。
+- §11.0 / §17.2 / `integration-status.md` 记录 2026-12-02 裁决：event 本轮接 1 档-A 底座，2 档研究内核维持暂不接。
+
+### 测试
+
+- `tests/unit/test_artifact_contracts.py` 新增 ReportArtifact 用例：合法构造、外层必填、heading/body 非空、未知字段拒绝。
+- 目标 9 passed；全量待跑。
+
+---
+
 ## [docs/team-tasks-forecast-20261202] 2026-12-02 — 团队任务表/归属同步 + 回放口径 + 预见 forecast worker 设计先行
 **开发者**: Aria
 

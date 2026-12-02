@@ -37,3 +37,19 @@ class ArtifactEnvelope(V4Contract):
     parent_judgment_ids: list[str] = Field(default_factory=list)
     parent_status: ParentStatus = "ok"
     relation: ArtifactRelation | None = None
+
+
+class ReportSection(V4Contract):
+    """报告段落：heading + body + 该段引用的证据。"""
+
+    heading: str = Field(min_length=1)
+    body: str = Field(min_length=1)
+    evidence_ids: list[str] = Field(default_factory=list)
+
+
+class ReportArtifact(ArtifactEnvelope):
+    """stock / sector / event 的通用报告契约（规范 §5.6）。"""
+
+    title: str = Field(min_length=1)
+    summary: str = Field(min_length=1)
+    sections: list[ReportSection] = Field(default_factory=list)
