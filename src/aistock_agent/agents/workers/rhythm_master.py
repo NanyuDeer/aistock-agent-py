@@ -15,10 +15,9 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Mapping
 from datetime import date as date_cls
 from datetime import timedelta
-from collections.abc import Mapping
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast, get_args
 
