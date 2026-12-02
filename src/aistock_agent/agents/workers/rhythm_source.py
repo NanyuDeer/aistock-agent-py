@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from typing import Protocol, runtime_checkable
+from typing import Protocol, cast, runtime_checkable
 
 
 def response_key(method: str, args: tuple[object, ...], kwargs: Mapping[str, object]) -> str:
@@ -48,33 +48,51 @@ def _jsonable(value: object) -> object:
     return json.loads(json.dumps(value, ensure_ascii=False, default=str))
 
 
+def _as_dict(raw: object) -> dict[str, object] | None:
+    """响应 → dict | None（非 dict 一律视为缺失，不硬转）。"""
+    return raw if isinstance(raw, dict) else None
+
+
+def _as_rows(raw: object) -> list[dict[str, object]]:
+    """响应 → 行列表；非 list 或无元素时返回空列表（调用方按「无数据」处理）。"""
+    return list(cast("list[dict[str, object]]", raw)) if isinstance(raw, list) else []
+
+
 @runtime_checkable
 class RhythmSource(Protocol):
     """节奏大师所需的全部外部读取（写操作单独一个方法）。"""
 
-    async def get_rhythm_report(self, target_date: str, slot: str) -> object: ...
+    async def get_rhythm_report(
+        self, target_date: str, slot: str
+    ) -> dict[str, object] | None: ...
 
-    async def get_intraday_sectors(self) -> object: ...
+    async def get_intraday_sectors(self) -> dict[str, object] | None: ...
 
     async def get_index_kline(
         self, code: str, *, days: int, end_date: str
-    ) -> object: ...
+    ) -> list[dict[str, object]]: ...
 
-    async def get_fear_greed(self) -> object: ...
+    async def get_fear_greed(self) -> dict[str, object]: ...
 
-    async def get_ths_index_map(self) -> object: ...
+    async def get_ths_index_map(self) -> list[dict[str, object]]: ...
 
     async def get_ths_daily_range(
         self, code: str, start: str, end: str
-    ) -> object: ...
+    ) -> list[dict[str, object]] | None: ...
 
-    async def get_close_snapshot(self, trade_date: str) -> object: ...
+    async def get_close_snapshot(self, trade_date: str) -> dict[str, object] | None: ...
 
-    async def get_event_entities(self, params: Mapping[str, object]) -> object: ...
+    async def get_event_entities(
+        self, params: Mapping[str, object]
+    ) -> list[dict[str, object]] | None: ...
 
-    async def get_calendar_events(self, date_from: str, date_to: str) -> object: ...
+    async def get_calendar_events(
+        self, date_from: str, date_to: str
+    ) -> list[dict[str, object]] | None: ...
 
-    async def get_analysis_report_quiet(self, report_type: str, score_date: str) -> object: ...
+    async def get_analysis_report_quiet(
+        self, report_type: str, score_date: str
+    ) -> dict[str, object] | None: ...
 
     async def save_analysis_report(self, **kwargs: object) -> object: ...
 
@@ -120,35 +138,52 @@ class LiveRhythmSource:
             self.responses[response_key(method, args, kwargs)] = _jsonable(result)
         return result
 
-    async def get_rhythm_report(self, target_date: str, slot: str) -> object:
-        return await self._read("get_rhythm_report", target_date, slot)
+    async def get_rhythm_report(
+        self, target_date: str, slot: str
+    ) -> dict[str, object] | None:
+        return _as_dict(await self._read("get_rhythm_report", target_date, slot))
 
-    async def get_intraday_sectors(self) -> object:
-        return await self._read("get_intraday_sectors")
+    async def get_intraday_sectors(self) -> dict[str, object] | None:
+        return _as_dict(await self._read("get_intraday_sectors"))
 
-    async def get_index_kline(self, code: str, *, days: int, end_date: str) -> object:
-        return await self._read("get_index_kline", code, days=days, end_date=end_date)
+    async def get_index_kline(
+        self, code: str, *, days: int, end_date: str
+    ) -> list[dict[str, object]]:
+        return _as_rows(await self._read("get_index_kline", code, days=days, end_date=end_date))
 
-    async def get_fear_greed(self) -> object:
-        return await self._read("get_fear_greed")
+    async def get_fear_greed(self) -> dict[str, object]:
+        return _as_dict(await self._read("get_fear_greed")) or {}
 
-    async def get_ths_index_map(self) -> object:
-        return await self._read("get_ths_index_map")
+    async def get_ths_index_map(self) -> list[dict[str, object]]:
+        return _as_rows(await self._read("get_ths_index_map"))
 
-    async def get_ths_daily_range(self, code: str, start: str, end: str) -> object:
-        return await self._read("get_ths_daily_range", code, start, end)
+    async def get_ths_daily_range(
+        self, code: str, start: str, end: str
+    ) -> list[dict[str, object]] | None:
+        raw = await self._read("get_ths_daily_range", code, start, end)
+        return None if raw is None else _as_rows(raw)
 
-    async def get_close_snapshot(self, trade_date: str) -> object:
-        return await self._read("get_close_snapshot", trade_date)
+    async def get_close_snapshot(self, trade_date: str) -> dict[str, object] | None:
+        return _as_dict(await self._read("get_close_snapshot", trade_date))
 
-    async def get_event_entities(self, params: Mapping[str, object]) -> object:
-        return await self._read("get_event_entities", params)
+    async def get_event_entities(
+        self, params: Mapping[str, object]
+    ) -> list[dict[str, object]] | None:
+        raw = await self._read("get_event_entities", params)
+        return None if raw is None else _as_rows(raw)
 
-    async def get_calendar_events(self, date_from: str, date_to: str) -> object:
-        return await self._read("get_calendar_events", date_from, date_to)
+    async def get_calendar_events(
+        self, date_from: str, date_to: str
+    ) -> list[dict[str, object]] | None:
+        raw = await self._read("get_calendar_events", date_from, date_to)
+        return None if raw is None else _as_rows(raw)
 
-    async def get_analysis_report_quiet(self, report_type: str, score_date: str) -> object:
-        return await self._read("get_analysis_report_quiet", report_type, score_date)
+    async def get_analysis_report_quiet(
+        self, report_type: str, score_date: str
+    ) -> dict[str, object] | None:
+        return _as_dict(
+            await self._read("get_analysis_report_quiet", report_type, score_date)
+        )
 
     async def save_analysis_report(self, **kwargs: object) -> object:
         # 写操作不录进切片：录制的是「输入」，写由 run() 的返回值承担。
@@ -178,35 +213,52 @@ class ReplayRhythmSource:
         self.misses.append(key)
         return None
 
-    async def get_rhythm_report(self, target_date: str, slot: str) -> object:
-        return await self._read("get_rhythm_report", target_date, slot)
+    async def get_rhythm_report(
+        self, target_date: str, slot: str
+    ) -> dict[str, object] | None:
+        return _as_dict(await self._read("get_rhythm_report", target_date, slot))
 
-    async def get_intraday_sectors(self) -> object:
-        return await self._read("get_intraday_sectors")
+    async def get_intraday_sectors(self) -> dict[str, object] | None:
+        return _as_dict(await self._read("get_intraday_sectors"))
 
-    async def get_index_kline(self, code: str, *, days: int, end_date: str) -> object:
-        return await self._read("get_index_kline", code, days=days, end_date=end_date)
+    async def get_index_kline(
+        self, code: str, *, days: int, end_date: str
+    ) -> list[dict[str, object]]:
+        return _as_rows(await self._read("get_index_kline", code, days=days, end_date=end_date))
 
-    async def get_fear_greed(self) -> object:
-        return await self._read("get_fear_greed")
+    async def get_fear_greed(self) -> dict[str, object]:
+        return _as_dict(await self._read("get_fear_greed")) or {}
 
-    async def get_ths_index_map(self) -> object:
-        return await self._read("get_ths_index_map")
+    async def get_ths_index_map(self) -> list[dict[str, object]]:
+        return _as_rows(await self._read("get_ths_index_map"))
 
-    async def get_ths_daily_range(self, code: str, start: str, end: str) -> object:
-        return await self._read("get_ths_daily_range", code, start, end)
+    async def get_ths_daily_range(
+        self, code: str, start: str, end: str
+    ) -> list[dict[str, object]] | None:
+        raw = await self._read("get_ths_daily_range", code, start, end)
+        return None if raw is None else _as_rows(raw)
 
-    async def get_close_snapshot(self, trade_date: str) -> object:
-        return await self._read("get_close_snapshot", trade_date)
+    async def get_close_snapshot(self, trade_date: str) -> dict[str, object] | None:
+        return _as_dict(await self._read("get_close_snapshot", trade_date))
 
-    async def get_event_entities(self, params: Mapping[str, object]) -> object:
-        return await self._read("get_event_entities", params)
+    async def get_event_entities(
+        self, params: Mapping[str, object]
+    ) -> list[dict[str, object]] | None:
+        raw = await self._read("get_event_entities", params)
+        return None if raw is None else _as_rows(raw)
 
-    async def get_calendar_events(self, date_from: str, date_to: str) -> object:
-        return await self._read("get_calendar_events", date_from, date_to)
+    async def get_calendar_events(
+        self, date_from: str, date_to: str
+    ) -> list[dict[str, object]] | None:
+        raw = await self._read("get_calendar_events", date_from, date_to)
+        return None if raw is None else _as_rows(raw)
 
-    async def get_analysis_report_quiet(self, report_type: str, score_date: str) -> object:
-        return await self._read("get_analysis_report_quiet", report_type, score_date)
+    async def get_analysis_report_quiet(
+        self, report_type: str, score_date: str
+    ) -> dict[str, object] | None:
+        return _as_dict(
+            await self._read("get_analysis_report_quiet", report_type, score_date)
+        )
 
     async def save_analysis_report(self, **kwargs: object) -> object:
         # 回放不写库、不回放写操作（与 replay_layer 的 node_noop 同语义）。

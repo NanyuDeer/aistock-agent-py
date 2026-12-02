@@ -418,7 +418,8 @@ async def rhythm_shadow_archive_scan(ctx: SourceContext) -> list[CaseCandidate]:
         root = project_root() / root
     only_date = ctx.params.get("date")
     only_date = only_date if isinstance(only_date, str) and only_date else None
-    limit = int(ctx.params.get("limit") or 5)
+    raw_limit = ctx.params.get("limit")
+    limit = raw_limit if isinstance(raw_limit, int) and raw_limit > 0 else 5
 
     # 只取近 30 个日期目录，避免全量扫描历史（RunArchive 按日期分层）
     date_dirs = sorted(
