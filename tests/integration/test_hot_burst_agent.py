@@ -351,3 +351,86 @@ async def test_hot_burst_agent_exception_degradation():
     assert result["final_response"] == "机构调研热门股分析暂时不可用，请稍后重试"
     assert result["analysis_reports"]["morning"] == "已有晨报"
     assert result["analysis_reports"]["hot_burst"] == result["final_response"]
+
+
+@pytest.mark.asyncio
+async def test_hot_burst_shadow_writes_comparison_and_freezes_first_read(monkeypatch, tmp_path):
+    from functools import partial
+
+    from aistock_agent.agents.workers import hot_burst
+    from aistock_agent.common.run_archive import write_run_archive
+    from aistock_agent.common.shadow_console import refresh_shadow_console
+    from aistock_agent.research.contracts.shadow import ShadowComparisonEnvelope
+
+    as_of = hot_burst.shanghai_now()
+    monkeypatch.setattr(hot_burst, "shanghai_now", lambda: as_of)
+    monkeypatch.setattr(hot_burst.settings, "interactive_analysis_mode", "shadow")
+    monkeypatch.setattr(hot_burst, "write_run_archive", partial(write_run_archive, base_dir=tmp_path))
+    report_date = as_of.date().isoformat()
+    state = {**_state(scheduler=True), "report_date": report_date}
+    source_data = {
+        "total": 1,
+        "records": [{
+            "id": 1,
+            "symbol": "300308",
+            "stock_name": "中际旭创",
+            "resonance_score": 8,
+            "resonance_count": 2,
+            "detected_at": as_of.isoformat(),
+        }],
+    }
+    with (
+        patch(_NODE_API) as mock_api,
+        patch(_CREATE_REACT_AGENT, return_value=_mock_agent()),
+        patch(_GET_DEEP_THINK, return_value=MagicMock()),
+    ):
+        mock_api.get_hot_burst_data = AsyncMock(
+            return_value=HotBurstReadResult("available", source_data)
+        )
+        mock_api.save_analysis_report = AsyncMock(return_value={"id": 1})
+        result = await run(state)
+
+    assert result["final_response"] == _VALID_RESPONSE
+    mock_api.get_hot_burst_data.assert_awaited_once()
+    mock_api.save_analysis_report.assert_awaited_once()
+    persisted = mock_api.save_analysis_report.await_args.kwargs["content"]
+    assert persisted["judgment_id"] == f"hot_burst:{report_date}"
+    assert persisted["artifact_id"] == f"ranking_hot_burst:{report_date}"
+    assert "items" not in persisted
+    files = list(tmp_path.glob(f"{report_date}/hot_burst/*.json"))
+    assert len(files) == 1
+    archived = json.loads(files[0].read_text(encoding="utf-8"))
+    ShadowComparisonEnvelope.model_validate(archived)
+    assert archived["baseline"]["content"] == json.loads(_VALID_RESPONSE)
+    assert archived["candidate"]["content"]["items"][0]["symbol"] == "300308"
+    snapshot = archived["comparison"]["window_before"]["hot_burst_ranking"]
+    assert snapshot["as_of"] == as_of.isoformat()
+    assert snapshot["items"] == source_data["records"]
+    console = tmp_path / "comparison.html"
+    refresh_shadow_console(runs_dir=tmp_path, out_path=console)
+    assert "hot_burst_ranking_v1" in console.read_text(encoding="utf-8")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["off", "shadow"])
+async def test_hot_burst_empty_report_survives_shadow_archive_failure(monkeypatch, mode):
+    from aistock_agent.agents.workers import hot_burst
+
+    monkeypatch.setattr(hot_burst.settings, "interactive_analysis_mode", mode)
+    with (
+        patch(_NODE_API) as mock_api,
+        patch.object(hot_burst, "write_run_archive", side_effect=OSError("disk full")) as archive,
+        patch(_GET_DEEP_THINK) as model,
+    ):
+        mock_api.get_hot_burst_data = AsyncMock(
+            return_value=HotBurstReadResult("available", {"total": 0, "records": []})
+        )
+        result = await run(_state())
+
+    assert json.loads(result["final_response"])["display_report"]["stocks"] == []
+    model.assert_not_called()
+    if mode == "shadow":
+        archive.assert_called_once()
+        assert archive.call_args.kwargs["payload"]["candidate"]["content"]["status"] == "empty"
+    else:
+        archive.assert_not_called()

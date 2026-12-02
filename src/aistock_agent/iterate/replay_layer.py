@@ -294,6 +294,38 @@ def load_replay_snapshot() -> dict[str, object] | None:
     return window if isinstance(window, dict) else None
 
 
+def read_hot_burst_slice(case: dict[str, object]) -> dict[str, object]:
+    """Inject a verified, frozen ranking snapshot without calling a live-data reader."""
+    from aistock_agent.agents.workers.hot_burst_ranking import (
+        SLICE_FIELD,
+        parse_timestamp,
+        snapshot_has_valid_times,
+        snapshot_is_complete,
+    )
+
+    window = case.get("window_before")
+    snapshot = window.get(SLICE_FIELD) if isinstance(window, dict) else None
+    if not isinstance(snapshot, dict):
+        return {}
+    as_of = parse_timestamp(snapshot.get("as_of"))
+    event_time = parse_timestamp(case.get("event_time"))
+    if as_of is None or event_time is None or as_of > event_time:
+        return {}
+    if not snapshot_has_valid_times(snapshot, as_of) or not snapshot_is_complete(snapshot):
+        return {}
+
+    snapshot = dict(snapshot)
+    legacy_time = parse_timestamp(snapshot.get("legacy_as_of"))
+    legacy_items = snapshot.get("legacy_items")
+    if (
+        legacy_time is None or not as_of <= legacy_time <= event_time
+        or not isinstance(legacy_items, list)
+        or not all(isinstance(symbol, str) and symbol.strip() for symbol in legacy_items)
+    ):
+        snapshot.pop("legacy_items", None)
+    return {SLICE_FIELD: snapshot}
+
+
 def apply_replay_patches(adapter: IterableAgentAdapter) -> None:
     """按 adapter.data_deps 应用数据回放 patch + 副作用 no-op patch。"""
     snapshot = load_replay_snapshot()

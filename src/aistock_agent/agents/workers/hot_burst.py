@@ -2,18 +2,36 @@
 
 import json
 import re
+from collections.abc import Mapping
+from datetime import datetime
+from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import structlog
 from langchain_core.messages import SystemMessage
 from langgraph.prebuilt import create_react_agent
 
+from aistock_agent.agents.manifest import load_manifest
+from aistock_agent.agents.rollout import resolve_capability
+from aistock_agent.agents.workers.hot_burst_ranking import (
+    HISTORY_SOURCE,
+    SLICE_FIELD,
+    build_hot_burst_ranking,
+    freeze_hot_burst_snapshot,
+    parse_timestamp,
+    snapshot_is_complete,
+)
+from aistock_agent.common.replay_mode import is_replay_mode
+from aistock_agent.common.run_archive import write_run_archive
+from aistock_agent.config import settings
 from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.model.llm import get_deep_think
 from aistock_agent.prompts.workers.hot_burst import HOT_BURST_ANALYST_PROMPT
+from aistock_agent.research.contracts.shadow import ShadowComparisonEnvelope, ShadowSide
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.tools.hot_burst_tools import get_hot_burst_report_history
 from aistock_agent.tools.policy import tool_policy_scope
-from aistock_agent.utils.date import shanghai_today
+from aistock_agent.utils.date import shanghai_now
 from aistock_agent.utils.message import extract_final_ai_response
 from aistock_agent.utils.report_parser import (
     is_dual_layer_valid,
@@ -24,7 +42,7 @@ from aistock_agent.utils.report_parser import (
 logger = structlog.get_logger()
 
 _HOT_BURST_CHECK_PATH = (
-    "/internal/institution-research/history"
+    f"/{HISTORY_SOURCE}"
     "?days=1&min_resonance=2&limit=50&offset=0"
 )
 _PODCAST_BRIEF_MIN = 150
@@ -116,25 +134,149 @@ def _normalize_report(content: dict[str, object]) -> dict[str, object]:
     return content
 
 
-async def _persist_report(state: AgentState, content: dict[str, object]) -> None:
+async def _persist_report(
+    state: AgentState, report_date: str, content: dict[str, object]
+) -> None:
     """scheduler 触发时按日期持久化公共报告。"""
     if state.get("trigger_source") != "scheduler":
         return
-    report_date = state.get("report_date") or shanghai_today().isoformat()
     await node_api.save_analysis_report(
         report_type="hot_burst",
         report_date=report_date,
         data_source="hot_burst_agent",
-        content=content,
+        content={
+            **content,
+            "judgment_id": f"hot_burst:{report_date}",
+            "artifact_id": f"ranking_hot_burst:{report_date}",
+            "parent_judgment_ids": [],
+            "parent_status": "ok",
+            "relation": None,
+        },
     )
+
+
+def _interactive_analysis_mode() -> str:
+    try:
+        manifest = load_manifest("hot_burst")
+    except (OSError, ValueError):
+        return "off"
+    return resolve_capability(settings, "hot_burst", "interactive_analysis", manifest)
+
+
+def _legacy_items(content: dict[str, object] | None) -> list[str]:
+    display = content.get("display_report") if content else None
+    stocks = display.get("stocks") if isinstance(display, dict) else None
+    if not isinstance(stocks, list):
+        return []
+    return list(dict.fromkeys(
+        symbol.strip() for symbol in stocks if isinstance(symbol, str) and symbol.strip()
+    ))
+
+
+async def replay(state: Mapping[str, object]) -> dict[str, object]:
+    """Score the frozen case without invoking the live worker or any IO."""
+    snapshot = state.get(SLICE_FIELD)
+    as_of = parse_timestamp(snapshot.get("as_of")) if isinstance(snapshot, dict) else None
+    structured: dict[str, object] = {"status": "insufficient"}
+    if isinstance(snapshot, dict) and as_of is not None:
+        report_date = as_of.astimezone(ZoneInfo("Asia/Shanghai")).date().isoformat()
+        if snapshot.get("total") == 0:
+            structured = {"status": "empty", "items": []}
+        elif _interactive_analysis_mode() == "shadow":
+            artifact = build_hot_burst_ranking(
+                snapshot, report_date=report_date, run_id=f"hot_burst:{report_date}:replay"
+            )
+            if artifact is not None:
+                structured = artifact.model_dump(mode="json")
+        elif snapshot.get("legacy_items"):
+            structured = {"status": "ok", "items": snapshot["legacy_items"]}
+    return {"final_response": json.dumps(structured, ensure_ascii=False), "structured": structured}
+
+
+def _maybe_archive_shadow(
+    *,
+    report_date: str,
+    as_of: datetime,
+    source_data: dict[str, object] | None,
+    final_response: str,
+    content: dict[str, object] | None,
+) -> None:
+    try:
+        # The historical trigger takes a date label but its live query still uses today's window.
+        if report_date != as_of.date().isoformat() or _interactive_analysis_mode() != "shadow":
+            return
+        run_id = f"hot_burst:{report_date}:{uuid4().hex}"
+        snapshot = freeze_hot_burst_snapshot(source_data, as_of) if source_data is not None else None
+        artifact = (
+            build_hot_burst_ranking(snapshot, report_date=report_date, run_id=run_id)
+            if snapshot is not None else None
+        )
+        empty = snapshot is not None and snapshot_is_complete(snapshot) and snapshot["total"] == 0
+        baseline = ShadowSide(
+            variant="legacy_hot_burst",
+            content_type="dual_layer" if content is not None else "markdown",
+            content=content if content is not None else final_response or None,
+        )
+        candidate = ShadowSide(
+            variant="hot_burst_ranking_v1",
+            content_type="json",
+            content=(
+                artifact.model_dump(mode="json") if artifact is not None
+                else {"status": "empty", "items": []} if empty else None
+            ),
+            status="valid" if artifact is not None or empty else "insufficient",
+        )
+        comparison: dict[str, object] = {
+            "input": "institution_research_history_first_page",
+            "source_total": snapshot["total"] if snapshot is not None else None,
+            "snapshot_complete": snapshot["complete"] if snapshot is not None else None,
+        }
+        if snapshot is not None:
+            comparison["window_before"] = {
+                SLICE_FIELD: {
+                    **snapshot,
+                    "legacy_items": _legacy_items(content),
+                    "legacy_as_of": shanghai_now().isoformat(),
+                }
+            }
+        envelope = ShadowComparisonEnvelope(
+            feature_id="hot_burst",
+            profile="hot_burst",
+            report_date=report_date,
+            run_id=run_id,
+            as_of=as_of.isoformat(),
+            baseline=baseline,
+            candidate=candidate,
+            evidence_count=len(artifact.evidence_ids) if artifact is not None else 0,
+            comparison=comparison,
+        )
+        path = write_run_archive(
+            profile="hot_burst",
+            run_id=run_id,
+            report_date=report_date,
+            payload=envelope.model_dump(mode="json"),
+        )
+        logger.info("hot_burst_judgment_shadow", path=str(path), report_date=report_date)
+    except Exception:
+        logger.warning("hot_burst_judgment_shadow_failed", report_date=report_date, exc_info=True)
 
 
 async def run(state: AgentState) -> dict[str, object]:
     """机构调研热门股分析节点（v2.0 双层输出）"""
+    if is_replay_mode():
+        return await replay(state)
+
+    as_of = shanghai_now()
+    report_date = state.get("report_date") or as_of.date().isoformat()
+    shadow_source: dict[str, object] | None = None
+    content: dict[str, object] | None = None
+    final_response = ""
     try:
         source_result = await node_api.get_hot_burst_data(_HOT_BURST_CHECK_PATH)
+        as_of = shanghai_now()
         if source_result.status == "unavailable":
             logger.warning("hot_burst_source_unavailable")
+            final_response = _SOURCE_UNAVAILABLE_MESSAGE
             return {
                 "analysis_reports": {
                     **state.get("analysis_reports", {}),
@@ -144,10 +286,16 @@ async def run(state: AgentState) -> dict[str, object]:
             }
 
         source_data = source_result.data or {"records": []}
+        shadow_source = (
+            {"records": [], "total": 0} if source_result.status == "empty" else source_result.data
+        )
         if not _has_hot_burst_data(source_data):
+            report_date = state.get("report_date") or as_of.date().isoformat()
             empty_content = _empty_report_content()
-            await _persist_report(state, empty_content)
+            await _persist_report(state, report_date, empty_content)
             empty_response = json.dumps(empty_content, ensure_ascii=False)
+            content = empty_content
+            final_response = empty_response
             return {
                 "analysis_reports": {
                     **state.get("analysis_reports", {}),
@@ -172,9 +320,7 @@ async def run(state: AgentState) -> dict[str, object]:
             )
 
         final_response = extract_final_ai_response(result.get("messages", []))
-
-        # 兜底日期用上海自然日（报告日，非展示时间戳；state 通常已注入 report_date）
-        report_date = str(state.get("report_date") or shanghai_today().isoformat())
+        report_date = state.get("report_date") or shanghai_now().date().isoformat()
 
         if final_response:
             # 解析双层输出
@@ -197,14 +343,8 @@ async def run(state: AgentState) -> dict[str, object]:
                 except Exception:
                     pass
 
-            # 持久化到数据库（scheduler 触发时）
-            if state.get("trigger_source") == "scheduler":
-                await node_api.save_analysis_report(
-                    report_type="hot_burst",
-                    report_date=report_date,
-                    data_source="hot_burst_agent",
-                    content=dual,
-                )
+            await _persist_report(state, report_date, dual)
+            content = dual
 
         return {
             "analysis_reports": {
@@ -221,6 +361,7 @@ async def run(state: AgentState) -> dict[str, object]:
             exc_info=True,
         )
         degraded = "机构调研热门股分析暂时不可用，请稍后重试"
+        final_response = degraded
         return {
             "analysis_reports": {
                 **state.get("analysis_reports", {}),
@@ -228,3 +369,11 @@ async def run(state: AgentState) -> dict[str, object]:
             },
             "final_response": degraded,
         }
+    finally:
+        _maybe_archive_shadow(
+            report_date=report_date,
+            as_of=as_of,
+            source_data=shadow_source,
+            final_response=final_response,
+            content=content,
+        )

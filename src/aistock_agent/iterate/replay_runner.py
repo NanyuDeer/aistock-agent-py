@@ -13,7 +13,7 @@ import sys
 import structlog
 
 from aistock_agent.iterate.adapters import get_adapter
-from aistock_agent.iterate.replay_layer import apply_replay_patches
+from aistock_agent.iterate.replay_layer import apply_replay_patches, read_hot_burst_slice
 
 logger = structlog.get_logger()
 
@@ -28,6 +28,7 @@ REPLAY_READY_AGENTS: frozenset[str] = frozenset(
         "sector_prediction",
         "stock_prediction",
         "wind_leader",
+        "hot_burst",
         # §5.9 回放就绪波次 1（morning/midday/broadcast_evening）：
         # adapter + _build_state 分支 + 共享切片读取已齐；切片字段缺失时
         # replay_layer 返回 None（离线降级），绝不回退实时数据。
@@ -53,7 +54,10 @@ async def run_once(agent_id: str, case_id: str, variant_hash: str) -> dict[str, 
     case = _load_case(case_id)
     state = _build_state(agent_id, case)
 
-    apply_replay_patches(adapter)
+    # hot_burst 的专用 replay 入口只读 _build_state 校验过的切片。
+    # 跳过全局 patch，避免加载与本次离线榜单无关的 worker 及其依赖。
+    if agent_id != "hot_burst":
+        apply_replay_patches(adapter)
     module = __import__(adapter.module_path, fromlist=[adapter.run_entry])
     run_fn = getattr(module, adapter.run_entry)
     if adapter.ground_truth_kind == "verification":
@@ -240,6 +244,8 @@ def _build_state(agent_id: str, case: dict[str, object]) -> dict[str, object]:
             "report_date": _report_date_from_case(case),
             "trigger_source": "manual",
         }
+    if agent_id == "hot_burst":
+        return read_hot_burst_slice(case)
     if agent_id == "morning":
         # §5.9：晨报回放只依赖 report_date（T 日）；数据由 replay_layer 的
         # news 切片 + 缓存/归档隔离提供，事件库缺失时 worker 自行显式降级。

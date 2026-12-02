@@ -184,6 +184,17 @@ ITERABLE_AGENTS: dict[str, IterableAgentAdapter] = {
         case_sources=(),
         description="风口龙头榜单：RankingArtifact，top-k 命中率评分",
     ),
+    "hot_burst": IterableAgentAdapter(
+        agent_id="hot_burst",
+        module_path="aistock_agent.agents.workers.hot_burst",
+        run_entry="replay",
+        workflow_files=("src/aistock_agent/agents/workers/hot_burst_ranking.py",),
+        tool_categories=(),
+        data_deps={},
+        ground_truth_kind="ranking",
+        case_sources=(),
+        description="机构调研热门股：用已冻结的榜单与既有报告名单进行离线排名评估",
+    ),
     "midday": IterableAgentAdapter(
         agent_id="midday",
         module_path="aistock_agent.agents.workers.midday",
