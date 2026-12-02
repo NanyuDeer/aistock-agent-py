@@ -350,3 +350,35 @@ async def test_cache_repersist_uses_same_short_title() -> None:
     meta = mock_persist.call_args.args[1]
     assert meta["title"] == "缓存短标题"
     assert meta["title"] != "缓存概述"
+
+
+# ── EVENT-D1-01：D1 四态之 timeout（§9 L716 要求 正常/partial/insufficient/timeout）──
+@pytest.mark.asyncio
+async def test_upstream_timeout_degrades_without_artifact_or_shadow() -> None:
+    """上游 LLM 超时 → 显式降级返回，不抛异常、不产契约、不写影子。
+
+    1 档-A 的 timeout 语义（规范 §9.1）：上游异常 → 回退旧链输出 +
+    candidate `status=insufficient`，硬截止不属于 1 档-A。
+    """
+    from aistock_agent.agents.workers.event import run
+
+    archive_calls: list[dict[str, object]] = []
+
+    def _fake_archive(**kwargs: object) -> str:
+        archive_calls.append(kwargs)
+        return "should-not-happen"
+
+    with _base_mocks(
+        _analyze_transmission=AsyncMock(side_effect=TimeoutError("upstream timeout")),
+        _attribution_mode=lambda: "shadow",  # 即使影子开着，降级路径也不得归档
+        write_run_archive=_fake_archive,
+    ):
+        result = await run(STATE)
+
+    reports = result["analysis_reports"]
+    assert result["final_response"], "降级必须给出可展示的提示，不能空串"
+    assert reports["event_generated"] is False
+    assert reports["event_complete"] is False
+    assert reports["event_persisted"] is False
+    assert archive_calls == [], "降级路径不得写影子归档（无 candidate 可对比）"
+

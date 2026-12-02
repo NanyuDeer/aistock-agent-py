@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import pytest

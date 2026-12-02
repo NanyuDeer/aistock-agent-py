@@ -77,12 +77,17 @@ def _full_reports() -> dict[str, object]:
     }
 
 
-def _build(reports: dict[str, object], *, event_id: str = "evt_abc") -> ReportArtifact:
+def _build(
+    reports: dict[str, object],
+    *,
+    event_id: str = "evt_abc",
+    run_started_at: datetime = _RUN_STARTED_AT,
+) -> ReportArtifact:
     return build_event_report_artifact(
         reports,
         event_meta={"eventId": event_id, "title": "储能补贴落地"},
         report_date=_REPORT_DATE,
-        run_started_at=_RUN_STARTED_AT,
+        run_started_at=run_started_at,
         run_id=f"event:2026-12-02:{event_id}",
     )
 
@@ -162,3 +167,18 @@ def test_lineage_fields_for_persisted_copy() -> None:
     assert fields["parent_judgment_ids"] == []
     assert fields["parent_status"] == "ok"
     assert fields["relation"] is None
+
+
+def test_provenance_time_boundaries_are_caller_supplied() -> None:
+    """§5.6 provenance：as_of/data_cutoff 必须由调用方显式传入，不默认取系统时间。"""
+    early = datetime(2026, 1, 5, 8, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
+    late = datetime(2026, 12, 31, 18, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
+
+    first = _build(_full_reports(), run_started_at=early)
+    second = _build(_full_reports(), run_started_at=late)
+
+    assert first.as_of == early and first.data_cutoff == early
+    assert second.as_of == late and second.data_cutoff == late
+    # run_id 确定性：同一事件同日重跑覆盖同一 ID（§5.7 规则 1）
+    assert first.run_id == second.run_id == "event:2026-12-02:evt_abc"
+
