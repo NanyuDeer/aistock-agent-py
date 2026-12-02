@@ -32,6 +32,21 @@ def _safe_run_id(run_id: str) -> str:
     return safe or "run"
 
 
+def run_archive_path(
+    *,
+    profile: str,
+    run_id: str,
+    report_date: str,
+    base_dir: Path | None = None,
+) -> Path:
+    """返回归档 JSON 的完整路径（不创建目录、不写文件）。
+
+    供调用方在写入前检查同名归档是否已存在，避免降级重放覆盖成功结果。
+    """
+    root = base_dir if base_dir is not None else project_root() / DEFAULT_ARCHIVE_DIR
+    return root / report_date / profile / f"{_safe_run_id(run_id)}.json"
+
+
 def write_run_archive(
     *,
     profile: str,
@@ -57,7 +72,12 @@ def write_run_archive(
         实际写入的文件路径。
     """
     root = base_dir if base_dir is not None else project_root() / DEFAULT_ARCHIVE_DIR
-    path = root / report_date / profile / f"{_safe_run_id(run_id)}.json"
+    path = run_archive_path(
+        profile=profile,
+        run_id=run_id,
+        report_date=report_date,
+        base_dir=base_dir,
+    )
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2),
