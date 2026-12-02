@@ -18,6 +18,7 @@ import json
 import re
 from dataclasses import asdict
 from datetime import date, datetime
+from pathlib import Path
 
 import structlog
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -31,7 +32,7 @@ from aistock_agent.agents.workers.morning_t1 import (
     run_morning_t1,
 )
 from aistock_agent.common.archiver import archive_morning
-from aistock_agent.common.run_archive import write_run_archive
+from aistock_agent.common.run_archive import run_archive_path, write_run_archive
 from aistock_agent.config import settings
 from aistock_agent.domain.briefing.morning_persister import persist_morning_report
 from aistock_agent.domain.market.sentiment_temp import (
@@ -745,6 +746,21 @@ def _morning_t1_deadline(report_date: str) -> datetime:
     return datetime.fromisoformat(f"{report_date}T{hour:02d}:{minute:02d}:00+08:00")
 
 
+def _t1_archive_has_ok_shadow(path: Path) -> bool:
+    """已有 T1 归档成功时，后续超时/失败重放不得覆盖。
+
+    缓存命中的晨报重跑（如 09:00 播报链）会复用同一 ``run_id``；此时已过
+    T1 截止，run_morning_t1 直接返回 timeout，若照常写回退信封会把 08:52
+    的成功候选覆盖成薄兜底。这里只在「已有成功归档 + 本次非 ok」时跳过。
+    """
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    comparison = raw.get("comparison") if isinstance(raw, dict) else None
+    return isinstance(comparison, dict) and comparison.get("shadow_status") == "ok"
+
+
 async def _maybe_archive_morning_t1_shadow(
     report: dict[str, object],
     report_date: str,
@@ -805,6 +821,15 @@ async def _maybe_archive_morning_t1_shadow(
         ).hexdigest()[:8]
         # 与契约影子（无后缀）分开：两个 flag 同时开启时不得同名覆盖（§12.6 #8）
         run_id = f"morning:{report_date}:{digest}:t1"
+        archive_path = run_archive_path(profile="morning", run_id=run_id, report_date=report_date)
+        if result.status != "ok" and _t1_archive_has_ok_shadow(archive_path):
+            logger.info(
+                "morning_t1_shadow_skip_degraded_overwrite",
+                path=str(archive_path),
+                report_date=report_date,
+                status=result.status,
+            )
+            return
         t1_state = result.state
         evidence = t1_state.evidence
         # 统一影子外层（§16.1 #4）：诊断字段只能进 comparison，不得平铺

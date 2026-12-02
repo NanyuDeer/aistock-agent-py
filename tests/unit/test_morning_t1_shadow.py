@@ -291,7 +291,7 @@ async def test_t1_shadow_writes_candidate_and_keeps_output(
 
 @pytest.mark.asyncio
 async def test_t1_timeout_falls_back_to_adapter_candidate(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """T1 超时：candidate 回退 morning_contract_v1，shadow_status=timeout。"""
     monkeypatch.setattr(settings, "morning_t1_shadow", True)
@@ -304,6 +304,7 @@ async def test_t1_timeout_falls_back_to_adapter_candidate(
         patch.object(
             morning, "_load_morning_t1_overnight_text", new=AsyncMock(return_value="")
         ),
+        patch.object(morning, "run_archive_path", return_value=tmp_path / "missing.json"),
         patch.object(morning, "write_run_archive", writer),
     ):
         result = await morning.run({"analysis_reports": {}})
@@ -317,6 +318,40 @@ async def test_t1_timeout_falls_back_to_adapter_candidate(
     assert doc.comparison["shadow_error"] is None
     assert json.loads(str(result["final_response"])) == _normal_report()
     assert result["analysis_reports"]["cached"] is True
+
+
+@pytest.mark.asyncio
+async def test_t1_timeout_does_not_overwrite_existing_ok_archive(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """已有成功 T1 归档时，缓存命中的超时重放不得覆盖。
+
+    真实场景：08:52 生成路径 T1 成功落盘；09:00 播报链缓存命中再次进入
+    ``_maybe_archive_morning_t1_shadow``，此时已过 08:58 截止，run_morning_t1
+    直接返回 timeout。若继续写回退信封会用薄兜底覆盖掉成功候选。
+    """
+    monkeypatch.setattr(settings, "morning_t1_shadow", True)
+    existing = tmp_path / "t1.json"
+    existing.write_text(
+        json.dumps({"comparison": {"shadow_status": "ok"}}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    writer = MagicMock(return_value=Path("archive.json"))
+    run_t1 = AsyncMock(return_value=_t1_result("timeout", error=None))
+
+    with (
+        _patch_cache_hit_deps(),
+        patch.object(morning, "run_morning_t1", run_t1),
+        patch.object(
+            morning, "_load_morning_t1_overnight_text", new=AsyncMock(return_value="")
+        ),
+        patch.object(morning, "run_archive_path", return_value=existing),
+        patch.object(morning, "write_run_archive", writer),
+    ):
+        result = await morning.run({"analysis_reports": {}})
+
+    writer.assert_not_called()
+    assert json.loads(str(result["final_response"])) == _normal_report()
 
 
 # ── 场景 4：归档异常 → 不改变晨报（缓存命中路径）──
