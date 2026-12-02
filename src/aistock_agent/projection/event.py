@@ -170,6 +170,52 @@ def event_lineage_fields(event_id: str) -> dict[str, object]:
     }
 
 
+def event_gate_structured(
+    analysis_reports: Mapping[str, object],
+    artifact: ReportArtifact,
+) -> dict[str, object]:
+    """给 ``flag_gate`` 的确定性事实（口径问题修复，见 PR 说明）。
+
+    **为什么需要**：`event_analyst` 的 ``ground_truth_kind="attribution"``，默认评分器
+    优先读 ``structured["sectors"]`` 做板块维（0.3 权重），缺失时退回由
+    ``final_response``（播报摘要，150–200 字，不含板块清单）LLM 抽取 → 板块维必然为 0。
+    这里把 worker 自己产出的传导链行业**原样**透出，属确定性事实，不是新增结论。
+
+    Returns:
+        ``sectors``：传导链行业 + 核心行业（按 impactStrength 原顺序去重）；
+        ``confidence``/``status``/``judgment_id``：审计与错误标签用；
+        ``report_text``：完整报告正文（标题 + 五段），供平台按 ReportArtifact
+        口径评分（目前默认评分器只读 ``final_response``，这是平台待补的口径）。
+    """
+    transmission = _as_mapping(analysis_reports.get("event_transmission"))
+    sectors: list[str] = []
+    seen: set[str] = set()
+
+    core_name = _clean_text(_as_mapping(transmission.get("coreIndustry")).get("name"))
+    if core_name and core_name not in seen:
+        seen.add(core_name)
+        sectors.append(core_name)
+
+    for item in _as_list(transmission.get("chain")):
+        if not isinstance(item, Mapping):
+            continue
+        industry = _clean_text(item.get("industry"))
+        if industry and industry not in seen:
+            seen.add(industry)
+            sectors.append(industry)
+
+    report_lines = [artifact.title, artifact.summary]
+    report_lines.extend(f"【{section.heading}】{section.body}" for section in artifact.sections)
+
+    return {
+        "sectors": sectors,
+        "confidence": artifact.confidence,
+        "status": artifact.status,
+        "judgment_id": artifact.judgment_id,
+        "report_text": "\n".join(line for line in report_lines if line),
+    }
+
+
 def _as_list(value: object) -> list[object]:
     """只接受 list，其余按空列表处理（LLM 输出不可信）。"""
     return list(value) if isinstance(value, Sequence) and not isinstance(value, str) else []

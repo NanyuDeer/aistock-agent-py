@@ -354,6 +354,27 @@ async def test_cache_repersist_uses_same_short_title() -> None:
 
 # ── EVENT-D1-01：D1 四态之 timeout（§9 L716 要求 正常/partial/insufficient/timeout）──
 @pytest.mark.asyncio
+async def test_run_returns_gate_structured_with_sectors() -> None:
+    """run() 必须回传 structured（sectors/confidence/report_text），供 flag_gate 用。
+
+    回归点：`event_analyst` 的归因评分器优先读 `structured["sectors"]`；
+    若 event 不回传，板块维只能从播报摘要 LLM 抽取 → 恒为 0 分。
+    """
+    from aistock_agent.agents.workers.event import run
+
+    with _base_mocks():
+        result = await run(STATE)
+
+    structured = result.get("structured")
+    assert isinstance(structured, dict)
+    assert structured["judgment_id"].startswith("event:")
+    assert structured["confidence"] in {"high", "medium", "low"}
+    assert structured["status"] in {"ok", "partial", "insufficient"}
+    assert isinstance(structured["sectors"], list)
+    assert "report_text" in structured
+
+
+@pytest.mark.asyncio
 async def test_upstream_timeout_degrades_without_artifact_or_shadow() -> None:
     """上游 LLM 超时 → 显式降级返回，不抛异常、不产契约、不写影子。
 

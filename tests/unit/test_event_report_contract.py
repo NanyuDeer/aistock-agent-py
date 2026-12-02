@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 from aistock_agent.projection.event import (
     build_event_report_artifact,
+    event_gate_structured,
     event_lineage_fields,
 )
 from aistock_agent.research.contracts import ReportArtifact
@@ -181,4 +182,54 @@ def test_provenance_time_boundaries_are_caller_supplied() -> None:
     assert second.as_of == late and second.data_cutoff == late
     # run_id 确定性：同一事件同日重跑覆盖同一 ID（§5.7 规则 1）
     assert first.run_id == second.run_id == "event:2026-12-02:evt_abc"
+
+
+# ── 门控口径：attribution 评分器优先读 structured["sectors"] ──
+def test_gate_structured_sectors_follow_transmission_chain() -> None:
+    """板块维必须来自 worker 自己的传导链（确定性），不能靠 LLM 从播报摘要抽。"""
+    reports = _full_reports()
+    reports["event_transmission"]["chain"].append(
+        {
+            "industry": "电池",
+            "relation": "中游",
+            "direction": "up",
+            "impactStrength": 0.5,
+            "reason": "重复项应去重",
+        }
+    )
+    artifact = _build(reports)
+
+    structured = event_gate_structured(reports, artifact)
+
+    assert structured["sectors"] == ["储能", "电池"], "核心行业优先且去重"
+    assert structured["confidence"] == artifact.confidence
+    assert structured["status"] == artifact.status
+    assert structured["judgment_id"] == "event:evt_abc"
+
+
+def test_gate_structured_report_text_contains_full_report() -> None:
+    """报出完整正文，供平台按 ReportArtifact 口径评分（默认评分器目前只读 final_response）。"""
+    reports = _full_reports()
+    artifact = _build(reports)
+
+    structured = event_gate_structured(reports, artifact)
+
+    text = structured["report_text"]
+    assert isinstance(text, str)
+    for heading in ("事件理解", "传导路径", "历史复盘", "投资研判"):
+        assert f"【{heading}】" in text
+    assert len(text) > len(artifact.summary), "报告正文必须比播报摘要更长"
+
+
+def test_gate_structured_empty_when_no_transmission() -> None:
+    """传导缺失时不得凭空造板块（宁可空，也不伪造）。"""
+    reports = _full_reports()
+    reports["event_transmission"] = None
+    artifact = _build(reports)
+
+    structured = event_gate_structured(reports, artifact)
+
+    assert structured["sectors"] == []
+    assert structured["status"] == "partial"
+
 

@@ -29,7 +29,11 @@ from aistock_agent.domain.event.event_persister import persist_event_report
 from aistock_agent.memory.cache.cache import get_cached_event, set_cached_event
 from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.model.llm import get_deep_think, get_quick_think
-from aistock_agent.projection.event import build_event_judgment, build_event_report_artifact
+from aistock_agent.projection.event import (
+    build_event_judgment,
+    build_event_report_artifact,
+    event_gate_structured,
+)
 from aistock_agent.prompts.general.system import SYSTEM_PROMPT
 from aistock_agent.prompts.workers.event import (
     EVENT_HISTORY_PROMPT,
@@ -1223,6 +1227,15 @@ async def run(state: AgentState) -> dict[str, object]:
         except Exception:  # noqa: BLE001 — 契约是附加产物，绝不阻断事件主链路
             logger.warning("event_report_artifact_build_failed", exc_info=True)
 
+        # EVENT-D1-01：给 flag_gate 的确定性事实（sectors/confidence/report_text）。
+        # 归因评分器优先读 structured["sectors"]，否则从播报摘要 LLM 抽取 → 板块维必为 0。
+        gate_structured = None
+        if report_artifact is not None:
+            try:
+                gate_structured = event_gate_structured(analysis_reports, report_artifact)
+            except Exception:  # noqa: BLE001
+                logger.warning("event_gate_structured_build_failed", exc_info=True)
+
         # P0-1：拆分"分析完成"与"展示完整"
         # event_generated / event_complete：事件分析流程是否完成
         #   = understanding 成功（已前置校验）+ event_id 存在 + title 存在
@@ -1302,6 +1315,9 @@ async def run(state: AgentState) -> dict[str, object]:
                 "event_cached": event_cached,
                 "event_id": event_id,
             },
+            # 仅给回放门控消费（replay_runner 透传到 flag_gate）；生产调用方
+            # event_conduction 只读 analysis_reports，多一个键无副作用。
+            "structured": gate_structured,
         }
     except Exception:
         logger.exception("agent_run_failed", agent="event_analyst_v3")
