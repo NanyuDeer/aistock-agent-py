@@ -25,6 +25,19 @@ def _write_case(
     case_id: str,
     ground_truth: dict[str, object],
 ) -> None:
+    # D2 硬门槛：GT 必须人工签核且非低置信（§9.1/§18.1）。
+    ground_truth = {
+        "gt_id": f"gt_{case_id}",
+        "case_id": case_id,
+        "gt_version": 2,
+        "confidence": "high",
+        "signoff": {
+            "reviewer": "测试签核人",
+            "reviewed_at": "2026-11-20T18:00:00+08:00",
+            "decision": "approved",
+        },
+        **ground_truth,
+    }
     case_dir = base / "cases" / agent_id
     case_dir.mkdir(parents=True, exist_ok=True)
     (case_dir / f"{case_id}.json").write_text(

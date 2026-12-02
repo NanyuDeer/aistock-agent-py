@@ -149,6 +149,19 @@ ITERABLE_AGENTS: dict[str, IterableAgentAdapter] = {
             "顶部 REPLAY_CASE_ID 转调 _replay_predict_sector_from_case（从 case meta 重建输入）。"
         ),
     ),
+    # T07：板块分析（交互型 1 档）——ReportArtifact 包装旧链文本，产片复用
+    # sector_close_snapshot（板块快照 + 板块行）；D2 评分走确定性 evaluate_report。
+    "sector": IterableAgentAdapter(
+        agent_id="sector",
+        module_path="aistock_agent.agents.workers.sector",
+        run_entry="run",
+        workflow_files=("src/aistock_agent/agents/workers/sector.py",),
+        tool_categories=("sector",),
+        data_deps={"market": "market_snapshot"},
+        ground_truth_kind="report",
+        case_sources=(CaseSourceSpec("sector_close_snapshot"),),
+        description="板块分析：ReportArtifact，summary/sections 关键词覆盖率评分",
+    ),
     # Spec D 同构 · 个股预判验证驱动迭代。与 sector_prediction 同为 verification 评分器；
     # run_entry=predict_stock（对话/服务层通道共用落点，服务层入口，不占用 worker/
     # 提示词生产文件）；回放态由 predict_stock 顶部 REPLAY_CASE_ID 转调
@@ -194,6 +207,20 @@ ITERABLE_AGENTS: dict[str, IterableAgentAdapter] = {
         ground_truth_kind="briefing",
         case_sources=(),
         description="午报：BriefingEnvelope，关键字段 diff 评分",
+    ),
+    "midday_broadcast": IterableAgentAdapter(
+        agent_id="midday_broadcast",
+        module_path="aistock_agent.agents.workers.midday_broadcast",
+        run_entry="run",
+        workflow_files=("src/aistock_agent/agents/workers/midday_broadcast.py",),
+        tool_categories=("midday_broadcast",),
+        data_deps={},
+        ground_truth_kind="dual_layer",
+        case_sources=(),
+        description=(
+            "午报播报：DualLayerScript，display/podcast 字段 diff 评分；"
+            "回放已接线（midday_report 切片；音频合成在回放跳过）"
+        ),
     ),
     "broadcast_evening": IterableAgentAdapter(
         agent_id="broadcast_evening",

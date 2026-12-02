@@ -27,6 +27,7 @@ from aistock_agent.domain.rhythm.rhythm_intraday import (
     is_intraday_usable,
 )
 from aistock_agent.schemas.rhythm_master import LedgerItem, PositionLedger
+from aistock_agent.tools.data.data_client import NodeApiClient
 
 TARGET = "2026-11-04"
 BASIS_DATE = "2026-11-03"
@@ -323,7 +324,9 @@ async def test_load_snapshot_prefers_archive(
         json.dumps(archived), encoding="utf-8"
     )
     fetch = AsyncMock(return_value=_snapshot(close=9999.0))
-    monkeypatch.setattr(wm.node_api, "get_intraday_sectors", fetch)
+    # patch 类方法而非实例：实例 patch 撤销后会残留绑定方法属性，遮蔽
+    # replay_layer 的类级回放补丁（跨测试污染）。
+    monkeypatch.setattr(NodeApiClient, "get_intraday_sectors", fetch)
 
     snapshot = await wm._load_intraday_snapshot(TARGET)
 
@@ -339,7 +342,7 @@ async def test_load_snapshot_falls_back_to_live_fetch(
     """归档缺失 → 回退实时取数。"""
     monkeypatch.setattr(wm.intraday_archive, "archive_dir", tmp_path)
     fetch = AsyncMock(return_value=_snapshot(close=3412.0))
-    monkeypatch.setattr(wm.node_api, "get_intraday_sectors", fetch)
+    monkeypatch.setattr(NodeApiClient, "get_intraday_sectors", fetch)
 
     snapshot = await wm._load_intraday_snapshot(TARGET)
 
@@ -355,10 +358,10 @@ async def test_load_snapshot_returns_none_when_both_sources_fail(
     """归档缺失 + 实时取数失败 → None（由调用方按不可用留痕）。"""
     monkeypatch.setattr(wm.intraday_archive, "archive_dir", tmp_path)
 
-    async def _raise() -> object:
+    async def _raise(_self: object, *args: object, **kwargs: object) -> object:
         raise RuntimeError("node api down")
 
-    monkeypatch.setattr(wm.node_api, "get_intraday_sectors", _raise)
+    monkeypatch.setattr(NodeApiClient, "get_intraday_sectors", _raise)
 
     assert await wm._load_intraday_snapshot(TARGET) is None
 

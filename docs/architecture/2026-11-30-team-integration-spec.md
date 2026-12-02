@@ -363,15 +363,16 @@ async def run_research_profile(
 | review | `agents/workers/review.py` | ✅ `review:<date>`（`trace.lineage` + content 顶层镜像） | morning/midday ✅ resolver | ✅ | ❌ 2 案例（需 ≥3）+ GT 无签核；无 flag_gate |
 | prediction（大盘） | `domain/prediction/prediction_service.py:attach_prediction_lineage` → `save_prediction` | ✅ `prediction:<date>:market` 写入 prediction 记录；不写 analysis-report | ✅ 引用前校验已加载 review artifact 的 `lineage.judgment_id`；缺失标 `parent_missing` | ✅ | ❌ 未接 D2 |
 | prediction（板块） | 同上 | ✅ `prediction:<date>:sector:<name>` 写入 prediction 记录 | ✅ 读 sector_trace 落库 `judgment_ids`，只引用真实存在的板块 ID；缺失标 `parent_missing` | ✅ | ❌ |
-| sector_trace | `agents/workers/sector_trace.py:_attach_sector_trace_lineage` | ✅ `judgment_ids: {板块: sector_trace:<date>:<板块>}`（一天多板块，无单顶层 ID） | ✅ review resolver + `select_relation(explain)`；缺失 `parent_missing` | ✅ | ❌ |
+| sector_trace | `agents/workers/sector_trace.py:_attach_sector_trace_lineage` | ✅ `judgment_ids: {板块: sector_trace:<date>:<板块>}`（一天多板块，无单顶层 ID）；✅ `AttributionArtifact`（T08） | ✅ review resolver + `select_relation(explain)`；缺失 `parent_missing` | ✅ 影子/provenance 定向测试 | ❌ D2 |
 | wind_leader | `agents/workers/wind_leader.py:_attach_wind_leader_lineage`（#221 已合并） | ✅ `wind_leader:<date>` + `ranking_wind_leader:<date>` | ⚠️ 可选父；默认空 + ok；生产无 specs 注入（实际恒无父） | ✅ 8 passed（`test_wind_leader_lineage.py`） | ❌ 生产影子 off |
 | hot_burst | `agents/workers/hot_burst.py` | ❌ | ❌ | 无血缘断言 | ❌ |
 | trend_score | `agents/workers/trend_score.py` | ❌ | ❌ | 持久化测试，无血缘断言 | ❌ |
-| stock / sector | `agents/workers/stock.py` / `sector.py` | ❌ | ❌ | 无接线性测试 | ❌ |
+| stock | `agents/workers/stock.py` | ❌ | ❌ | 无接线性测试 | ❌ |
+| sector | `agents/workers/sector.py`（`sector_report_artifact.py`） | ✅ `sector:<date>:<code>`（run-scoped `ReportArtifact`，交互无落库） | —（无上游不伪造 parent_missing） | ✅ T07 契约/影子/回放测试 | ❌ D2 |
 | insight（fast/deep） | fast lane 有；deep 未接线 | ❌ 无 `insight:<id>` judgment | ❌ | fast 测试；deep 无 | ❌ |
 | alert | `agents/workers/alert.py` | ❌ | ❌ | 推理/预览测试，无血缘断言 | ❌ |
 | broadcast | 投影，不产 judgment；`broadcast_dual_layer.py` 读 brief 顶层 `evening:<date>` | —（投影） | ✅ 代码已可引用；旧 brief 无 ID 时 `parent_missing` | ✅ adapter | ❌ D2 未过；回放 ✅（§5.9，D1；PR #227） |
-| midday_broadcast | `agents/workers/midday_broadcast.py` | ❌ 无 DualLayerScript/judgment | ❌ 只消费 `midday_judgment` 文本 | 旧链测试 | ❌ |
+| midday_broadcast | `agents/workers/midday_broadcast.py`（`midday_broadcast_dual_layer.py`） | —（投影，不新增 judgment）；✅ `DualLayerScript:<date>:mid`（T06） | ✅ 读午报 `midday_judgment.lineage` 的 `midday:<date>`，缺失 `parent_missing` | ✅ T06 契约/影子/回放测试 | ❌ D2 |
 | rhythm_master | `agents/workers/rhythm_master.py` | ❌ | ❌ | 引擎测试，无血缘断言 | ❌ |
 | event | `agents/workers/event.py` | ❌ 未接研究内核 | ❌ | 事件测试 | ❌ |
 
@@ -427,7 +428,7 @@ owner 需用 `scripts/build_iterate_cases.py` / `build_case` 手工产片，并�
 | `AttributionArtifact` | sector_trace | `cls_telegraph`、`market_snapshot` | 已接线 |
 | `BriefingEnvelope(MorningBody)` | morning | `market_snapshot`、`cls_telegraph`、`global_markets`（事件库缺失须显式降级；global producer 待定） | 已接线（D1；`global_markets` producer 待定） |
 | `BriefingEnvelope(MiddayBody)` | midday | `market_snapshot`、`morning_report`、`intraday_sectors`（后两者 producer 待定） | 已接线（D1；reader 按类型+日期命中，字段缺失 None） |
-| `BriefingEnvelope(EveningBody)` / `DualLayerScript` | evening / broadcast_evening | `market_snapshot`、`brief_evening`（与 `get_analysis_report("brief_evening")` 对齐；display/podcast 源，producer 待定） | 已接线（D1；`brief_evening` producer 待定） |
+| `BriefingEnvelope(EveningBody)` / `DualLayerScript` | evening / broadcast_evening / midday_broadcast | evening/broadcast：`market_snapshot`、`brief_evening`；midday_broadcast：`market_snapshot`、`midday_report`（与 `get_analysis_report("midday")` 对齐；producer 待定） | 已接线（D1；`brief_evening` / `midday_report` producer 待定） |
 | `RankingArtifact` | hot_burst / trend_score | 榜单条目快照（`items` + `as_of`） | 待定义 |
 | `AttributionArtifact` | alert / stock_trace | 事件链（触发→传导→暴露→重定价）+ 快照 + 电报 | 待定义 |
 | `ScoreCard` | rhythm_master | 前一日节奏卡 + 当日快照 | 待定义 |
@@ -742,6 +743,7 @@ worker 影子归档 → write_run_archive(...) 写 docs/agent-outputs/runs/<date
 | `RankingArtifact` | top-k 命中率 / NDCG@k（确定性） | archive-only 对比 top-k 变化，仍不够则 BLOCKED |
 | `BriefingEnvelope` | 关键字段 diff（headline/scenarios/invalidators/parent） | 固定 fixture 字段 diff |
 | `DualLayerScript` | display_report/podcast_brief 字段 diff | 固定 fixture 字段 diff |
+| `ReportArtifact`（event / stock / sector） | event：归因评分文本**优先取 `structured.report_text`**（缺失回退 `final_response`，避免拿 150 字播报摘要当长文评分导致假退化）；sector：summary/sections 关键词覆盖 | 固定 fixture 断言 |
 | `AttributionArtifact` | primary_cause / confidence / source 一致性 | 固定 fixture 断言 |
 | `MarketTraceResult` | 现有 review 评分器 | 已有 |
 

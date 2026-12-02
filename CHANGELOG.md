@@ -1,5 +1,39 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/worker-d1-gate-report-text] 2026-12-02 — 尹辰 worker D1（midday_broadcast/sector/sector_trace/iterate）+ D2 模板 + 门控 report_text 口径
+
+**开发者**: Aria
+
+### 新增
+
+- T06 `midday_broadcast` 1 档-A：`midday_broadcast.manifest.yaml`、`midday_broadcast_dual_layer.py`（`DualLayerScript:<date>:mid`，父 `midday:<date>`）、影子归档、回放三件套（adapter / `_build_state` / `midday_report` 切片）。
+- T07 `sector` 1 档：`sector.manifest.yaml`、`sector_report_artifact.py`（`ReportArtifact` + 工具消息证据 id）、影子归档、回放三件套、`evaluate_report` 确定性评分器。
+- T08 `sector_trace` 1 档-B：`AttributionArtifact` 契约（target/primary_cause/evidence_quotes/source_level）、`sector_trace_artifact.py`、`ATTRIBUTION_MODE` 影子归档、manifest。
+- T09 `iterate` 0 档：`iterate.manifest.yaml`（只登记，零行为变化）。
+- T01 D2 模板：`iterate/gt_signoff.py`、`scripts/sign_ground_truth.py`、`scripts/build_manual_case.py`、`case_builder.window_extra`、`docs/planning/2026-12-02-d2-case-gt-template.md`。
+
+### 修复
+
+- `iterate/flag_gate.py::_default_score`：归因型评分文本优先取 `structured.report_text`（event 长文报告），缺失才回退 `final_response`（150 字播报摘要），避免驱动/方向维度天然偏低被误判为新链退化。
+- `flag_gate` D2 硬门槛：GT 无 `signoff` / 非 approved / `confidence=low` 时 fail-closed（`ground_truth_invalid:<case>`）。
+- 测试隔离：`get_intraday_sectors` 改为 patch 类方法，避免 monkeypatch 撤销后实例属性残留、遮蔽 replay_layer 的类级回放补丁。
+
+### 文档
+
+- 规范 §9.1 门控适配器表补 `ReportArtifact` 行；§5.8.1/§5.9.3 同步 sector / sector_trace / midday_broadcast 接线状态。
+- `integration-status.md` 同步四个 worker 的 D1 状态；`docs/00-文档地图.md` 登记 D2 模板。
+- `changelog-pending.md` 记录本轮变更；服务器恢复后优先级（用户确认）：先开 T06-T08 生产影子 ≥3 日，再跑 T01-T05 D2。
+
+### 测试
+
+- `pytest tests/unit -q`：5862 passed, 1 skipped（门控 report_text 修复前全量）；修复后目标 65 passed。
+- 相关 integration：`test_sector_agent.py` / `test_midday_smoke.py` / `test_wind_leader_agent.py`：11 passed。
+- D1 回放门槛：`midday_broadcast` / `sector` / `sector_trace` 空数据 `flag_gate` 均为 `no_cases`（非 `replay_unsupported`）。
+- `ruff check` / `mypy --no-incremental` 改动文件通过；`python scripts/check_docs.py` 通过。
+- 未核实（需服务器）：真实案例/GT/签核/`flag_gate` exit 0、生产影子 ≥3 日。
+
+---
+
 ## [feat/event-report-artifact] 2026-12-02 — 平台前置：新增 ReportArtifact 契约（PREREQ-EVENT-CONTRACT）
 
 **开发者**: Aria

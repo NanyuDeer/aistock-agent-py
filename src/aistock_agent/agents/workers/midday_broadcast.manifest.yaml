@@ -1,0 +1,34 @@
+id: midday_broadcast
+owner: 尹辰
+entry: aistock_agent.agents.workers.midday_broadcast:run
+status: legacy
+triggers:
+  - type: cron
+    job: _run_midday_broadcast_task
+  - type: manual
+contracts:
+  input: midday.v1
+  output: DualLayerScript.v1
+  profile: midday_broadcast
+  judgment_profile: midday_broadcast
+capabilities:
+  briefing_contract: BRIEFING_CONTRACT_MODE
+  shadow_archive: SHADOW_ARCHIVE_MODE
+rollout:
+  mode_flag: BRIEFING_CONTRACT_MODE
+  override_key: midday_broadcast
+flags: {}
+research_kernel: none
+depends_on:
+  - research.contracts
+  - research.lineage
+  - research.relation_selector
+legacy:
+  adapter: legacy_midday_broadcast
+  callers:
+    - domain.jobs._run_midday_broadcast_task
+    - agents.registry.midday_broadcast
+  delete_when: D4
+degradation:
+  research_failure: legacy
+  contract_invalid: insufficient

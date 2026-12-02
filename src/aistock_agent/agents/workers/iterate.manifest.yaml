@@ -1,0 +1,27 @@
+id: iterate
+owner: 尹辰
+entry: aistock_agent.agents.workers.iterate:run
+status: legacy
+triggers:
+  - type: cron
+    job: iterate_daily
+  - type: manual
+contracts:
+  input: iterate_snapshots
+  output: IterateReport.v1
+  profile: iterate
+capabilities:
+  research_kernel: RESEARCH_KERNEL_MODE
+flags: {}
+research_kernel: none
+depends_on:
+  - verification.iterate_analyzer
+legacy:
+  adapter: legacy_iterate
+  callers:
+    - agents.registry.iterate
+    - iterate.scheduler._run_iterate_daily_task
+  delete_when: D4
+degradation:
+  research_failure: legacy
+  contract_invalid: insufficient

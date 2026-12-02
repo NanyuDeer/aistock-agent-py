@@ -4,19 +4,37 @@ review_done 事件触发的板块级事件归因：对主因板块回答「今�
 异动归因」。复用 CausalChain/ChainStage 的链结构语义；独立报告
 report_type="sector_trace"。
 """
+import hashlib
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import cast, get_args
 
+import structlog
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from aistock_agent.agents.manifest import load_manifest
+from aistock_agent.agents.rollout import resolve_capability
+from aistock_agent.agents.workers.sector_trace_artifact import (
+    build_sector_trace_artifact,
+)
+from aistock_agent.common.run_archive import write_run_archive
+from aistock_agent.config import settings
 from aistock_agent.domain.sector.sector_trace_snapshot import build_sector_snapshot
 from aistock_agent.model.llm import get_deep_think
 from aistock_agent.prompts.workers.sector_trace import _GENERATE_SECTOR_PROMPT
 from aistock_agent.research.contracts.artifact import ArtifactRelation, ParentStatus
+from aistock_agent.research.contracts.shadow import (
+    ShadowComparisonEnvelope,
+    ShadowSide,
+    ShadowStatus,
+)
 from aistock_agent.research.lineage import FetchReport, ParentSpec, resolve_persisted_parents
 from aistock_agent.research.relation_selector import JudgmentSnapshot, select_relation
 from aistock_agent.schemas.sector_trace import SectorChainResult, validate_sector_chain
 from aistock_agent.tools.data.data_client import node_api
+
+logger = structlog.get_logger()
 
 #: sector_trace 的规范上游（§5.7）：父 judgment_id 固定 ``review:<date>``。
 _SECTOR_TRACE_REVIEW_PARENT = ParentSpec("review", "review")
@@ -255,6 +273,120 @@ def extract_primary_sector(
     return hits[0].name, hits[0].row
 
 
+def _attribution_mode() -> str:
+    """读取 capability 枚举（§6.3）：manifest 缺失/非法一律 off（fail-closed）。"""
+    try:
+        manifest = load_manifest("sector_trace")
+    except (FileNotFoundError, ValueError, OSError):
+        return "off"
+    return resolve_capability(settings, "sector_trace", "attribution", manifest)
+
+
+def _shadow_run_id(report_date: str, sector: str, trace_result: dict[str, object]) -> str:
+    """同日同板块不同内容使用不同 run_id，避免影子档案互相覆盖。"""
+    seed = json.dumps(trace_result, ensure_ascii=False, sort_keys=True)
+    digest = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:8]
+    return f"sector_trace:{report_date}:{sector}:{digest}"
+
+
+def _maybe_archive_sector_trace_shadow(
+    results: Sequence["SectorTraceRunResult"],
+    *,
+    report_date: str,
+    parent_judgment_ids: list[str],
+    parent_status: ParentStatus,
+    relation: ArtifactRelation | None,
+) -> None:
+    """T08 影子归档：仅 capability=shadow 时写统一影子信封。
+
+    只写审计 JSON（baseline=旧链 trace / candidate=AttributionArtifact），不改变
+    落库 content；任何异常只告警，绝不阻断溯源主流程。
+    """
+    if _attribution_mode() != "shadow":
+        return
+    try:
+        for result in results:
+            if not result.sector:
+                continue
+            run_id = _shadow_run_id(report_date, result.sector, result.trace_result)
+            artifact = build_sector_trace_artifact(
+                sector=result.sector,
+                trace_result=result.trace_result,
+                report_date=report_date,
+                run_id=run_id,
+                parent_judgment_ids=parent_judgment_ids,
+                parent_status=parent_status,
+                relation=relation,
+            )
+            candidate_status: ShadowStatus = (
+                "valid" if artifact.status == "ok" else "insufficient"
+            )
+            envelope = ShadowComparisonEnvelope(
+                feature_id="sector_trace",
+                report_date=report_date,
+                slot=None,
+                run_id=run_id,
+                profile="sector_trace",
+                as_of=artifact.as_of.isoformat(),
+                baseline=ShadowSide(
+                    variant="legacy_sector_trace",
+                    content_type="json",
+                    content=dict(result.trace_result),
+                ),
+                candidate=ShadowSide(
+                    variant="sector_trace_attribution_v1",
+                    content_type="json",
+                    content=artifact.model_dump(mode="json"),
+                    status=candidate_status,
+                ),
+                token=None,
+                timings=None,
+                evidence_count=len(artifact.evidence_ids),
+                comparison={
+                    "changed": True,
+                    "notes": [
+                        f"status={artifact.status}",
+                        f"parent_status={artifact.parent_status}",
+                    ],
+                },
+            )
+            path = write_run_archive(
+                profile="sector_trace",
+                run_id=run_id,
+                report_date=report_date,
+                payload=envelope.model_dump(mode="json"),
+            )
+            logger.info(
+                "sector_trace_judgment_shadow",
+                path=str(path),
+                report_date=report_date,
+                sector=result.sector,
+            )
+    except Exception:  # noqa: BLE001 — 影子失败不得影响业务
+        logger.warning(
+            "sector_trace_judgment_shadow_failed",
+            report_date=report_date,
+            exc_info=True,
+        )
+
+
+def _lineage_fields(
+    content: dict[str, object],
+) -> tuple[list[str], ParentStatus, ArtifactRelation | None]:
+    """从落库 content 取 lineage 三字段（缺失按 parent_missing 处理）。"""
+    raw_parents = content.get("parent_judgment_ids")
+    parents = [str(item) for item in raw_parents] if isinstance(raw_parents, list) else []
+    raw_status = content.get("parent_status")
+    status: ParentStatus = "ok" if raw_status == "ok" else "parent_missing"
+    raw_relation = content.get("relation")
+    relation: ArtifactRelation | None = (
+        cast("ArtifactRelation", raw_relation)
+        if isinstance(raw_relation, str) and raw_relation in get_args(ArtifactRelation)
+        else None
+    )
+    return parents, status, relation
+
+
 async def _generate_sector_trace_with_retry(
     snapshot: dict[str, object], *, captured_at: str
 ) -> SectorChainResult:
@@ -316,6 +448,13 @@ async def run_sector_trace(
         sector_row=sector_row,
     )
     trace_result = await _generate_sector_trace_with_retry(snapshot, captured_at=report_date)
+    result = SectorTraceRunResult(
+        report_date=report_date,
+        sector=sector_name,
+        trace_result=trace_result.model_dump(mode="json"),
+        snapshot=snapshot,
+        attribution_parent=dict(parent_trace_ref or {}),
+    )
     if persist_report:
         content: dict[str, object] = {
             "display_report": {"summary": "", "sectors": [sector_name], "risks": []},
@@ -336,13 +475,15 @@ async def run_sector_trace(
             data_source="sector_trace_agent",
             content=content,
         )
-    return SectorTraceRunResult(
-        report_date=report_date,
-        sector=sector_name,
-        trace_result=trace_result.model_dump(mode="json"),
-        snapshot=snapshot,
-        attribution_parent=dict(parent_trace_ref or {}),
-    )
+        parents, parent_status, relation = _lineage_fields(content)
+        _maybe_archive_sector_trace_shadow(
+            [result],
+            report_date=report_date,
+            parent_judgment_ids=parents,
+            parent_status=parent_status,
+            relation=relation,
+        )
+    return result
 
 
 def build_sector_trace_report_content(
@@ -469,6 +610,14 @@ async def save_sector_trace_report(
         data_source="sector_trace_agent",
         content=content,
     )
+    parents, parent_status, relation = _lineage_fields(content)
+    _maybe_archive_sector_trace_shadow(
+        results,
+        report_date=report_date,
+        parent_judgment_ids=parents,
+        parent_status=parent_status,
+        relation=relation,
+    )
     display = content["display_report"]
     sectors: object = display.get("sectors") if isinstance(display, dict) else None
     return [str(name) for name in sectors] if isinstance(sectors, list) else []
@@ -485,8 +634,6 @@ async def run(state: dict[str, object]) -> dict[str, object]:
     回放态（REPLAY）下 node 写与定向搜索已被 replay_layer 隔离（save_analysis_report
     → no-op、TavilyService.search → 空语料），本函数无需特判。
     """
-    import json
-
     report_date = str(state.get("report_date") or "")
     sector = state.get("sector")
     if isinstance(sector, dict):

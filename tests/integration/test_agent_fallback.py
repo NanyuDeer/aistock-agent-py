@@ -116,7 +116,11 @@ async def test_sector_fallback_on_llm_failure():
     state = {"messages": [HumanMessage(content="分析白酒板块")]}
     with patch(_GET_DEEP_SECTOR, side_effect=Exception("LLM boom")):
         result = await sector_run(state)
-    assert result == {"final_response": _SECTOR_FALLBACK}
+    assert result["final_response"] == _SECTOR_FALLBACK
+    # T07：sector 1 档契约随结果回传（加性字段，不影响 final_response）
+    structured = result.get("structured")
+    assert isinstance(structured, dict)
+    assert structured["status"] == "insufficient"
 
 
 @pytest.mark.asyncio
