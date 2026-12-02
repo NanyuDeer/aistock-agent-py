@@ -6,6 +6,7 @@ provider 是"候选切片输入"的生产者：给定 SourceContext，返回 Cas
 """
 
 import hashlib
+import json
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -28,6 +29,7 @@ from aistock_agent.schemas.target import Target
 from aistock_agent.skills.prediction_validation import read_validation_profile
 from aistock_agent.tools.data.data_client import NodeApiClient
 from aistock_agent.utils.date import shanghai_today
+from aistock_agent.utils.paths import project_root
 
 logger = structlog.get_logger()
 
@@ -396,6 +398,82 @@ async def event_store_scan(ctx: SourceContext) -> list[CaseCandidate]:
     return candidates
 
 
+async def rhythm_shadow_archive_scan(ctx: SourceContext) -> list[CaseCandidate]:
+    """节奏大师产片源（新链 D1 / T11）：扫描 RunArchive 的冻结响应切片。
+
+    只认 ``rhythm_master_judgment_shadow`` 开启后落盘的档案
+    （``docs/agent-outputs/runs/<date>/rhythm_master/<run_id>.json``，payload 带
+    ``rhythm_responses``）。一个档案 = 一个时点帧；D2 的「3 个案例」按
+    **target_date** 计，同一 date 的四个时点各自成片（slot 进 meta）。
+
+    params:
+      - ``date``：只取该 target_date（历史回补用）
+      - ``limit``：最多取几个候选（默认 5，防一次产片过多）
+
+    失败语义：目录不存在 / 档案无 ``rhythm_responses`` → 跳过该档案（不抛错），
+    让 source_cases 的其他源继续；这与「影子没开过就没有案例」的真实状态一致。
+    """
+    root = Path(str(ctx.params.get("runs_dir") or "docs/agent-outputs/runs"))
+    if not root.is_absolute():
+        root = project_root() / root
+    only_date = ctx.params.get("date")
+    only_date = only_date if isinstance(only_date, str) and only_date else None
+    limit = int(ctx.params.get("limit") or 5)
+
+    # 只取近 30 个日期目录，避免全量扫描历史（RunArchive 按日期分层）
+    date_dirs = sorted(
+        (d for d in root.glob("[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]") if d.is_dir()),
+        reverse=True,
+    )[:30]
+
+    candidates: list[CaseCandidate] = []
+    for date_dir in date_dirs:
+        if only_date and date_dir.name != only_date:
+            continue
+        for path in sorted((date_dir / "rhythm_master").glob("*.json")):
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(payload, dict):
+                continue
+            responses = payload.get("rhythm_responses")
+            if not isinstance(responses, dict) or not responses:
+                continue  # 未录到输入 → 回放会全 None，不进闭环
+            slot = str(payload.get("slot") or "after_close")
+            target_date = str(payload.get("target_date") or date_dir.name)
+            run_date = str(payload.get("basis_date") or target_date)
+            candidates.append(
+                CaseCandidate(
+                    event_title=f"节奏卡 {target_date} {slot}",
+                    event_time=datetime.fromisoformat(f"{run_date}T15:00:00+08:00"),
+                    telegraph_records=[],
+                    market_snapshot=None,
+                    industry_graph=None,
+                    meta={
+                        "slot": slot,
+                        "run_date": run_date,
+                        "target_date": target_date,
+                        "archive_path": str(path),
+                        "window_extra": {
+                            "rhythm_responses": responses,
+                            "rhythm_frames": [
+                                {
+                                    "slot": slot,
+                                    "run_date": run_date,
+                                    "target_date": target_date,
+                                    "rhythm_responses": responses,
+                                }
+                            ],
+                        },
+                    },
+                )
+            )
+            if len(candidates) >= limit:
+                return candidates
+    return candidates
+
+
 async def source_cases(
     adapter: IterableAgentAdapter,
     *,
@@ -462,6 +540,7 @@ SOURCE_PROVIDERS: dict[str, Callable[[SourceContext], Awaitable[list[CaseCandida
     "event_store_scan": event_store_scan,
     "telegraph_keyword_scan": telegraph_keyword_scan,
     "prediction_verified_scan": prediction_verified_scan,
+    "rhythm_shadow_archive_scan": rhythm_shadow_archive_scan,
 }
 
 

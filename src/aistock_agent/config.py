@@ -352,6 +352,12 @@ class Settings(BaseSettings):
     rhythm_delta_enabled: bool = False
     # 节奏大师主线/仓位节奏开关（spec §9.2）：False=回退旧主档文案（RHYTHM_MAINLINE_ENABLED）
     rhythm_mainline_enabled: bool = True
+    # ===== 新链 D1（T11）：节奏大师契约化 + 影子归档（默认关，零行为变化）=====
+    # shadow=True 时：卡照常落库、用户可见输出逐字不变，只额外把「候选卡 + 本次录制的
+    # 冻结响应（rhythm_responses）」写入 RunArchive，供回放产片与双栏对比。
+    # 与 morning/review 的区别：本批不属于行为切换，enabled 打开也不改判定逻辑。
+    rhythm_master_judgment_shadow: bool = False
+    rhythm_master_judgment_enabled: bool = False
     # 重大事件时间线（Event Entity）物化开关（spec §5A.3/§10.2）：app-api /internal/event-entities
     # 端点已落地（app-api 2026-09-15 起），默认开启：News 通道的重大事件物化为 Event Entity，
     # 供重大事件时间线展示。物化失败只 warning，不阻断抓取/传导主链路（EVENT_ENTITY_ENABLED）。

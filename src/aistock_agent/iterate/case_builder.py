@@ -63,6 +63,7 @@ async def build_case(
     industry_graph: dict[str, object] | None = None,
     meta: dict[str, object] | None = None,
     data_dir: Path | None = None,
+    window_extra: dict[str, object] | None = None,
 ) -> dict[str, object]:
     """生成并落盘一个历史切片。
 
@@ -72,6 +73,9 @@ async def build_case(
     snapshot_generated_at/graph_update_time/event_time 三时间戳 + posterior_exposure
     标记）；采集失败传 None（快照侧降级，不阻断产片）。
     data_dir 覆盖 iterate 数据根目录（测试隔离用）；None 走 get_data_dir()。
+    window_extra：附加切片键并入 window_before（新链 T11 用：rhythm_responses /
+    rhythm_frames）。非 review 系 agent 的输入不是「电报+快照」，硬塞进固定四键
+    会丢数据；用附加键而不是改固定结构，保证既有切片形状零变化。
     """
     if event_time.tzinfo is None:
         event_time = event_time.replace(tzinfo=_TZ)
@@ -80,17 +84,20 @@ async def build_case(
         _validate_market_snapshot(market_snapshot, event_time)
 
     case_id = f"case_{event_time.strftime('%Y%m%d')}_{adapter.agent_id}_{_slugify(event_title)}"
+    window_before: dict[str, object] = {
+        "cls_telegraph": before,
+        "market_snapshot": market_snapshot or {},
+        "global_markets": _extract_global_markets(market_snapshot),
+        "industry_graph": industry_graph,
+    }
+    if window_extra:
+        window_before.update(window_extra)
     case: dict[str, object] = {
         "case_id": case_id,
         "agent_id": adapter.agent_id,
         "event_title": event_title,
         "event_time": event_time.isoformat(),
-        "window_before": {
-            "cls_telegraph": before,
-            "market_snapshot": market_snapshot or {},
-            "global_markets": _extract_global_markets(market_snapshot),
-            "industry_graph": industry_graph,
-        },
+        "window_before": window_before,
         "ground_truth_ref": f"gt_{case_id}",
         "created_at": datetime.now(_TZ).isoformat(),
     }

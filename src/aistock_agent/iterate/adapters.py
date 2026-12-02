@@ -105,6 +105,22 @@ ITERABLE_AGENTS: dict[str, IterableAgentAdapter] = {
     # meta.trade_date/target + REPLAY 标记）；sector_trace.run() 返回 final_response
     # （trace JSON）+ 顶层 sectors（run_once 转 structured 回传归因评分）；predict_sector
     # 顶部按 env REPLAY_CASE_ID 转调 _replay_predict_sector_from_case（验证驱动回放）。
+    "rhythm_master": IterableAgentAdapter(
+        agent_id="rhythm_master",
+        module_path="aistock_agent.agents.workers.rhythm_master",
+        run_entry="run",
+        prompt_files=("src/aistock_agent/prompts/workers/rhythm_master.py",),
+        workflow_files=("src/aistock_agent/agents/workers/rhythm_master.py",),
+        tool_categories=(),
+        # data_deps 留空：全部取数经 rhythm_source 接缝，回放由 _build_state 直塞
+        # rhythm_responses（不碰红区 _REPLAY_PATCH_TARGETS）
+        data_deps={},
+        ground_truth_kind="position",
+        # 产片源：扫描 RunArchive 的冻结响应切片（影子开启后才有档案）。
+        # GT 不由 LLM 生成（ground_truth_kind=position）→ 人工签核，见 case_pipeline。
+        case_sources=(CaseSourceSpec("rhythm_shadow_archive_scan"),),
+        description="节奏大师：四时点仓位档位 + 归因（回放走录制响应切片）",
+    ),
     "sector_trace": IterableAgentAdapter(
         agent_id="sector_trace",
         module_path="aistock_agent.agents.workers.sector_trace",

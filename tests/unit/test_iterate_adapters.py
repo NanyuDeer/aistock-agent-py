@@ -15,15 +15,17 @@ def test_registry_contains_review_and_event_analyst_and_prediction() -> None:
     # Spec D（D6）：板块溯源/预判两条链路浅挂载（attribution/verification 评分器分离）
     # Spec D 同构：个股预判 stock_prediction 并入验证驱动迭代环（与 sector_prediction 同为
     # verification 评分器，入口 predict_stock，回放由 case.meta 重建）
+    # 新链 D1 / T11：节奏大师接入回放（取数走 rhythm_source 接缝，切片直塞）
     assert set(iterable_agent_ids()) == {
         "review",
         "event_analyst",
         "prediction",
+        "rhythm_master",
         "sector_trace",
         "sector_prediction",
         "stock_prediction",
     }
-    assert len(ITERABLE_AGENTS) == 6
+    assert len(ITERABLE_AGENTS) == 7  # 2026-12-02 起含 rhythm_master（T11）
 
 
 def test_review_adapter_fields() -> None:

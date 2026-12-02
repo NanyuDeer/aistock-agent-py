@@ -525,7 +525,9 @@ def _rebuild_event_record(ev: dict[str, Any]) -> EventRecord:
     )
 
 
-async def load_event_scrape(score_date: str) -> list[EventRecord]:
+async def load_event_scrape(
+    score_date: str, *, node: object | None = None
+) -> list[EventRecord]:
     """按日期读取当日抓取事件列表。
 
     读公共报告（user_id=None）：GET /internal/analysis-reports/event_scrape/{score_date}。
@@ -533,9 +535,15 @@ async def load_event_scrape(score_date: str) -> list[EventRecord]:
     warning 而非 error 级日志——原有 get_analysis_report 经 _request 对 404
     打 error，每次空库读库都会刷 error 告警；不在 data_client 全局改，避免
     影响其他调用方）。
+
+    ``node``：取数接缝（默认模块级 ``node_api``）。节奏大师回放时传入冻结切片源，
+    否则回放会读到**当日**事件库（未来数据泄漏）。
     """
+    client = node if node is not None else node_api
     try:
-        report = await node_api.get_analysis_report_quiet("event_scrape", score_date)
+        report = await client.get_analysis_report_quiet(  # type: ignore[attr-defined]
+            "event_scrape", score_date
+        )
         if report is None:
             # 读不到报告（空事件库 404 或接口异常）：降级为 warning 级别
             logger.warning("event_scrape_report_not_found", date=score_date)

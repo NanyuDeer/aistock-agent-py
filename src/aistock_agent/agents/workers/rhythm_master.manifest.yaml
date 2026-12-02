@@ -1,0 +1,47 @@
+# 节奏大师 worker manifest（新链 D1 / T11）
+#
+# 依据：aistock-agent-py/docs/architecture/2026-11-30-team-integration-spec.md §7.2
+# 设计：docs/superpowers/specs/2026-12-02-rhythm-master-d1-design.md
+#
+# 档位：1 档（契约 / 投影）——research_kernel: none。
+# 理由（spec §2 判断 1）：确定性代码 + 结构化 LLM 合成，输入是四个时点的固定快照，
+# 不存在「证据缺口要补搜」，debate / revision / collaboration 在这里没有对立候选。
+id: rhythm_master
+owner: wangchangze
+entry: aistock_agent.agents.workers.rhythm_master:run
+status: legacy            # legacy | shadow | active | retired —— D1 只到 legacy+shadow
+triggers:
+  - type: cron
+    job: run_rhythm_master_after_close   # 17:30 收盘定档（target_date=下一交易日）
+  - type: cron
+    job: run_rhythm_master_morning       # 09:00 盘前事件修正（±1）
+  - type: cron
+    job: run_rhythm_master_midday        # 12:30 盘中修正（只降不升）
+  - type: cron
+    job: run_rhythm_master_tail          # 14:30 尾盘最后一道下调
+  - type: interactive
+    intent: rhythm_master                # /trigger/rhythm-master 手动补跑
+contracts:
+  input: rhythm_snapshot     # 四时点快照 + 前一日卡；回放走 rhythm_responses 切片
+  output: RhythmCard.v1
+flags:
+  enabled: rhythm_master_judgment_enabled
+  shadow: rhythm_master_judgment_shadow
+research_kernel: none        # 见文件头「档位」
+depends_on:
+  - aistock_agent.domain.rhythm
+  - aistock_agent.agents.workers.rhythm_source
+lineage_profile: state_line  # 盘中外力/体温线；不挂 review 溯源（说明见 spec §2）
+legacy:
+  adapter: legacy_rhythm_card
+  callers:
+    - scheduler_rhythm_after_close
+    - scheduler_rhythm_morning
+    - scheduler_rhythm_midday
+    - scheduler_rhythm_tail
+    - trigger_rhythm_master
+  delete_when: D4
+degradation:
+  research_failure: legacy     # 本 worker 不接研究；占位语义 = 合成不可用时回退确定性档位
+  contract_invalid: insufficient
+  data_missing: explicit       # 缺什么写进 data_missing，不伪造 0/中性
