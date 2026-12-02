@@ -1,0 +1,37 @@
+id: event
+owner: 徐思云
+entry: aistock_agent.agents.workers.event:run
+status: legacy
+triggers:
+  - type: event
+    event: major_events
+  - type: interactive
+    intent: event
+  - type: manual
+contracts:
+  input: event_conduction_message
+  output: ReportArtifact.v1
+  profile: event
+  judgment_profile: event
+capabilities:
+  attribution: ATTRIBUTION_MODE
+  shadow_archive: SHADOW_ARCHIVE_MODE
+  lineage: LINEAGE_MODE
+rollout:
+  mode_flag: ATTRIBUTION_MODE
+  override_key: event
+flags: {}
+research_kernel: none
+depends_on:
+  - domain.event
+  - common.run_archive
+  - research.contracts
+legacy:
+  adapter: event_analyst
+  callers:
+    - domain.event.event_conduction
+    - agents.registry
+  delete_when: D4
+degradation:
+  research_failure: legacy
+  contract_invalid: insufficient

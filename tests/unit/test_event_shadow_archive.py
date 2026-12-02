@@ -1,0 +1,150 @@
+"""EVENT-D1-01：影子归档与回放 state 形状单测。
+
+覆盖：
+- ``ATTRIBUTION_MODE`` 非 shadow 时不写归档（零行为变化）；
+- shadow 时写出 ``ShadowComparisonEnvelope``，candidate 为 ``ReportArtifact``；
+- 回放态一律不写归档（§5.9.8 第 5 条）；
+- 回放 ``_build_state`` 还原生产 state（event_source / app event_id），
+  不再落进只喂 ``event_title`` 的兜底形状。
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from aistock_agent.agents.workers import event as event_mod
+from aistock_agent.iterate.replay_runner import _build_state
+
+_MOD = "aistock_agent.agents.workers.event"
+_NOW = datetime(2026, 12, 2, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
+
+
+def _reports() -> dict[str, object]:
+    return {
+        "event_understanding": {"summary": "摘要", "title": "标题"},
+        "event_transmission": {"mechanism": "机制", "chain": []},
+        "event_history": [],
+        "event_investment": {"conclusion": "结论", "keyPoints": []},
+        "event_podcast_brief": "播报摘要",
+    }
+
+
+def _artifact(monkeypatch: pytest.MonkeyPatch):
+    from aistock_agent.projection.event import build_event_report_artifact
+
+    return build_event_report_artifact(
+        _reports(),
+        event_meta={"eventId": "evt_abc", "title": "标题"},
+        report_date=date(2026, 12, 2),
+        run_started_at=_NOW,
+        run_id="event:2026-12-02:evt_abc",
+    )
+
+
+@pytest.mark.asyncio
+async def test_no_archive_when_attribution_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(event_mod, "_attribution_mode", lambda: "off")
+    monkeypatch.setattr(event_mod, "is_replay_mode", lambda: False)
+    monkeypatch.setattr(
+        event_mod, "write_run_archive", lambda **kw: calls.append(kw) or "x"
+    )
+
+    await event_mod._maybe_archive_event_shadow(
+        final_response="播报摘要",
+        analysis_reports=_reports(),
+        report_artifact=_artifact(monkeypatch),
+        event_id="evt_abc",
+        report_date="2026-12-02",
+    )
+
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_archive_envelope_when_shadow(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(event_mod, "_attribution_mode", lambda: "shadow")
+    monkeypatch.setattr(event_mod, "is_replay_mode", lambda: False)
+    monkeypatch.setattr(
+        event_mod, "write_run_archive", lambda **kw: calls.append(kw) or "x"
+    )
+
+    await event_mod._maybe_archive_event_shadow(
+        final_response="播报摘要",
+        analysis_reports=_reports(),
+        report_artifact=_artifact(monkeypatch),
+        event_id="evt_abc",
+        report_date="2026-12-02",
+    )
+
+    assert len(calls) == 1
+    payload = calls[0]["payload"]
+    assert isinstance(payload, dict)
+    assert payload["feature_id"] == "event"
+    assert payload["profile"] == "event"
+    assert payload["baseline"]["variant"] == "legacy_event"
+    assert payload["candidate"]["variant"] == "event_report_v1"
+    assert payload["candidate"]["content"]["judgment_id"] == "event:evt_abc"
+    # 采不到的量必须写 None，不得写 0 冒充（shadow.py 约定）
+    assert payload["token"] is None
+    assert payload["timings"] is None
+
+
+@pytest.mark.asyncio
+async def test_no_archive_in_replay_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(event_mod, "_attribution_mode", lambda: "shadow")
+    monkeypatch.setattr(event_mod, "is_replay_mode", lambda: True)
+    monkeypatch.setattr(
+        event_mod, "write_run_archive", lambda **kw: calls.append(kw) or "x"
+    )
+
+    await event_mod._maybe_archive_event_shadow(
+        final_response="播报摘要",
+        analysis_reports=_reports(),
+        report_artifact=_artifact(monkeypatch),
+        event_id="evt_abc",
+        report_date="2026-12-02",
+    )
+
+    assert calls == []
+
+
+def test_replay_state_restores_production_shape() -> None:
+    case = {
+        "event_title": "某事件",
+        "meta": {
+            "trade_date": "2026-12-02",
+            "event_id": "app_evt_1",
+            "event_source": "https://example.com/news/1",
+            "event_status": "confirmed",
+        },
+    }
+
+    state = _build_state("event_analyst", case)
+
+    assert state["report_date"] == "2026-12-02"
+    assert state["messages"] == [{"role": "user", "content": "某事件"}]
+    reports = state["analysis_reports"]
+    assert reports["event_id"] == "app_evt_1"
+    assert reports["event_source"] == "https://example.com/news/1"
+    assert reports["event_status"] == "confirmed"
+
+
+def test_replay_state_falls_back_to_market_snapshot_date() -> None:
+    case = {
+        "event_title": "某事件",
+        "meta": {"event_id": "app_evt_2"},
+        "window_before": {"market_snapshot": {"trade_date": "2026-12-01"}},
+    }
+
+    state = _build_state("event_analyst", case)
+
+    assert state["report_date"] == "2026-12-01"
+    assert state["analysis_reports"]["event_id"] == "app_evt_2"
+    assert state["analysis_reports"]["event_source"] == ""

@@ -2,17 +2,26 @@
 
 反证（event_transmission_counter）必须透出到 judgment，供前端上屏；
 不改变 analysis_reports 既有字段与 final_response。
+
+2026-12-02（EVENT-D1-01）：新增 ``build_event_report_artifact``——把
+``analysis_reports`` 映射为规范 §5.6 的 ``ReportArtifact``（1 档-A 契约）。
+纯映射、无 IO、不写库；旧 ``build_event_judgment`` 保留不动，零行为变化。
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from datetime import date, datetime
 
 from aistock_agent.projection.contract import EvidenceRef
 from aistock_agent.projection.judgment import Judgment
+from aistock_agent.research.contracts import ReportArtifact, ReportSection
 
 _VALID_CONFIDENCE = frozenset({"high", "medium", "low"})
 _DEFAULT_CONFIDENCE = "medium"
+
+#: 契约投影目标（§5.6：ReportArtifact → app / web）。
+_RENDER_TARGETS: tuple[str, ...] = ("app", "web")
 
 
 def _clean_text(value: object) -> str:
@@ -137,3 +146,208 @@ def build_event_judgment(
             "transmission_confidence": transmission_confidence,
         },
     )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# EVENT-D1-01：1 档-A 契约（ReportArtifact）
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def event_lineage_fields(event_id: str) -> dict[str, object]:
+    """落库副本必须写入的血缘字段（§5.7 规则 2/13/16）。
+
+    只用于 ``persist_event_report`` 的落库 content 顶层，**不进内存报告与缓存**
+    （避免污染影子/缓存口径）。event 无强制父：``parent_status=ok`` + ``relation=None``，
+    不伪造 ``parent_missing``（§5.8 wind_leader 同款约定）。
+    """
+    return {
+        "judgment_id": f"event:{event_id}",
+        "artifact_id": f"report_event:{event_id}",
+        "judgment_profile": "event",
+        "parent_judgment_ids": [],
+        "parent_status": "ok",
+        "relation": None,
+    }
+
+
+def _as_list(value: object) -> list[object]:
+    """只接受 list，其余按空列表处理（LLM 输出不可信）。"""
+    return list(value) if isinstance(value, Sequence) and not isinstance(value, str) else []
+
+
+def _understanding_section(understanding: Mapping[str, object]) -> str:
+    """事件理解段落正文：summary + 核心变量变化。"""
+    lines: list[str] = []
+    summary = _clean_text(understanding.get("summary"))
+    if summary:
+        lines.append(summary)
+    for item in _as_list(understanding.get("coreChanges")):
+        if not isinstance(item, Mapping):
+            continue
+        variable = _clean_text(item.get("variable"))
+        before = _clean_text(item.get("before"))
+        after = _clean_text(item.get("after"))
+        if variable:
+            lines.append(f"{variable}：{before} → {after}")
+    return "\n".join(lines)
+
+
+def _transmission_section(transmission: Mapping[str, object]) -> str:
+    """传导路径段落正文：机制 + 产业链条目（按已有顺序，不再排序）。"""
+    lines: list[str] = []
+    mechanism = _clean_text(transmission.get("mechanism"))
+    if mechanism:
+        lines.append(mechanism)
+    core = _as_mapping(transmission.get("coreIndustry"))
+    core_name = _clean_text(core.get("name"))
+    if core_name:
+        lines.append(f"核心行业：{core_name}（{_clean_text(core.get('impact'))}）")
+    for item in _as_list(transmission.get("chain")):
+        if not isinstance(item, Mapping):
+            continue
+        industry = _clean_text(item.get("industry"))
+        if not industry:
+            continue
+        relation = _clean_text(item.get("relation")) or "相关行业"
+        direction = _clean_text(item.get("direction"))
+        reason = _clean_text(item.get("reason"))
+        suffix = f"，{reason}" if reason else ""
+        lines.append(f"{industry}（{relation}，{direction}）{suffix}")
+    return "\n".join(lines)
+
+
+def _history_section(history: object) -> str:
+    """历史复盘段落正文：每条历史事件一行。"""
+    lines: list[str] = []
+    for item in _as_list(history):
+        if not isinstance(item, Mapping):
+            continue
+        title = _clean_text(item.get("title"))
+        if not title:
+            continue
+        year = _clean_text(item.get("year"))
+        sentiment = _clean_text(item.get("sentiment"))
+        change = _clean_text(item.get("industryChange"))
+        head = f"{year} {title}".strip()
+        tail = "，".join(part for part in (sentiment, change) if part)
+        lines.append(f"{head}（{tail}）" if tail else head)
+    return "\n".join(lines)
+
+
+def _investment_section(investment: Mapping[str, object]) -> str:
+    """投资研判段落正文：结论 + 要点 + 机会 + 风险。"""
+    lines: list[str] = []
+    conclusion = _clean_text(investment.get("conclusion"))
+    if conclusion:
+        lines.append(conclusion)
+    for label, key in (("要点", "keyPoints"), ("机会", "opportunities"), ("风险", "risks")):
+        items = _text_list(investment.get(key))
+        if items:
+            lines.append(f"{label}：" + "；".join(items))
+    return "\n".join(lines)
+
+
+def _counter_section(counter: Mapping[str, object]) -> str:
+    """反证段落正文（仅 C+ 链路有）：反证要点 + 备注。"""
+    lines = _text_list(counter.get("counter_points"))
+    note = _clean_text(counter.get("counter_note"))
+    if note:
+        lines.append(note)
+    return "\n".join(lines)
+
+
+def _artifact_status(
+    *,
+    has_understanding: bool,
+    has_transmission: bool,
+    has_investment: bool,
+    has_summary: bool,
+) -> str:
+    """契约状态：理解缺失即 insufficient；传导/研判/摘要任一缺失降 partial。"""
+    if not has_understanding:
+        return "insufficient"
+    if not (has_transmission and has_investment and has_summary):
+        return "partial"
+    return "ok"
+
+
+def build_event_report_artifact(
+    analysis_reports: Mapping[str, object],
+    *,
+    event_meta: Mapping[str, object],
+    report_date: date,
+    run_started_at: datetime,
+    run_id: str,
+) -> ReportArtifact:
+    """把 event 的 ``analysis_reports`` 映射为 §5.6 的 ``ReportArtifact``。
+
+    纯映射：不读网络、不写库、不改 ``analysis_reports``；失败由调用方兜底。
+
+    Notes:
+        ``evidence_ids`` 留空——1 档不建证据账本，evidence_id 属 2 档产出
+        （规范 §5.9.3 `ReportArtifact` 行 + §11.1）。此处不伪造证据 ID。
+    """
+    understanding = _as_mapping(analysis_reports.get("event_understanding"))
+    transmission = _as_mapping(analysis_reports.get("event_transmission"))
+    investment = _as_mapping(analysis_reports.get("event_investment"))
+    counter = _as_mapping(analysis_reports.get("event_transmission_counter"))
+    history = analysis_reports.get("event_history")
+
+    event_id = (
+        _clean_text(event_meta.get("eventId"))
+        or _clean_text(investment.get("id"))
+        or "unknown"
+    )
+    title = _clean_text(event_meta.get("title")) or _clean_text(understanding.get("title"))
+    primary_cause = (
+        _clean_text(investment.get("conclusion"))
+        or _clean_text(understanding.get("summary"))
+    )
+    summary = _clean_text(analysis_reports.get("event_podcast_brief")) or primary_cause
+
+    transmission_confidence = _clean_text(counter.get("transmission_confidence")).lower()
+    confidence = (
+        transmission_confidence
+        if transmission_confidence in _VALID_CONFIDENCE
+        else _DEFAULT_CONFIDENCE
+    )
+
+    status = _artifact_status(
+        has_understanding=bool(understanding),
+        has_transmission=bool(transmission),
+        has_investment=bool(investment),
+        has_summary=bool(summary),
+    )
+
+    sections: list[ReportSection] = []
+    for heading, body in (
+        ("事件理解", _understanding_section(understanding)),
+        ("传导路径", _transmission_section(transmission)),
+        ("历史复盘", _history_section(history)),
+        ("投资研判", _investment_section(investment)),
+        ("传导反证", _counter_section(counter)),
+    ):
+        if body:
+            sections.append(ReportSection(heading=heading, body=body))
+
+    return ReportArtifact(
+        artifact_id=f"report_event:{event_id}",
+        profile="event",
+        report_date=report_date,
+        as_of=run_started_at,
+        data_cutoff=run_started_at,
+        run_id=run_id,
+        status=status,  # type: ignore[arg-type]
+        confidence=confidence,  # type: ignore[arg-type]
+        evidence_ids=[],
+        render_targets=list(_RENDER_TARGETS),
+        judgment_id=f"event:{event_id}",
+        # §5.7：event 无强制父；无上游时 parent_status=ok + relation=None（不伪造 parent_missing）。
+        parent_judgment_ids=[],
+        parent_status="ok",
+        relation=None,
+        title=title or f"事件 {event_id}",
+        summary=summary or "（无摘要）",
+        sections=sections,
+    )
+

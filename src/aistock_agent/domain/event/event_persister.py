@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 import structlog
 
+from aistock_agent.projection.event import event_lineage_fields
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.utils.date import shanghai_today
 
@@ -64,6 +65,10 @@ async def persist_event_report(
                 "event_type": event_meta.get("event_type", ""),
                 "publishTime": datetime.now(ZoneInfo("Asia/Shanghai")).isoformat(),
                 "event": event_text,
+                # EVENT-D1-01（§5.7 规则 2/13/16）：血缘 ID 只写入落库副本，
+                # 不污染调用方内存报告与缓存。event 无强制父，故
+                # parent_status=ok + relation=None，不伪造 parent_missing。
+                **event_lineage_fields(event_id),
                 "analysis_reports": persist_reports,
             },
             "data_source": "event_agent_v3",
