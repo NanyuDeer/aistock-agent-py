@@ -860,17 +860,19 @@ async def _maybe_archive_event_shadow(
         if report_artifact is not None:
             run_id = report_artifact.run_id
             as_of = report_artifact.as_of.isoformat()
+            # 影子侧状态语义（shadow.py）：valid=校验通过 / invalid=结构校验失败 /
+            # insufficient=证据不足。`partial` 结构合规、只是内容不全，不得判 invalid
+            # （否则评测台会把可用候选标成坏数据）；真实状态记在 comparison.notes。
+            candidate_status = (
+                "insufficient"
+                if report_artifact.status == "insufficient"
+                else "valid"
+            )
             candidate = ShadowSide(
                 variant="event_report_v1",
                 content_type="markdown",
                 content=report_artifact.model_dump(mode="json"),
-                status=(
-                    "valid"
-                    if report_artifact.status == "ok"
-                    else "insufficient"
-                    if report_artifact.status == "insufficient"
-                    else "invalid"
-                ),
+                status=candidate_status,  # type: ignore[arg-type]
             )
             evidence_count = None  # 1 档无证据账本：采不到就写 None，绝不写 0 冒充
             notes = [

@@ -116,6 +116,42 @@ async def test_no_archive_in_replay_mode(monkeypatch: pytest.MonkeyPatch) -> Non
     assert calls == []
 
 
+@pytest.mark.asyncio
+async def test_partial_artifact_is_valid_not_invalid(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`partial`（内容不全但结构合规）不得在评测台被标成 invalid。"""
+    from aistock_agent.projection.event import build_event_report_artifact
+
+    partial_reports = _reports()
+    partial_reports["event_transmission"] = None  # 传导缺失 → partial
+    artifact = build_event_report_artifact(
+        partial_reports,
+        event_meta={"eventId": "evt_abc", "title": "标题"},
+        report_date=date(2026, 12, 2),
+        run_started_at=_NOW,
+        run_id="event:2026-12-02:evt_abc",
+    )
+    assert artifact.status == "partial"
+
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(event_mod, "_attribution_mode", lambda: "shadow")
+    monkeypatch.setattr(event_mod, "is_replay_mode", lambda: False)
+    monkeypatch.setattr(
+        event_mod, "write_run_archive", lambda **kw: calls.append(kw) or "x"
+    )
+
+    await event_mod._maybe_archive_event_shadow(
+        final_response="播报摘要",
+        analysis_reports=partial_reports,
+        report_artifact=artifact,
+        event_id="evt_abc",
+        report_date="2026-12-02",
+    )
+
+    payload = calls[0]["payload"]
+    assert payload["candidate"]["status"] == "valid"
+    assert "status=partial" in payload["comparison"]["notes"]
+
+
 def test_replay_state_restores_production_shape() -> None:
     case = {
         "event_title": "某事件",
