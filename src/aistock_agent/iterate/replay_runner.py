@@ -261,6 +261,26 @@ def _build_state(agent_id: str, case: dict[str, object]) -> dict[str, object]:
             "brief_type": "evening",
             "report_date": _report_date_from_case(case),
         }
+    if agent_id == "event_analyst":
+        # §5.9（EVENT-D1-01）：event 回放必须还原**生产 state 形状**——生产入口
+        # domain/event/event_conduction 除事件消息外还注入 event_source（来源 URL）、
+        # app 权威 event_id、event_status。只喂 event_title 会让 event_meta.source 为空，
+        # 导致回放报告必然丢来源证据、event_id 退回 evt_md5 与生产对不上。
+        # 切片字段：meta.trade_date / meta.event_id / meta.event_source / meta.event_status
+        # （规范 §5.9.3 `ReportArtifact` 行，2026-12-02 批准）。
+        meta_raw = case.get("meta")
+        meta = meta_raw if isinstance(meta_raw, dict) else {}
+        return {
+            "messages": [{"role": "user", "content": str(case.get("event_title", ""))}],
+            "report_date": _report_date_from_case(case),
+            "analysis_reports": {
+                "event_source": _safe_str(
+                    meta.get("event_source") or case.get("event_source")
+                ),
+                "event_id": _safe_str(meta.get("event_id") or case.get("event_id")),
+                "event_status": _safe_str(meta.get("event_status")),
+            },
+        }
     return {
         "messages": [{"role": "user", "content": str(case.get("event_title", ""))}]
     }

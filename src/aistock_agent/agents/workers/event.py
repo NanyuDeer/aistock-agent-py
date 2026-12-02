@@ -13,19 +13,28 @@
 import hashlib
 import json
 from dataclasses import dataclass
+from datetime import date
 from typing import Literal, cast, overload
 
 import structlog
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.prebuilt import create_react_agent
 
+from aistock_agent.agents.manifest import load_manifest
+from aistock_agent.agents.rollout import resolve_capability
+from aistock_agent.common.replay_mode import is_replay_mode
+from aistock_agent.common.run_archive import write_run_archive
 from aistock_agent.config import settings
 from aistock_agent.domain.event.event_graph_resolver import resolve_industry_graph_evidence
 from aistock_agent.domain.event.event_persister import persist_event_report
 from aistock_agent.memory.cache.cache import get_cached_event, set_cached_event
 from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.model.llm import get_deep_think, get_quick_think
-from aistock_agent.projection.event import build_event_judgment
+from aistock_agent.projection.event import (
+    build_event_judgment,
+    build_event_report_artifact,
+    event_gate_structured,
+)
 from aistock_agent.prompts.general.system import SYSTEM_PROMPT
 from aistock_agent.prompts.workers.event import (
     EVENT_HISTORY_PROMPT,
@@ -34,13 +43,40 @@ from aistock_agent.prompts.workers.event import (
     EVENT_TRANSMISSION_PROMPT,
     EVENT_UNDERSTANDING_PROMPT,
 )
+from aistock_agent.research.contracts import (
+    ReportArtifact,
+    ShadowComparisonEnvelope,
+    ShadowSide,
+)
 from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.tools.registry import get_tools
-from aistock_agent.utils.date import shanghai_today
+from aistock_agent.utils.date import shanghai_now, shanghai_today
 from aistock_agent.utils.message import extract_last_human_message
 from aistock_agent.utils.output_parser import _parse_json, transform_to_frontend
 
 logger = structlog.get_logger()
+
+
+# ── EVENT-D1-01：capability 枚举（§6.3），替代 worker 级布尔 ──
+def _attribution_mode() -> str:
+    """读取 ``ATTRIBUTION_MODE``（§6.3）；manifest 缺失/非法一律 off（fail-closed）。"""
+    try:
+        manifest = load_manifest("event")
+    except (FileNotFoundError, ValueError, OSError):
+        return "off"
+    return resolve_capability(settings, "event", "attribution", manifest)
+
+
+def _c_plus_enabled() -> bool:
+    """C+ 链路（传导反证 + 单写者裁决）是否启用。
+
+    新入口：``ATTRIBUTION_MODE=shadow|active``。
+    兼容旧入口：``EVENT_V4_ENHANCEMENT=true``（D4 前保留，避免服务器旧 env 失效）。
+    """
+    if _attribution_mode() in ("shadow", "active"):
+        return True
+    return bool(settings.event_v4_enhancement)
+
 
 # 前端对齐的工具集名称
 _TOOL_GROUP = "event"
@@ -800,6 +836,91 @@ def _constrain_transmission_for_downstream(
 # ── 主入口 ──
 
 
+async def _maybe_archive_event_shadow(
+    *,
+    final_response: str,
+    analysis_reports: dict[str, object],
+    report_artifact: ReportArtifact | None,
+    event_id: str,
+    report_date: str,
+) -> None:
+    """EVENT-D1-01 影子归档：仅 ``ATTRIBUTION_MODE=shadow`` 时写统一影子信封。
+
+    只写审计 JSON（baseline=旧链 ``final_response`` / candidate=``ReportArtifact``），
+    不改变返回给用户的内容、不写数据库、不写缓存；任何异常只告警，绝不阻断主流程。
+
+    回放态直接跳过：回放只产出 ``final_response`` / ``structured``，不写归档
+    （§5.9.8 第 5 条）。
+    """
+    if is_replay_mode():
+        return
+    if _attribution_mode() != "shadow":
+        return
+    try:
+        if report_artifact is not None:
+            run_id = report_artifact.run_id
+            as_of = report_artifact.as_of.isoformat()
+            # 影子侧状态语义（shadow.py）：valid=校验通过 / invalid=结构校验失败 /
+            # insufficient=证据不足。`partial` 结构合规、只是内容不全，不得判 invalid
+            # （否则评测台会把可用候选标成坏数据）；真实状态记在 comparison.notes。
+            candidate_status = (
+                "insufficient"
+                if report_artifact.status == "insufficient"
+                else "valid"
+            )
+            candidate = ShadowSide(
+                variant="event_report_v1",
+                content_type="markdown",
+                content=report_artifact.model_dump(mode="json"),
+                status=candidate_status,  # type: ignore[arg-type]
+            )
+            evidence_count = None  # 1 档无证据账本：采不到就写 None，绝不写 0 冒充
+            notes = [
+                f"status={report_artifact.status}",
+                f"sections={len(report_artifact.sections)}",
+                f"understanding={bool(analysis_reports.get('event_understanding'))}",
+            ]
+        else:
+            run_id = f"event:{report_date}:{event_id}"
+            as_of = shanghai_now().isoformat()
+            candidate = ShadowSide(
+                variant="event_report_v1",
+                content_type="markdown",
+                content=None,
+                status="insufficient",
+            )
+            evidence_count = None
+            notes = ["insufficient: artifact not built"]
+
+        envelope = ShadowComparisonEnvelope(
+            feature_id="event",
+            report_date=report_date,
+            slot=None,
+            run_id=run_id,
+            profile="event",
+            as_of=as_of,
+            baseline=ShadowSide(
+                variant="legacy_event",
+                content_type="markdown",
+                content=final_response or None,
+            ),
+            candidate=candidate,
+            token=None,
+            timings=None,
+            evidence_count=evidence_count,
+            comparison={"changed": True, "notes": notes},
+        )
+        path = write_run_archive(
+            profile="event",
+            run_id=run_id,
+            report_date=report_date,
+            payload=envelope.model_dump(mode="json"),
+        )
+        logger.info("event_report_shadow", path=str(path), event_id=event_id)
+    except Exception:  # noqa: BLE001 — 影子失败不得影响业务
+        logger.warning("event_report_shadow_failed", event_id=event_id, exc_info=True)
+
+
 async def run(state: AgentState) -> dict[str, object]:
     """事件分析 Agent 主入口。
 
@@ -998,11 +1119,13 @@ async def run(state: AgentState) -> dict[str, object]:
         history = await _analyze_history(user_msg, understanding)
 
         # ── EVENT_V4_ENHANCEMENT：传导链反证 + 单写者裁决（C → C+）──
-        # 默认 False 走旧链路（Call 4 单次投资建议）；True 时：
+        # 开关已收敛为 capability 枚举 ATTRIBUTION_MODE（§6.3）；旧 env
+        # EVENT_V4_ENHANCEMENT 保留一版兼容（见 _c_plus_enabled）。
+        # 默认 off 走旧链路（Call 4 单次投资建议）；shadow/active 时：
         #   Call 2.5 传导链反证（debate_gate 适配传导链）→ Call 4' 单写者裁决。
         # 反证/裁决失败降级回旧 _analyze_investment（增强不阻断主链路）。
         counter_evidence: dict[str, object] | None = None
-        if settings.event_v4_enhancement:
+        if _c_plus_enabled():
             counter_evidence = await _analyze_transmission_counter(
                 understanding, constrained_transmission
             )
@@ -1092,6 +1215,36 @@ async def run(state: AgentState) -> dict[str, object]:
         )
         analysis_reports["event_judgment"] = event_judgment.to_dict()
 
+        # EVENT-D1-01：1 档-A 契约（ReportArtifact）。纯映射，失败不影响主链路；
+        # 只在影子开关打开时消费（见 _maybe_archive_event_shadow）。
+        report_date_str = str(state.get("report_date") or shanghai_today().isoformat())
+        # 回放态 state["report_date"] 是案例日期；契约必须沿用它，否则历史案例
+        # 会被标成"今天"（run_id 与 report_date 自相矛盾）。
+        try:
+            artifact_report_date = date.fromisoformat(report_date_str)
+        except ValueError:
+            artifact_report_date = shanghai_today()
+        report_artifact = None
+        try:
+            report_artifact = build_event_report_artifact(
+                analysis_reports,
+                event_meta=event_meta,
+                report_date=artifact_report_date,
+                run_started_at=shanghai_now(),
+                run_id=f"event:{report_date_str}:{event_meta.get('eventId', '')}",
+            )
+        except Exception:  # noqa: BLE001 — 契约是附加产物，绝不阻断事件主链路
+            logger.warning("event_report_artifact_build_failed", exc_info=True)
+
+        # EVENT-D1-01：给 flag_gate 的确定性事实（sectors/confidence/report_text）。
+        # 归因评分器优先读 structured["sectors"]，否则从播报摘要 LLM 抽取 → 板块维必为 0。
+        gate_structured = None
+        if report_artifact is not None:
+            try:
+                gate_structured = event_gate_structured(analysis_reports, report_artifact)
+            except Exception:  # noqa: BLE001
+                logger.warning("event_gate_structured_build_failed", exc_info=True)
+
         # P0-1：拆分"分析完成"与"展示完整"
         # event_generated / event_complete：事件分析流程是否完成
         #   = understanding 成功（已前置校验）+ event_id 存在 + title 存在
@@ -1147,6 +1300,16 @@ async def run(state: AgentState) -> dict[str, object]:
         if understanding_retry:
             analysis_reports["understanding_retry"] = True
 
+        # EVENT-D1-01：影子归档（attribution=shadow 时）。只写审计 JSON，
+        # 不改 final_response / 不改落库内容 / 不写缓存；失败只告警。
+        await _maybe_archive_event_shadow(
+            final_response=podcast_brief,
+            analysis_reports=analysis_reports,
+            report_artifact=report_artifact,
+            event_id=event_id,
+            report_date=report_date_str,
+        )
+
         return {
             "final_response": podcast_brief,
             "analysis_reports": {
@@ -1161,6 +1324,9 @@ async def run(state: AgentState) -> dict[str, object]:
                 "event_cached": event_cached,
                 "event_id": event_id,
             },
+            # 仅给回放门控消费（replay_runner 透传到 flag_gate）；生产调用方
+            # event_conduction 只读 analysis_reports，多一个键无副作用。
+            "structured": gate_structured,
         }
     except Exception:
         logger.exception("agent_run_failed", agent="event_analyst_v3")

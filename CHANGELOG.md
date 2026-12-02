@@ -1,5 +1,39 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/event-d1] 2026-12-02 — event 接入 1 档-A 底座（EVENT-D1-01）
+
+**开发者**: 徐思云
+
+### 新增
+
+- `agents/workers/event.manifest.yaml`：首个 event manifest（status=legacy、research_kernel=none、output=`ReportArtifact.v1`）；capabilities 只用真实枚举 `attribution` / `shadow_archive` / `lineage`，`rollout.mode_flag=ATTRIBUTION_MODE`、`override_key=event`。
+- `projection/event.py`：新增 `build_event_report_artifact`（`analysis_reports` → `ReportArtifact` 纯映射，五段 sections）与 `event_lineage_fields`（落库副本血缘字段）。
+- `agents/workers/event.py`：影子归档 `_maybe_archive_event_shadow`，`ATTRIBUTION_MODE=shadow` 时写 `ShadowComparisonEnvelope(feature_id="event", content_type="markdown")`。
+
+### 修改
+
+- `agents/workers/event.py`：C+ 开关由 worker 级布尔 `event_v4_enhancement` 收敛为 capability 枚举（`_c_plus_enabled` 读 `ATTRIBUTION_MODE`，旧 env 保留一版兼容）。
+- `domain/event/event_persister.py`：落库 content 顶层写 `judgment_id=event:<event_id>` / `artifact_id=report_event:<event_id>` / `judgment_profile` / `parent_judgment_ids=[]` / `parent_status=ok` / `relation=None`（只写落库副本，不污染缓存与内存报告）。
+- `iterate/replay_runner.py`：event 专用 `_build_state` 分支，从 case meta 还原 `event_source` / app `event_id` / `event_status` / `report_date`，不再落进只喂 `event_title` 的兜底形状（规范 §5.9.2）。
+
+### 契约
+
+- 产出 `ReportArtifact.v1`（§5.6）；`evidence_ids` 留空——1 档不建账本，不伪造证据 ID（§11.1）。
+- 无强制父：`parent_status=ok` + `relation=None`，不伪造 `parent_missing`（§5.7 规则 9）。
+
+### 测试
+
+- `tests/unit/test_event_manifest.py`：manifest 可加载、capability 为真实枚举、mode_flag 可映射、拒绝未知字段。
+- `tests/unit/test_event_report_contract.py`：外层字段/五段正文/三态/不伪造证据与父/血缘字段。
+- `tests/unit/test_event_shadow_archive.py`：off 不归档、shadow 写统一信封、回放不归档、回放 state 还原生产形状。
+
+### 开关
+
+- 新增 `ATTRIBUTION_MODE`（event profile，默认 `off`）；`SHADOW_ARCHIVE_MODE` / `LINEAGE_MODE` 已在 manifest 声明。
+- 旧 `EVENT_V4_ENHANCEMENT` 保留一版兼容，D4 删除。
+
+---
+
 ## [feat/event-report-artifact] 2026-12-02 — 平台前置：新增 ReportArtifact 契约（PREREQ-EVENT-CONTRACT）
 
 **开发者**: Aria
