@@ -1,0 +1,32 @@
+id: sector
+owner: 尹辰
+entry: aistock_agent.agents.workers.sector:run
+status: legacy
+triggers:
+  - type: interactive
+    intent: sector
+  - type: manual
+contracts:
+  input: sector_snapshot
+  output: ReportArtifact.v1
+  profile: sector
+  judgment_profile: sector
+capabilities:
+  interactive_analysis: INTERACTIVE_ANALYSIS_MODE
+  shadow_archive: SHADOW_ARCHIVE_MODE
+rollout:
+  mode_flag: INTERACTIVE_ANALYSIS_MODE
+  override_key: sector
+flags: {}
+research_kernel: none
+depends_on:
+  - research.contracts
+legacy:
+  adapter: legacy_sector_analyst
+  callers:
+    - graph.nodes.escalate
+    - agents.registry.sector
+  delete_when: D4
+degradation:
+  research_failure: legacy
+  contract_invalid: insufficient

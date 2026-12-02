@@ -37,10 +37,12 @@ from aistock_agent.iterate.artifact_scorers import (
     evaluate_briefing,
     evaluate_dual_layer,
     evaluate_ranking,
+    evaluate_report,
 )
 from aistock_agent.iterate.case_builder import get_data_dir, load_case
 from aistock_agent.iterate.evaluator import evaluate_attribution
 from aistock_agent.iterate.ground_truth import load_ground_truth
+from aistock_agent.iterate.gt_signoff import d2_ground_truth_blockers
 from aistock_agent.iterate.replay_runner import REPLAY_READY_AGENTS
 from aistock_agent.research.methods.evaluator import ABComparison, compare_method_ab
 from aistock_agent.research.verification.verification_score import (
@@ -159,7 +161,12 @@ def _parse_prediction_payload(raw: str) -> dict[str, object] | None:
 async def _default_score(
     gate_case: GateCase, output: Mapping[str, object], *, agent_id: str
 ) -> float:
-    """默认打分：归因型走 evaluate_attribution（LLM judge），验证型走 evaluate_verification。"""
+    """默认打分：归因型走 evaluate_attribution（LLM judge），验证型走 evaluate_verification。
+
+    归因型的评分文本优先取 ``structured.report_text``（长文报告），缺失才回退
+    ``final_response``——event 的 final_response 只是 150 字播报摘要，直接评分会
+    让驱动/方向维度天然偏低，误判成新链退化。
+    """
     kind = get_adapter(agent_id).ground_truth_kind
     if kind == "ranking":
         return evaluate_ranking(output, gate_case.ground_truth)
@@ -167,19 +174,28 @@ async def _default_score(
         return evaluate_briefing(output, gate_case.ground_truth)
     if kind == "dual_layer":
         return evaluate_dual_layer(output, gate_case.ground_truth)
+    if kind == "report":
+        return evaluate_report(output, gate_case.ground_truth)
 
+    structured = output.get("structured")
+    structured_map = structured if isinstance(structured, dict) else None
     final_response = str(output.get("final_response", ""))
+    if structured_map is not None:
+        # event 等归因 worker 的 final_response 是 150 字播报摘要；长文报告在
+        # structured.report_text，评分必须优先用它，否则驱动/方向维度天然偏低。
+        report_text = structured_map.get("report_text")
+        if isinstance(report_text, str) and report_text.strip():
+            final_response = report_text
     if kind == "verification":
         prediction = _parse_prediction_payload(final_response)
         if prediction is None:
             return 0.0
         _, entries = verification_gt_from_case(gate_case.case)
         return float(evaluate_verification(prediction, entries).total)
-    structured = output.get("structured")
     detail = await evaluate_attribution(
         final_response,
         gate_case.ground_truth,
-        agent_structured=structured if isinstance(structured, dict) else None,
+        agent_structured=structured_map,
     )
     return float(detail.total)
 
@@ -245,6 +261,7 @@ async def run_flag_gate(
     - 案例集为空；
     - flag 名非法（不是 Settings 的 bool 字段）；
     - 案例或标准答案读不到；
+    - GT 无人工签核（``signoff`` 缺失/非法/未 approved）或 ``confidence=low``；
     - 任一臂回放超时/子进程失败/重试后仍无有效输出；
     - flag 不是 bool/Literal 字段，或两臂取值不在枚举内。
 
@@ -313,6 +330,23 @@ async def run_flag_gate(
                 skipped_reason=f"case_unavailable:{case_id}",
                 eps=eps,
             )
+
+        if require_gt:
+            # D2 硬门槛（§9.1/§18.1）：GT 必须人工签核且非低置信，否则不给「可开」。
+            blockers = d2_ground_truth_blockers(gate_case.ground_truth)
+            if blockers:
+                logger.warning(
+                    "flag_gate_ground_truth_invalid",
+                    case_id=case_id,
+                    blockers=blockers,
+                )
+                return FlagGateRun(
+                    flag=flag,
+                    agent_id=agent_id,
+                    case_ids=tuple(case_list),
+                    skipped_reason=f"ground_truth_invalid:{case_id}:{'; '.join(blockers)}",
+                    eps=eps,
+                )
 
         for arm, value, bucket in (
             ("off", off_arm, off_scores),

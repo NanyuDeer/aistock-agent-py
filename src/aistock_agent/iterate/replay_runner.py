@@ -28,11 +28,13 @@ REPLAY_READY_AGENTS: frozenset[str] = frozenset(
         "sector_prediction",
         "stock_prediction",
         "wind_leader",
+        "sector",
         # §5.9 回放就绪波次 1（morning/midday/broadcast_evening）：
         # adapter + _build_state 分支 + 共享切片读取已齐；切片字段缺失时
         # replay_layer 返回 None（离线降级），绝不回退实时数据。
         "morning",
         "midday",
+        "midday_broadcast",
         "broadcast_evening",
     }
 )
@@ -213,6 +215,20 @@ def _build_state(agent_id: str, case: dict[str, object]) -> dict[str, object]:
             "trade_date": str(meta.get("trade_date") or ""),
             "target": str(meta.get("target") or ""),
         }
+    if agent_id == "sector":
+        # T07：板块分析回放态——sector_close_snapshot 的 meta.sector_row 携带板块名；
+        # 工具经 NodeApiClient 服务层隔离（回放返回 None），不触网。
+        meta = case.get("meta")
+        meta = meta if isinstance(meta, dict) else {}
+        row = meta.get("sector_row")
+        row = row if isinstance(row, dict) else {}
+        name = str(row.get("name") or "")
+        return {
+            "report_date": _report_date_from_case(case),
+            "tag_code": str(row.get("ts_code") or ""),
+            "sector_name": name,
+            "messages": [{"role": "user", "content": f"分析板块：{name or '板块'}"}],
+        }
     if agent_id == "wind_leader":
         # 风口龙头回放态：manual 触发跳过预检/落库；榜单数据由 replay_layer
         # 的 /internal/wind-leaders 切片读取提供，绝不触网。
@@ -227,6 +243,10 @@ def _build_state(agent_id: str, case: dict[str, object]) -> dict[str, object]:
     if agent_id == "midday":
         # §5.9：午报回放只依赖 report_date；morning_report / intraday_sectors
         # 由共享切片读取提供，字段缺失返回 None（worker 走既有空串/空板块降级）。
+        return {"report_date": _report_date_from_case(case)}
+    if agent_id == "midday_broadcast":
+        # T06：午报播报回放只依赖 report_date；午报工件由共享切片读取
+        # （window_before.midday_report），音频合成在 worker 内按 REPLAY 跳过。
         return {"report_date": _report_date_from_case(case)}
     if agent_id == "broadcast_evening":
         # §5.9：晚报播报必须 brief_type=evening 才会走 evening 分支并读

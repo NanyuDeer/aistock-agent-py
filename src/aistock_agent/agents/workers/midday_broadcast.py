@@ -10,15 +10,30 @@
 不与 morning/broadcast_morning 混入（H1）。失败不静默：WARNING + 可观测，不落损坏 audio_path。
 """
 
+import hashlib
+import json
 from collections.abc import Mapping
 
 import structlog
 from langchain_core.messages import SystemMessage
 
+from aistock_agent.agents.manifest import load_manifest
+from aistock_agent.agents.rollout import resolve_capability
 from aistock_agent.agents.workers.broadcast import _parse_dialogue
+from aistock_agent.agents.workers.midday_broadcast_dual_layer import (
+    build_midday_dual_layer,
+)
+from aistock_agent.common.replay_mode import is_replay_mode
+from aistock_agent.common.run_archive import write_run_archive
+from aistock_agent.config import settings
 from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.model.llm import get_deep_think
 from aistock_agent.prompts.workers.midday_broadcast import MIDDAY_BROADCAST_ANALYST_PROMPT
+from aistock_agent.research.contracts.shadow import (
+    ShadowComparisonEnvelope,
+    ShadowSide,
+    ShadowStatus,
+)
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.utils.date import is_trading_day, shanghai_today
 from aistock_agent.utils.message import extract_final_ai_response
@@ -85,6 +100,103 @@ def _extract_midday_brief(report: object) -> str:
     return display[:_MIDDAY_BRIEF_CAP]
 
 
+def _briefing_contract_mode() -> str:
+    """读取 capability 枚举（§6.3）：manifest 缺失/非法一律 off（fail-closed）。"""
+    try:
+        manifest = load_manifest("midday_broadcast")
+    except (FileNotFoundError, ValueError, OSError):
+        return "off"
+    return resolve_capability(settings, "midday_broadcast", "briefing_contract", manifest)
+
+
+def _shadow_run_id(report_date: str, seed: str) -> str:
+    """同日不同内容使用不同 run_id，避免影子档案互相覆盖。"""
+    digest = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:8]
+    return f"midday_broadcast:{report_date}:{digest}"
+
+
+def _maybe_archive_shadow(
+    *,
+    dialogue_text: str,
+    dialogue: list[dict[str, str]],
+    midday_report: dict[str, object] | None,
+    audio_path: str | None,
+    report_date: str,
+) -> None:
+    """T06 影子归档：仅 capability=shadow 时写统一影子信封。
+
+    只写审计 JSON（baseline=旧链双人对话 / candidate=DualLayerScript），不改变
+    音频回填与返回文本；任何异常只告警，绝不阻断播报主流程。
+    """
+    if _briefing_contract_mode() != "shadow":
+        return
+    try:
+        seed = json.dumps(
+            {"dialogue": dialogue, "report": midday_report, "audio_path": audio_path},
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        run_id = _shadow_run_id(report_date, seed)
+        artifact = build_midday_dual_layer(
+            dialogue_text=dialogue_text,
+            dialogue=dialogue,
+            midday_report=midday_report,
+            audio_path=audio_path,
+            report_date=report_date,
+            run_id=run_id,
+        )
+        candidate_status: ShadowStatus = (
+            "insufficient" if artifact.status == "insufficient" else "valid"
+        )
+        envelope = ShadowComparisonEnvelope(
+            feature_id="midday_broadcast",
+            report_date=report_date,
+            slot="mid",
+            run_id=run_id,
+            profile="midday_broadcast",
+            as_of=artifact.as_of.isoformat(),
+            baseline=ShadowSide(
+                variant="legacy_midday_broadcast",
+                content_type="json",
+                content={
+                    "dialogue": dialogue,
+                    "audio_path": audio_path,
+                },
+            ),
+            candidate=ShadowSide(
+                variant="midday_broadcast_dual_layer_v1",
+                content_type="dual_layer",
+                content=artifact.model_dump(mode="json"),
+                status=candidate_status,
+            ),
+            token=None,
+            timings=None,
+            evidence_count=len(artifact.evidence_ids),
+            comparison={
+                "changed": True,
+                "notes": [
+                    f"status={artifact.status}",
+                    f"parent_status={artifact.parent_status}",
+                ],
+            },
+        )
+        path = write_run_archive(
+            profile="midday_broadcast",
+            run_id=run_id,
+            report_date=report_date,
+            payload=envelope.model_dump(mode="json"),
+        )
+        logger.info(
+            "midday_broadcast_judgment_shadow", path=str(path), report_date=report_date
+        )
+    except Exception:  # noqa: BLE001 — 影子失败不得影响业务
+        logger.warning(
+            "midday_broadcast_judgment_shadow_failed",
+            report_date=report_date,
+            exc_info=True,
+        )
+
+
 async def _generate_dialogue(report_date: str, brief: str) -> list[dict[str, str]]:
     """deep_think 生成 host+analyst 双人对话（来源字节契约同 broadcast.v1 dialogue）。"""
     from datetime import date
@@ -132,33 +244,89 @@ async def run(state: AgentState) -> dict[str, object]:
         brief = _extract_midday_brief(report)
         if not brief:
             logger.warning("midday_broadcast_material_missing", report_date=report_date)
+            _maybe_archive_shadow(
+                dialogue_text="",
+                dialogue=[],
+                midday_report=report,
+                audio_path=None,
+                report_date=report_date,
+            )
             return {
                 "final_response": "午报播报：素材暂不可用",
                 "midday_broadcast": {"generated": False, "audio_path": None},
+                "structured": build_midday_dual_layer(
+                    dialogue_text="",
+                    dialogue=[],
+                    midday_report=report,
+                    audio_path=None,
+                    report_date=report_date,
+                    run_id=_shadow_run_id(report_date, "material_missing"),
+                ).model_dump(mode="json"),
             }
 
         dialogue = await _generate_dialogue(report_date, brief)
+        dialogue_text = json.dumps(dialogue, ensure_ascii=False) if dialogue else ""
         if not dialogue:
             logger.warning("midday_broadcast_dialogue_empty", report_date=report_date)
+            _maybe_archive_shadow(
+                dialogue_text="",
+                dialogue=[],
+                midday_report=report,
+                audio_path=None,
+                report_date=report_date,
+            )
             return {
                 "final_response": "午报播报生成暂时不可用",
                 "midday_broadcast": {"generated": False, "audio_path": None},
+                "structured": build_midday_dual_layer(
+                    dialogue_text="",
+                    dialogue=[],
+                    midday_report=report,
+                    audio_path=None,
+                    report_date=report_date,
+                    run_id=_shadow_run_id(report_date, "dialogue_empty"),
+                ).model_dump(mode="json"),
             }
 
-        audio_data = await node_api.post(
-            "/internal/midday/generate-audio",
-            {"date": report_date, "dialogue": dialogue},
-            timeout=300.0,
+        # 回放态：不触网、不合成音频；仍产出可评分的 DualLayerScript（audio 缺失 → partial）。
+        audio_path: str | None = None
+        if not is_replay_mode():
+            audio_data = await node_api.post(
+                "/internal/midday/generate-audio",
+                {"date": report_date, "dialogue": dialogue},
+                timeout=300.0,
+            )
+            raw_audio_path = audio_data.get("audio_path") if audio_data else None
+            audio_path = (
+                raw_audio_path if isinstance(raw_audio_path, str) and raw_audio_path else None
+            )
+
+        _maybe_archive_shadow(
+            dialogue_text=dialogue_text,
+            dialogue=dialogue,
+            midday_report=report,
+            audio_path=audio_path,
+            report_date=report_date,
         )
-        raw_audio_path = audio_data.get("audio_path") if audio_data else None
-        audio_path = (
-            raw_audio_path if isinstance(raw_audio_path, str) and raw_audio_path else None
-        )
+        structured = build_midday_dual_layer(
+            dialogue_text=dialogue_text,
+            dialogue=dialogue,
+            midday_report=report,
+            audio_path=audio_path,
+            report_date=report_date,
+            run_id=_shadow_run_id(report_date, dialogue_text),
+        ).model_dump(mode="json")
+
         if not audio_path:
             logger.warning("midday_broadcast_audio_failed", report_date=report_date)
             return {
-                "final_response": "午报播报生成暂时不可用",
+                "final_response": (
+                    "午报播报（回放：音频生成跳过）"
+                    if is_replay_mode()
+                    else "午报播报生成暂时不可用"
+                ),
                 "midday_broadcast": {"generated": False, "audio_path": None},
+                "structured": structured,
             }
 
         logger.info(
@@ -169,6 +337,7 @@ async def run(state: AgentState) -> dict[str, object]:
         return {
             "final_response": f"午报播报已生成：{audio_path}",
             "midday_broadcast": {"generated": True, "audio_path": audio_path},
+            "structured": structured,
         }
     except Exception as e:  # noqa: BLE001
         # H5 降级不静默：WARNING/ERROR 可观测，不落损坏 audio_path

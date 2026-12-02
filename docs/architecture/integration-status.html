@@ -58,9 +58,9 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 </tr>
 <tr>
 <td>event</td>
-<td>2 档候选</td>
-<td>自研 C+，未接研究内核</td>
-<td>待评估是否接账本/PIT</td>
+<td>1 档-A 底座（2026-12-02 裁决；2 档暂不接）</td>
+<td>自研 C+；<code>ReportArtifact</code> 契约已由平台新增（PREREQ-EVENT-CONTRACT）；manifest/ID/血缘/影子/flag 由徐思云按 EVENT-D1-01 施工</td>
+<td>D1 完成 + 3 冻结案例 + GT + 生产 shadow；2 档待 §17.2 重评条件满足</td>
 </tr>
 <tr>
 <td>forecast（预见，原 prediction 大盘；<strong>独立 agent，不占 16 worker 名单</strong>）</td>
@@ -95,8 +95,8 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 <tr>
 <td>midday_broadcast / rhythm_master</td>
 <td>1 档</td>
-<td>未接统一契约/影子；<code>midday</code> / <code>broadcast_evening</code> 已登记 iterate adapter 且回放已接线（§5.9，D1）</td>
-<td>契约、provenance、影子归档；生产影子 0 次；冻结案例</td>
+<td><strong>midday_broadcast D1 完成</strong>（T06）：<code>DualLayerScript</code> + 影子 + 回放三件套（adapter / <code>_build_state</code> / <code>midday_report</code> 切片）；<code>BRIEFING_CONTRACT_MODE</code> 默认 off；rhythm_master 未接</td>
+<td>midday_broadcast：3 个冻结案例 + GT 签核 + <code>flag_gate</code> + 生产影子；rhythm_master：契约/影子/回放；<code>midday_report</code> producer 待补</td>
 </tr>
 <tr>
 <td>wind_leader</td>
@@ -107,14 +107,14 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 <tr>
 <td>stock / sector / trend_score / hot_burst</td>
 <td>1 档</td>
-<td>未接统一契约</td>
-<td>契约、provenance、影子归档；冻结案例</td>
+<td><strong>sector D1 完成</strong>（T07）：<code>ReportArtifact</code> + 影子 + 回放三件套 + <code>evaluate_report</code> 评分；<code>INTERACTIVE_ANALYSIS_MODE</code> 默认 off；stock/trend_score/hot_burst 未接</td>
+<td>sector：3 个冻结案例 + GT 签核 + <code>flag_gate</code> + 生产影子；其余三家契约/影子/回放</td>
 </tr>
 <tr>
 <td>alert / stock_trace / sector_trace</td>
 <td>1 档-B</td>
-<td>结构化归因代码在；sector_trace 已接 judgment_ids writer（#226），但生产存量 12-01 报告 <code>display_report.sector_traces[*].lineage=null</code>、无 <code>judgment_ids</code>，需下一轮复核</td>
-<td>未接统一契约/影子；需证据锚定、并行降级、硬截止；生产影子 0 次</td>
+<td><strong>sector_trace D1 完成</strong>（T08）：<code>AttributionArtifact</code> 契约/provenance + 影子；<code>ATTRIBUTION_MODE</code> 默认 off；alert/stock_trace 未接；生产存量 12-01 报告仍无 <code>judgment_ids</code>，待下一轮复核</td>
+<td>sector_trace：3 个冻结案例 + GT 签核 + <code>flag_gate</code> + 生产影子；alert/stock_trace：证据锚定/并行降级/硬截止 + 契约/影子</td>
 </tr>
 <tr>
 <td>insight（自选股洞察）</td>
@@ -125,8 +125,8 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 <tr>
 <td>iterate</td>
 <td>0 档</td>
-<td><code>iterate_enabled=false</code>；未登记 manifest（仅 registry/config）</td>
-<td>只登记：如需接入按 0 档补 manifest</td>
+<td><code>iterate_enabled=false</code>；<strong>manifest 已登记</strong>（T09，零行为变化）</td>
+<td>无需研究内核；行为开关仍由 <code>iterate_enabled</code> 控制</td>
 </tr>
 <tr>
 <td>general/chat、sector_wind_prediction、global_importance</td>

@@ -62,6 +62,7 @@ async def build_case(
     market_snapshot: dict[str, object] | None = None,
     industry_graph: dict[str, object] | None = None,
     meta: dict[str, object] | None = None,
+    window_extra: dict[str, object] | None = None,
     data_dir: Path | None = None,
 ) -> dict[str, object]:
     """生成并落盘一个历史切片。
@@ -71,6 +72,8 @@ async def build_case(
     industry_graph：B-5（2026-08-14）——构建期采集的行业图谱快照（含
     snapshot_generated_at/graph_update_time/event_time 三时间戳 + posterior_exposure
     标记）；采集失败传 None（快照侧降级，不阻断产片）。
+    window_extra：手工产片追加的冻结切片字段（如 morning_report / intraday_sectors /
+    brief_evening / midday_report / wind_leaders），键值原样并入 window_before。
     data_dir 覆盖 iterate 数据根目录（测试隔离用）；None 走 get_data_dir()。
     """
     if event_time.tzinfo is None:
@@ -80,17 +83,24 @@ async def build_case(
         _validate_market_snapshot(market_snapshot, event_time)
 
     case_id = f"case_{event_time.strftime('%Y%m%d')}_{adapter.agent_id}_{_slugify(event_title)}"
+    window_before: dict[str, object] = {
+        "cls_telegraph": before,
+        "market_snapshot": market_snapshot or {},
+        "global_markets": _extract_global_markets(market_snapshot),
+        "industry_graph": industry_graph,
+    }
+    if window_extra:
+        # 手工产片（case_sources=() 的 briefing/broadcast/ranking 类）：由 owner
+        # 显式提供 morning_report / intraday_sectors / brief_evening / wind_leaders
+        # 等冻结字段；不得在评估期用实时数据补齐。
+        for key, value in window_extra.items():
+            window_before[str(key)] = value
     case: dict[str, object] = {
         "case_id": case_id,
         "agent_id": adapter.agent_id,
         "event_title": event_title,
         "event_time": event_time.isoformat(),
-        "window_before": {
-            "cls_telegraph": before,
-            "market_snapshot": market_snapshot or {},
-            "global_markets": _extract_global_markets(market_snapshot),
-            "industry_graph": industry_graph,
-        },
+        "window_before": window_before,
         "ground_truth_ref": f"gt_{case_id}",
         "created_at": datetime.now(_TZ).isoformat(),
     }

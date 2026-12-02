@@ -247,6 +247,9 @@ _SYNC_SIDE_EFFECT_TARGETS: tuple[str, ...] = (
     "aistock_agent.agents.workers.morning.archive_morning",
     "aistock_agent.agents.workers.morning.write_run_archive",
     "aistock_agent.agents.workers.midday.write_run_archive",
+    "aistock_agent.agents.workers.midday_broadcast.write_run_archive",
+    "aistock_agent.agents.workers.sector.write_run_archive",
+    "aistock_agent.agents.workers.sector_trace.write_run_archive",
     "aistock_agent.agents.workers.broadcast.write_run_archive",
 )
 _ASYNC_SIDE_EFFECT_TARGETS: tuple[str, ...] = (
@@ -567,6 +570,8 @@ _WIND_LEADERS_PATH = "/internal/wind-leaders"
 #: 分析报告切片（§5.9 波次 1）：report_type → window_before 字段名。
 _ANALYSIS_REPORT_SLICE_FIELDS: dict[str, str] = {
     "morning": "morning_report",
+    # T06：午报播报读 midday 报告；字段 producer 待补（缺失返回 None）。
+    "midday": "midday_report",
     "brief_evening": "brief_evening",
 }
 _ANALYSIS_REPORT_PATH_PREFIX = "/internal/analysis-reports/"
