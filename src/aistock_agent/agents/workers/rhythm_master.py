@@ -17,6 +17,8 @@ import json
 import logging
 from datetime import date as date_cls
 from datetime import timedelta
+from collections.abc import Mapping
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast, get_args
 
@@ -1761,8 +1763,8 @@ def _build_rhythm_card(
     # None，build_technical_branches 回退旧极值法（零回归）。开启后按 index 剔除 high/low/close
     # 的 None 行，四列等长对齐后调 dense_band 统计历史密集触碰带；insufficient=True（数据不足）
     # 时同样不传带值，回退旧法，绝不产伪带。
-    dense_support: float | None = None
-    dense_pressure: float | None = None
+    _dense_support: float | None = None
+    _dense_pressure: float | None = None
     if settings.rhythm_dense_band_enabled:
         db_closes: list[float] = []
         db_highs: list[float] = []
@@ -1787,8 +1789,9 @@ def _build_rhythm_card(
             db_closes, db_highs, db_lows, db_amounts, window=40,
         )
         if not band_insufficient:
-            dense_support = band_support
-            dense_pressure = band_pressure
+            # 稠密成交带已算出但尚未接线（owner 接线时去掉下划线前缀并消费到档位/卡面）
+            _dense_support = band_support
+            _dense_pressure = band_pressure
     try:
         # 只用事件情景：high 级事件 → 「超预期 / 符合 / 不及预期」三档互斥情景。
         # 没有临近 high 事件时 branches 保持空，前端整块不渲染（不退回点位分支）。
@@ -2021,7 +2024,7 @@ def _write_shadow_archive(
     *,
     src: RhythmSource,
     slot: str,
-    content: dict[str, object],
+    content: Mapping[str, object],
     target_date: str,
     basis_date: str,
 ) -> None:
@@ -2069,9 +2072,9 @@ def _write_shadow_archive(
             report_date=target_date,
             payload=payload,
         )
-        logger.info("rhythm_master_shadow_archive", path=str(path), slot=slot)
+        logger.info("rhythm_master_shadow_archive path=%s slot=%s", path, slot)
     except Exception:  # noqa: BLE001
-        logger.warning("rhythm_master_shadow_archive_failed", slot=slot, exc_info=True)
+        logger.warning("rhythm_master_shadow_archive_failed slot=%s", slot, exc_info=True)
 
 
 async def run(state: AgentState) -> dict[str, object]:
