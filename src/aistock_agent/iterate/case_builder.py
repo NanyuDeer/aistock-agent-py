@@ -72,8 +72,10 @@ async def build_case(
     industry_graph：B-5（2026-08-14）——构建期采集的行业图谱快照（含
     snapshot_generated_at/graph_update_time/event_time 三时间戳 + posterior_exposure
     标记）；采集失败传 None（快照侧降级，不阻断产片）。
-    window_extra：手工产片追加的冻结切片字段（如 morning_report / intraday_sectors /
-    brief_evening / midday_report / wind_leaders），键值原样并入 window_before。
+    window_extra：附加切片键并入 window_before（如 rhythm_responses / rhythm_frames /
+    morning_report / intraday_sectors / brief_evening / midday_report / wind_leaders）。
+    非 review 系 agent 的输入不是「电报+快照」，硬塞进固定四键会丢数据；用附加键
+    而不是改固定结构，保证既有切片形状零变化。
     data_dir 覆盖 iterate 数据根目录（测试隔离用）；None 走 get_data_dir()。
     """
     if event_time.tzinfo is None:

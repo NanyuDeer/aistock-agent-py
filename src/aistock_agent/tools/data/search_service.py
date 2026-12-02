@@ -8,7 +8,7 @@ import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from aistock_agent.common.key_pool import KeyPool
 from aistock_agent.observability.metrics import get_metrics_collector
@@ -131,7 +131,7 @@ def search_query(
             # as-of 窗口只在明确要求时下推：既有的 provider 桩/实现不接这两个参数
             # 也不会被改变；不支持窗口的 provider 其 hits 无 published_at，
             # 严格 PIT 会拒绝入账（不会静默泄漏越界证据）。
-            window: dict[str, object] = {}
+            window: dict[str, Any] = {}
             if end_date is not None or filter_by_published_date:
                 window["end_date"] = end_date
                 window["filter_by_published_date"] = filter_by_published_date

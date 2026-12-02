@@ -26,6 +26,30 @@ def _reset_sse_appstatus():
     yield
 
 
+@pytest.fixture(autouse=True)
+def _reset_node_api_instance_shadowing():
+    """每个测试前清掉 node_api 单例上的实例级方法（防回放隔离被遮蔽）。
+
+    `monkeypatch.setattr(node_api, "get_xxx", ...)` 的还原方式是
+    `setattr(instance, "get_xxx", 绑定的原方法)` —— 这会在单例上**留下一个实例属性**，
+    永久遮蔽类属性。此后 `replay_layer.apply_replay_patches` 的类级 patch 打不到它，
+    回放隔离失效（真实 `_request` 被调用）。表现为「单独跑绿、全量顺序跑红」，
+    且首个倒霉的是其后任何依赖回放隔离的测试（2026-12-02 复现：
+    test_replay_readiness::test_intraday_sectors_isolated_without_network）。
+
+    清理放在 setup 阶段：此时上一个测试的 monkeypatch 已还原、残留属性已生成。
+    """
+    from aistock_agent.tools.data.data_client import node_api
+
+    for name in dir(type(node_api)):
+        if name in vars(node_api):
+            try:
+                delattr(node_api, name)
+            except AttributeError:  # pragma: no cover - 并发下已被删除
+                pass
+    yield
+
+
 @pytest.fixture
 def mock_node_api():
     """mock NodeApiClient.get，返回预设数据"""

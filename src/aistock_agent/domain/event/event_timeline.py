@@ -104,14 +104,22 @@ def _merge_events(
 
 
 async def load_event_timeline(
-    target_date: str, horizon_days: int | None = HORIZON_TRADING_DAYS
+    target_date: str,
+    horizon_days: int | None = HORIZON_TRADING_DAYS,
+    *,
+    node: object | None = None,
 ) -> EventWindow:
     """统一时间线事件窗口。
 
     - 事件 = `GET /internal/event-entities`（按 event_start_time 上海日过滤，含未来事件）；
     - 日程 = `GET /internal/calendar/events` 中 `source == "L1"` 的规则交割日（合成补充项）；
     - 越年（超出 CALENDAR_MIN_YEAR..MAX_YEAR）→ fail-close（calendar_uncovered）。
+
+    ``node``：取数接缝（默认模块级 ``node_api``）。节奏大师回放时传入
+    ``ReplayRhythmSource``，使事件时间线也走冻结切片——否则回放仍会打网络，
+    「零网络」就不成立。
     """
+    client = node if node is not None else node_api
     target = date.fromisoformat(target_date)
     if not CALENDAR_MIN_YEAR <= target.year <= CALENDAR_MAX_YEAR:
         logger.warning("event_timeline.calendar_uncovered target_date=%s", target_date)
@@ -130,12 +138,14 @@ async def load_event_timeline(
             return EventWindow(calendar_uncovered=True)
     date_from, date_to = target_date, end.isoformat()
 
-    entities = await node_api.get_event_entities({"dateFrom": date_from, "dateTo": date_to})
+    entities = await client.get_event_entities(  # type: ignore[attr-defined]
+        {"dateFrom": date_from, "dateTo": date_to}
+    )
     if entities is None:
         return EventWindow(source_missing=True)
     timeline_events = [ev for ev in (to_timeline_event(e) for e in entities) if ev]
 
-    raw_calendar = await node_api.get_calendar_events(date_from, date_to)
+    raw_calendar = await client.get_calendar_events(date_from, date_to)  # type: ignore[attr-defined]
     l1_schedules = [
         e for e in (raw_calendar or []) if str(e.get("source") or "") == "L1"
     ]

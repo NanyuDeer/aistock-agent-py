@@ -114,7 +114,7 @@ def extract_routes(path: Path) -> set[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
     routes: set[str] = set()
     for node in tree.body:
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             continue
         for dec in node.decorator_list:
             if not isinstance(dec, ast.Call):

@@ -57,7 +57,7 @@ async def test_compose_card_routes_timeline_events_into_card_output(
     calls: list[tuple[str, int | None]] = []
 
     async def fake_timeline(
-        target_date: str, horizon_days: int | None = None
+        target_date: str, horizon_days: int | None = None, *, node: object | None = None
     ) -> EventWindow:
         calls.append((target_date, horizon_days))
         # 事件日 == target_date（d=0），确保落入分析子窗并被锚点 / hint 采用。

@@ -30,7 +30,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal, cast
 
 import structlog
 
@@ -230,6 +230,15 @@ _STATEMENT_DRAFT_LIMIT = 80
 #: 重写没做成时给受影响阶段的标记（让"未重推"在报告里可见，而不是假装自洽）
 _DEFERRED_MARK = "〔待重推〕"
 
+
+def _iso_or_none(value: datetime | None) -> str | None:
+    """datetime | None → ISO 字符串（None 原样返回）。
+
+    直接写 ``x if x else x.isoformat()`` 会因重复索引失去类型收窄（mypy strict
+    报 union-attr），抽成函数后收窄一次、全文件复用。
+    """
+    return value.isoformat() if value is not None else None
+
 # 数字 / 日期抽取：金融结论里"危险的具体"就是这些，先做确定性落地校验再谈语义
 # （FinGround / ClaimCheck 的 type-routed verification：数值/时间用规则，语义才用模型）
 _NUM_RE = re.compile(r"\d+(?:\.\d+)?%?")
@@ -339,9 +348,7 @@ async def draft_revision(
             sid: {
                 "title": sources[sid].title,
                 "content": sources[sid].content[:400],
-                "published_at": sources[sid].occurred_at.isoformat()
-                if sources[sid].occurred_at
-                else None,
+                "published_at": _iso_or_none(sources[sid].occurred_at),
             }
             for sid in trigger_ids
         },
@@ -419,7 +426,10 @@ def _apply_claims(
     - ``deferred``：一个都没改成 → 给受影响阶段打〔待重推〕标记，
       避免报告呈现「主因已降级、下游仍旧笃定」的虚假自洽（北极星 §1.2 的原痛点）。
     """
-    before = {node.stage: node.claim for node in (candidate.chain.nodes if candidate.chain else [])}
+    # 键统一按 str 收：node.stage 是 Literal，后续用 affected(Sequence[str]) 索引
+    before: dict[str, str] = {
+        node.stage: node.claim for node in (candidate.chain.nodes if candidate.chain else [])
+    }
     if candidate.chain is None or not affected:
         return {"status": "skipped", "before": {}, "after": {}, "affected": [], "rejected": {}}
 
@@ -682,7 +692,7 @@ async def apply_local_revision(
 
         # 下游重推：把模型同一次调用给出的新陈述落到链节点（逐条校验）
         claims_trail = _apply_claims(
-            candidate, affected, dict(draft["claims"]), all_sources  # type: ignore[arg-type]
+            candidate, affected, cast("dict[str, Any]", draft["claims"]), all_sources
         )
         try:
             # 重写后必再校验：话术不该影响 schema 语义，但"不该"不是"不会"

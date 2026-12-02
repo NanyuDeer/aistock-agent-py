@@ -45,13 +45,18 @@ def candidate_to_case_inputs(
             raise ValueError(f"candidate 缺 data_deps 字段 market_snapshot（adapter={adapter.agent_id}）")  # noqa: E501
         if field_name == "industry_graph" and candidate.industry_graph is None:
             raise ValueError(f"candidate 缺 data_deps 字段 industry_graph（adapter={adapter.agent_id}）")  # noqa: E501
+    meta = dict(candidate.meta or {})
+    # window_extra 是 build_case 的入参而不是切片元数据：从 meta 摘出单独传，
+    # 否则冻结响应会同时出现在 meta 与 window_before（体积翻倍且两处可能不一致）。
+    window_extra = meta.pop("window_extra", None)
     return {
         "event_title": candidate.event_title,
         "event_time": candidate.event_time,
         "telegraph_records": candidate.telegraph_records,
         "market_snapshot": candidate.market_snapshot,
         "industry_graph": candidate.industry_graph,
-        "meta": candidate.meta,
+        "meta": meta or candidate.meta,
+        "window_extra": window_extra if isinstance(window_extra, dict) else None,
     }
 
 
@@ -101,6 +106,12 @@ async def build_cases_for_adapter(
         except ValueError as exc:
             rejected += 1
             reasons.append(str(exc))
+            continue
+        if adapter.ground_truth_kind == "position":
+            # 节奏大师（T11）：GT 是人工签核的档位/体温/外力，不能由 LLM 自动生成
+            # （自动 GT 会拿模型自己的口径当标准答案）。这里只落片，GT 留给
+            # data/ground_truths/gt_<case_id>.json 人工补齐并带 signoff。
+            case_ids.append(str(case["case_id"]))
             continue
         try:
             gt = await generate_data_constrained_gt(case, data_dir=data_dir)
