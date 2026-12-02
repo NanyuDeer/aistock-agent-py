@@ -1,0 +1,37 @@
+id: hot_burst
+owner: 吴涵晶
+entry: aistock_agent.agents.workers.hot_burst:run
+status: legacy
+triggers:
+  - type: cron
+    job: _run_broadcast_task
+  - type: manual
+    job: /briefing/broadcast/trigger
+  - type: interactive
+    intent: hot_burst
+contracts:
+  input: internal/institution-research/history
+  output: RankingArtifact.v1
+  profile: hot_burst
+  judgment_profile: hot_burst
+capabilities:
+  interactive_analysis: INTERACTIVE_ANALYSIS_MODE
+rollout:
+  mode_flag: INTERACTIVE_ANALYSIS_MODE
+  override_key: hot_burst
+flags: {}
+research_kernel: none
+depends_on:
+  - research.contracts
+  - common.run_archive
+legacy:
+  adapter: hot_burst_dual_layer
+  callers:
+    - scheduler_broadcast
+    - trigger_broadcast
+    - interactive_hot_burst
+    - broadcast_downstream
+  delete_when: D4
+degradation:
+  research_failure: legacy
+  contract_invalid: insufficient
