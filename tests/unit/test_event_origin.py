@@ -73,6 +73,14 @@ def test_domestic_lpr_policy_news_not_peripheral():
     assert derive_event_origin("jin10", title, summary)[0] == "domestic"
 
 
+def test_domestic_fund_regulator_news_not_peripheral():
+    # 2026-12-01 复盘影子事故：中基协新规（境内基金监管）被 content_rule 判
+    # unknown → on_demand_search 回退 peripheral → domestic_macro_policy 引用被拒，
+    # 两次重试后影子 candidate invalid。基金监管机构/产品词必须是境内强标记。
+    title = "基金大事件|严控基金“风格漂移”！中基协新规来了；公募基金纷纷押注视频播客赛道"
+    assert derive_event_origin("tavily_finance_search", title, "")[0] == "domestic"
+
+
 def test_domestic_central_bank_news_not_peripheral():
     # 境内「央行」政策快讯同样不得因「降息/加息」判外围
     assert derive_event_origin("jin10", "央行开展7000亿元逆回购操作", "")[0] == "domestic"

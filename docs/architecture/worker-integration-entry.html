@@ -47,6 +47,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 -apple-system,
    - <strong>§5.8.1 接线状态快照</strong>（确认目标 worker 当前是否已接线、生产 D2 是否已跑）</li>
 <li><code>docs/architecture/integration-status.md</code> 中该 worker 对应行。</li>
 <li><code>src/aistock_agent/agents/workers/&lt;name&gt;.py</code>；如有 <code>manifest.yaml</code> 也读。</li>
+<li>工作台/评测台启动：规范 §8.5；所有成员统一用服务器 8899 + SSH 隧道。</li>
 </ol>
 <h2>2. 先做 5 个决定</h2>
 <table>
@@ -111,6 +112,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 -apple-system,
 <li><strong>morning 的 prediction 父是必需项</strong>：<code>review</code> + <code>prediction</code> 任一缺失/不可读 → <code>parent_missing</code>，不得省略（§5.7 规则 12）。</li>
 <li>影子归档必须用 <code>ShadowComparisonEnvelope</code> + <code>content_type</code>。</li>
 <li>至少 3 个 D2 冻结案例；案例为空时 <code>flag_gate</code> fail-closed。</li>
+<li><strong>评测台以服务器 8899 页面为准</strong>：D2 评测看 8899（规范 §8.5），不要用本地静态页面替代。</li>
 <li><strong>禁止删除/弱化 PIT、<code>captured_at&lt;=as_of</code>、血缘、退化保护断言</strong>；测试失败先判定代码缺陷还是测试漂移。</li>
 <li>规范未定义处标 <code>UNSPECIFIED</code>，给最小补充建议；<strong>不要猜</strong>。</li>
 <li>平台前置 Packet 未完成时（capability resolver / manifest loader / 契约 / D2 适配器），Worker Packet 标 <code>BLOCKED-ON-PLATFORM</code>，不要伪造 gate 证据。</li>

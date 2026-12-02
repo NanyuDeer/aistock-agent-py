@@ -70,7 +70,7 @@ feature 分支开发；合并前 CI 绿 + 至少 1 人 review；敏感改动走�
 ```text
 gateway/        HTTP / WS / SSE 接入，只做鉴权、参数校验、转发
 graph/          交互编排：supervisor + 交互 agent，只做意图路由与对话
-agents/         worker 实现（16 个），每个 worker 自带 manifest
+agents/         worker 实现（16 个），每个 worker 自带 manifest；预见 forecast worker 是独立 agent，不在这 16 个目录里（见 domain/prediction）
 research/       研究内核：on_demand_search / EvidenceLedger / kernel runner / 契约
 memory/         状态、缓存、事实账本
 observability/  日志、指标、追踪
@@ -110,15 +110,16 @@ projection/     投影层：只读 JudgmentArtifact / BriefingEnvelope，只渲�
 完整表见 `docs/architecture/2026-11-30-worker-ownership.md`。要点：
 
 - review → 尹辰；event → 徐思云；stock_trace / alert / insight_worker → 李俊良；hot_burst → 吴涵晶；stock / 个股情报 / 个股详情（含前端）/ 业绩预测 → 高婧雯；即时通知 → 林晓研。
-- morning / midday / broadcast / midday_broadcast / sector / sector_trace / trend_score / wind_leader / iterate / prediction / event_scraper → 尹辰。
+- morning / midday / broadcast / midday_broadcast / sector / sector_trace / wind_leader / iterate / event_scraper → 尹辰。
+- trend_score → 林晓研；预见 forecast worker（原大盘预判，复用 `domain/prediction`，独立 agent，不占 16 worker 名单）→ 王昌泽，先重新设计并评审，通过后再接新链。
 
 ### 新链路入口
 
 - 研究 runner：`src/aistock_agent/research/kernel/runner.py`
 - 影子归档：`src/aistock_agent/common/run_archive.py` → `docs/agent-outputs/runs/<date>/<profile>/<run_id>.json`
-- review 双栏页：`scripts/render_review_shadow.py`
+- 统一评测台：`src/aistock_agent/common/shadow_console.py`；`write_run_archive` 写成功后自动刷新 `docs/统一报告对比评测台.html`，单 agent 单页（如 `render_review_shadow.py`）仅调试用（规范 §8.6）
 - worker manifest：`src/aistock_agent/agents/workers/<name>.manifest.yaml`
-- 回放三件套（D2 前置，规范 §5.9）：`iterate/adapters.py` + `iterate/replay_runner.py::_build_state` + `iterate/replay_layer.py` 切片读取
+- 回放三件套（D1 必交，规范 §5.9）：`iterate/adapters.py` + `iterate/replay_runner.py::_build_state` + `iterate/replay_layer.py` 切片读取
 - 回放隔离（规范 §5.9.8）：直连 `_get_dict/_request` 的方法必须进 `_SERVICE_ISOLATION_TARGETS`；worker 顶层 from-import 的缓存/归档函数要 patch 绑定名；缺切片字段标 `UNSPECIFIED`，不得用实时数据兜底。
 - 研究零件：`research/on_demand_search.py`、`research/debate_gate.py`、`research/local_revision.py`、`research/judgment_writer.py`、`research/risk_override.py`、`research/stop_check.py`、`research/token_meter.py`
 
@@ -128,13 +129,14 @@ projection/     投影层：只读 JudgmentArtifact / BriefingEnvelope，只渲�
 - 单 worker 例外只走 `AGENT_OVERRIDES_JSON`；全局回滚用 `ALL_AGENT_ROLLOUT`。
 - 存量 `<profile>_research_enabled` / `<profile>_judgment_shadow` 只读保留，不再新增。
 - 默认必须 `off`/`false`；一个开关只控制一个可归因行为。
+- shadow flag 只控制影子数据生产（研究是否跑、candidate 是否生成），与展示层解耦；统一评测台合并展示不改变 flag 语义（规范 §6.2 规则 8）。
 - flag 只在 worker/profile 边界读取；`research/` 内部不直接读 `settings`。
 - 回滚只关开关，不回滚代码。
 
 ### 完成定义
 
 - **D1**：代码合并、测试绿、flag 默认 false，**且自己 agent 的回放三件套已齐（规范 §5.9）**。
-- **D2**：该 agent 在 `REPLAY_READY_AGENTS` 内 + ≥3 冻结案例（GT 人工签核）+ 影子归档 + 双栏对比 + `flag_gate` exit 0。
+- **D2**：该 agent 在 `REPLAY_READY_AGENTS` 内 + ≥3 冻结案例（GT 人工签核）+ 影子归档 + 统一评测台可见（规范 §8.6）+ `flag_gate` exit 0。
 - **D3**：灰度 100%、旧链只读、回滚演练。
 - **D4**：稳定 N 个交易日、无调用方、删旧链。
 
@@ -780,6 +782,19 @@ ruff check src/                            # 代码检查
 mypy src/                                  # 类型检查
 python -c "from aistock_agent.graph.builder import compile_graph; compile_graph()"  # 验证图可编译
 ```
+
+### 项目工作台 / 评测台（跨会话）
+
+- 生产真源：服务器 `/home/aistock/aistock-agent-py/docs`，`python3 -m http.server 8899 --bind 127.0.0.1`。
+- 成员统一入口：`ssh -L 8899:127.0.0.1:8899 aistock@121.37.46.229` → `http://127.0.0.1:8899/项目工作台.html`。
+- 不要在本地另起静态端口作为团队入口；评测台以 8899 服务器页面为准。
+- 详细规则：团队接入规范 §8.5。
+
+### 新链 worker 上线（组长，2026-12-02 补）
+
+- **代码合并 ≠ 评测台可见**：服务器 `git pull` 后，必须在 `.env.production` 打开对应 capability 开关（先 `shadow`），再 `pm2 restart aistock-agent --update-env && pm2 save --force`；否则 worker 代码在但不会产影子，统一评测台看不到新报告。
+- 开关对照、单 worker 覆盖（`AGENT_OVERRIDES_JSON`）、验证与回滚步骤：团队接入规范 §10.4。
+- 每个接入 PR 必须填写「服务器上线操作」章节（PR 模板已内置）。
 
 ## 部署（华为云服务器，PM2 管理）
 

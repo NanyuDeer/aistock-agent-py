@@ -26,7 +26,7 @@ flags:
   enabled: review_on_demand_search
   shadow: review_research_shadow
   shadow_full_report: review_shadow_full_report
-research_kernel: a2
+research_kernel: full
 depends_on:
   - research.on_demand_search
   - research.contracts

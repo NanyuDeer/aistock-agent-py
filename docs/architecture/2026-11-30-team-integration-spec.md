@@ -39,7 +39,7 @@
 | 7 | PR 模板 + 轻量 CI + D2/D3 人工门禁 |
 | 8 | 迁移顺序：review → morning → event（评估）→ 其他按需；只登记 manifest，不强制全接 |
 | 9 | MorningBody 无有效情景时输出显式“无有效情景” Scenario |
-| 10 | morning 只满足“结论可追溯”一项，**不接研究内核**；只做契约/provenance/单写者/投影 |
+| 10 | morning 接 T1 轻量研究内核（证据账本/歧义/1 轮定向补搜/轻量充分性，见 §12），不接 T2 全链；契约/provenance/单写者/投影不变 |
 
 ---
 
@@ -251,6 +251,7 @@ async def run_research_profile(
 | midday | `midday:<date>` | `briefing_midday:<date>` | `morning:<date>` | `confirm / weaken / revise / reverse` |
 | evening | `evening:<date>` | `briefing_evening:<date>` | `review:<date>` | `explain / verify` |
 | review | `review:<date>`（沿用现有 trace_id） | `review_artifact:<date>` | morning / midday / event | `verify / reverse` |
+| event | `event:<event_id>`（app 权威 ID；缺省 `evt_<md5>`） | `report_event:<event_id>` | 可选 review / sector_trace；无强制父 | `explain` |
 | prediction（大盘） | `prediction:<date>:market` | — | `review:<date>` | `confirm / weaken / revise / reverse` |
 | prediction（板块） | `prediction:<date>:sector:<code>` | — | `sector_trace:<date>:<code>` | `confirm / weaken / revise` |
 | sector_trace | `sector_trace:<date>:<sector>` | — | `review:<date>` | `explain` |
@@ -317,7 +318,7 @@ async def run_research_profile(
    - 上游读取异常 → 不抛异常、`parent_missing`；
    - 非目标分支回归（例如只改 evening 时 morning brief 不变）。
    同步更新 §5.7 规则 11、`integration-status.md`、`CHANGELOG.md` / `changelog-pending.md`。
-8. **回放就绪（D2 前置，§5.9）**：在 `iterate/adapters.py` 登记该 agent、在
+8. **回放就绪（D1 强制，§5.9）**：在 `iterate/adapters.py` 登记该 agent、在
    `replay_runner._build_state` 加分支、补齐 `window_before` 切片字段；用
    `flag_gate --agent <id>` 自测，必须不再返回 `replay_unsupported`。
    **只写落库 ID 不做回放，D2 永远 fail-closed。**
@@ -357,7 +358,7 @@ async def run_research_profile(
 | profile | 写者 / 接线位置 | 落库 judgment_id | 父判断 | 单测 | 生产 D2 |
 |---|---|---|---|---|---|
 | morning | `agents/workers/morning.py`（`_attach_persist_ids`） | ✅ `morning:<date>` + `briefing_morning:<date>` | review ✅ resolver；prediction ✅ 读 prediction_records 并校验 `lineage.judgment_id` | ✅ | ❌ 合同影子 1 日；T1 0 次 |
-| midday | `agents/workers/midday.py` + `projection/midday.py` | ✅ `midday:<date>`（`midday_judgment.lineage`） | morning ✅ resolver | ✅ | ❌ 回放 BLOCKED；生产影子 off |
+| midday | `agents/workers/midday.py` + `projection/midday.py` | ✅ `midday:<date>`（`midday_judgment.lineage`） | morning ✅ resolver | ✅ | ❌ D2 未过；回放 ✅（§5.9，D1；PR #227）；生产影子 off |
 | evening | `projection/briefing.py:attach_evening_lineage`；`agents/workers/evening_briefing.py:build_evening_envelope`（#223 已合并） | ✅ `evening:<date>` + `briefing_evening:<date>` | review ✅ resolver | ✅ 定向 9 passed（2 文件） | ❌ 生产影子 off |
 | review | `agents/workers/review.py` | ✅ `review:<date>`（`trace.lineage` + content 顶层镜像） | morning/midday ✅ resolver | ✅ | ❌ 2 案例（需 ≥3）+ GT 无签核；无 flag_gate |
 | prediction（大盘） | `domain/prediction/prediction_service.py:attach_prediction_lineage` → `save_prediction` | ✅ `prediction:<date>:market` 写入 prediction 记录；不写 analysis-report | ✅ 引用前校验已加载 review artifact 的 `lineage.judgment_id`；缺失标 `parent_missing` | ✅ | ❌ 未接 D2 |
@@ -369,7 +370,7 @@ async def run_research_profile(
 | stock / sector | `agents/workers/stock.py` / `sector.py` | ❌ | ❌ | 无接线性测试 | ❌ |
 | insight（fast/deep） | fast lane 有；deep 未接线 | ❌ 无 `insight:<id>` judgment | ❌ | fast 测试；deep 无 | ❌ |
 | alert | `agents/workers/alert.py` | ❌ | ❌ | 推理/预览测试，无血缘断言 | ❌ |
-| broadcast | 投影，不产 judgment；`broadcast_dual_layer.py` 读 brief 顶层 `evening:<date>` | —（投影） | ✅ 代码已可引用；旧 brief 无 ID 时 `parent_missing` | ✅ adapter | ❌ 回放未接 |
+| broadcast | 投影，不产 judgment；`broadcast_dual_layer.py` 读 brief 顶层 `evening:<date>` | —（投影） | ✅ 代码已可引用；旧 brief 无 ID 时 `parent_missing` | ✅ adapter | ❌ D2 未过；回放 ✅（§5.9，D1；PR #227） |
 | midday_broadcast | `agents/workers/midday_broadcast.py` | ❌ 无 DualLayerScript/judgment | ❌ 只消费 `midday_judgment` 文本 | 旧链测试 | ❌ |
 | rhythm_master | `agents/workers/rhythm_master.py` | ❌ | ❌ | 引擎测试，无血缘断言 | ❌ |
 | event | `agents/workers/event.py` | ❌ 未接研究内核 | ❌ | 事件测试 | ❌ |
@@ -387,11 +388,13 @@ async def run_research_profile(
 
 > 维护规则：每次 worker 接入或合并后更新本表；新增行必须同时写「写者位置 / ID / 父 / 证据」；生产 D2 没有 run 证据不得改 ✅。
 
-### 5.9 回放就绪（D2 前置 · worker owner 职责）
+### 5.9 回放就绪（D1 强制 · worker owner 职责）
 
 > **2026-12-02 补**：此前 §5.8 只写血缘、§18.4 又把「D2 门控适配」整体列为平台前置，
 > 导致功能 owner 合理地认为回放不属于自己，实际结果是：5 个已接新链的 worker 里
 > **3 个无法回放**（morning / midday / broadcast_evening），D2 全部卡住。
+> 同日晚 PR #227 已补齐三件套并从 `REPLAY_READY_AGENTS` 放行，D1 回放门槛已过；
+> D2 仍受切片 producer（`global_markets` / `morning_report` / `intraday_sectors` / `brief_evening`）与案例/GT 限制。
 > 自本节起口径唯一：**共享回放机制归平台，单个 agent 的回放归该 worker 的 owner，且必须在 D1 内完成。**
 
 #### 5.9.1 为什么 D1 就要做回放
@@ -421,14 +424,15 @@ owner 需用 `scripts/build_iterate_cases.py` / `build_case` 手工产片，并�
 |---|---|---|---|
 | `MarketTraceResult` | review | `market_snapshot`（完整 `MarketTraceSnapshot`）、`cls_telegraph`、`global_markets` | 已接线 |
 | `RankingArtifact` | wind_leader | `market_snapshot`（榜单由 `/internal/wind-leaders` 切片提供） | 已接线 |
-| `AttributionArtifact` | event_analyst / sector_trace | `cls_telegraph`、`market_snapshot`；event 另需 `meta.trade_date` | 已接线 |
+| `AttributionArtifact` | sector_trace | `cls_telegraph`、`market_snapshot` | 已接线 |
 | `BriefingEnvelope(MorningBody)` | morning | `market_snapshot`、`cls_telegraph`、`global_markets`（事件库缺失须显式降级；global producer 待定） | 已接线（D1；`global_markets` producer 待定） |
 | `BriefingEnvelope(MiddayBody)` | midday | `market_snapshot`、`morning_report`、`intraday_sectors`（后两者 producer 待定） | 已接线（D1；reader 按类型+日期命中，字段缺失 None） |
 | `BriefingEnvelope(EveningBody)` / `DualLayerScript` | evening / broadcast_evening | `market_snapshot`、`brief_evening`（与 `get_analysis_report("brief_evening")` 对齐；display/podcast 源，producer 待定） | 已接线（D1；`brief_evening` producer 待定） |
 | `RankingArtifact` | hot_burst / trend_score | 榜单条目快照（`items` + `as_of`） | 待定义 |
 | `AttributionArtifact` | alert / stock_trace | 事件链（触发→传导→暴露→重定价）+ 快照 + 电报 | 待定义 |
 | `ScoreCard` | rhythm_master | 前一日节奏卡 + 当日快照 | 待定义 |
-| `ReportArtifact` | stock / sector / event | 快照 + 电报（sector/event 另需 `industry_graph`） | 待定义 |
+| `ReportArtifact` | event_analyst | `market_snapshot` + `cls_telegraph` + `industry_graph` + `meta.trade_date` | 已批准（2026-12-02，`PREREQ-EVENT-CONTRACT`） |
+| `ReportArtifact` | stock / sector | 快照 + 电报（另需 `industry_graph`） | 待定义 |
 
 > 「待定义」不等于可以跳过：owner 在 Packet 里写 `slice_field: UNSPECIFIED`，先提交最小切片契约提案
 > （字段名 + 数据来源 + 时间边界），由平台 owner 批准后再实现。**不得用实时数据 / 生产缓存兜底回放。**
@@ -522,6 +526,7 @@ python -m aistock_agent.iterate.flag_gate gate \
 5. 禁止 master flag 一开、子 flag 静默失效；用 `_EnhancementPlan` 式显式 stage plan。
 6. 开正式 flag 前必须有影子归档 + `flag_gate` exit 0。
 7. 回滚只关 flag，不回滚代码。
+8. shadow flag 只控制影子数据生产（研究是否跑、candidate 是否生成），与展示层解耦；统一评测台（§8.6）合并展示所有 worker 影子，不改变任何 shadow flag 的语义；禁止因展示层合并而删除、合并或关闭 shadow flag。
 
 ### 6.3 Flag 收敛规则（避免 16 个 worker × N 个布尔）
 
@@ -608,7 +613,7 @@ degradation:
 
 ---
 
-## 8. 影子归档与双栏评测
+## 8. 影子归档与统一评测台
 
 ### 8.1 用途
 
@@ -656,8 +661,53 @@ docs/agent-outputs/runs/<date>/<profile>/<run_id>.json
 
 - 影子数据不得进入正式页面/正式 API。
 - 影子研究使用独立 `TokenMeter`，不得挤占 baseline 预算。
-- 双栏 HTML 只读 archive，不直接读生产库。
+- 统一报告对比评测台（§8.5–§8.6）是唯一生产展示入口，只读 archive，不直接读生产库；单 agent 单页 HTML 仅作调试，不作为验收证据。
 - 旧链删除后 archive 保留，`baseline` 字段改为“当前生产版本”。
+
+### 8.5 工作台与评测台的运行位置（2026-12-02 跨会话约定）
+
+生产真源在华为云服务器，本地 `docs/` 只是工作副本；`docs/agent-outputs/runs/` 是 gitignore 的生产归档，本地默认没有。
+
+| 场景 | 位置 / 命令 | 说明 |
+|---|---|---|
+| 服务器静态服务 | `cd /home/aistock/aistock-agent-py/docs && python3 -m http.server 8899 --bind 127.0.0.1` | 已运行则跳过；用 `ss -ltnp` 确认 8899 端口 |
+| 成员统一入口 | `ssh -L 8899:127.0.0.1:8899 aistock@121.37.46.229` → `http://127.0.0.1:8899/项目工作台.html` | 所有成员统一用这一条；页面读服务器 `docs/`，评测台永远是服务器最新生成 |
+| 本地需要评测台 | 直接打开 `http://127.0.0.1:8899/统一报告对比评测台.html` | 生产证据以服务器 8899 页面或服务器归档为准 |
+| Langfuse | `ssh -L 3020:127.0.0.1:3020 aistock@121.37.46.229` → `http://127.0.0.1:3020` | 只绑服务器内网 |
+
+硬规则：
+
+- 所有成员统一通过 8899 隧道访问；**不要在本地另起静态端口作为团队入口**。
+- `统一报告对比评测台.html` 是生成物（gitignore），不得用本地文件覆盖服务器生成物。
+- 服务器 8899 不可用时先查进程/端口，修复后继续用 8899；不要用本地静态页面替代生产工作台。
+
+### 8.6 评测台数据链路（落库即刷新）与 flag 解耦
+
+> 2026-12-02 起，review 不再每次双跑单独产一份 HTML；所有出报告 worker 的影子统一进一个评测台，单点 HTML 降级为调试工具。
+
+**生成机制**：
+
+```text
+worker 影子归档 → write_run_archive(...) 写 docs/agent-outputs/runs/<date>/<profile>/<run_id>.json
+                → 写成功后自动调 shadow_console.refresh_shadow_console()
+                → 扫描 runs 目录 → 重生成 docs/统一报告对比评测台.html
+```
+
+- 幂等：重复扫描结果一致（除生成时间戳）；刷新失败只告警，绝不阻断归档/主报告链路。
+- `file://` 打开时 JS 不能扫本地目录，所以必须是服务端预生成的静态 HTML（“打开即最新快照”）。
+- 生产入口见 §8.5；本地 runs 为空时 0 卡，不能当生产证据。
+
+**外层统一、内层分类**：
+
+| 层 | 规则 |
+|---|---|
+| 外层 | 所有影子必须写 `ShadowComparisonEnvelope`（`extra=forbid`），字段见 `research/contracts/shadow.py` |
+| 内层 | `content_type` 四类：`briefing_v1` / `markdown` / `dual_layer` / `json`；评测台按类型分派渲染 |
+| 新 agent | 只声明自己的 `content_type`，不改评测台渲染逻辑；`slot` 仅简报类填 `pre/mid/post`，其余 `null` |
+
+**与 flag 的关系**：评测台只消费 archive，不生产影子。`review_research_shadow` / `review_shadow_full_report` 等 shadow flag 仍是数据生产开关——前者控制研究循环是否跑，后者控制是否生成完整 candidate 并写入 RunArchive；删除或合并它们会导致评测台对应侧无内容（见 §6.2 规则 8）。A2 正式开关（如 `review_on_demand_search`）与影子互斥，开启后输出即正式结论，不再产 baseline/candidate 对比。
+
+**单 agent 单页**：`scripts/render_review_shadow.py` 等仍可保留为调试工具，但 D2 验收只认统一评测台。
 
 ---
 
@@ -666,7 +716,7 @@ docs/agent-outputs/runs/<date>/<profile>/<run_id>.json
 | 阶段 | 必须满足 | 证据 |
 |---|---|---|
 | **D1 接入完成** | 契约、provenance、单写者、正常/partial/insufficient/timeout 测试、flag 默认 false | 测试输出、contract diff |
-| **D2 影子通过** | ≥3 个冻结案例（GT 人工签核）、影子归档、双栏对比、`flag_gate` exit 0；**该 agent 回放三件套已齐（§5.9）**；两臂同为 0 分 / insufficient 不算通过 | archive 路径、gate 证据文件、签核记录、HTML |
+| **D2 影子通过** | ≥3 个冻结案例（GT 人工签核）、影子归档、统一评测台可见（§8.6）、`flag_gate` exit 0；**该 agent 回放三件套已齐（§5.9）**；两臂同为 0 分 / insufficient 不算通过 | archive 路径、gate 证据文件、签核记录、评测台证据 |
 | **D3 正式 owner** | 灰度 100%、旧链只读、回滚演练 | 灰度记录、回滚日志 |
 | **D4 旧链删除** | 稳定 N 个交易日、无调用方、cron/路由/adapter/测试删除 | 删除 PR、调用方搜索为空 |
 
@@ -679,11 +729,11 @@ docs/agent-outputs/runs/<date>/<profile>/<run_id>.json
 | 档位 | D1 接入完成 | D2 影子通过 | D3 正式 owner | D4 旧链删除 |
 |---|---|---|---|---|
 | 0 档 | manifest 可导入、零行为变化 | 不要求 | 不要求 | manifest 保留 |
-| 1 档 | 契约/provenance/单写者/投影/降级测试 | ≥3 冻结案例 + 影子归档 + 双栏 + `flag_gate` | 灰度 100% + 回滚演练 | 旧链只读 N 个交易日后删除 |
+| 1 档 | 契约/provenance/单写者/投影/降级测试 + **回放三件套（§5.9）** | ≥3 冻结案例 + 影子归档 + 统一评测台（§8.6）+ `flag_gate` | 灰度 100% + 回滚演练 | 旧链只读 N 个交易日后删除 |
 | 1 档-B | 1 档 + 证据锚定/并行降级/硬截止测试 | 同 1 档 | 同 1 档 | 同 1 档 |
-| 2 档 | 1 档 + 账本/歧义/1 轮补搜/充分性/超时测试 | ≥3 案例 + 影子归档 + 双栏 + gate | 灰度 + 旧链只读 | 删除旧链 |
-| 3 档 | 2 档 + 多轮/门禁/回改/协作/风险测试 | 双栏全文 + gate + 回放 | 灰度 + 回滚 | 删除旧链 |
-| 4 档 | fast 回归 + deep 影子 + 两阶段写一致性 + parent/relation 测试 | fast 生产观察 + deep 双栏 + gate | fast 100% + deep 灰度 | 删除旧 fast/deep 分支 |
+| 2 档 | 1 档 + 账本/歧义/1 轮补搜/充分性/超时测试 | ≥3 案例 + 影子归档 + 统一评测台 + gate | 灰度 + 旧链只读 | 删除旧链 |
+| 3 档 | 2 档 + 多轮/门禁/回改/协作/风险测试 | 统一评测台全文 + gate + 回放 | 灰度 + 回滚 | 删除旧链 |
+| 4 档 | fast 回归 + deep 影子 + 两阶段写一致性 + parent/relation 测试 | fast 生产观察 + deep 统一评测台 + gate | fast 100% + deep 灰度 | 删除旧 fast/deep 分支 |
 
 **D2 门控适配器（平台前置）**：`flag_gate` 需要按输出类型提供评分器，否则 Worker Packet 只能标 `BLOCKED-ON-PLATFORM`，不得伪造 `exit 0`。
 
@@ -710,6 +760,7 @@ docs/agent-outputs/runs/<date>/<profile>/<run_id>.json
 - 正常/partial/insufficient/timeout 测试。
 - 影子或 `flag_gate` 证据（开正式 flag 时）。
 - 回滚方法（关哪个 flag）。
+- **服务器上线操作（组长执行）**：必须写清需要改哪个服务器 env 文件、加哪些变量/取值、重启哪条 PM2 进程、怎么验证统一评测台出卡；模板见 §10.4。
 - 旧链调用方与删除条件。
 - token/延迟变化。
 - 改动范围自查（是否越红区）。
@@ -730,8 +781,42 @@ docs/agent-outputs/runs/<date>/<profile>/<run_id>.json
 ### 10.3 人工门禁
 
 - 红区改动：平台 owner + 失败案例/失败测试。
-- D2：影子归档 + 双栏 + flag_gate。
+- D2：影子归档 + 统一评测台可见 + flag_gate。
 - D3：回滚演练 + 旧链只读确认。
+
+### 10.4 合并后服务器上线（组长执行）
+
+> **2026-12-02 补**：代码合并 ≠ 评测台可见。midday / evening / wind_leader / broadcast 已接新链，
+> 但服务器 `.env.production` 没打开对应开关，统一评测台一直没有它们的影子卡片。
+> 自本节起，**每个接入 PR 必须附带「服务器上线操作」；合并后由组长在服务器执行并回填证据。**
+
+**标准步骤**：
+
+1. 服务器拉代码：`cd /home/aistock/aistock-agent-py && git pull`。
+2. 编辑服务器 `/home/aistock/aistock-agent-py/.env.production`，按 manifest 的 `capabilities` + §6.3 枚举打开开关；**先 `shadow`，不要直接 `active`**。
+3. 只想开单个 worker 时，用 `AGENT_OVERRIDES_JSON` 覆盖，避免同一枚举下的其他 worker 一起开：
+   `AGENT_OVERRIDES_JSON='{"midday":"shadow"}'`。
+4. 重启并固化环境：`pm2 restart aistock-agent --update-env && pm2 save --force`。
+   - 必须带 `--update-env`：PM2 保存的旧环境（含空值变量）优先级高于 `.env.production`，不带会读到旧值。
+5. 验证：
+   - 日志出现该 worker 的 shadow 记录（如 `morning_judgment_shadow`、`briefing_contract_shadow`、`wind_leader_shadow`）；
+   - `docs/agent-outputs/runs/<date>/<feature>/*.json` 出现新文件；
+   - 8899 统一评测台出现对应 feature 卡片（§8.6）。
+6. 回填证据：PR 或任务表记录「开关名 / 取值 / 重启时间 / 首条影子归档路径 / 评测台截图或字节数」。
+
+**已接 worker 开关对照**：
+
+| worker | 开关（`.env.production`） | 影子取值 | 说明 |
+|---|---|---|---|
+| review | `REVIEW_RESEARCH_SHADOW` + `REVIEW_SHADOW_FULL_REPORT` | `true` + `true` | 存量布尔；只开前者不产评测台 candidate |
+| morning | `MORNING_JUDGMENT_SHADOW` + `MORNING_T1_SHADOW` | `true` + `true` | 两个影子独立，可分别开 |
+| midday / evening / broadcast | `BRIEFING_CONTRACT_MODE` | `shadow` | 共用一个枚举；只开单个用 `AGENT_OVERRIDES_JSON` |
+| wind_leader | `INTERACTIVE_ANALYSIS_MODE` | `shadow` | 只影响 interactive 分析类 worker |
+| 后续 1 档 worker | 按 manifest `capabilities`：`INTERACTIVE_ANALYSIS_MODE` / `ATTRIBUTION_MODE` / `LINEAGE_MODE` / `SHADOW_ARCHIVE_MODE` | `shadow` / `on` | 以 manifest 为准，不新增 worker 布尔 |
+
+**回滚**：从 `.env.production` 删除或改回 `off`/`false` → `pm2 restart aistock-agent --update-env && pm2 save --force`；不需要回滚代码。
+
+**验证失败排查顺序**：开关拼写 → 是否带 `--update-env` → manifest `capabilities` 名是否一致 → 该 worker 当天是否已有触发（cron/事件）→ 归档目录权限。
 
 ---
 
@@ -786,7 +871,7 @@ review（3 档样板，D1 完成）
 | stock_trace | 事件 | S3 | D2 | **1 档-B** | 结构化归因 + 校验；可升 2 档加新闻补证 |
 | prediction（板块） | 事件级联 | S2–S3 | D1–D2 | 1 档 | 单次预判 + confidence 门 |
 | morning | 定时 08:50 | S2 | D3 | **2 档** | T1 账本+1 轮补搜+轻量充分性；08:58 硬截止 |
-| event | 交互/定时 | S1–S2 | D2–D3 | **2 档候选** | 5 段流水线 + 传导/历史工具；升级需账本+PIT |
+| event | 交互/定时 | S1–S2 | D2–D3 | **1 档-A 底座（本轮）→ 2 档候选** | 5 段流水线 + 传导/历史工具；本轮只接契约/血缘/影子/flag，2 档升级需账本+PIT（§17.2） |
 | prediction（大盘/foresight） | review_done | S2–S3 | D3–D4 | **2 档候选→3 档** | 需历史预判+跨期检索+账本 |
 | review | 定时 15:30/18:30 | S2–S3 | D4 | **3 档** | 多轮+门禁+回改+协作+跨模块 |
 | insight（自选股洞察） | 事件/卡片 | S0 + S3 | D2 + D3 | **4 档** | fast 先出 provisional，deep 后修 |
@@ -802,10 +887,12 @@ review（3 档样板，D1 完成）
 | **1 档：契约/投影** | S0–S2 / D0–D1 | 契约、provenance、单写者、投影只读、flag、影子归档、显式降级 | 账本只记录、lineage | 多轮研究、debate |
 | **1 档-B：实时归因** | S0–S1 / D2 | 1 档 + 证据锚定 + 并行降级 + 硬截止 | 账本只记录 | 多轮检索、debate |
 | **2 档：轻研究** | S2 / D3 | 1 档 + 账本 + 歧义 + 1 轮补搜 + 轻量充分性 + 独立 meter | lineage | debate/revision/collab |
-| **3 档：深研究** | S2–S3 / D4 | 2 档 + 多轮 + 门禁 + 回改 + 协作 + 双栏 + runbook | 跨期检索、facts | 默认 9 席位 |
+| **3 档：深研究** | S2–S3 / D4 | 2 档 + 多轮 + 门禁 + 回改 + 协作 + 统一评测台全文 + runbook | 跨期检索、facts | 默认 9 席位 |
 | **4 档：快+深** | S0/D2 + S3/D3 | 1 档-B + 2/3 档双 lane + 两阶段写 + parent/relation | deep 复用 2/3 档 | 两个 writer、两份结论 |
 
 > 4 档是“实时 + 深研”组合包，不是比 3 档更高的等级；review 是 3 档，alert 是 1 档-B，二者不可互相替代。
+
+**研究内核复用方式（2026-12-02 补）**：2/3 档共用同一套 `research/` 组件，按 profile 参数（轮次、工具组、预算、输出契约）接入；**禁止复制 review 的 stage 代码或 prompt**。1 档不得为“对齐 review”私自接 debate/revision/collaboration；如确有深度需求，按 §11.2 升 2 档 Packet 立项。review 能力的 A/B/C 分层与复用边界见 §11.6。
 
 ### 11.1 必须接研究内核（2 档 / 3 档）
 
@@ -865,6 +952,41 @@ review（3 档样板，D1 完成）
   2. **父子关系**：给 `PredictionResult` 增加 `parent_prediction_ids` + `relation`（confirm/weaken/revise/reverse），表达“上次说 X，这次改成 Y”。
   3. **证据账本**：`evidence_ids` 已有，但需并入 `EvidenceLedger` 做 PIT/provenance，确保引用可回放。
 - 其他：暂不纳入本期。
+
+### 11.6 review 能力分层清单（复用边界）
+
+> review 是 3 档样板，但“样板”不等于“所有能力都要复制”。按下面三层判断；C 类当前不推广，**但不是永久禁止**，后期可以按条件下沉。
+
+#### A 平台公共层（1 档以上必接，直接复用）
+
+| 能力 | 代码位置 | 接入方式 |
+|---|---|---|
+| 输出契约 + provenance | `research/contracts/**` | 按 §5.6 选型，adapter 包装 |
+| 单写者 | `research/judgment_writer.py` | profile 只写一次判断 |
+| 影子信封 | `research/contracts/shadow.py` + `common/run_archive.py` | 统一 `ShadowComparisonEnvelope` |
+| 血缘 / relation | `research/lineage.py` + `research/relation_selector.py` | `resolve_persisted_parents` + `select_relation` |
+| 回放三件套 | `iterate/adapters.py` + `replay_runner._build_state` + 切片 | D1 必交（§5.9） |
+| D2 门控 | `iterate/flag_gate.py` + 评分器 | 按输出类型选评分器（§9.1） |
+| 统一评测台 | `common/shadow_console.py` | 落库自动刷新，零接入成本（§8.6） |
+
+#### B 研究内核层（按档位接，不按 review 复制）
+
+| 档位 | 必接组件 | 禁止 |
+|---|---|---|
+| 2 档（T1） | 证据账本、歧义识别、1 轮定向补搜、轻量充分性、单写者、独立 meter/截止 | 多轮、debate、revision、collaboration |
+| 3 档（T2） | 2 档 + 多轮、门禁、回改、协作、风险覆盖、统一评测台全文 | 默认 9 席位议会 |
+
+接入方式：复用 `research/kernel/runner.py` + `research/profiles.py` 的 profile 参数；新 profile 的数字（轮次/步数/超时/token/工具组）必须显式声明，禁止退回模块默认值。
+
+#### C profile 专属层（当前不推广，保留后续推广可能）
+
+| 能力 | 当前归属 | 推广前置条件（满足任一才评估） |
+|---|---|---|
+| `market_trace` 方法卡与归因 prompt | `prompts/methods/market_trace.yaml` + `review.py` | 该 worker 有同构的“候选×阶段链”结论结构，且方法卡完成参数化 |
+| debate / revision / collaboration 的 profile 专属参数 | `research/debate_gate.py`、`local_revision.py`、`collaboration/**` | 先抽成与 `MarketTraceResult` 解耦的通用接口，再按 2/3 档 Packet 立项 |
+| review 的长文叙事投影（C13） | `projection/long_form.py` | 下游有同构叙事需求，且投影层只读契约已稳定 |
+
+> **不写死**：C 类不是“永不推广”。后期若要推广，必须先完成“参数化 + 契约化 + 真实 run 验证”，并按对应档位 Packet 立项；禁止直接把 review 的 stage/prompt 复制到其他 worker。可下沉的通用件（如方法卡加载器、stage plan 解析）按平台 Packet 抽到 `research/` 后，其他 worker 才能复用。
 
 ---
 
@@ -1049,7 +1171,7 @@ completion_evidence:
 
 6. **morning T1 packet**：5 stages、08:58 硬截止、独立 TokenMeter、flag 默认 false。**已完成（PR #194，2026-12-01 合并）。**
 7. **morning 影子 3 个交易日**：待生产观察；开启方式与检查项见 §17.4。预算对比后再定。
-8. **review shadow 生产验证**：待生产验证；需要 `REVIEW_RESEARCH_SHADOW=true`、`REVIEW_SHADOW_FULL_REPORT=true`、`REVIEW_ON_DEMAND_SEARCH=false`；查 18:30 归档与双栏页（见 §17.4）。
+8. **review shadow 生产验证**：待生产验证；需要 `REVIEW_RESEARCH_SHADOW=true`、`REVIEW_SHADOW_FULL_REPORT=true`、`REVIEW_ON_DEMAND_SEARCH=false`；查 18:30 归档与统一评测台（见 §17.4）。
 9. **投影边界纳入 CI**：`brief_evening` 的 content 顶层按 §5.7 携带血缘（judgment/artifact ID、父、relation），item 级不得携带 lineage。**已完成**（`tests/unit/test_brief_evening_projection.py` + `tests/unit/test_evening_lineage.py` 在 CI 全量 pytest 中执行）。
 
 ### P2 后续联动
@@ -1092,8 +1214,10 @@ P2 不再新增 `parent_prediction_ids` 等重复字段，避免两套父子口�
 
 重新评估触发条件（全部满足后由徐思云出评估报告）：
 - morning 影子 ≥3 交易日且 `shadow_status=ok` 占比可接受；
-- review shadow 归档可回读、双栏对比无异常；
+- review shadow 归档可回读、统一评测台对比无异常；
 - event 的 manifest/契约稳定，且有明确的“检索缺口”场景（例如事件原因未知、来源冲突）。
+
+**2026-12-02 裁决**：event 本轮接 **1 档-A 底座**（manifest / `ReportArtifact` / `judgment_id` / 血缘 / 影子 / flag 收敛）；**2 档研究内核维持“暂不接”**，待上述三条重评条件满足后再评估。
 
 ### 17.3 陈菲安排（已确认）
 
@@ -1118,7 +1242,7 @@ P2 不再新增 `parent_prediction_ids` 等重复字段，避免两套父子口�
 **review shadow 生产验证：**
 
 1. 环境变量：`REVIEW_RESEARCH_SHADOW=true`、`REVIEW_SHADOW_FULL_REPORT=true`、`REVIEW_ON_DEMAND_SEARCH=false`。
-2. 18:30 后检查 `docs/agent-outputs/runs/<date>/review/*.json` 的 `shadow_status`、baseline/candidate 双栏与 token 记账。
+2. 18:30 后检查 `docs/agent-outputs/runs/<date>/review/*.json` 的 `shadow_status`、baseline/candidate 统一评测台对比与 token 记账。
 3. 注意：`review_facts_context_enabled` 默认 false；如需观察 L3 facts，额外开启并确认研究上下文包含 `[长期事实账本 <prev>]`。
 
 **投影边界：**
@@ -1190,6 +1314,6 @@ P2 不再新增 `parent_prediction_ids` 等重复字段，避免两套父子口�
 
 **门控退化保护**：两臂输出都是 insufficient / 空（典型原因：该 agent 的回放切片未接通）时，`flag_gate` 必须 fail-closed，不得因 `0 == 0` 给出“可开”结论。
 
-**midday / broadcast 回放切片契约（待接线）**：切片 `window_before` 至少提供 `morning_report`（晨报分析报告）、`intraday_sectors`（盘中板块）、`evening_brief`（晚报 brief 工件）三个冻结字段；字段未定义前 `REPLAY_READY_AGENTS` 不含这两个 agent，gate 必须 `replay_unsupported`，不得用实时数据代跑。
+**midday / broadcast 回放切片契约（reader 已接，producer 待补）**：切片 `window_before` 至少提供 `morning_report`（晨报分析报告）、`intraday_sectors`（盘中板块）、`brief_evening`（晚报 brief 工件）三个冻结字段；PR #227 已接入 reader 并放行 `REPLAY_READY_AGENTS`，字段缺失时返回 `None` 走离线降级，不得用实时数据代跑；producer 与案例/GT 仍待补。
 
 新 worker 的 Packet 必须显式写出依赖的前置 Packet；前置未合并时，只允许做只读调研或 adapter 草稿。
