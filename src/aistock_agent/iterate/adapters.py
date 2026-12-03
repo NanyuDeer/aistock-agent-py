@@ -208,6 +208,24 @@ ITERABLE_AGENTS: dict[str, IterableAgentAdapter] = {
         case_sources=(),
         description="机构调研热门股：用已冻结的榜单与既有报告名单进行离线排名评估",
     ),
+    # T19（2026-12-03）：trend_score D1 标准包。run_entry=run——回放走 worker 内
+    # is_replay_mode 分支（payload 由 replay_layer 从 window_before.trend_ranking
+    # 切片隔离注入，不跑 LLM）；数据依赖是趋势榜单切片而非新闻语料，
+    # case_sources 置空（不伪造依赖）；评分走 ranking（top-k 命中率）。
+    # 切片生产者（build_iterate_cases 抓取 window_before.trend_ranking）待平台
+    # owner 批准切片契约提案（见 trend_score_ranking.py docstring）后接线，
+    # 未接前 gate 以 case 缺切片 fail-closed，绝不回退实时数据。
+    "trend_score": IterableAgentAdapter(
+        agent_id="trend_score",
+        module_path="aistock_agent.agents.workers.trend_score",
+        run_entry="run",
+        workflow_files=("src/aistock_agent/agents/workers/trend_score.py",),
+        tool_categories=("trend_score",),
+        data_deps={"market": "market_snapshot"},
+        ground_truth_kind="ranking",
+        case_sources=(),
+        description="趋势股评分榜：RankingArtifact，切片回放 + top-k 命中率评分",
+    ),
     "midday": IterableAgentAdapter(
         agent_id="midday",
         module_path="aistock_agent.agents.workers.midday",

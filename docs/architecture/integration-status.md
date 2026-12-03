@@ -20,7 +20,8 @@
 | evening（brief_evening 投影） | 1 档-A | **D1 完成**（2026-12-01）：无独立 LLM worker，`build_brief` 聚合 review 报告 → `agents/workers/evening_briefing.py:build_evening_envelope` 映射 `BriefingEnvelope(EveningBody)`；`brief_evening` 落库 content 顶层写 `judgment_id=evening:<date>` / `artifact_id=briefing_evening:<date>` / `parent_judgment_ids=[review:<date>]`（父 resolver）/ `relation=explain`；影子 `ShadowComparisonEnvelope(feature_id=evening, slot=post, content_type=briefing_v1)` 由 `BRIEFING_CONTRACT_MODE` 控制（默认 off），主链与 QA 链共用同一 helper；`research_kernel: none` | D2 未通过：生产 `BRIEFING_CONTRACT_MODE=off`，影子 0 次；需 3 个 iterate 格式案例 + 生产 shadow ≥3 交易日；回放切片 `evening_brief` 字段未定义前 `flag_gate` fail-closed；生产存量 `brief_evening` 无 `judgment_id` |
 | midday_broadcast / rhythm_master | 1 档 | **midday_broadcast D1 完成**（T06）：`DualLayerScript` + 影子 + 回放三件套（adapter / `_build_state` / `midday_report` 切片）；`BRIEFING_CONTRACT_MODE` 默认 off；rhythm_master 未接 | midday_broadcast：3 个冻结案例 + GT 签核 + `flag_gate` + 生产影子；rhythm_master：契约/影子/回放；`midday_report` producer 待补 |
 | wind_leader | 1 档-A | **D1 完成**（已合入 `main`）：`RankingArtifact` + 影子已接，`interactive_analysis_mode` 默认 off；`_build_state` 与 `/internal/wind-leaders` 切片读取已接线（P2.1）；落库副本代码写 `judgment_id=wind_leader:<date>` / `artifact_id=ranking_wind_leader:<date>` 与可选父（无父 `ok` + `relation=None`，§5.8）；生产 `INTERACTIVE_ANALYSIS_MODE=off`，影子 0 次；存量 12-01 报告无 `judgment_id` | D2：3 个 iterate 格式案例 + 生产 shadow；gate 可直接评 `structured.items` |
-| stock / sector / trend_score / hot_burst | 1 档 | **sector D1 完成**（T07）：`ReportArtifact` + 影子 + 回放三件套 + `evaluate_report` 评分；`INTERACTIVE_ANALYSIS_MODE` 默认 off；stock/trend_score/hot_burst 未接 | sector：3 个冻结案例 + GT 签核 + `flag_gate` + 生产影子；其余三家契约/影子/回放 |
+| stock / sector / hot_burst | 1 档 | **sector D1 完成**（T07）：`ReportArtifact` + 影子 + 回放三件套 + `evaluate_report` 评分；`INTERACTIVE_ANALYSIS_MODE` 默认 off；stock/hot_burst 未接 | sector：3 个冻结案例 + GT 签核 + `flag_gate` + 生产影子；其余两家契约/影子/回放 |
+| trend_score | 1 档 | **D1 完成**（T19，2026-12-03 林晓研）：`RankingArtifact`（`judgment_id=trend_score:<date>` / `artifact_id=scorecard_trend:<date>`，§5.7）+ 落库副本血缘（§5.8）+ 影子 `ShadowComparisonEnvelope(feature_id=trend_score)`，`INTERACTIVE_ANALYSIS_MODE` 默认 off；回放三件套已接（adapter / `_build_state` / `/internal/trend/top` 切片读取，fail-closed 不回退实时）；切片契约提案 `window_before.trend_ranking`（字段名+来源+scoreDate 时间边界，见 `trend_score_ranking.py` docstring，**待平台 owner 批准 §5.9.3 待定义行**） | D2：切片 producer 待批准后产 3 个冻结案例 + GT 签核 + 生产 shadow ≥3 日；`flag_gate --agent trend_score --flag interactive_analysis_mode` 已不再返回 `replay_unsupported`（现返回 `case_unavailable`，占位 case 未产） |
 | alert / stock_trace / sector_trace | 1 档-B | **sector_trace D1 完成**（T08）：`AttributionArtifact` 契约/provenance + 影子；`ATTRIBUTION_MODE` 默认 off；alert/stock_trace 未接；生产存量 12-01 报告仍无 `judgment_ids`，待下一轮复核 | sector_trace：3 个冻结案例 + GT 签核 + `flag_gate` + 生产影子；alert/stock_trace：证据锚定/并行降级/硬截止 + 契约/影子 |
 | insight（自选股洞察） | 4 档 | fast lane 已有；deep lane 未接线 | deep lane + 两阶段写 + parent/relation |
 | iterate | 0 档 | `iterate_enabled=false`；**manifest 已登记**（T09，零行为变化） | 无需研究内核；行为开关仍由 `iterate_enabled` 控制 |
@@ -59,7 +60,7 @@
 |---|---|---|
 | review 影子 D2 | 已接，生产已开 | 已观察 2 个交易日（11-30、12-01，7 run，1 invalid）；缺 1 个案例、GT 签核、`flag_gate` |
 | morning T1 影子 D2 | 已接，生产已开 | 12-01 合同影子 1 次；T1 影子 0 次（12-02 01:25 重启后待下一轮） |
-| 回放就绪（D2 前置，规范 §5.9） | review ✅ / wind_leader ✅ / morning ✅ / midday ✅ / broadcast_evening ✅（D1；`flag_gate --case-ids ""` 均返回 `no_cases`） | D2 仍需案例/GT 与切片 producer：morning `global_markets`、midday `morning_report` / `intraday_sectors`、broadcast `brief_evening`；review/wind_leader 只需补案例 |
+| 回放就绪（D2 前置，规范 §5.9） | review ✅ / wind_leader ✅ / trend_score ✅（T19） / morning ✅ / midday ✅ / broadcast_evening ✅（D1；`flag_gate --case-ids ""` 均返回 `no_cases`） | D2 仍需案例/GT 与切片 producer：morning `global_markets`、midday `morning_report` / `intraday_sectors`、broadcast `brief_evening`、trend_score `trend_ranking`（切片契约提案待平台 owner 批准，§5.9.3）；review/wind_leader 只需补案例 |
 | 方法卡注入/驱动 | 已接，生产 false | 打开 flag + 影子验证 |
 | method_learning | 已接，生产 false，无 `data/method_candidates` | 固定 `METHOD_LEARNING_AB_CASE_IDS` + 生产证据 |
 | iterate 日常 | 生产 false，job 未注册 | `ITERATE_ENABLED=true` + 产物 |
@@ -70,7 +71,8 @@
 | relation selector | 已实现（`research/relation_selector.py`，P3）：按 §5.7 规则 10 确定性推导 relation | morning/midday/evening/review/wind_leader/prediction（大盘/板块）已调用；生产 review/morning 影子已开，midday/evening/broadcast/wind 影子 off |
 | lineage resolver | 已实现（`research/lineage.py`，P1.1）：只引用已落库上游，且必须校验报告内 `judgment_id` 与规范 ID 一致（规则 16），缺失/不匹配/异常一律 `parent_missing`；morning/review/midday/evening/wind_leader/sector_trace 已接入；prediction 读 prediction_records 的 `lineage.judgment_id`，板块 prediction 读 sector_trace 落库 `judgment_ids`；`BriefingEnvelope` 补 `artifact_id/judgment_id/parent_status` | prediction 不写 analysis-report（morning 已改读 records）；其余 1 档 worker 仍无 judgment writer；生产存量见 §1.1 |
 | insight deep lane | 未接线 | 只有 fast lane |
-| alert / stock / sector / trend / hot_burst 契约/provenance | 未接线 | 1 档 Packet（wind_leader 已接，见上表） |
+| N06 消费侧（即时通知/组件库/恐贪，T20） | 2026-12-03 审计：**影子数据不进正式页面成立（构造性）**——agent-py 影子只写本地归档 JSON（`write_run_archive`），不落库、不出接口；app-api 全仓无 shadow 消费；前端 `shadow` 命中均为 CSS `box-shadow`；恐贪指数由 app-api `modules/fear-greed` 自算，与新链工件无耦合 | 消费侧未来接新链工件（active 档）时需按 §5 契约读取并复核展示边界；即时通知/组件库暂无新链数据源可接 |
+| alert / stock / sector / hot_burst 契约/provenance | 未接线 | 1 档 Packet（wind_leader、trend_score 已接，见上表） |
 | midday / broadcast 研究内核 | 未接线 | 2 档 Packet |
 | event 研究内核 | 未接线 | 2 档候选评估 |
 | general_verification 卡 | 文件存在 | 无 agent 静态路由 |
