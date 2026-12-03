@@ -841,13 +841,19 @@ async def _maybe_archive_event_shadow(
     final_response: str,
     analysis_reports: dict[str, object],
     report_artifact: ReportArtifact | None,
+    report_text: str | None,
     event_id: str,
     report_date: str,
 ) -> None:
     """EVENT-D1-01 影子归档：仅 ``ATTRIBUTION_MODE=shadow`` 时写统一影子信封。
 
-    只写审计 JSON（baseline=旧链 ``final_response`` / candidate=``ReportArtifact``），
+    只写审计 JSON（baseline=旧链 ``final_response`` / candidate=新链报告正文），
     不改变返回给用户的内容、不写数据库、不写缓存；任何异常只告警，绝不阻断主流程。
+
+    ``candidate.content`` 必须是 **str**：评测台（``common/shadow_console._render_side``）
+    只在 ``content_type == "markdown"`` 且 content 为字符串时渲染；传 dict 会渲染成空白
+    （2026-12-03 生产复现：event 右侧全空）。因此这里传报告正文而非 artifact dict，
+    结构化字段（status/judgment_id/sections）记入 ``comparison.notes``。
 
     回放态直接跳过：回放只产出 ``final_response`` / ``structured``，不写归档
     （§5.9.8 第 5 条）。
@@ -871,13 +877,14 @@ async def _maybe_archive_event_shadow(
             candidate = ShadowSide(
                 variant="event_report_v1",
                 content_type="markdown",
-                content=report_artifact.model_dump(mode="json"),
+                content=report_text or None,
                 status=candidate_status,  # type: ignore[arg-type]
             )
             evidence_count = None  # 1 档无证据账本：采不到就写 None，绝不写 0 冒充
             notes = [
                 f"status={report_artifact.status}",
                 f"sections={len(report_artifact.sections)}",
+                f"judgment_id={report_artifact.judgment_id}",
                 f"understanding={bool(analysis_reports.get('event_understanding'))}",
             ]
         else:
@@ -908,7 +915,17 @@ async def _maybe_archive_event_shadow(
             token=None,
             timings=None,
             evidence_count=evidence_count,
-            comparison={"changed": True, "notes": notes},
+            comparison={
+                "changed": True,
+                "notes": notes,
+                # 双栏只渲染正文（content=markdown 字符串）；完整结构化契约留在这里，
+                # 供审计 / 回放 / 以后换渲染方式，不丢字段。
+                "artifact": (
+                    report_artifact.model_dump(mode="json")
+                    if report_artifact is not None
+                    else None
+                ),
+            },
         )
         path = write_run_archive(
             profile="event",
@@ -1245,6 +1262,13 @@ async def run(state: AgentState) -> dict[str, object]:
             except Exception:  # noqa: BLE001
                 logger.warning("event_gate_structured_build_failed", exc_info=True)
 
+        # 影子 candidate 的正文（markdown str）：评测台只渲染 markdown+str。
+        gate_report_text: str | None = None
+        if isinstance(gate_structured, dict):
+            raw_report_text = gate_structured.get("report_text")
+            if isinstance(raw_report_text, str):
+                gate_report_text = raw_report_text
+
         # P0-1：拆分"分析完成"与"展示完整"
         # event_generated / event_complete：事件分析流程是否完成
         #   = understanding 成功（已前置校验）+ event_id 存在 + title 存在
@@ -1306,6 +1330,7 @@ async def run(state: AgentState) -> dict[str, object]:
             final_response=podcast_brief,
             analysis_reports=analysis_reports,
             report_artifact=report_artifact,
+            report_text=gate_report_text,
             event_id=event_id,
             report_date=report_date_str,
         )

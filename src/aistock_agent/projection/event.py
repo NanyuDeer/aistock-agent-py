@@ -204,8 +204,15 @@ def event_gate_structured(
             seen.add(industry)
             sectors.append(industry)
 
-    report_lines = [artifact.title, artifact.summary]
-    report_lines.extend(f"【{section.heading}】{section.body}" for section in artifact.sections)
+    report_lines = [f"## {artifact.title}", "", artifact.summary, ""]
+    for section in artifact.sections:
+        report_lines.append(f"### {section.heading}")
+        body_lines = [line for line in section.body.split("\n") if line.strip()]
+        if body_lines:
+            report_lines.append(body_lines[0])
+            for extra in body_lines[1:]:
+                report_lines.append(f"- {extra}")
+        report_lines.append("")
 
     return {
         "sectors": sectors,
@@ -213,7 +220,7 @@ def event_gate_structured(
         "status": artifact.status,
         "judgment_id": artifact.judgment_id,
         "report_date": artifact.report_date.isoformat(),
-        "report_text": "\n".join(line for line in report_lines if line),
+        "report_text": "\n".join(report_lines).strip(),
     }
 
 
