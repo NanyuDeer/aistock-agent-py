@@ -29,6 +29,8 @@ REPLAY_READY_AGENTS: frozenset[str] = frozenset(
         "stock_prediction",
         "wind_leader",
         "hot_burst",
+        # T19：trend_score D1（切片字段 trend_ranking，生产者待平台批准提案）
+        "trend_score",
         "sector",
         # §5.9 回放就绪波次 1（morning/midday/broadcast_evening）：
         # adapter + _build_state 分支 + 共享切片读取已齐；切片字段缺失时
@@ -262,6 +264,14 @@ def _build_state(agent_id: str, case: dict[str, object]) -> dict[str, object]:
         }
     if agent_id == "hot_burst":
         return read_hot_burst_slice(case)
+    if agent_id == "trend_score":
+        # T19：趋势评分回放态——worker 内 is_replay_mode 早退（不跑 LLM/不落库）；
+        # 榜单数据由 replay_layer 的 /internal/trend/top 切片读取
+        # （window_before.trend_ranking.items）提供，绝不触网。
+        return {
+            "report_date": _report_date_from_case(case),
+            "trigger_source": "manual",
+        }
     if agent_id == "morning":
         # §5.9：晨报回放只依赖 report_date（T 日）；数据由 replay_layer 的
         # news 切片 + 缓存/归档隔离提供，事件库缺失时 worker 自行显式降级。

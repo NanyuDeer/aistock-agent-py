@@ -1,5 +1,34 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/trend-score-d1] 2026-12-03 — trend_score 接入 1 档 D1 标准包（T19，林晓研）
+
+**开发者**: 林晓研
+
+### 新增
+
+- `agents/workers/trend_score.manifest.yaml`：trend_score manifest（status=legacy、research_kernel=none、output=`RankingArtifact.v1`、`rollout.mode_flag=INTERACTIVE_ANALYSIS_MODE`、`override_key=trend_score`）。
+- `agents/workers/trend_score_ranking.py`：`/internal/trend/top` payload → `RankingArtifact` 确定性适配（纯字段映射，不反解析 markdown、不编造评分/排名）；切片契约提案 `window_before.trend_ranking`（字段名 + 来源 + `scoreDate` 时间边界，规范 §5.9.3「待定义」行，待平台 owner 批准）。
+- `tests/unit/test_trend_score_ranking.py`：契约映射/缺失降级/血缘副本/capability fail-closed/影子 off 不写·shadow 归档·异常不阻断/回放三件套（切片读取、无 LLM/落库/影子、缺切片 insufficient）。
+
+### 修改
+
+- `agents/workers/trend_score.py`：capability `_interactive_analysis_mode()`（默认 off，fail-closed）；`_maybe_archive_trend_score_shadow`（shadow 时写 `ShadowComparisonEnvelope(feature_id="trend_score")`，只写归档不改主流程）；落库副本写规范 ID（§5.7/§5.8：`judgment_id=trend_score:<date>` / `artifact_id=scorecard_trend:<date>`，无父 `ok` + `relation=None`）；`is_replay_mode` 早退分支（只读切片、不跑 LLM、不落库）。
+- `iterate/adapters.py`：`trend_score` adapter（run_entry=run、ground_truth_kind=ranking、gate-only 无自动产片源）。
+- `iterate/replay_runner.py`：`REPLAY_READY_AGENTS` 登记 + `_build_state` 分支（report_date 从 case 切片推导）。
+- `iterate/replay_layer.py`：node_read 隔离新增 `/internal/trend/top` 精确路径 → 只读切片 `trend_ranking.items`，缺失/结构非法 fail-closed 返回 None（绝不回退实时数据）。
+- `tests/unit/test_iterate_adapters.py`：注册表/门控例外名单加入 trend_score。
+
+### 验收
+
+- `flag_gate gate --agent trend_score --flag interactive_analysis_mode --case-ids <占位>` 返回 `case_unavailable`（不再 `replay_unsupported`，规范 §9 D1 口径）。
+- 测试：`test_trend_score_ranking.py` 18 passed；iterate/adapters/manifest/flag_gate/wind_leader/hot_burst 相关 49+46 passed；ruff/mypy 绿；`check_docs.py` 剩余失败项为基线既有（服务器侧产物缺失）。
+
+### T20 消费侧审计（同 PR 记录）
+
+- 即时通知/前端组件库/恐贪：**影子数据不进正式页面（构造性成立）**——影子只写 agent-py 本地归档 JSON，不落库不出接口；app-api 全仓无 shadow 消费；前端 shadow 命中均为 CSS `box-shadow`；恐贪由 app-api 自算。结论入 `integration-status.md` §3。
+
+---
+
 ## [feat/event-d1] 2026-12-02 — event 接入 1 档-A 底座（EVENT-D1-01）
 
 **开发者**: 徐思云

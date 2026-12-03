@@ -105,10 +105,16 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 <td>D2：3 个 iterate 格式案例 + 生产 shadow；gate 可直接评 <code>structured.items</code></td>
 </tr>
 <tr>
-<td>stock / sector / trend_score / hot_burst</td>
+<td>stock / sector / hot_burst</td>
 <td>1 档</td>
-<td><strong>sector D1 完成</strong>（T07）：<code>ReportArtifact</code> + 影子 + 回放三件套 + <code>evaluate_report</code> 评分；<code>INTERACTIVE_ANALYSIS_MODE</code> 默认 off；stock/trend_score/hot_burst 未接</td>
-<td>sector：3 个冻结案例 + GT 签核 + <code>flag_gate</code> + 生产影子；其余三家契约/影子/回放</td>
+<td><strong>sector D1 完成</strong>（T07）：<code>ReportArtifact</code> + 影子 + 回放三件套 + <code>evaluate_report</code> 评分；<code>INTERACTIVE_ANALYSIS_MODE</code> 默认 off；stock/hot_burst 未接</td>
+<td>sector：3 个冻结案例 + GT 签核 + <code>flag_gate</code> + 生产影子；其余两家契约/影子/回放</td>
+</tr>
+<tr>
+<td>trend_score</td>
+<td>1 档</td>
+<td><strong>D1 完成</strong>（T19，2026-12-03 林晓研）：<code>RankingArtifact</code>（<code>judgment_id=trend_score:&lt;date&gt;</code> / <code>artifact_id=scorecard_trend:&lt;date&gt;</code>，§5.7）+ 落库副本血缘（§5.8）+ 影子 <code>ShadowComparisonEnvelope(feature_id=trend_score)</code>，<code>INTERACTIVE_ANALYSIS_MODE</code> 默认 off；回放三件套已接（adapter / <code>_build_state</code> / <code>/internal/trend/top</code> 切片读取，fail-closed 不回退实时）；切片契约提案 <code>window_before.trend_ranking</code>（字段名+来源+scoreDate 时间边界，见 <code>trend_score_ranking.py</code> docstring，<strong>待平台 owner 批准 §5.9.3 待定义行</strong>）</td>
+<td>D2：切片 producer 待批准后产 3 个冻结案例 + GT 签核 + 生产 shadow ≥3 日；<code>flag_gate --agent trend_score --flag interactive_analysis_mode</code> 已不再返回 <code>replay_unsupported</code>（现返回 <code>case_unavailable</code>，占位 case 未产）</td>
 </tr>
 <tr>
 <td>alert / stock_trace / sector_trace</td>
@@ -233,8 +239,8 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 </tr>
 <tr>
 <td>回放就绪（D2 前置，规范 §5.9）</td>
-<td>review ✅ / wind_leader ✅ / morning ✅ / midday ✅ / broadcast_evening ✅（D1；<code>flag_gate --case-ids ""</code> 均返回 <code>no_cases</code>）</td>
-<td>D2 仍需案例/GT 与切片 producer：morning <code>global_markets</code>、midday <code>morning_report</code> / <code>intraday_sectors</code>、broadcast <code>brief_evening</code>；review/wind_leader 只需补案例</td>
+<td>review ✅ / wind_leader ✅ / trend_score ✅（T19） / morning ✅ / midday ✅ / broadcast_evening ✅（D1；<code>flag_gate --case-ids ""</code> 均返回 <code>no_cases</code>）</td>
+<td>D2 仍需案例/GT 与切片 producer：morning <code>global_markets</code>、midday <code>morning_report</code> / <code>intraday_sectors</code>、broadcast <code>brief_evening</code>、trend_score <code>trend_ranking</code>（切片契约提案待平台 owner 批准，§5.9.3）；review/wind_leader 只需补案例</td>
 </tr>
 <tr>
 <td>方法卡注入/驱动</td>
@@ -287,9 +293,14 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 <td>只有 fast lane</td>
 </tr>
 <tr>
-<td>alert / stock / sector / trend / hot_burst 契约/provenance</td>
+<td>N06 消费侧（即时通知/组件库/恐贪，T20）</td>
+<td>2026-12-03 审计：<strong>影子数据不进正式页面成立（构造性）</strong>——agent-py 影子只写本地归档 JSON（<code>write_run_archive</code>），不落库、不出接口；app-api 全仓无 shadow 消费；前端 <code>shadow</code> 命中均为 CSS <code>box-shadow</code>；恐贪指数由 app-api <code>modules/fear-greed</code> 自算，与新链工件无耦合</td>
+<td>消费侧未来接新链工件（active 档）时需按 §5 契约读取并复核展示边界；即时通知/组件库暂无新链数据源可接</td>
+</tr>
+<tr>
+<td>alert / stock / sector / hot_burst 契约/provenance</td>
 <td>未接线</td>
-<td>1 档 Packet（wind_leader 已接，见上表）</td>
+<td>1 档 Packet（wind_leader、trend_score 已接，见上表）</td>
 </tr>
 <tr>
 <td>midday / broadcast 研究内核</td>

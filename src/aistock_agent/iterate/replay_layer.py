@@ -599,6 +599,8 @@ _SEARCH_SYMBOL_PREFIX = "/internal/news/search/"
 _FULLTEXT_PREFIX = "/internal/news/fulltext/"
 #: 风口龙头榜单（P2.1）：精确路径，读取切片 window_before.wind_leaders
 _WIND_LEADERS_PATH = "/internal/wind-leaders"
+#: 趋势股评分榜单（T19）：精确路径，读取切片 window_before.trend_ranking.items
+_TREND_TOP_PATH = "/internal/trend/top"
 #: 分析报告切片（§5.9 波次 1）：report_type → window_before 字段名。
 _ANALYSIS_REPORT_SLICE_FIELDS: dict[str, str] = {
     "morning": "morning_report",
@@ -612,6 +614,11 @@ _ANALYSIS_REPORT_PATH_PREFIX = "/internal/analysis-reports/"
 def _is_wind_leaders_path(path: str) -> bool:
     """是否风口龙头榜单端点（忽略 query，精确匹配）。"""
     return path.split("?")[0] == _WIND_LEADERS_PATH
+
+
+def _is_trend_top_path(path: str) -> bool:
+    """是否趋势股评分榜单端点（忽略 query，精确匹配）。"""
+    return path.split("?")[0] == _TREND_TOP_PATH
 
 
 def _is_news_service_path(path: str) -> bool:
@@ -741,6 +748,15 @@ def _make_service_node_reader(
             # wind_leader 的榜单只来自切片；缺失时 fail-closed（不返回空榜单）
             payload = snapshot.get("wind_leaders")
             return dict(payload) if isinstance(payload, dict) else None
+        if _is_trend_top_path(path):
+            # T19：trend_score 榜单只来自切片 trend_ranking.items；
+            # 缺失/结构非法 fail-closed 返回 None（不返回空榜单、不触实时数据）
+            payload = snapshot.get("trend_ranking")
+            if isinstance(payload, dict):
+                items = payload.get("items")
+                if isinstance(items, list):
+                    return [r for r in items if isinstance(r, dict)]
+            return None
         report_request = _extract_analysis_report_request(path)
         if report_request is not None:
             report_type, report_date, user_id = report_request

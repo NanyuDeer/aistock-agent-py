@@ -1,0 +1,35 @@
+id: trend_score
+owner: 林晓研
+entry: aistock_agent.agents.workers.trend_score:run
+status: legacy
+triggers:
+  - type: cron
+    job: _run_broadcast_task
+  - type: interactive
+    intent: trend_score
+contracts:
+  input: internal/trend/top
+  output: RankingArtifact.v1
+  profile: trend_score
+  judgment_profile: trend_score
+capabilities:
+  interactive_analysis: INTERACTIVE_ANALYSIS_MODE
+rollout:
+  mode_flag: INTERACTIVE_ANALYSIS_MODE
+  override_key: trend_score
+flags: {}
+research_kernel: none
+depends_on:
+  - research.contracts
+  - common.run_archive
+legacy:
+  adapter: trend_score_dual_layer
+  callers:
+    - scheduler_broadcast
+    - trigger_broadcast
+    - interactive_trend_score
+    - broadcast_downstream
+  delete_when: D4
+degradation:
+  research_failure: legacy
+  contract_invalid: insufficient
