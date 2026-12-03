@@ -1,13 +1,13 @@
 # T14 · alert D1 接入执行包
 
-> 状态：🚧 进行中（T14 已确认按方案 C 提报，待平台评审 AlertCard 契约和回放切片）
+> 状态：🚧 进行中（T14 已确认采用本地实现的 AlertCard 和方案 C，待平台联审契约及确认回放切片）
 
 ## 目标和边界
 
 - `packet_id: ALERT-D1-01`，负责人李俊良，探查基线 `3549283b`，档位 1 档-B。
 - `objective`：同一份冻结证据可用于异动归因、影子对照和离线回放。某路证据缺失时保留其余可核结果，硬截止到达时返回有明确原因的降级结果。
-- `contracts_consumed`：平台证据账本与已持久化父判断。 `contracts_produced`：拟采用规范 §5.6、§13 指定的 `AlertCard`，影子外层使用 `ShadowComparisonEnvelope`。§5.9.3 把 alert 的切片列在 `AttributionArtifact` 行下，请平台确认该行仅描述回放输入，或给出最终契约选型。当前代码库有 `AttributionArtifact`，未找到可导入的 `AlertCard`。
-- 依赖平台 P0/P1/P1.1/P2/P2.1/P3；`AlertCard` 契约待平台确认，D2 还需明确对应评分器。worker 范围仅处理自己的 adapter、状态构造分支和切片读取。
+- `contracts_consumed`：平台证据账本与已持久化父判断。 `contracts_produced`：采用规范 §5.6、§13 指定的 `AlertCard`，以已确认的本地契约实现 `research/contracts/alert.py` 为准。继承 `ArtifactEnvelope`，工件完整度用 `status`，判断阶段用 `judgment_status`，父判断状态用 `parent_status`。影子外层使用 `ShadowComparisonEnvelope`。
+- 依赖平台 P0/P1/P1.1/P2/P2.1/P3；共享契约实现待平台联审和合入。§5.9.3 把 alert 的切片列在 `AttributionArtifact` 行下，D2 需明确 `AlertCard` 如何进入归因评分。worker 范围仅处理自己的 adapter、状态构造分支和切片读取。
 - `allowed_files`（候选，评审后确认）：`src/aistock_agent/agents/workers/alert.py`、`src/aistock_agent/agents/workers/alert.manifest.yaml`、`src/aistock_agent/iterate/adapters.py`、`src/aistock_agent/iterate/replay_runner.py`、`src/aistock_agent/iterate/replay_layer.py`、`tests/unit/test_alert_d1.py`。共享回放文件仅改 alert 条目并经平台联审。
 - `forbidden_paths`：`src/aistock_agent/research/`、`src/aistock_agent/graph/`、其他 worker、平台共享规范和工作台。若通用配置、类型契约或路由入参需要新增字段，先提对应平台变更。
 
@@ -23,9 +23,15 @@
 
 T14 确认采用 `stock_trace` 权威事件快照与旧 `alert` 当次工具返回相结合的方案。待平台批准字段和生产者，暂记 `slice_field: UNSPECIFIED`，拟用 `window_before.alert_context`。
 
-1. **有权威事件的运行**：选用同一事件、同一触发修订且满足时间边界的冻结 `stock_trace` 快照，固定事件身份、版本和截止时间。快照提供已留存的事件事实，旧 `alert` 当次实际使用的工具返回作为独立记录。两臂使用同一份已冻结输入，不以快照内容冒充某次工具响应。
-2. **没有权威事件的交互请求**：按该次已归档的请求上下文和真实工具返回回放，保留 symbol、cycle 和可验证的时间边界，事件 ID 和版本留空。该分支可验证兼容性和降级，是否纳入正式 D2 归因样本由平台确认。
-3. **历史运行缺失输入**：缺失字段或无法验证时间的记录显式标注，按对应分支降级。不补入当前行情、缓存或事后检索结果。回放以工具名和调用参数匹配冻结返回，未命中的调用保持缺失。
+1. **有权威事件的运行**：以该事件对应触发修订的权威触发时点作为证据截止时间。选用同一事件、同一触发修订的冻结 `stock_trace` 快照，只纳入能证明在截止时点已可见的证据。旧 `alert` 当次实际使用的工具返回独立冻结，两臂共用同一份切片，不以快照内容冒充工具响应。
+2. **没有权威事件的交互请求**：以本次分析启动时显式记录的时间作为证据截止时间。回放复用该时间、请求上下文和真实工具返回，事件 ID 和版本留空。该分支可验证兼容性和降级，是否纳入正式 D2 归因样本由平台确认。
+3. **证据晚于截止时间或可见时间无法验证**：显式记录原因，从可用于确认主因的证据中排除。其余证据不足以确认时按契约降级。历史输入缺失时按缺失处理，不补入当前行情、缓存或事后检索结果。回放以工具名和调用参数匹配冻结返回，未命中的调用保持缺失。
+
+### 最小输入与降级（T14 已确认）
+
+- **归因回放必需**：`symbol`、有明确时区的 `data_cutoff`、实际留存且来源和可见时间可核验的证据。有权威事件时还必须按 `event_id` 和 `trigger_revision` 绑定该次事件快照。缺少可信截止时间、所需的事件绑定或可核验证据时，该案例只用于验证降级。
+- **按调用冻结**：资讯、电报、行情、资金和图谱按旧链实际调用保存。未调用、调用失败和历史输入未留存分别记录。缺一路仍使用剩余合格证据，无法支持主因时输出 `status=insufficient`。
+- **拟采集与归档位置**：在 `alert.run` 和 `alert.stream` 的共同工具调用边界记录旧链实际收到的结果，按 `run_id` 归集。每次调用拟记录 `tool_name`、参数、返回值、结果状态及实际可用的来源、时间和证据标识。输入归档复用平台格式，由切片生产者从归档生成 `window_before.alert_context`，并以权威 ID 和触发修订绑定已有 `stock_trace` 快照。回放从切片读取，工具结果不在回放期补采。
 
 | 内容 | 来源及时间边界 |
 |---|---|
@@ -48,5 +54,8 @@ T14 确认采用 `stock_trace` 权威事件快照与旧 `alert` 当次工具返�
 
 ## 平台评审所需决定
 
-1. 确认 `AlertCard` 是否为 alert 和 insight 共用的正式契约，补齐可导入的契约类型，并明确 alert 的归因评分使用哪个评分器。
-2. 批准方案 C 的 `alert_context` 字段、生产者和时间边界，确认事件快照绑定规则、各入口记录工具返回的位置，以及无权威事件的案例能否作为正式 D2 样本。批准前保留 `slice_field: UNSPECIFIED`。
+1. D1：联审并合入已有的 `AlertCard` 实现。T14 已确认数据类型和状态字段。
+2. D1：按 T14 已确认的证据时间边界，联审方案 C 的 `alert_context` 字段、生产者、事件快照绑定和各入口工具返回的记录位置。切片契约合入前保留 `slice_field: UNSPECIFIED`。
+3. D2：明确 `AlertCard` 对应的评分器或适配方式，并确认无权威事件的案例能否作为正式 D2 样本。
+
+T14 实现阶段还需依据旧链基线确定 SSE 与非流式入口的硬截止预算和超时输出。规范要求有硬截止，未指定 alert 的具体秒数。
