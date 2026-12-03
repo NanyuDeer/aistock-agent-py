@@ -20,6 +20,7 @@ from aistock_agent.iterate.replay_runner import _build_state
 
 _MOD = "aistock_agent.agents.workers.event"
 _NOW = datetime(2026, 12, 2, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
+_REPORT_TEXT = "## 标题\n\n摘要\n\n### 事件理解\n摘要\n\n### 传导路径\n- 机制"
 
 
 def _reports() -> dict[str, object]:
@@ -57,6 +58,7 @@ async def test_no_archive_when_attribution_off(monkeypatch: pytest.MonkeyPatch) 
         final_response="播报摘要",
         analysis_reports=_reports(),
         report_artifact=_artifact(),
+        report_text=_REPORT_TEXT,
         event_id="evt_abc",
         report_date="2026-12-02",
     )
@@ -77,6 +79,7 @@ async def test_archive_envelope_when_shadow(monkeypatch: pytest.MonkeyPatch) -> 
         final_response="播报摘要",
         analysis_reports=_reports(),
         report_artifact=_artifact(),
+        report_text=_REPORT_TEXT,
         event_id="evt_abc",
         report_date="2026-12-02",
     )
@@ -88,7 +91,14 @@ async def test_archive_envelope_when_shadow(monkeypatch: pytest.MonkeyPatch) -> 
     assert payload["profile"] == "event"
     assert payload["baseline"]["variant"] == "legacy_event"
     assert payload["candidate"]["variant"] == "event_report_v1"
-    assert payload["candidate"]["content"]["judgment_id"] == "event:evt_abc"
+    # 评测台仅在 markdown + str 时渲染；传 dict 会渲染成空白（生产事故回归点）
+    assert payload["candidate"]["content_type"] == "markdown"
+    assert isinstance(payload["candidate"]["content"], str)
+    assert "### 事件理解" in payload["candidate"]["content"]
+    assert any("judgment_id=event:evt_abc" in n for n in payload["comparison"]["notes"])
+    # 完整契约留在 comparison.artifact（审计用），但不参与双栏渲染
+    assert payload["comparison"]["artifact"]["judgment_id"] == "event:evt_abc"
+    assert payload["comparison"]["artifact"]["sections"]
     # 采不到的量必须写 None，不得写 0 冒充（shadow.py 约定）
     assert payload["token"] is None
     assert payload["timings"] is None
@@ -109,6 +119,7 @@ async def test_no_archive_in_replay_mode(monkeypatch: pytest.MonkeyPatch) -> Non
         final_response="播报摘要",
         analysis_reports=_reports(),
         report_artifact=_artifact(),
+        report_text=_REPORT_TEXT,
         event_id="evt_abc",
         report_date="2026-12-02",
     )
@@ -143,6 +154,7 @@ async def test_partial_artifact_is_valid_not_invalid(monkeypatch: pytest.MonkeyP
         final_response="播报摘要",
         analysis_reports=partial_reports,
         report_artifact=artifact,
+        report_text=_REPORT_TEXT,
         event_id="evt_abc",
         report_date="2026-12-02",
     )
@@ -150,6 +162,41 @@ async def test_partial_artifact_is_valid_not_invalid(monkeypatch: pytest.MonkeyP
     payload = calls[0]["payload"]
     assert payload["candidate"]["status"] == "valid"
     assert "status=partial" in payload["comparison"]["notes"]
+
+
+def test_console_can_render_event_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """回归：归档必须能被评测台渲染出 HTML（candidate 侧非空）。
+
+    2026-12-03 生产事故：candidate.content 传了 artifact dict 但
+    content_type="markdown"，`common/shadow_console._render_side` 只认
+    markdown+str，结果右侧 html 为空 —— 评测台整列空白。
+    """
+    import asyncio
+
+    from aistock_agent.common.shadow_console import _extract_envelope
+
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(event_mod, "_attribution_mode", lambda: "shadow")
+    monkeypatch.setattr(event_mod, "is_replay_mode", lambda: False)
+    monkeypatch.setattr(
+        event_mod, "write_run_archive", lambda **kw: calls.append(kw) or "x"
+    )
+
+    asyncio.run(
+        event_mod._maybe_archive_event_shadow(
+            final_response="播报摘要",
+            analysis_reports=_reports(),
+            report_artifact=_artifact(),
+            report_text=_REPORT_TEXT,
+            event_id="evt_abc",
+            report_date="2026-12-02",
+        )
+    )
+
+    entry = _extract_envelope(calls[0]["payload"])
+    assert entry is not None
+    assert entry["candidate"]["html"], "评测台渲染结果为空 = 右侧整列空白"
+    assert entry["baseline"]["html"], "baseline（旧链）也必须可渲染"
 
 
 def test_replay_state_restores_production_shape() -> None:

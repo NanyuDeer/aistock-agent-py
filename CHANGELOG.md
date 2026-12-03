@@ -1,5 +1,25 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [fix/event-shadow-render] 2026-12-03 — event 影子归档正文改为 markdown，完整契约移入 comparison
+
+**开发者**: 徐思云
+
+### 修复
+
+- `agents/workers/event.py`：影子归档 `candidate.content` 由 `ReportArtifact` dict 改为报告正文 markdown 字符串 —— 评测台（`common/shadow_console._render_side`）只在 `content_type == "markdown"` 且 content 为 str 时渲染，传 dict 会导致 event 右侧全空（2026-12-03 生产复现）。
+
+### 修改
+
+- `agents/workers/event.py`：`_maybe_archive_event_shadow` 新增 `report_text` 入参，从 `gate_structured["report_text"]` 取正文；`comparison` 新增 `artifact` 字段保留完整结构化契约（status / judgment_id / sections 不再丢失），`notes` 补 `judgment_id`。
+- `projection/event.py`：`event_gate_structured` 的 `report_text` 改为标准 markdown（`##` 标题、`###` 小节、小节首行正文、其余行转 `-` 列表），供评测台直接渲染。
+
+### 测试
+
+- `tests/unit/test_event_shadow_archive.py`：断言 candidate.content 为 str、comparison.artifact 保留完整契约。
+- `tests/unit/test_event_report_contract.py`：同步 `report_text` 的 markdown 结构断言。
+
+---
+
 ## [feat/event-d1] 2026-12-02 — event 接入 1 档-A 底座（EVENT-D1-01）
 
 **开发者**: 徐思云

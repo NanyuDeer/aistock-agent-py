@@ -217,7 +217,9 @@ def test_gate_structured_report_text_contains_full_report() -> None:
     text = structured["report_text"]
     assert isinstance(text, str)
     for heading in ("事件理解", "传导路径", "历史复盘", "投资研判"):
-        assert f"【{heading}】" in text
+        assert f"### {heading}" in text, "评测台按 markdown 渲染，段落必须是标题"
+    assert text.startswith("## "), "二级标题 = 报告标题"
+    assert "\n- " in text, "分段条目要渲染成列表"
     assert len(text) > len(artifact.summary), "报告正文必须比播报摘要更长"
 
 
