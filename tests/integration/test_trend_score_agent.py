@@ -26,6 +26,13 @@ async def test_persistable_run_saves_trend_score_report(trigger_source: str) -> 
         patch.object(trend_score, "parse_dual_layer_response", return_value=content),
         patch.object(trend_score, "is_dual_layer_valid", return_value=True),
         patch.object(trend_score, "_archive_trend_score"),
+        # 7b6ee60d（T19）起落库前会加性写入 judgment_id/artifact_id/parent_*，
+        # 本用例断言的是「持久化被调用且拿到卡内容」，lineage 另有专门覆盖
+        # （tests/unit/test_trend_score_ranking.py::test_attach_lineage_writes_copy_not_original），
+        # 这里打桩成恒等，避免把契约字段混进内容断言。
+        patch.object(
+            trend_score, "_attach_trend_score_lineage", side_effect=lambda c, *a, **k: c
+        ),
         patch.object(trend_score.node_api, "get_list", new_callable=AsyncMock, return_value=[{}]),
         patch.object(trend_score.node_api, "save_analysis_report", new_callable=AsyncMock) as save,
     ):
