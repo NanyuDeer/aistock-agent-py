@@ -36,6 +36,7 @@ from aistock_agent.iterate.adapters import get_adapter, iterable_agent_ids
 from aistock_agent.iterate.artifact_scorers import (
     evaluate_briefing,
     evaluate_dual_layer,
+    evaluate_position,
     evaluate_ranking,
     evaluate_report,
 )
@@ -176,6 +177,9 @@ async def _default_score(
         return evaluate_dual_layer(output, gate_case.ground_truth)
     if kind == "report":
         return evaluate_report(output, gate_case.ground_truth)
+    if kind == "position":
+        # 节奏大师 RhythmCard.v1：档位 / 体温档 / 外力归因（确定性，不调 LLM）
+        return evaluate_position(output, gate_case.ground_truth)
 
     structured = output.get("structured")
     structured_map = structured if isinstance(structured, dict) else None

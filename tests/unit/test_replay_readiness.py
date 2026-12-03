@@ -284,3 +284,32 @@ async def test_midday_broadcast_run_archive_isolated(
             broadcast_spy.assert_not_called()
         finally:
             remove_replay_patches()
+
+
+def test_replay_ready_includes_rhythm_master_with_state_branch() -> None:
+    """T11：adapter + _build_state + 切片三件套齐备 → 必须登记，否则门控 fail-closed。
+
+    反向守卫：白名单与实现脱节时（登记了却没有分支）这里会红。
+    """
+    from aistock_agent.iterate.replay_runner import REPLAY_READY_AGENTS
+
+    assert "rhythm_master" in REPLAY_READY_AGENTS
+    state = _build_state(
+        "rhythm_master",
+        {
+            "window_before": {
+                "rhythm_frames": [{"slot": "after_close", "run_date": _TRADE_DATE}],
+                "rhythm_responses": {"get_fear_greed||{}": {"index": 40}},
+            }
+        },
+    )
+    assert state["refresh_slot"] == "after_close"
+    assert state["rhythm_responses"] == {"get_fear_greed||{}": {"index": 40}}
+
+
+def test_replay_ready_agents_are_all_registered_adapters() -> None:
+    """白名单 ⊆ 迭代注册表：防止登记了一个没有 adapter 的 agent（回放必崩）。"""
+    from aistock_agent.iterate.adapters import iterable_agent_ids
+    from aistock_agent.iterate.replay_runner import REPLAY_READY_AGENTS
+
+    assert REPLAY_READY_AGENTS <= set(iterable_agent_ids())

@@ -31,7 +31,7 @@
 | W03 | `midday` | 尹辰 | 1 档-A | D1 闭环（回放 ✅，PR #227 已合入 main）；D2 缺 3 案例 + GT + 生产影子 |
 | W04 | `broadcast` | 尹辰 | 1 档-A | D1 闭环（回放 ✅，PR #227 已合入 main）；D2 缺 3 案例 + GT + 生产影子 |
 | W05 | `midday_broadcast` | 尹辰 | 1 档 | 未接 |
-| W06 | `rhythm_master` | 王昌泽 | 1 档 | 未接 |
+| W06 | `rhythm_master` | 王昌泽 | 1 档 | D1 完成（回放 ✅ #230 + position 评分器 12-03）；D2 缺 3 案例 + GT 签核 + 生产影子 |
 | W07 | `event` | 徐思云 | 2 档候选 | 未接研究内核；`event_analyst` adapter/回放已接线；先出评估 |
 | W08 | `alert` | 李俊良 | 1 档-B | 未接 |
 | W09 | `hot_burst` | 吴涵晶 | 1 档 | 未接 |

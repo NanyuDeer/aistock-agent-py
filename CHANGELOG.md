@@ -1,5 +1,36 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/rhythm-d2-scorer] 2026-12-03 — 节奏大师补齐 D2 门控前提（position 评分器 + 回放白名单）
+
+**开发者**: 王昌泽
+
+### 新增
+
+- `iterate/artifact_scorers.py::evaluate_position`：仓位卡确定性评分器（不调 LLM）。档位 0.5（精确 1.0 / 相邻 0.5 / 差≥2 为 0）、体温档 0.2、外力归因 0.2、外力分 0.1；GT 缺项不参与、权重重新归一。
+- `iterate/flag_gate.py`：`kind == "position"` 分派到上述评分器，避免落到 `evaluate_attribution`（LLM judge）把卡当归因文评。
+
+### 修复
+
+- `iterate/replay_runner.py`：`REPLAY_READY_AGENTS` 补 `rhythm_master`。此前 adapter 与 `_build_state` 分支都在，但未登记白名单 → `flag_gate` 直接 `replay_unsupported`，D2 门控根本跑不起来。
+
+### 设计约束（写进评分器，不是注释）
+
+- `market_thermal.wired_to_position` 或 `force.wired_to_position` 为 `true` → 直接 0 分。D1 红线是「体温/外力只落库、不进档位」，一旦接线，这张卡与按影子口径签的 GT 不可比。
+- 输出缺失记 0 分而非跳过：避免「没跑到」被读成「没退化」。
+
+### 测试
+
+- `tests/unit/test_artifact_scorers.py`：position 9 条（全匹配 / 相邻档 0.75 / 差两档 0 / 接线红线 0 / 缺项归一 / 缺输出 0 / final_response 形状 / 体温档错 0.8 / 空 GT 0）。
+- `tests/unit/test_flag_gate.py`：position 分派 + 钉住「不得调用归因 LLM」。
+- `tests/unit/test_replay_readiness.py`：rhythm_master 在白名单且有 `_build_state` 分支；白名单 ⊆ 迭代注册表。
+
+### 文档
+
+- `docs/architecture/integration-status.md`：rhythm_master 从 midday_broadcast 合并行拆出，状态改为 D1 完成 / D2 未通过。
+- `docs/planning/2026-12-02-team-worker-tasks.md`：W06 状态同步。
+
+---
+
 ## [fix/event-shadow-render] 2026-12-03 — event 影子归档正文改为 markdown，完整契约移入 comparison
 
 **开发者**: 徐思云

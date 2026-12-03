@@ -494,3 +494,43 @@ async def test_gate_fail_closed_on_degenerate_evidence(tmp_path: Path) -> None:
     assert run.safe_to_enable is False
     assert run.skipped_reason == "degenerate_evidence"
     assert run.evidence_path == ""
+
+
+@pytest.mark.asyncio
+async def test_default_score_position_uses_rhythm_card_fields() -> None:
+    """节奏大师（position kind）走确定性评分：档位 + 体温档 + 外力归因，不调 LLM。"""
+    gate_case = flag_gate.GateCase(
+        case_id="case_20261201_rhythm_master",
+        case={"case_id": "case_20261201_rhythm_master"},
+        ground_truth={
+            "position_index": 2,
+            "thermal_band": "偏冷",
+            "force_attribution": "全面撤退",
+            "force_score": -1,
+        },
+    )
+    card = {
+        "position_index": 2,
+        "market_thermal": {"band": "偏冷", "wired_to_position": False},
+        "force": {"score": -1, "attribution": "全面撤退", "wired_to_position": False},
+    }
+    score = await flag_gate._default_score(
+        gate_case, {"structured": {"rhythm_card": card}}, agent_id="rhythm_master"
+    )
+    assert score == 1.0
+
+
+@pytest.mark.asyncio
+async def test_default_score_position_is_deterministic_no_llm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """position kind 不得落到 evaluate_attribution（LLM judge）——那会把卡当归因文评。"""
+    async def _boom(*_a: object, **_k: object) -> object:
+        raise AssertionError("position 评分不应调用归因 LLM 评分")
+
+    monkeypatch.setattr(flag_gate, "evaluate_attribution", _boom)
+    gate_case = flag_gate.GateCase(case_id="c", case={}, ground_truth={"position_index": 3})
+    score = await flag_gate._default_score(
+        gate_case, {"structured": {"rhythm_card": {"position_index": 3}}}, agent_id="rhythm_master"
+    )
+    assert score == 1.0
