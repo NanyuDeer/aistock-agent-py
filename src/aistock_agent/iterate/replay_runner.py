@@ -37,6 +37,9 @@ REPLAY_READY_AGENTS: frozenset[str] = frozenset(
         "midday",
         "midday_broadcast",
         "broadcast_evening",
+        # 2026-12-03（T11）：节奏大师三件套齐备——adapter + _build_state 分支 +
+        # rhythm_responses 录制切片；未登记时 flag_gate 会 replay_unsupported。
+        "rhythm_master",
     }
 )
 
