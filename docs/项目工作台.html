@@ -140,7 +140,7 @@
         <td><span class="pill partial">已接入，未跑通</span></td>
         <td><span class="pill partial">已接入，未跑通</span></td>
         <td><span class="pill idle">未接入</span></td>
-        <td><span class="pill idle">未接入</span></td>
+        <td><span class="pill partial">已跑通（影子）</span></td>
         <td><span class="pill idle">未接入内核</span></td>
         <td><span class="pill idle">未接入</span></td>
         <td><span class="pill idle">未接入</span></td>
@@ -157,7 +157,16 @@
         <td>JUDGMENT_SHADOW + T1_SHADOW=true</td>
         <td>BRIEFING_CONTRACT_MODE=off</td>
         <td>BRIEFING_CONTRACT_MODE=off</td>
-        <td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>
+        <td>—</td>
+        <td><span class="code">RHYTHM_MASTER_JUDGMENT_SHADOW=true</span></td>
+        <td>—</td>
+        <td>—</td>
+        <td>—</td>
+        <td>—</td>
+        <td>—</td>
+        <td>—</td>
+        <td>—</td>
+        <td>—</td>
         <td>INTERACTIVE_ANALYSIS_MODE=off</td>
         <td>—</td>
       </tr>
@@ -244,6 +253,12 @@
         <td>BriefingEnvelope(EveningBody) + 血缘；服务器 <span class="code">BRIEFING_CONTRACT_MODE=off</span>，评测台 0 卡</td>
         <td>服务器开关；回放切片；3 案例 + gate</td>
       </tr>
+      <tr>
+        <td>N06</td><td>市场洞见（研判层 S10/S11 + 「市场洞见」页）</td><td>王昌泽</td><td>非 LLM（规则层）</td>
+        <td><span class="pill partial">已上线，修补中</span></td>
+        <td><span class="code">market_insight_daily</span> + <span class="code">/internal/market-insight</span> + <span class="code">/api/market-insight</span>；前端 <span class="code">modules/analytics/pages/traceability</span>（核心现象 / 溯源 / 影响持续性预判 / 位置 / 今日驱动板块）；挂日链最后一步「研判」，无独立开关</td>
+        <td>出清 T+1 口径（app-api #176 待部署）；溯源四件套 app-api #175 已合未部署；review 判「无现象」导致页面溯源与预判块空（诊断：<a href="planning/2026-12-04-forecast-starved-diagnosis.md">预见被「无现象」饿死</a>；重设计：<a href="planning/2026-12-04-forecast-worker-redesign-design.md">T10 设计</a>）；预见停摆见 N01</td>
+      </tr>
     </tbody>
   </table>
 
@@ -252,6 +267,7 @@
     <thead><tr><th>产品功能</th><th>Agent</th><th>推理形态</th><th>接研究内核</th><th>新链状态</th></tr></thead>
     <tbody>
       <tr><td>收盘溯源 / 大盘归因</td><td class="code">review</td><td>流水线</td><td class="code">是</td><td><span class="pill on">review 3 档</span></td></tr>
+      <tr><td>市场洞见（位置 / 基线 / 约束 / 失效）</td><td class="code">app-api 研判层（非 worker）</td><td>规则化五段，不调 LLM</td><td>否</td><td><span class="pill partial">已上线，修补中</span></td></tr>
       <tr><td>事件传导</td><td class="code">event</td><td>5 步流水线</td><td>自研反证+单写</td><td><span class="pill partial">自研同形</span></td></tr>
       <tr><td>晨报 / 午报 / 晚报</td><td class="code">morning/midday/broadcast</td><td>晨报 T1 研究链 / 午晚报单次 LLM</td><td>晨报 T1；午/晚报投影</td><td><span class="pill partial">部分接内核</span></td></tr>
       <tr><td>异动归因</td><td class="code">alert</td><td>3 ReAct + Master</td><td>否</td><td><span class="pill off">未接内核</span></td></tr>
