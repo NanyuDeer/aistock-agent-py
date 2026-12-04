@@ -184,6 +184,23 @@ ITERABLE_AGENTS: dict[str, IterableAgentAdapter] = {
             "验证驱动迭代；回放已接线（_build_state 分支 + predict_stock REPLAY 转调）。"
         ),
     ),
+    # T18：个股分析（交互型 1 档）——ReportArtifact 包装旧链文本，产片走手工
+    # build_case（case_sources=()，见 Packet STOCK-D1-01）；回放态由
+    # replay_runner 的 stock 分支 + replay_layer 的 stock_snapshot 切片读取，
+    # D2 评分走确定性 evaluate_report（summary/sections 关键词覆盖率）。
+    "stock": IterableAgentAdapter(
+        agent_id="stock",
+        module_path="aistock_agent.agents.workers.stock",
+        run_entry="run",
+        prompt_files=("src/aistock_agent/prompts/workers/stock.py",),
+        workflow_files=("src/aistock_agent/agents/workers/stock.py",),
+        tool_categories=("stock",),
+        # 输入全部来自 case.meta.stock_row 与 window_before.stock_snapshot 切片
+        data_deps={},
+        ground_truth_kind="report",
+        case_sources=(),
+        description="个股分析：ReportArtifact，summary/sections 关键词覆盖率评分（手工产片）",
+    ),
     # P2：1 档-A 的 D2 门控适配。案例由 worker 自己的冻结 fixture 提供，
     # 不绑定新的产片源；评分器见 iterate/artifact_scorers.py。
     "wind_leader": IterableAgentAdapter(

@@ -37,7 +37,7 @@
 | W09 | `hot_burst` | 吴涵晶 | 1 档 | 未接 |
 | W10 | `sector` | 尹辰 | 1 档 | 未接 |
 | W11 | `sector_trace` | 尹辰 | 1 档-B | adapter/回放 ✅；契约/影子未接 |
-| W12 | `stock` | 高婧雯 | 1 档 | 未接 |
+| W12 | `stock` | 高婧雯 | 1 档 | D1 完成（ReportArtifact + 影子 + 回放三件套 12-04，待 PR）；D2 阻塞在 `stock_snapshot` producer 批准 + 3 案例 + GT 签核 + 生产影子 |
 | W13 | `stock_trace` | 李俊良 | 1 档-B | 未接 |
 | W14 | `trend_score` | 林晓研 | 1 档 | 未接 |
 | W15 | `wind_leader` | 尹辰 | 1 档-A | D1 完成；回放 ✅；D2 缺案例 + 生产影子 |

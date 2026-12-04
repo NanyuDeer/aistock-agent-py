@@ -19,6 +19,7 @@ def test_registry_contains_review_and_event_analyst_and_prediction() -> None:
     # （案例由 worker 冻结 fixture 或手工产片提供，无自动产片源），因此也登记在
     # 这里供 flag_gate 解析。
     # T19：trend_score D1 标准包（1 档，切片回放 + 无自动产片源，与 wind_leader 同档）
+    # T18：stock D1（ReportArtifact + stock_snapshot 切片，手工产片）
     # 新链 D1 / T11：节奏大师接入回放（取数走 rhythm_source 接缝，切片直塞）
     assert set(iterable_agent_ids()) == {
         "review",
@@ -32,12 +33,13 @@ def test_registry_contains_review_and_event_analyst_and_prediction() -> None:
         "hot_burst",
         "trend_score",
         "sector",
+        "stock",
         "midday",
         "midday_broadcast",
         "broadcast_evening",
         "morning",
     }
-    assert len(ITERABLE_AGENTS) == 15
+    assert len(ITERABLE_AGENTS) == 16
 
 
 def test_review_adapter_fields() -> None:
@@ -111,6 +113,8 @@ def test_case_sourcing_agents_declare_sources() -> None:
         "morning",
         # T19：trend_score D1（切片回放 + 无自动产片源，与 wind_leader 同档）
         "trend_score",
+        # T18：stock D1（切片回放 + 手工产片，Packet STOCK-D1-01）
+        "stock",
     }
     for agent_id, adapter in ITERABLE_AGENTS.items():
         if agent_id in gate_only:
