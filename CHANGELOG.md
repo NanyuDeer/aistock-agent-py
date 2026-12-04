@@ -1,5 +1,22 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [docs/rhythm-d2-evidence] 2026-12-04 — 节奏 D2 证据落档 + 预见/洞见生产实况补录
+
+**开发者**: 王昌泽
+
+### 文档
+
+- `docs/architecture/integration-status.md`
+  - rhythm_master 行：补齐 D2 证据（7 个冻结案例 / 3 份 GT 人工签核含一次「否决模型 1 档→0」/ `flag_gate safe_to_enable=true`），并注明 `synthesis_available=false` 与 after_close 体温为 null 均属设计。
+  - forecast 行：补 2026-12-04 生产核查结论 —— 12-02/03/04 连续 `skipped`、`skip_reason=attribution_status=not_applicable`，大盘预见实际已停止产出；gate 口径见 `prediction_service.py:773`，上游 review v2.0 报告不含该字段，推导待 review owner 复核。
+  - 生产实况新增「市场洞见生成」一行：24 行（11-03~12-04）每日生成，但 12-01~12-04 每天 `degraded=["purge"]`（`margin_purge_daily` 最新只到 12-03）。
+
+### 说明
+
+纯文档，无代码改动；数据/门控证据在服务器 `data/`（gitignore），本文件只留索引与结论。
+
+---
+
 ## [fix/rhythm-synthesis-status] 2026-12-04 — 研判段改三分法日志，区分「设计上空」与「真降级」
 
 **开发者**: 王昌泽
