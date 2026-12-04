@@ -1,4 +1,5 @@
 import asyncio
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
@@ -9,8 +10,11 @@ from langchain_core.messages import AIMessage, ToolMessage
 
 from aistock_agent.agents.workers import alert, alert_shadow
 from aistock_agent.agents.workers.alert_deadline import AlertCandidateDeadline
+from aistock_agent.agents.workers.alert_input import AlertInput, AlertReplayCase
+from aistock_agent.agents.workers.alert_replay import replay
 from aistock_agent.iterate import replay_runner
-from aistock_agent.iterate.flag_gate import run_flag_gate
+from aistock_agent.iterate.alert_scorer import prepare_alert_evaluation
+from aistock_agent.iterate.flag_gate import GateCase, run_flag_gate
 from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.research.contracts import AlertCard, ShadowComparisonEnvelope
 from aistock_agent.schemas.stock_trace import StockTraceSnapshot
@@ -315,4 +319,129 @@ async def test_alert_gate_distinguishes_d1_readiness_from_d2_scoring() -> None:
     )
 
     assert empty.skipped_reason == "no_cases"
-    assert scored.skipped_reason == "scorer_unsupported:alert_card"
+    assert scored.skipped_reason == "alert_requires_three_distinct_cases"
+
+
+def _d2_fixture(index: int) -> tuple[GateCase, AlertReplayCase]:
+    event_id = f"mv:600519:evt-{index}"
+    snapshot = _authority_snapshot()
+    snapshot = snapshot.model_copy(update={
+        "event_id": event_id, "trigger_event": snapshot.trigger_event.model_copy(
+            update={"event_id": event_id},
+        ),
+    })
+    inputs = AlertInput.model_validate({
+        "run_id": f"fixture-{index}",
+        "symbol": "600519",
+        "report_date": AS_OF.date(),
+        "as_of": AS_OF,
+        "data_cutoff": snapshot.trigger_event.triggered_at,
+        "event": {"event_id": event_id, "trigger_revision": 2, "analysis_version": "v1"},
+        "snapshot": snapshot,
+    })
+    frozen = AlertReplayCase(
+        inputs=inputs,
+        baseline=json.dumps({"display_report": {"summary": "公司新增订单。"}}, ensure_ascii=False),
+        proposal={
+            "primary_cause": "公司新获订单",
+            "evidence_id": "announcement-1",
+            "evidence_quote": QUOTE,
+        },
+    )
+    case_id = f"case_20261204_alert_fixture-{index}"
+    case: dict[str, object] = {
+        "case_id": case_id,
+        "event_time": inputs.data_cutoff.isoformat(),
+        "window_before": {"alert_context": frozen.model_dump(mode="json")},
+    }
+    gt: dict[str, object] = {
+        "case_id": case_id,
+        "confidence": "high",
+        "signoff": {
+            "reviewer": "test-fixture-only",
+            "reviewed_at": AS_OF.isoformat(),
+            "decision": "approved",
+        },
+        "alert_card": {
+            "accepted_primary_causes": ["公司新增订单", "公司新获订单"],
+            "supporting_evidence_ids": ["announcement-1"],
+        },
+    }
+    return GateCase(case_id=case_id, case=case, ground_truth=gt), frozen
+
+
+@pytest.mark.asyncio
+async def test_alert_d2_uses_same_signed_cause_and_validates_candidate_evidence() -> None:
+    case, frozen = _d2_fixture(1)
+    rubric = prepare_alert_evaluation(case.case, case.ground_truth)
+    old = await replay({"alert_context": frozen, "alert_mode": "off"})
+    new = await replay({"alert_context": frozen, "alert_mode": "shadow"})
+
+    assert rubric.score(old, candidate=False) == rubric.score(new, candidate=True) == 1
+    assert rubric.score(old, candidate=True) == 0
+    assert not rubric.matches_cause("公司并未新获订单")
+    structured = new["structured"]
+    assert isinstance(structured, dict)
+    structured["evidence_quotes"] = ["伪造引用"]
+    assert rubric.score(new, candidate=True) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [None, "unbound", "unsigned", "forged", "duplicate", "timeout"])
+async def test_alert_d2_gate_runs_only_on_eligible_reviewed_cases(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: str | None,
+) -> None:
+    cases = {case.case_id: (case, frozen) for case, frozen in map(_d2_fixture, range(3))}
+    first, frozen = next(iter(cases.values()))
+    if failure == "unsigned":
+        first.ground_truth.pop("signoff")
+    if failure == "duplicate":
+        last = next(reversed(cases.values()))[0]
+        last.case.update({
+            "event_time": frozen.inputs.data_cutoff.isoformat(),
+            "window_before": {"alert_context": frozen.model_dump(mode="json")},
+        })
+    if failure == "unbound":
+        inputs = frozen.inputs.model_copy(update={
+            "event": None, "snapshot": None, "data_cutoff": frozen.inputs.as_of,
+        })
+        unbound = frozen.model_copy(update={"inputs": inputs})
+        first.case.update({
+            "event_time": inputs.data_cutoff.isoformat(),
+            "window_before": {"alert_context": unbound.model_dump(mode="json")},
+        })
+    monkeypatch.setattr(
+        "aistock_agent.iterate.flag_gate._load_gate_case", lambda case_id, *_args, **_kw:
+        cases[case_id][0],
+    )
+
+    async def replay_case(
+        _: str, case_id: str, __: str, env: dict[str, str],
+    ) -> dict[str, object]:
+        result = await replay({
+            "alert_context": cases[case_id][1], "alert_mode": env["ATTRIBUTION_MODE"],
+        })
+        if failure == "timeout" and env["ATTRIBUTION_MODE"] == "shadow":
+            return {"timed_out": True, "final_response": ""}
+        if failure == "forged" and isinstance(result.get("structured"), dict):
+            result["structured"] = {**result["structured"], "evidence_ids": ["later-observed"]}
+        return result
+
+    outcome = await run_flag_gate(
+        flag="attribution_mode", agent_id="alert", case_ids=list(cases),
+        data_dir=tmp_path, replay=replay_case,
+    )
+
+    if failure is None:
+        assert outcome.safe_to_enable
+        assert outcome.off_scores == outcome.on_scores == dict.fromkeys(cases, 1.0)
+    elif failure == "unbound":
+        assert outcome.skipped_reason.endswith("missing_authoritative_event")
+    elif failure == "unsigned":
+        assert outcome.skipped_reason.startswith("ground_truth_invalid:")
+    elif failure == "duplicate":
+        assert outcome.skipped_reason.endswith("duplicate_authoritative_event")
+    elif failure == "timeout":
+        assert outcome.skipped_reason.startswith("replay_failed:")
+    else:
+        assert outcome.skipped_reason.startswith("alert_candidate_not_supported:")
