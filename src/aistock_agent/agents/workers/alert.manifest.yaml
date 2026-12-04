@@ -1,0 +1,28 @@
+id: alert
+owner: 李俊良
+entry: aistock_agent.agents.workers.alert:run
+status: legacy
+triggers:
+  - type: interactive
+    intent: alert
+  - type: manual
+contracts:
+  input: alert_request
+  output: AlertCard.v1
+  profile: alert
+  judgment_profile: alert
+capabilities:
+  attribution: ATTRIBUTION_MODE
+rollout:
+  mode_flag: ATTRIBUTION_MODE
+  override_key: alert
+research_kernel: none
+depends_on:
+  - research.contracts
+legacy:
+  adapter: legacy_alert
+  callers:
+    - agents.registry.alert
+    - api.routes.alert_briefing
+    - api.routes.trigger_stock_trace
+  delete_when: D4

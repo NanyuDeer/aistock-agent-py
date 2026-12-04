@@ -22,6 +22,7 @@ def test_registry_contains_review_and_event_analyst_and_prediction() -> None:
     # T18：stock D1（ReportArtifact + stock_snapshot 切片，手工产片）
     # 新链 D1 / T11：节奏大师接入回放（取数走 rhythm_source 接缝，切片直塞）
     assert set(iterable_agent_ids()) == {
+        "alert",
         "review",
         "event_analyst",
         "prediction",
@@ -39,7 +40,7 @@ def test_registry_contains_review_and_event_analyst_and_prediction() -> None:
         "broadcast_evening",
         "morning",
     }
-    assert len(ITERABLE_AGENTS) == 16
+    assert len(ITERABLE_AGENTS) == 17
 
 
 def test_review_adapter_fields() -> None:
@@ -105,6 +106,7 @@ def test_case_sourcing_agents_declare_sources() -> None:
     # P2 例外：gate-only adapter（P2 门控接入）案例来自 worker 冻结 fixture，
     # 不声明产片源；scheduler 会跳过它们。
     gate_only = {
+        "alert",  # T14 uses the shadow-archive case producer.
         "wind_leader",
         "hot_burst",
         "midday",

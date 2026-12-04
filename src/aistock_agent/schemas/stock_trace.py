@@ -164,6 +164,16 @@ class StockTraceResult(StockTraceResultPayload):
         return self
 
 
+class AlertEventBinding(BaseModel):
+    """Explicit authority from a caller that already has the Stock Trace event."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: str = Field(min_length=1, pattern=r"^[A-Za-z0-9_.:-]+$")
+    trigger_revision: int = Field(ge=1)
+    analysis_version: str = Field(min_length=1)
+
+
 class StockTraceTriggerRequest(BaseModel):
     """Node → Python 个股 Trace 触发请求。"""
 
@@ -171,6 +181,7 @@ class StockTraceTriggerRequest(BaseModel):
     cycle: Literal["short", "mid", "long"] | None = None
     report_date: date | None = None
     trace_id: str | None = None
+    alert_event: AlertEventBinding | None = None
 
     model_config = ConfigDict(extra="forbid")
 

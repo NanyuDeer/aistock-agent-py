@@ -308,6 +308,15 @@ async def run_flag_gate(
             flag=flag, agent_id=agent_id, case_ids=(), skipped_reason="no_cases", eps=eps
         )
 
+    if get_adapter(agent_id).ground_truth_kind == "alert_card" and score is None:
+        return FlagGateRun(
+            flag=flag,
+            agent_id=agent_id,
+            case_ids=tuple(case_list),
+            skipped_reason="scorer_unsupported:alert_card",
+            eps=eps,
+        )
+
     base = data_dir or get_data_dir()
     from aistock_agent.iterate.variant_engine import _needs_replay_retry
 

@@ -1381,6 +1381,8 @@ async def trigger_stock_trace(
         "report_date": report_date.isoformat(),
         "trace_id": trace_id,
     }
+    if req.alert_event is not None:
+        state["alert_event"] = req.alert_event.model_dump(mode="json")
 
     _rd: date | None = report_date
     if not isinstance(_rd, date):

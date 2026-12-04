@@ -47,6 +47,19 @@ class IterableAgentAdapter:
 
 
 ITERABLE_AGENTS: dict[str, IterableAgentAdapter] = {
+    "alert": IterableAgentAdapter(
+        agent_id="alert",
+        module_path="aistock_agent.agents.workers.alert_replay",
+        run_entry="replay",
+        workflow_files=(
+            "src/aistock_agent/agents/workers/alert_input.py",
+            "src/aistock_agent/agents/workers/alert_replay.py",
+        ),
+        data_deps={"context": "alert_context"},
+        ground_truth_kind="alert_card",
+        case_sources=(),
+        description="异动提醒：从冻结输入重跑 AlertCard 校验与降级，模型提案已冻结",
+    ),
     "review": IterableAgentAdapter(
         agent_id="review",
         module_path="aistock_agent.agents.workers.review",
