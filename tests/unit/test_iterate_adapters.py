@@ -21,6 +21,7 @@ def test_registry_contains_review_and_event_analyst_and_prediction() -> None:
     # T19：trend_score D1 标准包（1 档，切片回放 + 无自动产片源，与 wind_leader 同档）
     # 新链 D1 / T11：节奏大师接入回放（取数走 rhythm_source 接缝，切片直塞）
     assert set(iterable_agent_ids()) == {
+        "alert",
         "review",
         "event_analyst",
         "prediction",
@@ -103,6 +104,7 @@ def test_case_sourcing_agents_declare_sources() -> None:
     # P2 例外：gate-only adapter（P2 门控接入）案例来自 worker 冻结 fixture，
     # 不声明产片源；scheduler 会跳过它们。
     gate_only = {
+        "alert",  # T14 uses the shadow-archive case producer.
         "wind_leader",
         "hot_burst",
         "midday",
