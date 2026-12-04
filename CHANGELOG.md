@@ -1,5 +1,33 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/stock-d1] 2026-12-04 — stock 个股分析接入新链 D1（ReportArtifact + 影子 + 回放三件套）
+
+**开发者**: 高婧雯
+
+### 新增
+
+- `agents/workers/stock_report_artifact.py`：把旧链最终文本确定性包装为 `ReportArtifact.v1`（`judgment_id=stock:<date>:<symbol>` / `artifact_id=report_stock:<date>:<symbol>`），证据 id 取自本轮工具消息；无证据 `partial`、降级文本 `insufficient`，无父时 `parent_status=ok` + `relation=None`。
+- `agents/workers/stock.manifest.yaml`：1 档声明（3 个 interactive intent + manual、`ReportArtifact.v1`、`INTERACTIVE_ANALYSIS_MODE`、`research_kernel: none`、legacy callers）。
+- `tests/unit/test_stock_report_artifact.py` / `tests/unit/test_stock_worker_contract.py`：契约、partial/insufficient、影子开关、降级、回放 state、切片隔离（`NodeApiClient._request` spy）。
+
+### 修改
+
+- `agents/workers/stock.py`：新增 `_interactive_analysis_mode()` / `_maybe_archive_stock_shadow()` / `_build_artifact()`；返回 `{"final_response", "structured"}`，`INTERACTIVE_ANALYSIS_MODE` 默认 off，旧链文案不变。
+- `iterate/adapters.py`：新增 `stock` adapter（`ground_truth_kind=report`、`case_sources=()` 手工产片）。
+- `iterate/replay_runner.py`：`REPLAY_READY_AGENTS` + `_build_state` stock 分支（`meta.stock_row` → symbol/report_date/messages）。
+- `iterate/replay_layer.py`：`stock_snapshot` 切片读取（quote/flow/forecast/performance-report，symbol 精确匹配，缺失 fail-closed）、`workers.stock.write_run_archive` 回放 no-op。
+
+### 切片提案（待平台批准）
+
+`window_before.stock_snapshot`：`symbol/name/captured_at` + `quote/capital_flow/profit_forecast/performance_report`，时间边界 `captured_at <= event_time`；`industry_graph` 当前无消费方，标 `UNSPECIFIED`。producer 未批准前 D2 阻塞。
+
+### 测试
+
+- `uv run pytest tests/unit -q`（全绿）
+- `python -m aistock_agent.iterate.flag_gate gate --agent stock --flag interactive_analysis_mode --case-ids placeholder` → 不再 `replay_unsupported`
+
+---
+
 ## [feat/rhythm-d2-scorer] 2026-12-03 — 节奏大师补齐 D2 门控前提（position 评分器 + 回放白名单）
 
 **开发者**: 王昌泽

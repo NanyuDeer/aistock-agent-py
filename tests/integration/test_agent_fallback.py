@@ -107,7 +107,9 @@ async def test_stock_fallback_on_llm_failure():
     state = {"symbol": "600519", "messages": [HumanMessage(content="分析 600519")]}
     with patch(_GET_DEEP_STOCK, side_effect=Exception("LLM boom")):
         result = await stock_run(state)
-    assert result == {"final_response": _STOCK_FALLBACK}
+    assert result["final_response"] == _STOCK_FALLBACK
+    # T18：降级路径同样回传 structured（status=insufficient），不影响旧链文案
+    assert result["structured"]["status"] == "insufficient"
 
 
 @pytest.mark.asyncio

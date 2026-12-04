@@ -204,7 +204,10 @@ async def test_stock_run_with_symbol_reaches_llm():
         )
 
     mock_llm.assert_called_once()
-    assert result == {"final_response": "贵州茅台分析完成"}
+    assert result["final_response"] == "贵州茅台分析完成"
+    # T18：旧链文本不变，新增 structured（无工具证据 → partial）
+    assert result["structured"]["judgment_id"].startswith("stock:")
+    assert result["structured"]["status"] == "partial"
 
 
 # ── 顶层 try-catch 降级不抛（既有约束回归）────────────────────────

@@ -85,7 +85,9 @@ async def test_stock_agent_extracts_final_ai_response():
         with patch(_CREATE_REACT_AGENT, return_value=mock_agent):
             result = await run({"symbol": "600519", "messages": [HumanMessage(content="分析 600519")]})
 
-    assert result == {"final_response": "最终回复：贵州茅台"}
+    # T18：旧链文本不变，新增 structured（加性字段）
+    assert result["final_response"] == "最终回复：贵州茅台"
+    assert result["structured"]["judgment_id"].startswith("stock:")
 
 
 @pytest.mark.asyncio

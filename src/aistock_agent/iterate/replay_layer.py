@@ -250,6 +250,8 @@ _SYNC_SIDE_EFFECT_TARGETS: tuple[str, ...] = (
     "aistock_agent.agents.workers.midday_broadcast.write_run_archive",
     "aistock_agent.agents.workers.sector.write_run_archive",
     "aistock_agent.agents.workers.sector_trace.write_run_archive",
+    # T18：stock 顶层 from-import 的 write_run_archive（影子归档）回放必须 no-op。
+    "aistock_agent.agents.workers.stock.write_run_archive",
     "aistock_agent.agents.workers.broadcast.write_run_archive",
 )
 _ASYNC_SIDE_EFFECT_TARGETS: tuple[str, ...] = (
@@ -621,6 +623,41 @@ def _is_trend_top_path(path: str) -> bool:
     return path.split("?")[0] == _TREND_TOP_PATH
 
 
+#: 个股分析切片（T18）：stock_snapshot 子字段；producer 待平台批准（STOCK-D1-01）。
+_STOCK_PATH_FIELDS: tuple[tuple[str, str], ...] = (
+    ("/internal/quote/", "quote"),
+    ("/internal/flow/", "capital_flow"),
+    ("/internal/forecast/", "profit_forecast"),
+    ("/internal/performance-report/", "performance_report"),
+)
+
+
+def _extract_stock_request(path: str) -> tuple[str, str] | None:
+    """解析 /internal/{quote|flow|forecast|performance-report}/{symbol}。
+
+    返回 (切片子字段名, symbol)；非 stock 端点或 symbol 为空返回 None。
+    """
+    clean = path.split("?", 1)[0]
+    for prefix, field in _STOCK_PATH_FIELDS:
+        if clean.startswith(prefix):
+            symbol = clean[len(prefix):].strip("/")
+            return (field, symbol) if symbol else None
+    return None
+
+
+def _stock_slice_from_snapshot(
+    snapshot: dict[str, object], field: str, symbol: str
+) -> dict[str, object] | None:
+    """按 symbol 精确读取 stock_snapshot 子字段；缺字段/不匹配 fail-closed 返回 None。"""
+    stock = snapshot.get("stock_snapshot")
+    if not isinstance(stock, dict):
+        return None
+    if str(stock.get("symbol") or "") != symbol:
+        return None
+    payload = stock.get(field)
+    return dict(payload) if isinstance(payload, dict) else None
+
+
 def _is_news_service_path(path: str) -> bool:
     """判断 NodeApiClient 路径是否命中回放语料（精确前缀白名单）。"""
     return any(path.startswith(prefix) for prefix in _NEWS_PATH_PREFIXES)
@@ -757,6 +794,12 @@ def _make_service_node_reader(
                 if isinstance(items, list):
                     return [r for r in items if isinstance(r, dict)]
             return None
+        stock_request = _extract_stock_request(path)
+        if stock_request is not None:
+            # T18：stock 的行情/资金/预测/业绩只读切片 stock_snapshot；
+            # symbol 不匹配或字段缺失 fail-closed 返回 None（不触实时数据）。
+            stock_field, stock_symbol = stock_request
+            return _stock_slice_from_snapshot(snapshot, stock_field, stock_symbol)
         report_request = _extract_analysis_report_request(path)
         if report_request is not None:
             report_type, report_date, user_id = report_request

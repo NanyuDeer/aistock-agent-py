@@ -32,6 +32,8 @@ REPLAY_READY_AGENTS: frozenset[str] = frozenset(
         # T19：trend_score D1（切片字段 trend_ranking，生产者待平台批准提案）
         "trend_score",
         "sector",
+        # T18：stock D1（切片字段 stock_snapshot，生产者待平台批准提案）
+        "stock",
         # §5.9 回放就绪波次 1（morning/midday/broadcast_evening）：
         # adapter + _build_state 分支 + 共享切片读取已齐；切片字段缺失时
         # replay_layer 返回 None（离线降级），绝不回退实时数据。
@@ -257,6 +259,21 @@ def _build_state(agent_id: str, case: dict[str, object]) -> dict[str, object]:
             "tag_code": str(row.get("ts_code") or ""),
             "sector_name": name,
             "messages": [{"role": "user", "content": f"分析板块：{name or '板块'}"}],
+        }
+    if agent_id == "stock":
+        # T18：个股分析回放态——meta.stock_row 携带代码/名称；行情/资金/预测/
+        # 业绩由 replay_layer 的 stock_snapshot 切片读取（缺失返回 None），不触网。
+        meta = case.get("meta")
+        meta = meta if isinstance(meta, dict) else {}
+        row = meta.get("stock_row")
+        row = row if isinstance(row, dict) else {}
+        symbol = str(row.get("ts_code") or meta.get("symbol") or "")
+        name = str(row.get("name") or "")
+        label = f"{name}({symbol})" if name and symbol else (symbol or "个股")
+        return {
+            "report_date": _report_date_from_case(case),
+            "symbol": symbol,
+            "messages": [{"role": "user", "content": f"分析个股：{label}"}],
         }
     if agent_id == "wind_leader":
         # 风口龙头回放态：manual 触发跳过预检/落库；榜单数据由 replay_layer
