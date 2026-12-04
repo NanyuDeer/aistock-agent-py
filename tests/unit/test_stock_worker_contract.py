@@ -16,7 +16,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 from aistock_agent.agents.manifest import load_manifest
 from aistock_agent.agents.workers import stock
 from aistock_agent.iterate import replay_layer
-from aistock_agent.iterate.adapters import get_adapter, iterable_agent_ids
+from aistock_agent.iterate.adapters import CaseSourceSpec, get_adapter, iterable_agent_ids
 from aistock_agent.iterate.replay_layer import apply_replay_patches, remove_replay_patches
 from aistock_agent.iterate.replay_runner import REPLAY_READY_AGENTS, _build_state
 
@@ -184,7 +184,8 @@ def test_stock_registered_for_replay() -> None:
     assert adapter.module_path == "aistock_agent.agents.workers.stock"
     assert adapter.run_entry == "run"
     assert adapter.ground_truth_kind == "report"
-    assert adapter.case_sources == ()
+    # T18-D2：产片源 stock_snapshot（观察池逐股冻结 4 类数据 + 个股新闻）
+    assert adapter.case_sources == (CaseSourceSpec("stock_snapshot"),)
     assert adapter.data_deps == {}
 
 

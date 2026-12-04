@@ -107,10 +107,12 @@ async def build_cases_for_adapter(
             rejected += 1
             reasons.append(str(exc))
             continue
-        if adapter.ground_truth_kind == "position":
-            # 节奏大师（T11）：GT 是人工签核的档位/体温/外力，不能由 LLM 自动生成
-            # （自动 GT 会拿模型自己的口径当标准答案）。这里只落片，GT 留给
-            # data/ground_truths/gt_<case_id>.json 人工补齐并带 signoff。
+        if adapter.ground_truth_kind in {"position", "report"}:
+            # 人工签核型 GT，不能由 LLM 自动生成（自动 GT 会拿模型自己的口径当标准答案）：
+            # - position（节奏大师 T11）：档位/体温/外力；
+            # - report（sector/stock）：summary_keywords / section_keywords（artifact_scorers
+            #   evaluate_report 口径），归因 LLM 生成不出该形状。
+            # 这里只落片，GT 留给 data/ground_truths/gt_<case_id>.json 人工补齐并带 signoff。
             case_ids.append(str(case["case_id"]))
             continue
         try:

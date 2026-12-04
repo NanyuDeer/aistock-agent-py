@@ -1,5 +1,26 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/stock-d2] 2026-12-04 — stock D2 产片源（stock_snapshot）+ report 型 GT 人工签核
+
+**开发者**: 高婧雯
+
+### 新增
+
+- `iterate/case_sourcers.py::stock_snapshot`：观察池 3 只代表性个股（`600519`/`300750`/`601318`，可用 `params.symbols` 覆盖）逐股冻结 `quote`/`capital_flow`/`profit_forecast`/`performance_report` + 个股新闻；新闻记录带 `symbol`（回放 `/internal/news/search/{symbol}` 精确过滤）且发布时间必须 ≤ `captured_at`；`captured_at=event_time`（Node 只有实时数据，`params.date` 非当日直接抛错，拒绝历史回补）；单股缺字段/错股/异常只跳过并告警，全部失败抛错（禁止空产片）。已登记 `SOURCE_PROVIDERS`。
+- `tests/unit/test_stock_case_sourcer.py`：切片形状、PIT 时间、缺字段/错股跳过、全失败抛错、历史日期拒绝、观察池覆盖。
+
+### 修改
+
+- `iterate/adapters.py`：stock `case_sources=(CaseSourceSpec("stock_snapshot"),)`。
+- `iterate/case_pipeline.py`：`ground_truth_kind=report` 与 `position` 同档——只落片、不自动生成 GT（report 型 GT 是人工签核的 `summary_keywords`/`section_keywords`，归因 LLM 生成不出该形状）。
+- `tests/unit/test_iterate_adapters.py` / `test_case_pipeline.py` / `test_case_sourcers.py`：stock 移出 gate-only、注册表清单、report 型跳过自动 GT。
+
+### 未完成（服务器执行，本地不伪造证据）
+
+产 3 个冻结案例 → 人工 GT + `sign_ground_truth.py` 签核 → 生产 shadow ≥3 交易日 → `flag_gate --agent stock --flag interactive_analysis_mode` exit 0。
+
+---
+
 ## [feat/stock-d1] 2026-12-04 — stock 个股分析接入新链 D1（ReportArtifact + 影子 + 回放三件套）
 
 **开发者**: 高婧雯
