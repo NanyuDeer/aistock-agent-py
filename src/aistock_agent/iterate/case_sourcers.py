@@ -28,7 +28,8 @@ from aistock_agent.iterate.case_scanner import find_recent_trading_day
 from aistock_agent.schemas.target import Target
 from aistock_agent.skills.prediction_validation import read_validation_profile
 from aistock_agent.tools.data.data_client import NodeApiClient
-from aistock_agent.utils.date import shanghai_today
+from aistock_agent.tools.news_tools import news_items, normalize_news_time
+from aistock_agent.utils.date import shanghai_now, shanghai_today
 from aistock_agent.utils.paths import project_root
 
 logger = structlog.get_logger()
@@ -193,6 +194,174 @@ async def sector_close_snapshot(ctx: SourceContext) -> list[CaseCandidate]:
             )
         )
     return candidates
+
+
+#: stock D2 产片默认观察池（3 只代表性个股，D2 至少 3 个案例）；可用
+#: provider params["symbols"]（6 位代码列表）覆盖。
+STOCK_CASE_WATCHLIST: tuple[tuple[str, str], ...] = (
+    ("600519", "贵州茅台"),
+    ("300750", "宁德时代"),
+    ("601318", "中国平安"),
+)
+
+#: stock_snapshot 切片字段 → Node 端点前缀（与 replay_layer._STOCK_PATH_FIELDS 对齐）
+_STOCK_NODE_ENDPOINTS: tuple[tuple[str, str], ...] = (
+    ("quote", "/internal/quote/"),
+    ("capital_flow", "/internal/flow/"),
+    ("profit_forecast", "/internal/forecast/"),
+    ("performance_report", "/internal/performance-report/"),
+)
+
+#: 上游可能用于标识个股的字段名（错股防线）
+_STOCK_SYMBOL_KEYS: tuple[str, ...] = ("代码", "股票代码", "ts_code", "symbol")
+
+
+async def stock_snapshot(ctx: SourceContext) -> list[CaseCandidate]:
+    """stock 个股分析产片源（T18-D2）：观察池逐股冻结 4 类数据 + 个股新闻。
+
+    切片契约（Packet STOCK-D1-01 已批准）：
+    ``window_before.stock_snapshot = {symbol, name, captured_at, quote,
+    capital_flow, profit_forecast, performance_report}``；``industry_graph``
+    仍标 UNSPECIFIED，不采集。
+
+    PIT 口径：Node 这四个端点只有实时数据，没有历史回放能力，因此本产片源
+    **只支持当日采集**——``captured_at``（采集时刻，上海时区）即 ``event_time``，
+    ``params["date"]`` 只允许等于当日（历史回补直接抛错，禁止用当日数据冒充
+    历史快照）。电报记录带 ``symbol``（回放 ``/internal/news/search/{symbol}``
+    按 symbol 精确过滤），发布时间晚于 ``captured_at`` 的记录丢弃。
+
+    单股字段缺失/错股/抓取异常只跳过该股并告警；全部跳过 → 抛错（禁止空产片）。
+    """
+    captured_at = shanghai_now()
+    today = captured_at.date().isoformat()
+    target_day = ctx.params.get("date")
+    if isinstance(target_day, str) and target_day and target_day != today:
+        raise RuntimeError(
+            "stock_snapshot 只支持当日实时采集（captured_at="
+            f"{today}），拒绝历史回补 {target_day}"
+        )
+
+    watchlist = _stock_watchlist(ctx.params)
+    client = NodeApiClient()
+    candidates: list[CaseCandidate] = []
+    for symbol, fallback_name in watchlist:
+        payloads: dict[str, dict[str, object]] = {}
+        missing: list[str] = []
+        for field, prefix in _STOCK_NODE_ENDPOINTS:
+            payload: object = None
+            try:
+                payload = await client.get(f"{prefix}{symbol}")
+            except Exception as exc:  # noqa: BLE001 — 单字段异常降级为缺失
+                logger.warning(
+                    "stock_case_source_fetch_failed",
+                    symbol=symbol,
+                    field=field,
+                    error=str(exc),
+                )
+            if not isinstance(payload, dict) or not payload:
+                missing.append(field)
+                continue
+            if _stock_payload_symbol_mismatch(payload, symbol):
+                missing.append(f"{field}(symbol_mismatch)")
+                continue
+            payloads[field] = payload
+        if missing:
+            logger.warning(
+                "stock_case_candidate_rejected",
+                symbol=symbol,
+                missing=missing,
+            )
+            continue
+
+        try:
+            news_payload = await client.get(f"/internal/news/search/{symbol}")
+        except Exception as exc:  # noqa: BLE001 — 新闻缺失不阻断（行情/基本面仍可用）
+            logger.warning("stock_case_news_fetch_failed", symbol=symbol, error=str(exc))
+            news_payload = None
+        records = _stock_news_records(
+            news_payload, symbol=symbol, captured_at=captured_at
+        )
+        if not records:
+            logger.warning("stock_case_no_news", symbol=symbol)
+
+        name = str(payloads["quote"].get("股票简称") or fallback_name or symbol)
+        candidates.append(
+            CaseCandidate(
+                event_title=f"{name}({symbol}) 个股分析",
+                event_time=captured_at,
+                telegraph_records=records,
+                meta={
+                    "stock_row": {"ts_code": symbol, "name": name},
+                    "trade_date": today,
+                    "window_extra": {
+                        "stock_snapshot": {
+                            "symbol": symbol,
+                            "name": name,
+                            "captured_at": captured_at.isoformat(),
+                            **payloads,
+                        }
+                    },
+                },
+            )
+        )
+    if not candidates:
+        raise RuntimeError("stock_snapshot 未采集到任何可用个股切片（拒绝空产片）")
+    return candidates
+
+
+def _stock_watchlist(params: dict[str, object]) -> list[tuple[str, str]]:
+    """解析观察池：默认 3 只蓝筹；params["symbols"] 显式给出时逐个校验 6 位代码。"""
+    raw = params.get("symbols")
+    if raw is None:
+        return list(STOCK_CASE_WATCHLIST)
+    if not isinstance(raw, list) or not raw:
+        raise RuntimeError("stock_snapshot params.symbols 必须是非空 6 位代码列表")
+    watchlist: list[tuple[str, str]] = []
+    for item in raw:
+        symbol = str(item or "").strip()
+        if not re.fullmatch(r"\d{6}", symbol):
+            raise RuntimeError(f"stock_snapshot symbol 非法：{symbol!r}（需 6 位数字代码）")
+        watchlist.append((symbol, ""))
+    return watchlist
+
+
+def _stock_payload_symbol_mismatch(payload: dict[str, object], symbol: str) -> bool:
+    """上游 payload 自带代码字段时校验是否为目标个股（防端点错配）。"""
+    for key in _STOCK_SYMBOL_KEYS:
+        raw = payload.get(key)
+        if raw is None:
+            continue
+        text = str(raw).split(".", 1)[0].strip()
+        if text and text != symbol:
+            return True
+    return False
+
+
+def _stock_news_records(
+    payload: object, *, symbol: str, captured_at: datetime
+) -> list[dict[str, object]]:
+    """个股新闻 → 切片电报记录（带 symbol，发布时间必须 <= captured_at）。"""
+    records: list[dict[str, object]] = []
+    if not isinstance(payload, dict):
+        return records
+    for item in news_items(payload):
+        published = item.get("published_at")
+        published_at = normalize_news_time(published) if isinstance(published, str) else None
+        if published_at is None:
+            # 无法判定发布时间的记录不做 PIT 校验，保守丢弃（不猜时间）
+            continue
+        if published_at > captured_at:
+            continue
+        records.append(
+            {
+                "time": published_at.isoformat(),
+                "title": str(item.get("title") or ""),
+                "content": str(item.get("content") or ""),
+                "url": str(item.get("url") or ""),
+                "symbol": symbol,
+            }
+        )
+    return records
 
 
 async def telegraph_keyword_scan(ctx: SourceContext) -> list[CaseCandidate]:
@@ -538,6 +707,7 @@ def _candidate_fingerprint(candidate: CaseCandidate) -> str:
 SOURCE_PROVIDERS: dict[str, Callable[[SourceContext], Awaitable[list[CaseCandidate]]]] = {
     "market_close_snapshot": market_close_snapshot,
     "sector_close_snapshot": sector_close_snapshot,
+    "stock_snapshot": stock_snapshot,
     "event_store_scan": event_store_scan,
     "telegraph_keyword_scan": telegraph_keyword_scan,
     "prediction_verified_scan": prediction_verified_scan,

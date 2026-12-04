@@ -58,6 +58,7 @@
 | broadcast_evening | `market_snapshot`、`brief_evening` |
 | wind_leader | `market_snapshot`、`wind_leaders` |
 | sector / sector_trace | `market_snapshot`、（sector_trace 另需 `cls_telegraph`） |
+| stock | `stock_snapshot`（`symbol`/`name`/`captured_at` + `quote`/`capital_flow`/`profit_forecast`/`performance_report`，`captured_at <= event_time`）；`cls_telegraph`（记录带 `symbol`） |
 
 ## 3. GT 字段（按评分器类型）
 
@@ -86,7 +87,7 @@
 | `briefing` | morning、midday | `headline`、`scenario_labels[]`、`invalidators[]` |
 | `ranking` | wind_leader | `items[{symbol/name, rank, ...}]` |
 | `dual_layer` | broadcast_evening、midday_broadcast | `keywords[]` |
-| `report` | sector | `summary_keywords[]`、`section_keywords[]` |
+| `report` | sector、stock | `summary_keywords[]`、`section_keywords[]` |
 | `verification` | prediction / sector_prediction / stock_prediction | 标准答案在 `case.meta`，不要求 GT 文件 |
 
 GT 硬规则（review 归因型）：
@@ -127,7 +128,14 @@ python scripts/build_iterate_cases.py --agent sector --date 2026-11-28 --data-di
 
 # sector_trace（板块溯源，复用 sector_close_snapshot）
 python scripts/build_iterate_cases.py --agent sector_trace --date 2026-11-28 --data-dir data
+
+# stock（个股分析，观察池 3 只；Node 只有实时数据 → 只允许当日产片，勿传 --date）
+python scripts/build_iterate_cases.py --agent stock --data-dir data
 ```
+
+> stock 的 `stock_snapshot` 产片源 `captured_at = event_time = 采集时刻`，`--date` 传非当日会
+> 直接抛错（拒绝用当日数据冒充历史快照）。report 型 GT（`summary_keywords` / `section_keywords`）
+> 不自动生成，产片只落 case，GT 需人工按 §3 编写后走 §4 签核。
 
 `case_sources=()` 的 agent（morning / midday / midday_broadcast / broadcast_evening / wind_leader）
 用手工产片脚本把 `morning_report` / `intraday_sectors` / `midday_report` / `brief_evening` /
@@ -169,6 +177,8 @@ python -m aistock_agent.iterate.flag_gate gate --agent broadcast_evening \
 python -m aistock_agent.iterate.flag_gate gate --agent wind_leader \
   --flag interactive_analysis_mode --case-ids <id1>,<id2>,<id3> --data-dir data
 python -m aistock_agent.iterate.flag_gate gate --agent sector \
+  --flag interactive_analysis_mode --case-ids <id1>,<id2>,<id3> --data-dir data
+python -m aistock_agent.iterate.flag_gate gate --agent stock \
   --flag interactive_analysis_mode --case-ids <id1>,<id2>,<id3> --data-dir data
 
 # sector_trace（attribution_mode off/shadow）

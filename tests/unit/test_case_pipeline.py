@@ -98,3 +98,23 @@ async def test_pipeline_rolls_back_when_gt_generation_fails(tmp_path) -> None:
     assert result["rejected"] == 1
     assert not (tmp_path / "cases" / "case_y.json").exists()  # 孤儿 case 已回滚
     assert any("GT 生成失败" in r for r in result["reasons"])
+
+
+@pytest.mark.asyncio
+async def test_pipeline_skips_auto_gt_for_report_kind(tmp_path) -> None:
+    """report 型（sector/stock）GT 是人工签核的 summary/section 关键词，不自动生成。"""
+    adapter = get_adapter("stock")
+
+    async def fake_build_case(*args, **kwargs):
+        return {"case_id": "case_stock_1", "agent_id": "stock"}
+
+    gt_mock = AsyncMock()
+    with (
+        patch("aistock_agent.iterate.case_pipeline.source_cases", AsyncMock(return_value=[_candidate()])),  # noqa: E501
+        patch("aistock_agent.iterate.case_pipeline.build_case", side_effect=fake_build_case),
+        patch("aistock_agent.iterate.case_pipeline.generate_data_constrained_gt", gt_mock),
+    ):
+        result = await build_cases_for_adapter(adapter, data_dir=tmp_path, force=False)
+
+    assert result["case_ids"] == ["case_stock_1"]
+    gt_mock.assert_not_called()
