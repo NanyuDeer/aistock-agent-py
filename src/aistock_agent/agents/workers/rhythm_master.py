@@ -76,6 +76,7 @@ from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.schemas.rhythm_master import (
     CandidateOutlook,
     DeltaReview,
+    EventAnchor,
     LedgerItem,
     MasterRhythmCard,
     PolicyCatalyst,
@@ -84,6 +85,7 @@ from aistock_agent.schemas.rhythm_master import (
     ProbeState,
     ReversalFacts,
     RhythmEvidence,
+    RhythmSynthesis,
     Stage,
     StageSource,
 )
@@ -138,6 +140,34 @@ NEAR_HINT_DAYS = 5
 DEGRADED_TEXT = "节奏大师生成暂时不可用，请稍后重试"
 
 DEGRADED_MODEL = "研研判暂不可用"
+
+# 研判段三种状态（可观测性口径）：布尔 `synthesis_available` 把「设计上空」与
+# 「真降级」压成同一个 false，结果是每个无 high 锚点的时点都打一条 degraded 告警，
+# 真故障反而被淹（2026-12-04 生产每天 4 条）。
+SYNTHESIS_OK = "ok"
+SYNTHESIS_EMPTY_BY_DESIGN = "empty_by_design"
+SYNTHESIS_DEGRADED = "degraded"
+
+
+def synthesis_status(
+    *, synthesis: RhythmSynthesis | None, available: bool, anchors: list[EventAnchor]
+) -> str:
+    """研判段状态：ok / empty_by_design / degraded。
+
+    - ``ok``：有内容；
+    - ``empty_by_design``：模型**正常返回**了，但当日没有 high 事件锚点。提示词第 2 条
+      要求此时 ``launch_outlook`` 必须是空数组，而 ``validate_synthesis`` 对空数组判
+      False（那是「空壳拒绝」，不是「模型坏了」）。所以这不是降级；
+    - ``degraded``：模型没返回，或有锚点却给不出合法内容 —— 这才要人看。
+
+    刻意不改 ``synthesis_available`` 的语义（它就该是 false：确实没有内容），
+    只是别再把它当成故障。
+    """
+    if available:
+        return SYNTHESIS_OK
+    if synthesis is not None and not anchors:
+        return SYNTHESIS_EMPTY_BY_DESIGN
+    return SYNTHESIS_DEGRADED
 
 
 def _normalize_ymd(value: object) -> str | None:
@@ -1525,6 +1555,9 @@ async def _compose_card(
             "thermal_facts": thermal_facts,
             "force_facts": force_facts,
             "thermal_limit_down": thermal_limit_down,
+            "synthesis_status": synthesis_status(
+                synthesis=synthesis, available=synthesis_ok, anchors=anchors
+            ),
             "position_kind": (
                 "reversal_probe"
                 if position_ledger is not None
@@ -2105,10 +2138,17 @@ async def run(state: AgentState) -> dict[str, object]:
         )
         # A1 基准日状态（spec §3.1）：lagged = 当日 K 线未到位，档位沿用上一交易日
         basis_status = "lagged" if _is_basis_lagged(slot, basis, rows) else "exact"
-        if not card.synthesis_available:
+        # 研判段：只有真降级才告警；「无 high 锚点 → 空数组」是设计（提示词第 2 条）
+        synth_status = str(extra.get("synthesis_status") or "")
+        if synth_status == SYNTHESIS_DEGRADED:
             logger.warning(
                 "rhythm_master.degraded reason=%s slot=%s target_date=%s",
                 DEGRADED_MODEL, card.refresh_slot, card.target_date,
+            )
+        elif synth_status == SYNTHESIS_EMPTY_BY_DESIGN:
+            logger.info(
+                "rhythm_master.synthesis_empty_by_design slot=%s target_date=%s",
+                card.refresh_slot, card.target_date,
             )
         # delta 必须先算完：它会往 card.evidence.data_missing 追加留痕，
         # 而 _build_rhythm_card 会把这份留痕带进 payload。

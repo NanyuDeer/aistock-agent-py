@@ -1,5 +1,27 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [fix/rhythm-synthesis-status] 2026-12-04 — 研判段改三分法日志，区分「设计上空」与「真降级」
+
+**开发者**: 王昌泽
+
+### 修复
+
+- `agents/workers/rhythm_master.py`：研判段日志由布尔 `synthesis_available` 改为三分法 `synthesis_status`（`ok` / `empty_by_design` / `degraded`）。
+  - 新增纯函数 `synthesis_status(synthesis, available, anchors)`：模型**正常返回**且当日**无 high 事件锚点** → `empty_by_design`（提示词第 2 条要求 `launch_outlook` 为空数组，不是故障）；模型没返回、或有锚点却给不出合法内容 → `degraded`。
+  - `run()` 只有 `degraded` 打 `rhythm_master.degraded` 告警；`empty_by_design` 降为 info `rhythm_master.synthesis_empty_by_design`。
+  - `_compose_card` 的 extra 增 `synthesis_status` 键，供 run() 分流。
+
+### 为什么
+
+生产每天 4 个时点各打一条 `rhythm_master.degraded`（12-04 复核），把真故障埋了。根因不是模型坏了，而是「无 high 锚点 → 空数组」与「模型没返回」在 `validate_synthesis` 的布尔返回上完全同形。**`synthesis_available` 的语义不变**（确实没有内容），只是不再被当成故障。
+
+### 测试
+
+- `tests/unit/test_rhythm_synthesis_status.py` 新增 5 例：有内容 → ok；空 + 无锚点 → empty_by_design；模型没返回 → degraded；空 + 有锚点 → degraded；钉住 `validate_synthesis` 对空数组判 False 这个前提。
+- 回归：`tests/unit -k "rhythm or iterate"` 1407 passed；`tests/integration -k rhythm` 21 passed。
+
+---
+
 ## [feat/rhythm-d2-scorer] 2026-12-03 — 节奏大师补齐 D2 门控前提（position 评分器 + 回放白名单）
 
 **开发者**: 王昌泽
