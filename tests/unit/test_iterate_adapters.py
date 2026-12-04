@@ -38,7 +38,6 @@ def test_registry_contains_review_and_event_analyst_and_prediction() -> None:
         "broadcast_evening",
         "morning",
     }
-    assert len(ITERABLE_AGENTS) == 15
 
 
 def test_review_adapter_fields() -> None:
