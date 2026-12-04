@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import math
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Literal
 
@@ -1365,7 +1366,15 @@ async def build_market_trace_snapshot(report_date: str) -> MarketTraceSnapshot:
     # ── 5. 在冻结事实和真实来源上确定性发现市场现象 ──
     # 罕见度必须从快照数据里取（已随 close-snapshot 冻结），不能在这里查库：
     # review 会重算 discovery 并与快照比对，任何实时输入都会让重算不可复现。
-    rarity = phenomenon_rarity_from_close(close_data)
+    rarity_parsed = phenomenon_rarity_detail(close_data, report_date)
+    rarity = rarity_parsed.rarity
+    if rarity_parsed.skipped:
+        logger.info(
+            "phenomenon_rarity_not_same_day",
+            report_date=report_date,
+            rarity_as_of=rarity_parsed.as_of,
+            reason=rarity_parsed.skipped,
+        )
     discovery = discover_market_phenomenon(
         normalized_a_share,
         sources,
@@ -1391,6 +1400,8 @@ async def build_market_trace_snapshot(report_date: str) -> MarketTraceSnapshot:
         missing_fields=missing_fields,
         phenomenon_discovery=discovery,
         phenomenon_rarity=rarity,
+        phenomenon_rarity_as_of=rarity_parsed.as_of,
+        phenomenon_rarity_skipped=rarity_parsed.skipped,
         data_availability=data_availability,
         collection_status=collection_status,
         morning_forecast=morning_forecast,
@@ -1405,6 +1416,15 @@ async def build_market_trace_snapshot(report_date: str) -> MarketTraceSnapshot:
 
 # 规则 → state_rarity_daily 的列。sector_concentration 没有可回放的历史口径
 # （需要概念板块资金流，2026-03 才有），故不给 rarity，保持旧阈值行为。
+@dataclass(frozen=True)
+class RarityParseResult:
+    """罕见度解析结果：分位 + 用于判定是否同日 + 未采用的原因。"""
+
+    rarity: dict[str, float]
+    as_of: str | None
+    skipped: str | None
+
+
 _RARITY_KEY_BY_RULE: dict[str, str] = {
     "broad_rally": "breadth_rank",
     "broad_decline": "decline_rank",
@@ -1416,23 +1436,43 @@ _RARITY_KEY_BY_RULE: dict[str, str] = {
 _MIN_RARITY_WINDOW_DAYS = 250
 
 
-def phenomenon_rarity_from_close(close_data: dict[str, object] | None) -> dict[str, float]:
-    """从收盘快照的 state_rarity 块解析出 rule -> 分位。
+def phenomenon_rarity_detail(
+    close_data: dict[str, object] | None, trade_date: str | None = None
+) -> RarityParseResult:
+    """从收盘快照的 state_rarity 块解析 rule -> 分位，并判「是不是同日分位」。
 
-    缺失、未就绪（窗口不足）或越界时返回空 dict —— 空 dict 表示**不启用闸门**，
-    与改动前行为一致。这里刻意不抛错：罕见度是增强项，不应该让整条链路失败。
+    只让**同日**分位参与判断（2026-12-04 裁决）：分位是「今天这个现象在近三年里有多
+    罕见」，用 T-2 的分位评 T 日的现象，等于拿上周的分布当今天的尺子。实测 2026-12-04
+    快照里装的是 12-02 的分位（app-api 15:35 建快照，当日 rarity 要等日链 18:20），
+    于是「跌停 104 家」被旧分位判成「今天没有现象」，连带把预判也饿死了。
+
+    同日分位未就绪时返回空 dict + `skipped` 说明，上层退回绝对阈值 —— 宁可退回旧规则，
+    也不要一个看起来正常的陈旧判据。
+
+    ``trade_date`` 为 None 时走兼容路径（只看窗口与值域，不做同日校验），供不掌握
+    交易日的单元测试与旧调用方使用；生产两个构建入口都必传。
     """
     if not isinstance(close_data, dict):
-        return {}
+        return RarityParseResult(rarity={}, as_of=None, skipped="no_close_data")
     raw = close_data.get("state_rarity")
     if not isinstance(raw, dict):
-        return {}
+        return RarityParseResult(rarity={}, as_of=None, skipped="missing")
     try:
         window = int(float(str(raw.get("window_days") or 0)))
     except (TypeError, ValueError):
-        return {}
+        window = 0
     if window < _MIN_RARITY_WINDOW_DAYS:
-        return {}
+        return RarityParseResult(rarity={}, as_of=None, skipped="window_short")
+
+    as_of_raw = raw.get("as_of")
+    as_of = as_of_raw if isinstance(as_of_raw, str) and as_of_raw else None
+    if trade_date is not None:
+        if as_of is None:
+            # app-api 一直会带 as_of；缺了说明接缝退化了，不能当同日用
+            return RarityParseResult(rarity={}, as_of=None, skipped="missing_as_of")
+        if as_of != trade_date:
+            return RarityParseResult(rarity={}, as_of=as_of, skipped="stale_same_day_missing")
+
     out: dict[str, float] = {}
     for rule, key in _RARITY_KEY_BY_RULE.items():
         value = raw.get(key)
@@ -1441,7 +1481,12 @@ def phenomenon_rarity_from_close(close_data: dict[str, object] | None) -> dict[s
         val = float(value)
         if 0.0 <= val <= 1.0:
             out[rule] = val
-    return out
+    return RarityParseResult(rarity=out, as_of=as_of, skipped=None if out else "no_rule_parsed")
+
+
+def phenomenon_rarity_from_close(close_data: dict[str, object] | None) -> dict[str, float]:
+    """兼容入口：只返回分位 dict（不做同日校验）。新代码请用 ``phenomenon_rarity_detail``。"""
+    return phenomenon_rarity_detail(close_data).rarity
 
 
 # ============================================================================
@@ -1647,9 +1692,19 @@ async def build_quick_snapshot(report_date: str) -> MarketTraceSnapshot:
     )
 
     # ── 5. 确定性 discovery ──
-    # quick 快照同样带罕见度：盘中/15:30 的 state_rarity 是 T-1 收盘算的，
-    # 与收盘口径一致；缺数据时为空 dict（不启用闸门）。
-    rarity = phenomenon_rarity_from_close(close_data)
+    # quick 快照同样带罕见度，但**必须与同日校验**：15:30 时当日 state_rarity 还没算
+    # 出来（日链 18:20），app-api 会回退到上一交易日并带 as_of。非同日的分位一律不参与
+    # 判断（退回绝对阈值），否则「跌停 104 家」会被 T-2 的分位判成「今天没有现象」。
+    rarity_parsed = phenomenon_rarity_detail(close_data, report_date)
+    rarity = rarity_parsed.rarity
+    if rarity_parsed.skipped:
+        logger.info(
+            "phenomenon_rarity_not_same_day",
+            report_date=report_date,
+            rarity_as_of=rarity_parsed.as_of,
+            reason=rarity_parsed.skipped,
+            path="quick",
+        )
     discovery = discover_market_phenomenon(
         normalized_a_share,
         sources,
@@ -1672,6 +1727,8 @@ async def build_quick_snapshot(report_date: str) -> MarketTraceSnapshot:
         missing_fields=missing_fields,
         phenomenon_discovery=discovery,
         phenomenon_rarity=rarity,
+        phenomenon_rarity_as_of=rarity_parsed.as_of,
+        phenomenon_rarity_skipped=rarity_parsed.skipped,
         data_availability=data_availability,
         collection_status=collection_status,
         morning_forecast=morning_forecast,

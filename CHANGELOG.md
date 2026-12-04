@@ -1,5 +1,31 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/review-same-day-rarity] 2026-12-04 — 现象罕见度只认同日分位（市场洞见 M1）
+
+**开发者**: 王昌泽
+
+### 修复
+
+- `domain/attribution/market_trace_snapshot.py`：新增 `phenomenon_rarity_detail()`，**只采用与快照同日（`as_of == trade_date`）的罕见度分位**；非同日的分位一律丢弃并退回绝对阈值。
+  - 实测根因：`app-api` 15:35 建 quick 快照时当日 `state_rarity_daily` 还没算出（日链 18:20），回退到上一交易日并带 `as_of`；旧实现不看 `as_of`，于是**2026-12-04 用的是 12-02 的分位**（`decline 0.2926`），把「跌停 104 家」判成「今天没有现象」，连带把大盘预判饿死（12-02 起每天 `skipped`）。
+  - 未采用时记录原因：`missing` / `window_short` / `missing_as_of` / `stale_same_day_missing` / `no_rule_parsed`。
+- `schemas/market_trace.py`：`MarketTraceSnapshot` 增 `phenomenon_rarity_as_of` 与 `phenomenon_rarity_skipped`（加性字段），让「用的是哪天的分位、为什么没用」可审计。
+
+### 兼容
+
+`phenomenon_rarity_from_close()` 保留为兼容入口（不做同日校验），旧调用方与单测行为不变；两个生产构建入口（close / quick）都已改为传 `trade_date`。
+
+### 测试
+
+- `tests/unit/test_phenomenon_rarity_gate.py` +5 例：同日采用 / T-2 丢弃且带回 `as_of` / 缺 `as_of` 视为不可用 / 窗口不足 / 兼容路径。
+- 回归：`tests/unit -k "rarity or review or discovery or market_trace"` **482 passed**；`tests/integration -k "review or trace"` **70 passed**。
+
+### 文档
+
+`docs/planning/2026-12-04-market-insight-task-layers.md`：市场洞见分层任务书（M1–M9 代码迁移 / F1–F5 功能实现 / 四类验收案例），把会话纪要 6 条评估与本次生产核查证据合并。
+
+---
+
 ## [docs/rhythm-d2-evidence] 2026-12-04 — 节奏 D2 证据落档 + 预见/洞见生产实况补录
 
 **开发者**: 王昌泽

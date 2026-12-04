@@ -244,6 +244,11 @@ class MarketTraceSnapshot(BaseModel):
     # 每规则一个罕见度分位（rule -> 0~1）。**冻结在快照里**，不在发现时查库 ——
     # review 会重算 discovery 并与快照比对，输入若来自实时查询就无法复现。
     phenomenon_rarity: dict[str, float] = Field(default_factory=dict)
+    # 这组分位对应的交易日。与 snapshot.trade_date 不等 = 用的是旧分位，已退回绝对阈值。
+    phenomenon_rarity_as_of: str | None = None
+    # 未采用罕见度的原因：missing / window_short / missing_as_of /
+    # stale_same_day_missing / no_rule_parsed。为空 = 同日常分位生效。
+    phenomenon_rarity_skipped: str | None = None
     data_availability: dict[str, DataAvailability] = Field(default_factory=dict)
 
     def research_view(self, *, content_chars: int = 120) -> dict[str, object]:
