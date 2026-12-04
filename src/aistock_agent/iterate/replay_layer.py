@@ -297,6 +297,27 @@ def load_replay_snapshot() -> dict[str, object] | None:
     return window if isinstance(window, dict) else None
 
 
+def read_alert_slice(case: dict[str, object]) -> dict[str, object]:
+    """Only expose a validated alert slice whose case time matches its cutoff."""
+    from datetime import datetime
+
+    from aistock_agent.agents.workers.alert_input import AlertReplayCase
+
+    window = case.get("window_before")
+    payload = window.get("alert_context") if isinstance(window, dict) else None
+    event_time = case.get("event_time")
+    if not isinstance(payload, dict) or not isinstance(event_time, str):
+        return {}
+    try:
+        frozen = AlertReplayCase.model_validate(payload)
+        boundary = datetime.fromisoformat(event_time)
+    except ValueError:
+        return {}
+    if boundary.utcoffset() is None or boundary != frozen.inputs.data_cutoff:
+        return {}
+    return {"alert_context": frozen}
+
+
 def read_hot_burst_slice(case: dict[str, object]) -> dict[str, object]:
     """Inject a verified, frozen ranking snapshot without calling a live-data reader."""
     from aistock_agent.agents.workers.hot_burst_ranking import (

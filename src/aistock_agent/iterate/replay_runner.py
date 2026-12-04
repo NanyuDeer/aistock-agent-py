@@ -8,12 +8,17 @@ stdout 最后一行是 JSON：{"final_response": ..., "agent_id": ..., "case_id"
 
 import asyncio
 import json
+import os
 import sys
 
 import structlog
 
 from aistock_agent.iterate.adapters import get_adapter
-from aistock_agent.iterate.replay_layer import apply_replay_patches, read_hot_burst_slice
+from aistock_agent.iterate.replay_layer import (
+    apply_replay_patches,
+    read_alert_slice,
+    read_hot_burst_slice,
+)
 
 logger = structlog.get_logger()
 
@@ -22,6 +27,7 @@ logger = structlog.get_logger()
 REPLAY_READY_AGENTS: frozenset[str] = frozenset(
     {
         "review",
+        "alert",
         "event_analyst",
         "prediction",
         "sector_trace",
@@ -61,9 +67,9 @@ async def run_once(agent_id: str, case_id: str, variant_hash: str) -> dict[str, 
     case = _load_case(case_id)
     state = _build_state(agent_id, case)
 
-    # hot_burst 的专用 replay 入口只读 _build_state 校验过的切片。
+    # 专用离线入口只读 _build_state 校验过的切片。
     # 跳过全局 patch，避免加载与本次离线榜单无关的 worker 及其依赖。
-    if agent_id != "hot_burst":
+    if agent_id not in {"alert", "hot_burst"}:
         apply_replay_patches(adapter)
     module = __import__(adapter.module_path, fromlist=[adapter.run_entry])
     run_fn = getattr(module, adapter.run_entry)
@@ -176,6 +182,8 @@ def _report_date_from_case(case: dict[str, object]) -> str:
 
 
 def _build_state(agent_id: str, case: dict[str, object]) -> dict[str, object]:
+    if agent_id == "alert":
+        return {**read_alert_slice(case), "alert_mode": os.getenv("ATTRIBUTION_MODE", "off")}
     if agent_id == "review":
         window = case.get("window_before")
         if isinstance(window, dict):

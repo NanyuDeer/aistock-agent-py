@@ -20,6 +20,7 @@ class V4Contract(BaseModel):
 
 
 # ---- 子模块 re-export（必须在 V4Contract 定义之后）----
+from .alert import AlertCard  # noqa: E402
 from .artifact import (  # noqa: E402
     ArtifactEnvelope,
     ArtifactRelation,
@@ -96,6 +97,7 @@ __all__ = [
     "ShadowComparisonEnvelope",
     "ShadowSide",
     # artifact / ranking / dual-layer
+    "AlertCard",
     "ArtifactEnvelope",
     "ArtifactRelation",
     "ArtifactStatus",
