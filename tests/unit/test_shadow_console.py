@@ -351,6 +351,30 @@ def test_write_run_archive_refresh_failure_does_not_block(
 
 # ---------- CLI ----------
 
+def test_extract_envelope_rhythm_falls_back_to_target_date() -> None:
+    """rhythm_master 归档只有 target_date；不得因缺 report_date 被评测台丢弃。"""
+    raw = {
+        "run_id": "rhythm_master:2026-12-04:after_close:20261203T173015",
+        "profile": "rhythm_master",
+        "slot": "after_close",
+        "target_date": "2026-12-04",
+        "basis_date": "2026-12-03",
+        "baseline": {
+            "variant": "legacy_rhythm",
+            "output": {"rhythm_card": {"score": 40}},
+        },
+        "candidate": {
+            "variant": "rhythm_card_v1",
+            "output": {"rhythm_card": {"score": 40}},
+        },
+    }
+    env = shadow_console._extract_envelope(raw)
+    assert env is not None
+    assert env["feature_id"] == "rhythm_master"
+    assert env["report_date"] == "2026-12-04"
+    assert env["slot"] == "after_close"
+
+
 def test_cli_main_writes_html(tmp_path: Path) -> None:
     """CLI 传 --runs-dir/--out 可生成页面，返回 0。"""
     from scripts.render_shadow_console import main
