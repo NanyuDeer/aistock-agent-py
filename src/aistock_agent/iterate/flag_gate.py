@@ -308,12 +308,18 @@ async def run_flag_gate(
             flag=flag, agent_id=agent_id, case_ids=(), skipped_reason="no_cases", eps=eps
         )
 
-    if get_adapter(agent_id).ground_truth_kind == "alert_card" and score is None:
+    alert_card = get_adapter(agent_id).ground_truth_kind == "alert_card"
+    if alert_card and (flag, off_arm, on_arm) != ("attribution_mode", "off", "shadow"):
+        return FlagGateRun(
+            flag=flag, agent_id=agent_id, case_ids=tuple(case_list),
+            skipped_reason="alert_requires_attribution_off_shadow", eps=eps,
+        )
+    if alert_card and (len(case_list) < 3 or len(set(case_list)) != len(case_list)):
         return FlagGateRun(
             flag=flag,
             agent_id=agent_id,
             case_ids=tuple(case_list),
-            skipped_reason="scorer_unsupported:alert_card",
+            skipped_reason="alert_requires_three_distinct_cases",
             eps=eps,
         )
 
@@ -331,6 +337,7 @@ async def run_flag_gate(
 
     off_scores: dict[str, float] = {}
     on_scores: dict[str, float] = {}
+    alert_events: set[str] = set()
     for case_id in case_list:
         try:
             gate_case = _load_gate_case(case_id, base, require_ground_truth=require_gt)
@@ -361,13 +368,31 @@ async def run_flag_gate(
                     eps=eps,
                 )
 
+        alert_evaluation = None
+        if alert_card:
+            from aistock_agent.iterate.alert_scorer import prepare_alert_evaluation
+
+            try:
+                alert_evaluation = prepare_alert_evaluation(gate_case.case, gate_case.ground_truth)
+                binding = alert_evaluation.frozen.inputs.event
+                assert binding is not None  # prepare_alert_evaluation requires an authority
+                if binding.event_id in alert_events:
+                    raise ValueError("duplicate_authoritative_event")
+                alert_events.add(binding.event_id)
+            except ValueError as exc:
+                return FlagGateRun(
+                    flag=flag, agent_id=agent_id, case_ids=tuple(case_list),
+                    skipped_reason=f"alert_case_invalid:{case_id}:{exc}", eps=eps,
+                )
+
         for arm, value, bucket in (
             ("off", off_arm, off_scores),
             ("on", on_arm, on_scores),
         ):
             variant_hash = f"flag_{arm}:{flag}"
             output = await replay_fn(agent_id, case_id, variant_hash, {env_name: value})
-            if _needs_replay_retry(output):
+            # Alert replay is deterministic and its primary cause may be under 30 characters.
+            if not alert_card and _needs_replay_retry(output):
                 # LLM 波动容忍：重试一次（与 iterate 基线/变体轮同口径）
                 logger.warning(
                     "flag_gate_replay_retry", case_id=case_id, arm=arm, flag=flag
@@ -378,7 +403,7 @@ async def run_flag_gate(
             if (
                 output.get("timed_out")
                 or output.get("subprocess_failed")
-                or _needs_replay_retry(output)
+                or (not alert_card and _needs_replay_retry(output))
             ):
                 logger.warning(
                     "flag_gate_replay_failed", case_id=case_id, arm=arm, flag=flag
@@ -392,7 +417,16 @@ async def run_flag_gate(
                     skipped_reason=f"replay_failed:{case_id}:{arm}",
                     eps=eps,
                 )
-            bucket[case_id] = await score_fn(gate_case, output)
+            if alert_evaluation is None:
+                bucket[case_id] = await score_fn(gate_case, output)
+            else:
+                bucket[case_id] = alert_evaluation.score(output, candidate=arm == "on")
+                if arm == "on" and bucket[case_id] == 0:
+                    return FlagGateRun(
+                        flag=flag, agent_id=agent_id, case_ids=tuple(case_list),
+                        off_scores=off_scores, on_scores=on_scores,
+                        skipped_reason=f"alert_candidate_not_supported:{case_id}", eps=eps,
+                    )
 
     # 退化证据保护：两臂对每个案例都是 0 分（典型原因：回放切片未接通 /
     # 输出全 insufficient）→ 没有可比信号，必须 fail-closed，不能因 0==0 放行。
