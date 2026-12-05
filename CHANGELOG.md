@@ -1,5 +1,28 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [fix/review-revision-qualifies] 2026-12-05 — 回改区分「推翻性/限定性」反证，保留正确主因
+
+**开发者**: Aria
+
+### 修复
+
+- 根因：`local_revision.apply_local_revision` 把候选的任意 `counter_evidence_ids` 一律当「推翻性矛盾」，`_apply_decision` 无条件 `status=weak`、清空 `primary_chain_id`、翻 `hypothesis`。07-16 冻结案例的基线 confirmed（隔夜美股存储链暴跌，与 GT 一致）被新链降成「证据不足」；12-03 的「国证2000」市场事实也被当反证降级。回改抢在单写者 `judgment_writer` 前写判断字段，违反单写者约束。
+- 修复：
+  - `draft_revision` 增加 `severity`（`refutes` / `qualifies`）：`refutes` 才降级；`qualifies` 只改陈述与置信度，保留 `supported` 与 `primary`，最终裁决交还 `judgment_writer`。
+  - **纯市场事实反证强制 qualifies**（不调 LLM）：指数/广度/涨跌停/成交额/资金流/板块是现象与观测结果，只能限定解释，不能单独推翻因果解释。
+  - 限定性反证不重写链节点，避免「主因保留但链已改口」的新不自洽；`state` 落 `severity` 留痕。
+  - 旧模型输出无 `severity` 时默认 `refutes`，保持兼容行为。
+- `judgment_writer`：裁决上下文补现象与关键行情（指数/广度/涨跌停/成交额/板块），并增加两条规则：确认主因必须解释现象本身（不能只挑最强板块）；指数明显分化时单一产业主题不足以解释普涨广度。
+
+### 测试
+
+- `tests/unit/test_review_local_revision.py` +4 例：qualifies 保留主因、无据陈述退回限定兜底、旧格式默认 refutes、市场事实反证不能推翻且不调 LLM。
+- `tests/unit/test_review_judgment_writer.py` +1 例：裁决上下文含 phenomenon/market 与现象覆盖度规则。
+- 多案例回放：07-16 恢复 confirmed（正确主因）；12-02/12-04/08-07 未误确认；12-03 保持 hypothesis（摘要指向正确机制）。
+- 验证：目标测试 136 passed；ruff 通过；`check_docs.py` 通过。
+
+---
+
 ## [feat/review-same-day-rarity] 2026-12-04 — 现象罕见度只认同日分位（市场洞见 M1）
 
 **开发者**: 王昌泽
