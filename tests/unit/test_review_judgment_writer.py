@@ -33,6 +33,16 @@ class _FailingLLM:
         raise RuntimeError("boom")
 
 
+class _CapturingLLM:
+    def __init__(self, payload: dict):
+        self._payload = payload
+        self.messages = []
+
+    async def ainvoke(self, messages):
+        self.messages = messages
+        return SimpleNamespace(content=json.dumps(self._payload, ensure_ascii=False))
+
+
 @pytest.mark.asyncio
 async def test_judgment_writer_updates_summary():
     snapshot = _make_valid_snapshot()
@@ -41,6 +51,24 @@ async def test_judgment_writer_updates_summary():
 
     out = await judgment_writer(trace, snapshot, llm)
     assert out.attribution_summary == "央行降准释放流动性，金融板块领涨"
+
+
+@pytest.mark.asyncio
+async def test_judgment_writer_context_includes_phenomenon_and_market():
+    """裁决必须能看到现象与关键行情，否则无法判断候选是否解释了广度/指数分化。"""
+    snapshot = _make_valid_snapshot()
+    trace = _make_valid_trace()
+    llm = _CapturingLLM({"attribution_summary": "测试"})
+
+    await judgment_writer(trace, snapshot, llm)
+
+    system_text = str(llm.messages[0].content)
+    payload = json.loads(str(llm.messages[1].content))
+    assert "确认主因不是「选涨幅/跌幅榜最强的板块」" in system_text
+    assert "phenomenon" in payload
+    assert "market" in payload
+    assert "indexes" in payload["market"]
+    assert payload["phenomenon"]["fact_ids"]
 
 
 @pytest.mark.asyncio

@@ -528,14 +528,16 @@ async def stream(state: dict[str, object]) -> AsyncGenerator[dict[str, object], 
 
 # ── 非流式接口（Graph 节点用）────────────────────────────────────────────────
 
-async def run(state: AgentState) -> dict[str, object]:
+async def run(
+    state: AgentState, *, archive_only: AlertShadow | None = None,
+) -> dict[str, object]:
     """异动提醒分析：3 个子 Agent 并行 + Master 汇聚（非流式）"""
     symbol = state.get("symbol")
     if not symbol:
         return {"final_response": "请提供股票代码，例如：分析一下 600519 的异动"}
 
     cycle_label = _resolve_cycle(dict(state))
-    shadow = start_alert_shadow(dict(state))
+    shadow = archive_only or start_alert_shadow(dict(state))
 
     try:
         results = await asyncio.gather(
@@ -604,6 +606,10 @@ async def run(state: AgentState) -> dict[str, object]:
             {"display_report": display_report, "podcast_brief": podcast_brief},
             ensure_ascii=False,
         )
+
+        if archive_only is not None:
+            shadow = None  # The pilot owns the candidate and its archive.
+            return {"analysis_reports": {"alert": final_response}, "final_response": final_response}
 
         # stock_trace 不写按日缓存，避免覆盖不同股票的 alert（保持既有决策，勿去掉该守卫）
         if trigger_source != "stock_trace":

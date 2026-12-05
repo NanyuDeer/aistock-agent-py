@@ -46,7 +46,11 @@ from aistock_agent.projection.qa_briefing import (
 from aistock_agent.schemas.chat import ChatRequest, ChatResponse
 from aistock_agent.schemas.chat_contract import ChatCard
 from aistock_agent.schemas.qa_api import QARequest
-from aistock_agent.schemas.stock_trace import StockTraceTriggerRequest, StockTraceTriggerResponse
+from aistock_agent.schemas.stock_trace import (
+    AlertShadowSelection,
+    StockTraceTriggerRequest,
+    StockTraceTriggerResponse,
+)
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.utils.date import normalize_score_date, shanghai_today
 from aistock_agent.utils.sse import map_langgraph_event_to_sse
@@ -1347,6 +1351,16 @@ async def run_qa_briefing(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except QaBriefingRunError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.post("/trace/stock/alert-shadow")
+async def capture_stock_alert_shadow(
+    req: AlertShadowSelection,
+    _: None = Depends(verify_internal_token),
+) -> dict[str, str]:
+    from aistock_agent.agents.workers.alert_selection import capture_selection
+
+    return await capture_selection(req)
 
 
 @router.post("/trace/stock/trigger")

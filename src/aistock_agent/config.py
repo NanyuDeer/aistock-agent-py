@@ -477,6 +477,13 @@ class Settings(BaseSettings):
     # 上涨（下跌）家数与总家数之比的最小值。
     phenomenon_broad_breadth_ratio: float = 0.55
 
+    # 现象发现：指数平、个股强（广度普涨）的补充判据。
+    # 2026-12-02 实测：上涨 67%、涨停 85、跌停 0，但核心指数未达 +0.8%，
+    # broad_rally 全不命中 → 被判「无现象」。允许广度足够强时也认普涨。
+    phenomenon_breadth_rally_min_ratio: float = 0.65
+    phenomenon_breadth_rally_min_limit_up: int = 60
+    phenomenon_breadth_rally_max_limit_down: int = 10
+
     # 现象发现：同向异动的辅助确认条件。
     # 涨跌停家数差（用于 broad_rally / broad_decline 的辅助确认）。
     phenomenon_broad_limit_count_gap: int = 20
@@ -603,6 +610,10 @@ class Settings(BaseSettings):
     # 研究 memo + 账本再合成一份完整 MarketTraceResult（candidate），写入 RunArchive
     # 供双栏评测；baseline 用户报告逐字节不变。必须同时 review_research_shadow=true。
     review_shadow_full_report: bool = False
+    # 全链路影子（Step 3）：影子 candidate 再跑「反证 → 回改 → 协作 → 单写 → 投影」，
+    # 用显式 shadow plan + 独立 TokenMeter；baseline 仍用全局 plan（默认全 off），
+    # 用户报告逐字节不变。仅 review_shadow_full_report=true 时生效。
+    review_shadow_full_chain: bool = False
     # 充分性门 + 定向补证（P0-RK-04）：默认 False，A2 先影子/灰度观察后再开。
     review_sufficiency_gate_enabled: bool = False
     # review 研究阶段是否注入前一交易日 FACT 账本（L3）；默认关。

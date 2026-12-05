@@ -981,3 +981,117 @@ async def test_rollback_is_recorded_in_state():
     rollback_items = [item for item in outcome.state if item.get("rollback")]
     assert rollback_items and rollback_items[0]["rollback"]["candidate"] == _PRIMARY
     assert rollback_items[0]["rollback"]["reason"]
+
+
+# ============================================================================
+# 16. 反证强度分流：只有「推翻性」反证才降级；「限定性」反证保留主因
+# ============================================================================
+
+
+@pytest.mark.asyncio
+async def test_qualifying_counter_keeps_supported_primary():
+    """2026-07-16 回归：反证只限定主因适用范围时，不得把 supported 主因降成 hypothesis。"""
+    snapshot = _make_valid_snapshot()
+    trace = _trace_with_counter()
+    llm = _FakeLLM(
+        json.dumps(
+            {
+                "severity": "qualifies",
+                "revised_statement": "降准实际幅度低于市场预期，但政策底仍是主因",
+                "claims": {},
+            },
+            ensure_ascii=False,
+        )
+    )
+
+    outcome = await apply_local_revision(trace, snapshot, run_id="run-1", llm=llm)
+    revised = outcome.trace
+
+    primary = _candidate(revised)
+    assert primary.status == "supported"          # 主因保留
+    assert revised.primary_chain_id == _PRIMARY   # 选链不被回改清空
+    assert revised.attribution_status == "confirmed"
+    assert revised.confidence == "medium"         # medium/high 只降一档
+    assert primary.verdict == "降准实际幅度低于市场预期，但政策底仍是主因"
+    assert outcome.state[0]["severity"] == "qualifies"
+    review_module.validate_trace_against_snapshot(revised, snapshot)
+
+
+@pytest.mark.asyncio
+async def test_qualifying_counter_with_ungrounded_statement_keeps_primary():
+    """限定性反证但模型陈述编了数字：退回确定性限定措辞，仍保留主因。"""
+    snapshot = _make_valid_snapshot()
+    trace = _trace_with_counter()
+    llm = _FakeLLM(
+        json.dumps(
+            {
+                "severity": "qualifies",
+                "revised_statement": "央行降准3个百分点，力度超预期但仍是主因",
+                "claims": {},
+            },
+            ensure_ascii=False,
+        )
+    )
+
+    outcome = await apply_local_revision(trace, snapshot, run_id="run-1", llm=llm)
+    revised = outcome.trace
+
+    primary = _candidate(revised)
+    assert primary.status == "supported"
+    assert revised.primary_chain_id == _PRIMARY
+    assert "3个百分点" not in primary.verdict
+    assert outcome.state[0]["severity"] == "qualifies"
+    assert outcome.state[0]["statement_status"] == "fallback_ungrounded"
+
+
+@pytest.mark.asyncio
+async def test_missing_severity_defaults_to_refuting_downgrade():
+    """旧模型输出没有 severity：保持原行为（按推翻性反证降级），不静默改语义。"""
+    snapshot = _make_valid_snapshot()
+    trace = _trace_with_counter()
+    llm = _FakeLLM(
+        json.dumps(
+            {"revised_statement": "降准力度不及预期，主因应由政策驱动降为触发因素"},
+            ensure_ascii=False,
+        )
+    )
+
+    outcome = await apply_local_revision(trace, snapshot, run_id="run-1", llm=llm)
+    revised = outcome.trace
+
+    assert _candidate(revised).status == "weak"
+    assert revised.primary_chain_id is None
+    assert revised.attribution_status == "hypothesis"
+    assert outcome.state[0]["severity"] == "refutes"
+
+
+@pytest.mark.asyncio
+async def test_market_fact_counter_cannot_refute_supported_primary():
+    """市场事实是现象/观测结果，只能限定主因，不能单独把 supported 主因推翻。
+
+    2026-07-16/12-03 回归：把「纳指收高」「国证2000 走强」这类市场事实当推翻性
+    反证，导致正确主因被降成 hypothesis。
+    """
+    snapshot = _make_valid_snapshot()
+    trace = _trace_with_counter(counter=("INDEX_000001_SH",))
+    llm = _FakeLLM(
+        json.dumps(
+            {
+                "severity": "refutes",
+                "revised_statement": "指数反证显示主因不成立",
+                "claims": {},
+            },
+            ensure_ascii=False,
+        )
+    )
+
+    outcome = await apply_local_revision(trace, snapshot, run_id="run-1", llm=llm)
+    revised = outcome.trace
+
+    assert _candidate(revised).status == "supported"
+    assert revised.primary_chain_id == _PRIMARY
+    assert revised.attribution_status == "confirmed"
+    assert "限定" in _candidate(revised).verdict
+    assert llm.calls == 0  # 纯市场事实反证不花 LLM 调用
+    assert outcome.state[0]["severity"] == "qualifies"
+    assert outcome.state[0]["claims"]["status"] == "skipped_qualifies"

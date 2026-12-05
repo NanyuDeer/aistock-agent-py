@@ -298,7 +298,8 @@ def _extract_envelope(raw: object) -> dict[str, object] | None:
     if not isinstance(baseline, dict) or not isinstance(candidate, dict):
         return None
     feature_id = raw.get("feature_id") or raw.get("profile") or raw.get("report_type") or ""
-    report_date = raw.get("report_date") or ""
+    # rhythm_master 归档沿用卡片的 target_date（无 report_date），需兜底否则整类被丢弃。
+    report_date = raw.get("report_date") or raw.get("target_date") or ""
     if not feature_id or not report_date:
         return None
     return {

@@ -131,11 +131,18 @@ def _score_rules(
     turnover_change = _number(turnover.get("change_pct"))
     main_force_net = _number(main_force.get("large_and_extra_large_net_yuan"))
 
+    breadth_rally_base = (
+        advance_ratio >= settings.phenomenon_breadth_rally_min_ratio
+        and limit_up >= settings.phenomenon_breadth_rally_min_limit_up
+        and limit_down <= settings.phenomenon_breadth_rally_max_limit_down
+        and market_median > 0
+    )
     rally_base = (
         sum(value >= settings.phenomenon_broad_index_change_pct for value in values)
         >= settings.phenomenon_broad_index_count
         and advance_ratio >= settings.phenomenon_broad_breadth_ratio
     ) or all(value >= settings.phenomenon_broad_all_index_change_pct for value in values)
+    rally_base = rally_base or breadth_rally_base
     decline_base = (
         sum(value <= -settings.phenomenon_broad_index_change_pct for value in values)
         >= settings.phenomenon_broad_index_count

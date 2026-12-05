@@ -293,9 +293,15 @@ _DRAFT_PROMPT = """你是 A 股收盘溯源分析师，正在做「局部回改�
 需要**真正改写**结论与受影响的下游环节，让整条链重新自洽。
 
 【任务】
-1. revised_statement：重写结论句（≤60 字）。必须体现反证带来的**改变**（降级/换主因/
-   限定条件），而不是在原句后面加一句"但…反证"。
-2. claims：重写受影响阶段的陈述（每阶段一句话，≤80 字，讲机制）。
+1. severity：判断反证强度。
+   - "refutes"：反证直接推翻候选的关键前提或结论，继续维持原候选会自相矛盾；
+   - "qualifies"：反证只限定主因的适用范围/强度/幅度（例如"板块性而非系统性"
+     "幅度低于预期"），但**不否定主因本身**。
+2. revised_statement：重写结论句（≤60 字）。必须体现反证带来的改变：
+   - severity=refutes 时，允许降级/换主因/限定条件；
+   - severity=qualifies 时，必须**保留原主因**，只补充适用边界或强度限定，
+     不得写成"主因未确认""降级为待验证""非主因"。
+3. claims：重写受影响阶段的陈述（每阶段一句话，≤80 字，讲机制）。
 
 【硬约束】
 - 只能使用给定证据里的事实；**数字与日期必须与证据完全一致**，不得估算、外推或换算；
@@ -304,8 +310,51 @@ _DRAFT_PROMPT = """你是 A 股收盘溯源分析师，正在做「局部回改�
 - 其余阶段一个字都不许改。
 
 【输出】仅输出 JSON：
-{"revised_statement": "...", "claims": {"<stage>": "..."}}
+{"severity": "refutes|qualifies", "revised_statement": "...", "claims": {"<stage>": "..."}}
 只输出 JSON，不要解释。"""
+
+
+def _normalize_severity(value: object) -> str:
+    """模型输出的 severity 归一化：只认 qualifies，其余（缺失/拼错/旧格式）按 refutes。"""
+    return "qualifies" if value == "qualifies" else "refutes"
+
+
+def _market_fact_only(
+    counter_ids: Sequence[str], sources: Mapping[str, SourceRecord]
+) -> bool:
+    """反证是否全部为市场事实。
+
+    市场事实（指数/广度/涨跌停/成交额/资金流/板块）是**现象本身与观测结果**，
+    只能限定解释的适用范围与强度，不能单独推翻一条因果解释。把「纳指收高」
+    「国证2000 走强」当推翻性反证，正是 2026-07-16/12-03 丢掉正确主因的直接原因。
+    此时 severity 强制为 qualifies，不花 LLM 调用，也不降候选状态。
+    """
+    kinds = {
+        sources[source_id].kind
+        for source_id in counter_ids
+        if source_id in sources
+    }
+    return bool(kinds) and kinds <= {"market_fact"}
+
+
+
+def _qualifying_fallback(
+    hypothesis: Hypothesis,
+    sources: Mapping[str, SourceRecord],
+    counter_ids: Sequence[str],
+) -> str:
+    """限定性反证的确定性兜底陈述：保留主因，只声明适用范围被限定。
+
+    为什么不能沿用 refutes 的兜底：那会把"板块性而非系统性"写成"降级为待验证"，
+    正是 2026-07-16 丢掉正确主因的根因。
+    """
+    titles = [sources[source_id].title for source_id in counter_ids[:3] if source_id in sources]
+    joined = "、".join(titles) if titles else "反证证据"
+    return (
+        f"{hypothesis.statement.rstrip('。')}；{joined}等反证限定了其适用范围与强度，"
+        "但主因判断保留"
+    )[:_STATEMENT_LIMIT]
+
 
 
 async def draft_revision(
@@ -316,21 +365,34 @@ async def draft_revision(
     affected: Sequence[str],
     sources: Mapping[str, SourceRecord],
     fallback_statement: str,
+    fallback_qualifying_statement: str | None = None,
 ) -> dict[str, object]:
-    """一次 LLM 调用同时产出「改写后的结论句 + 受影响阶段的新陈述」。
+    """一次 LLM 调用同时产出「反证强度 + 改写后的结论句 + 受影响阶段的新陈述」。
 
     为什么要模型来写陈述：北极星 §1.2 要的是「拿到答案 → 继续分析或**矫正思路**」，
     机械拼接（原句 + "但…反证"）只记录了矛盾，没有产生新的理解。
 
+    为什么要 severity：2026-07-16 冻结案例证明，把「板块性而非系统性」这类限定性
+    反证按推翻处理，会把正确的 supported 主因降成 hypothesis。只有 refutes 才允许
+    降级结构；qualifies 只改陈述与置信度，最终裁决仍归单写者。
+
     拿什么兜住编造：``revised_statement`` 必须通过 ``_ungrounded_tokens`` 校验
-    （数字/日期都能在触发证据或原陈述里找到），否则整条弃用、退回确定性版本。
+    （数字/日期都能在触发证据或原陈述里找到），否则整条弃用、按 severity 退回
+    对应的确定性版本。
 
     Returns:
-        ``{"statement": str, "status": drafted|fallback_ungrounded|fallback_no_llm,
+        ``{"severity": refutes|qualifies, "statement": str,
+        "status": drafted|fallback_ungrounded|fallback_no_llm,
         "claims": {stage: str}}``
     """
+    qualify_fallback = fallback_qualifying_statement or fallback_statement
     if llm is None or not affected:
-        return {"statement": fallback_statement, "status": "fallback_no_llm", "claims": {}}
+        return {
+            "severity": "refutes",
+            "statement": fallback_statement,
+            "status": "fallback_no_llm",
+            "claims": {},
+        }
 
     from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -379,7 +441,15 @@ async def draft_revision(
         parsed = parse_llm_json(raw)
     except Exception as e:  # noqa: BLE001
         logger.warning("review_local_revision_draft_failed", error=str(e))
-        return {"statement": fallback_statement, "status": "fallback_no_llm", "claims": {}}
+        return {
+            "severity": "refutes",
+            "statement": fallback_statement,
+            "status": "fallback_no_llm",
+            "claims": {},
+        }
+
+    severity = _normalize_severity(parsed.get("severity"))
+    default_statement = qualify_fallback if severity == "qualifies" else fallback_statement
 
     claims_raw = parsed.get("claims")
     claims = (
@@ -394,7 +464,12 @@ async def draft_revision(
 
     proposed = parsed.get("revised_statement")
     if not isinstance(proposed, str) or not proposed.strip():
-        return {"statement": fallback_statement, "status": "fallback_no_llm", "claims": claims}
+        return {
+            "severity": severity,
+            "statement": default_statement,
+            "status": "fallback_no_llm",
+            "claims": claims,
+        }
 
     statement = proposed.strip()[:_STATEMENT_DRAFT_LIMIT]
     # 数字/日期必须能在「触发证据 + 原陈述」里找到，否则视为编造
@@ -405,11 +480,13 @@ async def draft_revision(
             statement=statement,
         )
         return {
-            "statement": fallback_statement,
+            "severity": severity,
+            "statement": default_statement,
             "status": "fallback_ungrounded",
             "claims": claims,
         }
-    return {"statement": statement, "status": "drafted", "claims": claims}
+    return {"severity": severity, "statement": statement, "status": "drafted", "claims": claims}
+
 
 
 def _apply_claims(
@@ -547,6 +624,31 @@ def _apply_decision(
     return backup
 
 
+def _apply_qualifying_decision(
+    trace: MarketTraceResult,
+    candidate: CandidateExplanation,
+    decision: RevisionDecision,
+) -> tuple[CandidateExplanation, str | None, str | None, str, str]:
+    """限定性反证：只改陈述与置信度，不降候选状态、不清主因。
+
+    为什么不在这里降级：反证只说明主因的适用范围/强度需要限定（例如
+    "板块性而非系统性"），并没有推翻主因。是否 confirmed / 选谁做主因
+    由单写者 ``judgment_writer`` 看完整证据后裁决；回改抢写会把正确主因丢掉
+    （2026-07-16 冻结案例回归）。
+    """
+    backup = (
+        candidate.model_copy(deep=True),
+        trace.primary_chain_id,
+        trace.alternative_chain_id,
+        trace.attribution_status,
+        trace.confidence,
+    )
+    candidate.verdict = decision.to_statement
+    trace.confidence = _DOWNGRADE.get(trace.confidence, "low")
+    return backup
+
+
+
 def _restore(
     trace: MarketTraceResult,
     candidate: CandidateExplanation,
@@ -642,11 +744,20 @@ async def apply_local_revision(
         ]
         fallback = build_contradiction(candidate, hypothesis, sources=all_sources)
         draft: dict[str, object] = {
+            "severity": "refutes",
             "statement": fallback.suggested_statement,
             "status": "fallback_no_llm",
             "claims": {},
         }
-        if len(same_hypothesis_prior) < 2:
+        if _market_fact_only(counter_ids, all_sources):
+            # 纯市场事实反证：确定性限定，不调用 LLM（避免模型把"指数上涨"误读成推翻）
+            draft = {
+                "severity": "qualifies",
+                "statement": _qualifying_fallback(hypothesis, all_sources, counter_ids),
+                "status": "deterministic_qualifies",
+                "claims": {},
+            }
+        elif len(same_hypothesis_prior) < 2:
             draft = await draft_revision(
                 llm,
                 hypothesis=hypothesis,
@@ -654,6 +765,9 @@ async def apply_local_revision(
                 affected=affected,
                 sources=all_sources,
                 fallback_statement=fallback.suggested_statement,
+                fallback_qualifying_statement=_qualifying_fallback(
+                    hypothesis, all_sources, counter_ids
+                ),
             )
 
         contradiction = build_contradiction(
@@ -663,12 +777,13 @@ async def apply_local_revision(
             statement=str(draft["statement"]),
         )
         decision = revise(hypothesis, [contradiction], edges, history=prior)
+        severity = _normalize_severity(draft.get("severity"))
 
         if decision.action != "revise_hypothesis":
             # 单假设预算耗尽 → reject：只留痕，不改结构（下游也就不动，保持自洽）
             prior.append(decision)
             decisions.append(decision)
-            state.append(_state_item(None, decision))
+            state.append(_state_item(None, decision, severity=severity))
             logger.info(
                 "review_local_revision_rejected",
                 candidate=candidate.id,
@@ -676,7 +791,11 @@ async def apply_local_revision(
             )
             continue
 
-        backup = _apply_decision(trace, candidate, decision)
+        # 只有推翻性反证才降级结构；限定性反证只改陈述/置信度，主因保留给单写者裁决
+        if severity == "qualifies":
+            backup = _apply_qualifying_decision(trace, candidate, decision)
+        else:
+            backup = _apply_decision(trace, candidate, decision)
         try:
             _call_validate(check, trace, snapshot, extra_sources)
         except ValueError as e:
@@ -690,10 +809,20 @@ async def apply_local_revision(
             )
             continue
 
-        # 下游重推：把模型同一次调用给出的新陈述落到链节点（逐条校验）
-        claims_trail = _apply_claims(
-            candidate, affected, cast("dict[str, Any]", draft["claims"]), all_sources
-        )
+        # 下游重推：推翻性反证才需要改写链节点；限定性反证只改结论句，
+        # 链上机制描述保持原样（避免"主因保留但链已改口"的新的不自洽）。
+        if severity == "qualifies":
+            claims_trail: dict[str, object] = {
+                "status": "skipped_qualifies",
+                "before": {},
+                "after": {},
+                "affected": list(affected),
+                "rejected": {},
+            }
+        else:
+            claims_trail = _apply_claims(
+                candidate, affected, cast("dict[str, Any]", draft["claims"]), all_sources
+            )
         try:
             # 重写后必再校验：话术不该影响 schema 语义，但"不该"不是"不会"
             _call_validate(check, trace, snapshot, extra_sources)
@@ -721,13 +850,16 @@ async def apply_local_revision(
             created_at=snapshot.captured_at,  # 不读系统时间：可回放
         )
         events.append(event)
-        state.append(_state_item(event, decision, claims_trail, str(draft["status"])))
+        state.append(
+            _state_item(event, decision, claims_trail, str(draft["status"]), severity=severity)
+        )
         logger.info(
             "review_local_revision_applied",
             candidate=candidate.id,
             revision_no=decision.revision_no,
             oscillation=decision.oscillation,
             statement_status=draft["status"],
+            severity=severity,
             claims_status=claims_trail.get("status"),
             impacted_claims=len(decision.impacted_claim_ids),
             triggering=decision.triggering_evidence_ids,
@@ -748,15 +880,19 @@ def _state_item(
     decision: RevisionDecision,
     claims: dict[str, object] | None = None,
     statement_status: str | None = None,
+    *,
+    severity: str | None = None,
 ) -> dict[str, object]:
     """留痕条目：RevisionEvent（正式契约）+ RevisionDecision（改口前后/振荡/影响）
     + claims（下游重写的改前/改后，即 Version Control 那一栏）
-    + statement_status（结论句是模型改写还是退回确定性版本，为什么）。"""
+    + statement_status（结论句是模型改写还是退回确定性版本，为什么）
+    + severity（refutes=推翻性降级；qualifies=限定性保留主因）。"""
     return {
         "event": event.model_dump(mode="json") if event is not None else None,
         "decision": decision.model_dump(mode="json"),
         "claims": claims,
         "statement_status": statement_status,
+        "severity": severity,
     }
 
 

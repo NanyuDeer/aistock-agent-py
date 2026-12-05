@@ -49,6 +49,7 @@ class AlertShadow:
         self.cycle = str(state.get("cycle") or state.get("tag_code") or "") or None
         event = state.get("alert_event")
         self.event = AlertEventBinding.model_validate(event) if event is not None else None
+        self.pinned_snapshot: StockTraceSnapshot | None = None
         self.tool_calls: dict[str, list[dict[str, object]]] = {}
         self.eligible_evidence: list[dict[str, str]] = []
         self.inputs: AlertInput | None = None
@@ -128,6 +129,8 @@ class AlertShadow:
         return card, reason
 
     async def _snapshot(self) -> tuple[StockTraceSnapshot | None, str]:
+        if self.pinned_snapshot is not None:
+            return self.pinned_snapshot, "no_time_anchored_evidence"
         event = self.event
         if event is None:
             return None, "no_time_anchored_evidence"
@@ -151,48 +154,54 @@ class AlertShadow:
     def finish(self, baseline: str) -> None:
         if self.candidate is None:
             return
-        task = asyncio.create_task(self._archive(baseline, self.candidate))
+        task = asyncio.create_task(self._archive_in_background(baseline))
         _ARCHIVES.add(task)
         task.add_done_callback(_ARCHIVES.discard)
 
-    async def _archive(
-        self, baseline: str, candidate: asyncio.Task[tuple[AlertCard, str]]
-    ) -> None:
+    async def _archive_in_background(self, baseline: str) -> None:
         try:
-            card, reason = await candidate
-            if self.inputs is None:
-                raise RuntimeError("alert candidate did not freeze its inputs")
-            replay_case = AlertReplayCase(
-                inputs=self.inputs.model_copy(update={"tool_calls": self.tool_calls}),
-                baseline=baseline,
-                proposal=self.proposal,
-            )
-            envelope = ShadowComparisonEnvelope(
-                feature_id="alert",
-                report_date=self.report_date.isoformat(),
-                run_id=self.run_id,
-                profile="alert",
-                as_of=card.as_of.isoformat(),
-                baseline=ShadowSide(variant="legacy_alert", content_type="json", content=baseline),
-                candidate=ShadowSide(
-                    variant="alert_card_v1",
-                    content_type="json",
-                    content=card.model_dump(mode="json"),
-                    status="insufficient" if card.status == "insufficient" else "valid",
-                ),
-                evidence_count=len(card.evidence_ids),
-                comparison={
-                    "reason": reason,
-                    "evidence": self.eligible_evidence,
-                    "alert_context": replay_case.model_dump(mode="json"),
-                },
-            )
-            await asyncio.to_thread(
-                write_run_archive,
-                profile="alert",
-                run_id=self.run_id,
-                report_date=self.report_date.isoformat(),
-                payload=envelope.model_dump(mode="json"),
-            )
+            await self.archive(baseline)
         except Exception:  # noqa: BLE001
             logger.warning("alert_shadow_archive_failed", run_id=self.run_id, exc_info=True)
+
+    async def archive(self, baseline: str) -> None:
+        if self.candidate is None:
+            raise RuntimeError("alert candidate did not start")
+        card, reason = await self.candidate
+        inputs = self.inputs
+        if inputs is None:
+            raise RuntimeError("alert candidate did not freeze its inputs")
+        if self.pinned_snapshot is not None and inputs.snapshot != self.pinned_snapshot:
+            raise RuntimeError("alert candidate did not retain the selected snapshot")
+        replay_case = AlertReplayCase(
+            inputs=inputs.model_copy(update={"tool_calls": self.tool_calls}),
+            baseline=baseline,
+            proposal=self.proposal,
+        )
+        envelope = ShadowComparisonEnvelope(
+            feature_id="alert",
+            report_date=self.report_date.isoformat(),
+            run_id=self.run_id,
+            profile="alert",
+            as_of=card.as_of.isoformat(),
+            baseline=ShadowSide(variant="legacy_alert", content_type="json", content=baseline),
+            candidate=ShadowSide(
+                variant="alert_card_v1",
+                content_type="json",
+                content=card.model_dump(mode="json"),
+                status="insufficient" if card.status == "insufficient" else "valid",
+            ),
+            evidence_count=len(card.evidence_ids),
+            comparison={
+                "reason": reason,
+                "evidence": self.eligible_evidence,
+                "alert_context": replay_case.model_dump(mode="json"),
+            },
+        )
+        await asyncio.to_thread(
+            write_run_archive,
+            profile="alert",
+            run_id=self.run_id,
+            report_date=self.report_date.isoformat(),
+            payload=envelope.model_dump(mode="json"),
+        )

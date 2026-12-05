@@ -101,6 +101,11 @@
       <div class="d">六层（L1–L6）+ 双仓，含节点 / 边 / 未接线负面清单，逐条带 file:行号证据</div>
       <div class="go">打开 →</div>
     </a>
+    <a class="card" href="planning/2026-12-05-review-north-star-full-chain.html">
+      <div class="t"><span class="ico" style="background:#7c3aed">链</span> review 北极星链路</div>
+      <div class="d">修后应实现的 12 环节完整链路；标出当前生产只到研究循环+账本（影子），含跑通顺序与验收探针</div>
+      <div class="go">打开 →</div>
+    </a>
     <a class="card" href="统一报告对比评测台.html">
       <div class="t"><span class="ico" style="background:#16a34a">比</span> 报告对比评测台（本地样例）</div>
       <div class="d">生成物：本地 docs 无生产归档时可能为空；生产最新版走服务器 8899（SSH 隧道，见规范 §8.5）</div>
@@ -112,6 +117,10 @@
       <div class="go">打开 →</div>
     </a>
   </div>
+
+  <p class="note" style="margin:-6px 0 18px">
+    链路图说明：右半段为「修后应实现」目标态，不代表已上线；当前生产用户看到的仍是旧链，影子只跑到研究循环+账本。生产断点、12 个节点的代码位置与跑通顺序见链路图内说明。
+  </p>
 
   <h2>16 worker 新链接入矩阵（2026-12-02）</h2>
   <p class="note" style="margin:0 0 10px">
@@ -142,7 +151,7 @@
         <td><span class="pill idle">未接入</span></td>
         <td><span class="pill partial">已跑通（影子）</span></td>
         <td><span class="pill idle">未接入内核</span></td>
-        <td><span class="pill idle">未接入</span></td>
+        <td><span class="pill partial">已接入，待生产验证</span></td>
         <td><span class="pill idle">未接入</span></td>
         <td><span class="pill idle">未接入</span></td>
         <td><span class="pill partial">部分接入</span></td>
@@ -160,7 +169,7 @@
         <td>—</td>
         <td><span class="code">RHYTHM_MASTER_JUDGMENT_SHADOW=true</span></td>
         <td>—</td>
-        <td>—</td>
+        <td><span class="code">ATTRIBUTION_MODE</span> 默认 off · 生产未核实</td>
         <td>—</td>
         <td>—</td>
         <td>—</td>
@@ -186,7 +195,7 @@
         <td>✅</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>
       </tr>
       <tr><th>单写者（1 档起）</th>
-        <td>✅</td><td>✅</td><td>旧链</td><td>旧链</td><td>—</td><td>—</td><td>单写（自研）</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>旧链</td><td>—</td>
+        <td>✅</td><td>✅</td><td>旧链</td><td>旧链</td><td>—</td><td>—</td><td>单写（自研）</td><td>影子单写</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>旧链</td><td>—</td>
       </tr>
       <tr><th>停止/风险/校验（3 档）</th>
         <td>✅</td><td>deadline</td><td>—</td><td>—</td><td>—</td><td>—</td><td>校验（自研）</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>
@@ -198,22 +207,22 @@
         <td>✅</td><td>✅</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>
       </tr>
       <tr><th>输出契约（1 档起）</th>
-        <td>MarketTraceResult</td><td>BriefingEnvelope</td><td>BriefingEnvelope</td><td>DualLayerScript</td><td>—</td><td>—</td><td>5 段自研</td><td>—</td><td>—</td><td>—</td><td>Attribution（部分）</td><td>—</td><td>—</td><td>—</td><td>RankingArtifact</td><td>—</td>
+        <td>MarketTraceResult</td><td>BriefingEnvelope</td><td>BriefingEnvelope</td><td>DualLayerScript</td><td>—</td><td>—</td><td>5 段自研</td><td>AlertCard</td><td>—</td><td>—</td><td>Attribution（部分）</td><td>—</td><td>—</td><td>—</td><td>RankingArtifact</td><td>—</td>
       </tr>
       <tr><th>影子·统一信封（1 档起）</th>
-        <td>✅ 已开</td><td>✅ 已开</td><td>✅ 未开</td><td>✅ 未开</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>✅ 未开</td><td>—</td>
+        <td>✅ 已开</td><td>✅ 已开</td><td>✅ 未开</td><td>✅ 未开</td><td>—</td><td>—</td><td>—</td><td>✅ 已接 · 本地联调通过</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>✅ 未开</td><td>—</td>
       </tr>
       <tr><th>血缘/relation（1 档起）</th>
-        <td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>◐ judgment_ids</td><td>—</td><td>—</td><td>—</td><td>✅ 可选父</td><td>—</td>
+        <td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>—</td><td>—</td><td>—</td><td>◐ 事件 ID / 触发修订 / 快照绑定</td><td>—</td><td>—</td><td>◐ judgment_ids</td><td>—</td><td>—</td><td>—</td><td>✅ 可选父</td><td>—</td>
       </tr>
       <tr><th>回放三件套（1 档起 D1）</th>
-        <td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>—</td><td>—</td><td>✅ adapter/回放</td><td>—</td><td>—</td><td>—</td><td>✅</td><td>—</td><td>—</td><td>—</td><td>✅</td><td>—</td>
+        <td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>—</td><td>—</td><td>✅ adapter/回放</td><td>✅ alert_context 离线回放</td><td>—</td><td>—</td><td>✅</td><td>—</td><td>—</td><td>—</td><td>✅</td><td>—</td>
       </tr>
       <tr><th>flag_gate（1 档起 D2）</th>
-        <td>◐ 可评 · 缺案例</td><td>◐ 可评 · 缺案例</td><td>◐ 可评 · 缺案例</td><td>◐ 可评 · 缺案例</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>◐ 可评 · 缺案例</td><td>—</td>
+        <td>◐ 可评 · 缺案例</td><td>◐ 可评 · 缺案例</td><td>◐ 可评 · 缺案例</td><td>◐ 可评 · 缺案例</td><td>—</td><td>—</td><td>—</td><td>◐ 评分器已合入 · 待 3 个签核案例及门控</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>◐ 可评 · 缺案例</td><td>—</td>
       </tr>
       <tr><th>评测台实况（跑通验证）</th>
-        <td>7 run 有卡</td><td>1 次有卡</td><td>0 卡</td><td>0 卡</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>0 卡</td><td>—</td>
+        <td>7 run 有卡</td><td>1 次有卡</td><td>0 卡</td><td>0 卡</td><td>—</td><td>—</td><td>—</td><td>本地双栏已验证 · 生产未核实</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>0 卡</td><td>—</td>
       </tr>
     </tbody>
   </table>

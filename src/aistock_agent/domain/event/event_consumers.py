@@ -309,7 +309,12 @@ class ReviewFullConsumer(BaseConsumer):
             CHANNEL_SNAPSHOT,
             payload=snapshot_payload,
         )
-        logger.info("review_full_done", report_date=report_date, trace_id=trace_id)
+        logger.info(
+            "review_full_done",
+            report_date=report_date,
+            trace_id=trace_id,
+            status="ok" if verified_ok else "degraded",
+        )
 
 
 def _degraded_snapshot(report_date: str, reason: str) -> dict[str, object]:
@@ -417,7 +422,11 @@ class SnapshotConsumer(BaseConsumer):
             # 不依赖 iterate 分析；quick 链路补跑 iterate 是重复 LLM 消耗且无消费方。
             # 此前 quick 链路止步 snapshot 不触发 broadcast，15:30 无晚间双人播报
             # （2026-08-16 修复）。
-            broadcast_payload: ReportPayload = {"report_date": report_date}
+            broadcast_payload: ReportPayload = {
+                "report_date": report_date,
+                "snapshot_kind": "quick",
+                "review_status": review_status,
+            }
             await self.ctx.event_bus.publish(
                 CHANNEL_BROADCAST,
                 payload=broadcast_payload,
@@ -467,7 +476,11 @@ class IterateConsumer(BaseConsumer):
             payload=iterate_payload,
         )
 
-        broadcast_payload: ReportPayload = {"report_date": report_date}
+        broadcast_payload: ReportPayload = {
+            "report_date": report_date,
+            "snapshot_kind": "full",
+            "review_status": "ok",
+        }
         await self.ctx.event_bus.publish(
             CHANNEL_BROADCAST,
             payload=broadcast_payload,
@@ -485,8 +498,24 @@ class BroadcastConsumer(BaseConsumer):
     async def handle(self, event: Event) -> None:
         payload = cast(ReportPayload, event.payload)
         report_date = payload["report_date"]
+        snapshot_kind = payload.get("snapshot_kind")
+        review_status = payload.get("review_status")
+        provisional_reason: str | None = None
+        if snapshot_kind == "quick":
+            provisional_reason = "quick_snapshot_only"
+        elif review_status and review_status != "ok":
+            provisional_reason = f"review_{review_status}"
+        if provisional_reason:
+            logger.warning(
+                "broadcast_uses_provisional_review",
+                report_date=report_date,
+                snapshot_kind=snapshot_kind,
+                review_status=review_status,
+            )
 
-        brief_saved = await build_and_persist_brief("evening", report_date)
+        brief_saved = await build_and_persist_brief(
+            "evening", report_date, provisional_reason=provisional_reason
+        )
         if not brief_saved:
             raise ValueError("evening brief build/persist failed")
 

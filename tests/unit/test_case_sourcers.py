@@ -15,7 +15,7 @@ from aistock_agent.iterate.case_sourcers import SOURCE_PROVIDERS
 
 def test_registry_closed_over_adapter_references() -> None:
     # 清单封闭：adapter 引用的 provider 名必须全部已登记
-    for adapter in (get_adapter("review"), get_adapter("event_analyst")):
+    for adapter in (get_adapter("review"), get_adapter("event_analyst"), get_adapter("stock")):
         for spec in adapter.case_sources:
             assert spec.provider in SOURCE_PROVIDERS, f"{spec.provider} 未登记"
 

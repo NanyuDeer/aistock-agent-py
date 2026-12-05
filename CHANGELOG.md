@@ -1,5 +1,95 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [fix/review-p0-r02-r18] 2026-12-05 — review 现象发现 P0：广度普涨 + 混合源地域重算
+
+**开发者**: Aria
+
+### 修复
+
+- R02 `domain/attribution/phenomenon_discovery.py`：新增「指数平、个股强」的广度普涨分支——上涨占比≥0.65、涨停≥60、跌停≤10、中位涨幅>0 时认 `broad_rally`；`config.py` 新增三个阈值。修复 12-02（上涨 67%、涨停 85、跌停 0）被判「无现象」。
+- R18 `domain/event/event_origin.py`：新增 `resolve_record_origin`；混合源（含 `tavily`/`anysearch` 短名）读时按内容重算；补「市委/省委/省政府/国务院/常委会/产业创新/现代化产业体系」境内标记。`review._validate_origin_consumption` 改用重算 origin，修复 12-03 新链被外围证据校验挡住。
+- 存量 `origin=peripheral` 的混合源记录在读路径重算，不需要改历史数据。
+
+### 测试
+
+- `tests/unit/test_phenomenon_discovery.py` +2 例（广度普涨命中 / 涨停不足不命中）。
+- `tests/unit/test_event_origin.py` +2 例（地方党政新闻非外围 / tavily/anysearch 短名混合源）、`test_review_origin_consumption.py` +1 例（混合源境内事件重算）。
+- 验证：目标测试 55 passed；ruff 通过；12-02/03/04 冻结快照重跑 discovery 正确。
+
+---
+
+## [fix/review-revision-qualifies] 2026-12-05 — 回改区分「推翻性/限定性」反证，保留正确主因
+
+**开发者**: Aria
+
+### 修复
+
+- 根因：`local_revision.apply_local_revision` 把候选的任意 `counter_evidence_ids` 一律当「推翻性矛盾」，`_apply_decision` 无条件 `status=weak`、清空 `primary_chain_id`、翻 `hypothesis`。07-16 冻结案例的基线 confirmed（隔夜美股存储链暴跌，与 GT 一致）被新链降成「证据不足」；12-03 的「国证2000」市场事实也被当反证降级。回改抢在单写者 `judgment_writer` 前写判断字段，违反单写者约束。
+- 修复：
+  - `draft_revision` 增加 `severity`（`refutes` / `qualifies`）：`refutes` 才降级；`qualifies` 只改陈述与置信度，保留 `supported` 与 `primary`，最终裁决交还 `judgment_writer`。
+  - **纯市场事实反证强制 qualifies**（不调 LLM）：指数/广度/涨跌停/成交额/资金流/板块是现象与观测结果，只能限定解释，不能单独推翻因果解释。
+  - 限定性反证不重写链节点，避免「主因保留但链已改口」的新不自洽；`state` 落 `severity` 留痕。
+  - 旧模型输出无 `severity` 时默认 `refutes`，保持兼容行为。
+- `judgment_writer`：裁决上下文补现象与关键行情（指数/广度/涨跌停/成交额/板块），并增加两条规则：确认主因必须解释现象本身（不能只挑最强板块）；指数明显分化时单一产业主题不足以解释普涨广度。
+
+### 测试
+
+- `tests/unit/test_review_local_revision.py` +4 例：qualifies 保留主因、无据陈述退回限定兜底、旧格式默认 refutes、市场事实反证不能推翻且不调 LLM。
+- `tests/unit/test_review_judgment_writer.py` +1 例：裁决上下文含 phenomenon/market 与现象覆盖度规则。
+- 多案例回放：07-16 恢复 confirmed（正确主因）；12-02/12-04/08-07 未误确认；12-03 保持 hypothesis（摘要指向正确机制）。
+- 验证：目标测试 136 passed；ruff 通过；`check_docs.py` 通过。
+---
+
+## [feat/review-shadow-full-chain-r03] 2026-12-05 — 全链路影子 + full review 重试/告警
+
+**开发者**: Aria
+
+### 新增
+
+- `review_shadow_full_chain`（默认 false）：影子 candidate 在合成后再跑「反证 → 回改 → 协作 → 单写 → 投影」；使用显式 `_EnhancementPlan` + 独立 `TokenMeter(name="review_shadow_full_chain")`，baseline 仍读全局 plan（默认全 off），用户报告逐字节不变。
+- `_enhance_trace_v4` / `_enhance_trace_v4_inner` 支持显式 `plan` 参数；shadow 不走全局 `_enhancement_plan()`。
+- RunArchive 影子归档新增 `revision_events`、`enhance_tokens`、`comparison.candidate_revision_count`，便于评测台看回改留痕。
+
+### 修复（R03）
+
+- 18:45 新增 `review_full_retry`：已有 full 报告则跳过；只有 quick 时补发一次 `review_full`（event_id 幂等）。
+- 19:00 新增 `review_full_1900_check`：仍无 full 时 `review_full_missing_at_1900` error 告警，不静默把 quick 当权威。
+- `review_full_done` 日志带 `status=ok|degraded`。
+- 晚报标记：quick 链路 / 降级 review 生成的 `brief_evening` 增加 `provisional=true` + `provisional_reason`，广播不再把 quick 当收盘 full 权威。
+
+### 测试
+
+- `tests/unit/test_review_feature_flag.py` +2 例（显式 plan 在全局 off 时生效；shadow_full_chain 依赖/互斥）。
+- `tests/unit/test_scheduler.py` +4 例（full 报告识别、18:45 跳过/补发、19:00 告警）并断言新 job 注册。
+- `tests/unit/test_event_consumers.py` 更新 broadcast payload 断言（quick/full 标记）。
+- 验证：相关 92 passed；ruff 通过；`check_docs.py` 通过。
+- 注：`test_scheduler.py::test_morning_task_runs_on_trading_day` 因本机未配 OPENAI_API_KEY 失败，与本次改动无关。
+---
+
+## [feat/review-rerun-report] 2026-12-05 — review 回放写只读 review_rerun + 交接/缺口文档
+
+**开发者**: Aria
+
+### 新增
+
+- `common/review_rerun_report.py`：把回放归档（baseline/candidate/discovery）压成前端稳定内容 `review_rerun.v1`（status/primary/confidence/candidates/evidence/revisions/summary/tokens/duration）。
+- `scripts/write_review_rerun_report.py`：读取单日回放目录，POST 到 app-api `/internal/analysis-reports`，写入独立 `report_type=review_rerun`、`user_id=NULL`；支持 `--dry-run`。**不写/不覆盖历史 review 行**（12-03 有真实 18:30 full 报告）。
+- 单测 `tests/unit/test_review_rerun_report.py`（2 例：单臂字段抽取、双臂 + discovery 变化）。
+
+### 文档
+
+- `docs/planning/2026-12-05-north-star-gap-inventory-and-remediation.md`：北极星缺口盘点 + 12-05 盲评/回改修复结果 + R19/G13 状态。
+- `docs/planning/2026-12-05-review-handoff.txt`：review 交接（跑通顺序、铁律、验收）。
+- `docs/planning/2026-12-05-review-north-star-full-chain.html`：review 12 环节完整链路图。
+- `docs/00-文档地图.md` / `docs/architecture/integration-status.html` / `docs/项目工作台.html`：登记新文档与 review 链路入口。
+
+### 验证
+
+- `uv run pytest tests/unit/test_review_rerun_report.py -q` → 2 passed；`check_docs.py` 通过。
+- 12-02 回放目录 dry-run 载荷字段完整（baseline confirmed / candidate hypothesis / evidence 5 / revisions 3）。
+
+---
+
 ## [feat/review-same-day-rarity] 2026-12-04 — 现象罕见度只认同日分位（市场洞见 M1）
 
 **开发者**: 王昌泽
@@ -62,6 +152,27 @@
 
 - `tests/unit/test_rhythm_synthesis_status.py` 新增 5 例：有内容 → ok；空 + 无锚点 → empty_by_design；模型没返回 → degraded；空 + 有锚点 → degraded；钉住 `validate_synthesis` 对空数组判 False 这个前提。
 - 回归：`tests/unit -k "rhythm or iterate"` 1407 passed；`tests/integration -k rhythm` 21 passed。
+---
+
+## [feat/stock-d2] 2026-12-04 — stock D2 产片源（stock_snapshot）+ report 型 GT 人工签核
+
+**开发者**: 高婧雯
+
+### 新增
+
+- `iterate/case_sourcers.py::stock_snapshot`：观察池 3 只代表性个股（`600519`/`300750`/`601318`，可用 `params.symbols` 覆盖）逐股冻结 `quote`/`capital_flow`/`profit_forecast`/`performance_report` + 个股新闻；新闻记录带 `symbol`（回放 `/internal/news/search/{symbol}` 精确过滤）且发布时间必须 ≤ `captured_at`；`captured_at=event_time`（Node 只有实时数据，`params.date` 非当日直接抛错，拒绝历史回补）；单股缺字段/错股/异常只跳过并告警，全部失败抛错（禁止空产片）。已登记 `SOURCE_PROVIDERS`。
+- `tests/unit/test_stock_case_sourcer.py`：切片形状、PIT 时间、缺字段/错股跳过、全失败抛错、历史日期拒绝、观察池覆盖。
+
+### 修改
+
+- `iterate/adapters.py`：stock `case_sources=(CaseSourceSpec("stock_snapshot"),)`。
+- `iterate/case_pipeline.py`：`ground_truth_kind=report` 与 `position` 同档——只落片、不自动生成 GT（report 型 GT 是人工签核的 `summary_keywords`/`section_keywords`，归因 LLM 生成不出该形状）。
+- `tests/unit/test_iterate_adapters.py` / `test_case_pipeline.py` / `test_case_sourcers.py`：stock 移出 gate-only、注册表清单、report 型跳过自动 GT。
+
+### 未完成（服务器执行，本地不伪造证据）
+
+产 3 个冻结案例 → 人工 GT + `sign_ground_truth.py` 签核 → 生产 shadow ≥3 交易日 → `flag_gate --agent stock --flag interactive_analysis_mode` exit 0。
+
 ---
 
 ## [feat/stock-d1] 2026-12-04 — stock 个股分析接入新链 D1（ReportArtifact + 影子 + 回放三件套）

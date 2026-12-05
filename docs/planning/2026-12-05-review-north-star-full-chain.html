@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>review 北极星完整链路（修后应实现）· aistock</title>
+<style>
+  :root{
+    --bg:#ffffff; --card:#ffffff; --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb;
+    --brand:#0fdc78; --brand-soft:#e5fff2; --brand-text:#004d26;
+    --danger:#e8463a; --danger-soft:#fdecea;
+    --warn:#d97706; --warn-soft:#fdf3e4;
+    --ok:#16a34a; --ok-soft:#e9f9ef;
+    --code:#f6f8fa;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    font-size:16px;line-height:1.7}
+  .wrap{max-width:1100px;margin:0 auto;padding:28px 20px 72px}
+  header h1{font-size:26px;margin:0 0 6px;font-weight:700}
+  header .sub{color:var(--muted);font-size:14px;margin-bottom:18px}
+  .badges{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px}
+  .pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600}
+  .pill.on{background:var(--ok-soft);color:var(--ok)}
+  .pill.off{background:var(--danger-soft);color:var(--danger)}
+  .pill.partial{background:var(--warn-soft);color:var(--warn)}
+  .pill.info{background:#eef2ff;color:#4f46e5}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px 22px;margin-bottom:18px}
+  h2{font-size:19px;margin:26px 0 12px;padding-bottom:6px;border-bottom:2px solid var(--line)}
+  h3{font-size:16px;margin:18px 0 8px}
+  p{margin:8px 0}
+  .note{color:var(--muted);font-size:14px}
+  .callout{border-left:3px solid var(--danger);background:var(--danger-soft);padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0}
+  .callout.ok{border-left-color:var(--ok);background:var(--ok-soft)}
+  .callout.warn{border-left-color:var(--warn);background:var(--warn-soft)}
+  .diagram{max-width:1000px;margin:0 auto}
+  svg.diagram-svg{display:block;width:100%;height:auto}
+  .h1s{fill:var(--ink);font:600 16px/24px -apple-system,"PingFang SC",sans-serif}
+  .subs{fill:var(--muted);font:400 12px/18px -apple-system,"PingFang SC",sans-serif}
+  .panel{fill:#fff;stroke:var(--line);stroke-width:1;stroke-dasharray:6 6}
+  .panel-title{fill:var(--ink);font:500 14px/20px -apple-system,"PingFang SC",sans-serif}
+  .t{fill:var(--ink);font:400 14px/20px -apple-system,"PingFang SC",sans-serif}
+  .th{fill:var(--ink);font:500 14px/20px -apple-system,"PingFang SC",sans-serif}
+  .ts{fill:var(--muted);font:400 12px/18px -apple-system,"PingFang SC",sans-serif}
+  .arr{stroke:var(--muted);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;fill:none}
+  .arr-brand{stroke:var(--brand);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none}
+  .leader{stroke:var(--muted);stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:4 4;fill:none}
+  .divider{stroke:var(--danger);stroke-width:1.2;stroke-dasharray:4 4;fill:none}
+  .mk-neutral{fill:var(--muted)}
+  .mk-brand{fill:var(--brand)}
+  .pill-danger{fill:var(--danger-soft);stroke:var(--danger);stroke-width:1}
+  .ts-danger{fill:var(--danger);font:600 12px/18px -apple-system,"PingFang SC",sans-serif}
+  g.c-neutral > rect{fill:#fff;stroke:var(--line)}
+  g.c-brand > rect{fill:var(--brand-soft);stroke:var(--brand)}
+  g.c-brand > .th,g.c-brand > .t{fill:var(--brand-text)}
+  g.c-brand > .ts{fill:var(--brand-text)}
+  g.c-danger > rect{fill:var(--danger-soft);stroke:var(--danger)}
+  g.c-danger > .th,g.c-danger > .t{fill:var(--ink)}
+  g.c-danger > .ts{fill:var(--danger)}
+  .dot-danger{fill:var(--danger)}
+  .dot-brand{fill:var(--brand)}
+  .dot-neutral{fill:var(--muted)}
+  table{border-collapse:collapse;width:100%;font-size:14px;background:#fff;margin:10px 0 6px}
+  th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+  th{background:#f9fafb;font-weight:600}
+  code{background:var(--code);padding:1px 5px;border-radius:4px;font-family:ui-monospace,Consolas,monospace;font-size:13px}
+  pre{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow:auto;font-size:13px;line-height:1.6}
+  pre code{background:none;padding:0}
+  ul,ol{padding-left:24px}
+  li{margin:4px 0}
+  .links a{color:#2563eb;text-decoration:none}
+  .links a:hover{text-decoration:underline}
+  .small{font-size:13px;color:var(--muted)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:760px){.grid2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>review 北极星完整链路（修后应实现）</h1>
+    <div class="sub">预读 → 现象 → 研究 → 补证 → 反证 → 回改 → 协作 → 单写 → 投影 → 预见 → 验证 · 2026-12-05</div>
+    <div class="badges">
+      <span class="pill info">目标态，不代表已上线</span>
+      <span class="pill partial">当前生产只到研究循环 + 账本（影子）</span>
+      <span class="pill off">增强段默认关</span>
+    </div>
+  </header>
+
+  <div class="callout">
+    <b>一句话：</b>右半段是修后应该实现的完整链路；当前生产用户看的仍是旧链，新链只在 review 影子里跑了前半段。没有任何一个功能在默认生产配置下完整跑通「研究 → 反证 → 回改 → 协作 → 单写 → 投影 → 验证」。
+  </div>
+
+  <h2>一、完整链路图</h2>
+  <div class="card diagram">
+    <svg class="diagram-svg" viewBox="0 0 720 590" role="img" aria-label="review 北极星完整链路修后应实现图">
+      <defs>
+        <marker id="mk-n" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path class="mk-neutral" d="M1 1 L7 4 L1 7 Z"/></marker>
+        <marker id="mk-b" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path class="mk-brand" d="M1 1 L7 4 L1 7 Z"/></marker>
+      </defs>
+
+      <text class="h1s" x="44" y="30">review 北极星完整链路（修后应实现）</text>
+      <text class="subs" x="44" y="50">预读 → 现象 → 研究 → 补证 → 反证 → 回改 → 协作 → 单写 → 投影 → 预见 → 验证</text>
+
+      <rect class="pill-danger" x="460" y="64" width="120" height="22" rx="11"/>
+      <text class="ts-danger" x="520" y="79" text-anchor="middle">生产只到此处</text>
+      <path class="divider" d="M520 86 L520 210"/>
+
+      <rect class="panel" x="44" y="90" width="632" height="120" rx="12"/>
+      <circle class="dot-danger" cx="60" cy="108" r="4"/>
+      <text class="panel-title" x="72" y="113">取证：认出现象，再决定查什么</text>
+
+      <g class="c-neutral"><rect x="70" y="122" width="100" height="64" rx="8"/><text class="th" x="82" y="148">预读快照</text><text class="ts" x="82" y="168">冻结快照</text></g>
+      <g class="c-danger"><rect x="230" y="122" width="100" height="64" rx="8"/><text class="th" x="242" y="148">现象发现</text><text class="ts" x="242" y="168">同日分位</text></g>
+      <g class="c-neutral"><rect x="390" y="122" width="100" height="64" rx="8"/><text class="th" x="402" y="148">研究循环</text><text class="ts" x="402" y="168">搜索+账本</text></g>
+      <g class="c-neutral"><rect x="550" y="122" width="100" height="64" rx="8"/><text class="th" x="562" y="148">充分性</text><text class="ts" x="562" y="168">缺口补证</text></g>
+
+      <path class="arr" d="M170 154 L230 154" marker-end="url(#mk-n)"/>
+      <path class="arr" d="M330 154 L390 154" marker-end="url(#mk-n)"/>
+      <path class="arr" d="M490 154 L550 154" marker-end="url(#mk-n)"/>
+      <path class="leader" d="M600 186 L600 200 L440 200 L440 186" marker-end="url(#mk-n)"/>
+
+      <rect class="panel" x="44" y="230" width="632" height="120" rx="12"/>
+      <circle class="dot-brand" cx="60" cy="248" r="4"/>
+      <text class="panel-title" x="72" y="253">修正：先证伪，再局部回改，最后裁决</text>
+
+      <g class="c-neutral"><rect x="70" y="262" width="100" height="64" rx="8"/><text class="th" x="82" y="288">单写者</text><text class="ts" x="82" y="308">裁决主因</text></g>
+      <g class="c-neutral"><rect x="230" y="262" width="100" height="64" rx="8"/><text class="th" x="242" y="288">协作</text><text class="ts" x="242" y="308">档位 2/3</text></g>
+      <g class="c-neutral"><rect x="390" y="262" width="100" height="64" rx="8"/><text class="th" x="402" y="288">回改</text><text class="ts" x="402" y="308">只改受影响</text></g>
+      <g class="c-neutral"><rect x="550" y="262" width="100" height="64" rx="8"/><text class="th" x="562" y="288">反证</text><text class="ts" x="562" y="308">击穿条件</text></g>
+
+      <path class="arr" d="M550 294 L490 294" marker-end="url(#mk-n)"/>
+      <path class="arr" d="M390 294 L330 294" marker-end="url(#mk-n)"/>
+      <path class="arr-brand" d="M230 294 L170 294" marker-end="url(#mk-b)"/>
+      <path class="leader" d="M440 326 L440 340 L600 340 L600 326" marker-end="url(#mk-n)"/>
+
+      <path class="arr" d="M600 186 L600 262" marker-end="url(#mk-n)"/>
+      <path class="arr" d="M120 326 L120 402" marker-end="url(#mk-n)"/>
+
+      <rect class="panel" x="44" y="370" width="632" height="120" rx="12"/>
+      <circle class="dot-neutral" cx="60" cy="388" r="4"/>
+      <text class="panel-title" x="72" y="393">出口：同一结论，投影、预见、验证</text>
+
+      <g class="c-neutral"><rect x="70" y="402" width="100" height="64" rx="8"/><text class="th" x="82" y="428">风险/停止</text><text class="ts" x="82" y="448">只降置信</text></g>
+      <g class="c-neutral"><rect x="230" y="402" width="100" height="64" rx="8"/><text class="th" x="242" y="428">投影</text><text class="ts" x="242" y="448">长文/卡片</text></g>
+      <g class="c-neutral"><rect x="390" y="402" width="100" height="64" rx="8"/><text class="th" x="402" y="428">预见</text><text class="ts" x="402" y="448">三情景</text></g>
+      <g class="c-neutral"><rect x="550" y="402" width="100" height="64" rx="8"/><text class="th" x="562" y="428">验证</text><text class="ts" x="562" y="448">到期对答案</text></g>
+
+      <path class="arr" d="M170 434 L230 434" marker-end="url(#mk-n)"/>
+      <path class="arr" d="M330 434 L390 434" marker-end="url(#mk-n)"/>
+      <path class="arr" d="M490 434 L550 434" marker-end="url(#mk-n)"/>
+
+      <path class="leader" d="M600 466 L600 510 L120 510 L120 466" marker-end="url(#mk-n)"/>
+
+      <text class="subs" x="360" y="536" text-anchor="middle">横切设施：方法卡 · token 计量 · 事实账本</text>
+
+      <path class="arr-brand" d="M44 562 L72 562"/>
+      <text class="subs" x="80" y="566">焦点：单写者</text>
+      <path class="leader" d="M190 562 L218 562"/>
+      <text class="subs" x="226" y="566">回环：补证 / 回改 / 下一轮</text>
+      <path class="arr" d="M430 562 L458 562"/>
+      <text class="subs" x="466" y="566">主链路</text>
+    </svg>
+  </div>
+
+  <h2>二、怎么读这张图</h2>
+  <div class="card">
+    <h3>三段</h3>
+    <ul>
+      <li><b>取证段</b>：预读快照 → 现象发现 → 研究循环（搜索 + 账本）→ 充分性/缺口补证。红点是当前断点「现象发现」；<code>生产只到此处</code> 的分界线在「研究循环」之后，表示影子只跑了前半段。</li>
+      <li><b>修正段</b>：反证 → 回改 → 协作（档位 2/3）→ 单写者裁决。品牌色焦点是单写者，表示最终判断只能由它写。</li>
+      <li><b>出口与验证段</b>：风险/停止 → 投影 → 预见 → 验证 → 虚线回到下一轮预读。</li>
+    </ul>
+    <h3>三条回环边</h3>
+    <ul>
+      <li><b>充分性 → 研究循环</b>：发现高价值缺口再补证，不是一次搜完就交卷。</li>
+      <li><b>回改 → 反证</b>：只改受影响候选，改完重跑校验。</li>
+      <li><b>验证 → 预读快照</b>：到期结果回灌事实账本/方法候选，形成下一轮先验。</li>
+    </ul>
+    <h3>横切设施</h3>
+    <p class="note">方法卡（选择/边界/反证/停止/失败案例）、token 计量（按阶段真实记账 + 硬上限）、事实账本（跨天只读复用）。它们不是串行节点，但每一段都要用到。</p>
+  </div>
+
+  <h2>三、修前 vs 修后</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>环节</th><th>修前（现状）</th><th>修后（目标）</th></tr></thead>
+      <tbody>
+        <tr><td>现象发现</td><td>用 T-2 罕见度；大跌日被判「没现象」</td><td>只认同日分位；补「指数平、个股强」的背离规则；证据不足 ≠ 无现象</td></tr>
+        <tr><td>研究</td><td>一次 LLM 出整篇，无账本</td><td>多轮 ReAct + 按需搜索 + append-only 证据账本</td></tr>
+        <tr><td>充分性</td><td>没有「够了没有」的判断</td><td>确定性充分性门 + 定向补证回环</td></tr>
+        <tr><td>反证/回改</td><td>没有机制，有字段没动作</td><td>debate_gate 找击穿条件；A1 只改受影响候选并重跑校验</td></tr>
+        <tr><td>决策</td><td>LLM 一次输出完整结果</td><td>单写者裁决状态/主因/备选/置信/候选 status</td></tr>
+        <tr><td>出口</td><td>各页面各调接口拼结论</td><td>同一 judgment 投影成长文/卡片/通知/播报</td></tr>
+        <tr><td>验证与学习</td><td>只有 prediction 到期验证</td><td>prediction 验证 + judgment 验证 + 错误轴 → 方法候选 → 离线 A/B → 人工发布</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>四、12 个节点：代码在哪、现在什么状态</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>#</th><th>节点</th><th>干什么</th><th>代码入口</th><th>当前状态</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>预读快照</td><td>冻结行情/新闻/情绪/事件，带 as_of / data_cutoff</td><td><code>schemas/market_trace.py</code>、app-api 快照接口</td><td><span class="pill on">生产在跑</span></td></tr>
+        <tr><td>2</td><td>现象发现</td><td>判断今天有没有值得归因的现象</td><td><code>domain/attribution/phenomenon_discovery.py</code></td><td><span class="pill partial">有缺口</span></td></tr>
+        <tr><td>3</td><td>研究循环 + 账本</td><td>多轮搜索、证据入账、PIT 时间边界</td><td><code>research/on_demand_search.py</code></td><td><span class="pill partial">只开影子</span></td></tr>
+        <tr><td>4</td><td>充分性 + 补证</td><td>找高价值缺口，定向补搜后重裁决</td><td><code>research/review_sufficiency.py</code>、<code>research/gap_loop.py</code></td><td><span class="pill off">默认关</span></td></tr>
+        <tr><td>5</td><td>反证</td><td>找能推翻当前判断的证据</td><td><code>research/debate_gate.py</code></td><td><span class="pill off">默认关</span></td></tr>
+        <tr><td>6</td><td>局部回改</td><td>只改受影响候选，保留其他证据</td><td><code>research/local_revision.py</code></td><td><span class="pill off">默认关</span></td></tr>
+        <tr><td>7</td><td>协作</td><td>冲突/影响度高时升档，多分析师并行</td><td><code>research/collaboration/</code></td><td><span class="pill off">默认关</span></td></tr>
+        <tr><td>8</td><td>单写者</td><td>裁决 attribution_status / primary / confidence</td><td><code>research/judgment_writer.py</code></td><td><span class="pill off">默认关</span></td></tr>
+        <tr><td>9</td><td>风险/停止</td><td>保守降置信；方法卡停止条件</td><td><code>review.py</code> risk / stop_check 阶段</td><td><span class="pill partial">停止只记日志</span></td></tr>
+        <tr><td>10</td><td>投影</td><td>同一判断 → 长文/卡片/通知</td><td><code>projection/long_form.py</code>、<code>card.py</code></td><td><span class="pill partial">长文/卡片有，通知无</span></td></tr>
+        <tr><td>11</td><td>预见</td><td>趋势 vs 暂时、三情景、跨期溯源</td><td><code>domain/prediction/prediction_service.py</code></td><td><span class="pill off">默认关</span></td></tr>
+        <tr><td>12</td><td>验证</td><td>到期对答案，回填事实/方法候选</td><td><code>verification/prediction_validator.py</code></td><td><span class="pill partial">只验证 prediction</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>五、跑通整条链的顺序</h2>
+  <div class="callout warn">
+    <b>先修 P0，再开链。</b>「现象发现」不修，后面全开也只会得到 0 候选；12-02~12-04 的生产就是例子。
+  </div>
+  <div class="card">
+    <h3>Step 0 · 修现象发现（P0）</h3>
+    <ul>
+      <li>服务器 HEAD <code>a1075fd6</code> 已包含只认同日罕见度的修复 <code>8f7aa3bc</code>；12-04 快照是修复前生成的，12-07（周一）看新快照是否出现 <code>phenomenon_rarity_as_of</code>。</li>
+      <li>新增「指数平、个股强」的广度-指数背离规则；复核 <code>sentiment_extreme</code> 的炸板率/涨停阈值；诊断里补 rule score。</li>
+      <li>12-04 18:30 full 根因已确认：<code>close-snapshot?date=2026-12-04</code> 请求失败，last-close 兜底数据日 2026-12-03 与请求日不一致，拒绝产片；<code>review_full_done</code> 仍发布，晚报用降级快照。修法：重试/等待（18:30→18:45→19:00）+ 19:00 无 full 告警。</li>
+      <li>注意：<code>run_review</code> 在 <code>no_phenomenon</code> 且无异动闸门时直接构造空 trace（<code>review.py:3286-3305</code>），会跳过研究/增强；12-04 因此没有影子归档。测全链要用 12-03/12-01 冻结案例或强制研究测试模式。</li>
+      <li>验收：连续 3 个交易日 <code>attribution_status != not_applicable</code>；12-04 冻结快照重放能发现现象。</li>
+    </ul>
+
+    <h3>Step 1 · 准备冻结案例 + GT</h3>
+    <ul>
+      <li>生产 <code>data/cases/review</code> 现在有 2 个案例（2026-07-16 普跌、2026-08-07 情绪极端）；还缺 1 个「指数平、个股强」的案例（12-03 适合做成案例）。按 <code>docs/planning/2026-12-02-d2-case-gt-template.md</code> 写 GT 并签核。</li>
+      <li>没有案例，后面的 <code>flag_gate</code> 只会返回 <code>no_cases</code>。</li>
+    </ul>
+
+    <h3>Step 2 · A2 研究循环 + 账本（先影子）</h3>
+    <pre><code>review_research_shadow=true
+review_shadow_full_report=true
+review_on_demand_search=false   # 完整 A2 先不开
+</code></pre>
+    <p>验收：<code>docs/agent-outputs/runs/&lt;date&gt;/review/&lt;run_id&gt;.json</code> 里有 research candidate、证据行、token；用户报告逐字节不变。</p>
+
+    <h3>Step 3 · 全链路影子（先补代码）</h3>
+    <div class="callout">
+      现在的影子 candidate 只跑「研究 + 合成」，<b>不跑增强段</b>。打开 master/A1/P3 时，<code>run()</code> 会对 baseline trace 也跑增强，用户输出就变了——所以「打开增强 flag 观察影子」目前做不到。
+    </div>
+    <p>要真正做到全链路影子：</p>
+    <ol>
+      <li><code>config.py</code> 新增类似 <code>review_shadow_full_chain</code> 的开关；</li>
+      <li><code>review.py</code> 让 <code>_enhance_trace_v4_inner</code> / <code>_enhancement_plan</code> 接受显式 plan：baseline 继续用全局 plan（保持 off），shadow 用 shadow_plan；</li>
+      <li>shadow 用独立 <code>TokenMeter</code> / <code>review_shadow_token_budget</code>；</li>
+      <li>归档 candidate = 研究 candidate + 增强 trace + revision/协作字段；</li>
+      <li><code>run_archive.py</code> / <code>shadow_console.py</code> 展示 revision/协作；补单测与回放。</li>
+    </ol>
+    <p class="small">不能只加一个 if 直接调用全局 <code>_enhance_trace_v4</code>；那会把 baseline 也改掉。不想改代码就跳到 Step 4，在 staging/冻结案例全开。</p>
+
+    <h3>Step 4 · 冻结案例 / staging 全链跑通（live，但不在生产）</h3>
+    <pre><code># 一次只开一个维度
+review_on_demand_search=true        # 1) A2 full（会改用户输出，不是影子）
+review_sufficiency_gate_enabled=true # 2) 充分性 + 补证
+review_v4_enhancement=true          # 3) 反证 + risk + judgment
+review_local_revision=true          # 4) A1 局部回改
+review_collaboration_enabled=true   # 5) 协作（默认阈值 1.0）
+projection_layer_enabled=true       # 6) 投影裁决
+method_card_mode=drive
+method_card_drive_enabled=true
+</code></pre>
+    <p>注意：A2 full 时 <code>_ReviewShadowCandidateStage</code> 会被禁用（<code>shadow_full and not on_demand</code>），不要等影子归档；看 run artifact / 日志里的 <code>SEARCH_*</code>、gap 轮次、<code>local_revisions</code>、协作档位。</p>
+    <p>每个 flag 用 <code>flag_gate</code> 对比 off/on；<code>review_token_budget</code> 先测 P90，不要拍脑袋。</p>
+
+    <h3>Step 5 · 生产 live 灰度</h3>
+    <p>前置：Step 0 P0 修完 + Step 4 每个 flag 的 <code>flag_gate</code> exit 0 + 至少 1 个交易日影子/冻结案例观察。</p>
+    <ol>
+      <li>A2 live（<code>review_on_demand_search=true</code>）先观察 1–3 个交易日；</li>
+      <li>开 <code>review_sufficiency_gate_enabled=true</code>；</li>
+      <li>开 <code>review_v4_enhancement=true</code>；</li>
+      <li>开 <code>review_local_revision</code> / <code>review_collaboration_enabled</code>；</li>
+      <li>最后开 <code>projection_layer_enabled</code> / 方法卡。</li>
+    </ol>
+    <p class="small">回滚只关 flag，不回滚代码。注意：review 还没接 <code>resolve_capability</code>，<code>ALL_AGENT_ROLLOUT=off</code> 对它无效；只能逐个关旧 flag——这也是要尽快收敛开关的原因。</p>
+
+    <h3>Step 6 · 出口与验证</h3>
+    <pre><code>projection_layer_enabled=true
+prediction_foresight_enabled=true     # 需要预见 ReAct 时
+review_fact_ledger_enabled=true       # 写事实账本
+review_facts_context_enabled=true     # 次日研究读事实
+review_token_budget=&lt;生产 P90 × 1.5&gt;  # 先测基线，不要拍脑袋
+</code></pre>
+    <p>手动跑全链：<code>POST /admin/trigger/review_quick</code>，body <code>{"with_chain": true}</code>，这样会补发 <code>review_done</code>，触发链组装/预见。验收：预测记录有父子关系；16:00 验证回写；有现象日不 skipped，平静日 skipped 必须带 <code>skip_reason</code>。</p>
+
+    <h3>Step 7 · 离线自进化</h3>
+    <ul>
+      <li><code>iterate/adapters.py</code> 的 <code>services/</code> 死路径在当前 HEAD 已修好，不要再改它；先检查 producer/case 是否齐。</li>
+      <li>开 <code>iterate_enabled=true</code> 先影子产片；看 experiments/case 是否产出。</li>
+      <li>积累错误轴样本后开 <code>method_learning_enabled=true</code>；A/B 案例集不能为空。</li>
+      <li>晋级只到 <code>ab_passed</code>，生产方法卡人工发布（北极星 §3.5 的刻意设计）。</li>
+    </ul>
+  </div>
+
+  <h2>六、开关收敛：review 之后所有 worker 怎么接</h2>
+  <div class="card">
+    <p><b>结论：</b>不能给 16 个 worker 复制 review 的细分布尔；项目已经有通用开关，review 是还没接的那个。</p>
+
+    <h3>已有机制</h3>
+    <ul>
+      <li><code>agents/rollout.py</code> 的 <code>resolve_capability(settings, profile, capability, manifest)</code>。</li>
+      <li>优先级：<code>ALL_AGENT_ROLLOUT=off</code> → <code>AGENT_OVERRIDES_JSON</code> → manifest capability 枚举 → 默认 off（fail-closed）。</li>
+      <li>已定义枚举：<code>RESEARCH_KERNEL_MODE</code>、<code>BRIEFING_CONTRACT_MODE</code>、<code>INTERACTIVE_ANALYSIS_MODE</code>、<code>ATTRIBUTION_MODE</code>、<code>INSIGHT_MODE</code>、<code>METHOD_CARD_MODE</code>、<code>LINEAGE_MODE</code>、<code>SHADOW_ARCHIVE_MODE</code>。</li>
+    </ul>
+
+    <h3>review / morning 的现状</h3>
+    <p><code>review.manifest.yaml</code> 和 <code>morning.manifest.yaml</code> 都已声明 <code>research_kernel: RESEARCH_KERNEL_MODE</code>，但 <code>review.py</code> / <code>morning.py</code> 还在读各自的细分布尔，没有调用 <code>resolve_capability</code>。broadcast / midday / stock / trend_score 等已经用 capability；研究内核这两个还是布尔。</p>
+
+    <h3>收敛方式</h3>
+    <table>
+      <thead><tr><th>控制面</th><th>取值</th><th>控制什么</th></tr></thead>
+      <tbody>
+        <tr><td><code>RESEARCH_KERNEL_MODE</code></td><td>off / shadow / active</td><td>整条研究内核链路，不逐 stage 开关</td></tr>
+        <tr><td><code>METHOD_CARD_MODE</code></td><td>off / inject / drive / ab</td><td>方法卡注入、驱动、A/B</td></tr>
+        <tr><td><code>LINEAGE_MODE</code></td><td>off / write / enforce</td><td>父子判断/关系写入与强校验</td></tr>
+        <tr><td><code>SHADOW_ARCHIVE_MODE</code></td><td>off / on</td><td>影子归档</td></tr>
+        <tr><td><code>AGENT_OVERRIDES_JSON</code></td><td>如 <code>{"review":"shadow"}</code></td><td>单 worker 例外，默认 <code>{}</code></td></tr>
+        <tr><td><code>ALL_AGENT_ROLLOUT</code></td><td>on / off</td><td>全局 kill switch</td></tr>
+      </tbody>
+    </table>
+    <p>阈值、预算、轮次留在 config（<code>*_token_budget</code> / <code>*_max_rounds</code> / <code>collaboration_conflict_threshold</code>），不要混进 rollout flag。</p>
+
+    <h3>review 代码怎么改</h3>
+    <ol>
+      <li>读 manifest + <code>resolve_capability(settings, "review", "research_kernel", manifest)</code> 得到 <code>off|shadow|active</code>。</li>
+      <li>用它派生 stage plan：off=旧链；shadow=研究+账本+candidate；active=研究+充分性+反证+回改+协作+单写+投影。</li>
+      <li>细分 flag 只保留为调试/灰度临时覆盖，默认跟随 mode；生产 env 不再逐 stage 写布尔。</li>
+      <li>旧 flag 保留一个版本作为 deprecated alias，D4 删除；启动日志打印解析后的 mode/overrides。</li>
+      <li>CI 门禁：新增 worker 级布尔必须说明为什么 capability 枚举不够。</li>
+    </ol>
+    <p class="small">顺序：review 跑通 → 收敛成 RESEARCH_KERNEL_MODE 三态 → morning/event/prediction 按同一模式接入 → 其余 worker 只登记 manifest，不新增布尔。</p>
+  </div>
+
+  <h2>七、验收探针</h2>
+  <div class="card">
+    <h3>生产只读（无需 SSH）</h3>
+    <pre><code># review 最近交易日归因状态
+$r = Invoke-RestMethod "https://gupiao-api.yaozhineng.com/api/agent/report/review/2026-12-04"
+$t = $r.data.content.market_trace.trace
+$t.attribution_status; ($t.candidates | Measure-Object).Count; $t.unresolved_questions
+
+# 预测验证
+Invoke-RestMethod "https://gupiao-api.yaozhineng.com/api/predictions?status=all&amp;page=1&amp;pageSize=1" |
+  Select-Object -ExpandProperty data | Select-Object -ExpandProperty stats
+</code></pre>
+    <h3>离线门控</h3>
+    <pre><code>python -m aistock_agent.iterate.flag_gate gate \
+  --agent review --flag review_v4_enhancement \
+  --case-ids case_a,case_b,case_c
+</code></pre>
+    <p class="small">退出码 0=可开，1=退化，2=未跑成。无案例/案例缺失/回放失败一律 fail-closed。</p>
+  </div>
+
+  <h2>八、边界与未核实</h2>
+  <div class="card">
+    <ul>
+      <li>本图右半段是目标态，不代表已上线；当前生产用户看的仍是旧链。</li>
+      <li>2026-12-05 本机 SSH 22 / 8899 均超时，pm2 env、日志、影子归档未实时复核；生产证据来自公开只读接口与 2026-12-02 服务器实况记录。</li>
+      <li>12-04 18:30 full 未落库的具体原因、12-03 各规则 score：未核实，需要服务器日志/补分数字段。</li>
+      <li>token 预算必须先用生产日志测 P90，再设 1.5 倍硬上限；不要直接拍一个数。</li>
+    </ul>
+  </div>
+
+  <h2>九、相关文档</h2>
+  <div class="card links">
+    <ul>
+      <li><a href="./2026-12-05-north-star-gap-inventory-and-remediation.md">北极星缺口盘点与治理方案</a>（R01–R16 / G01–G12）</li>
+      <li><a href="../brain-v4/north-star.html">产品北极星</a>（§1 用户原话 / §3 工程判据）</li>
+      <li><a href="../architecture/2026-11-30-team-integration-spec.html">团队接入规范</a>（D1–D4 / flag / 红黄绿）</li>
+      <li><a href="../architecture/integration-status.html">接入状态</a>（各 worker 当前档位）</li>
+      <li><a href="../项目工作台.html">返回项目工作台</a></li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>

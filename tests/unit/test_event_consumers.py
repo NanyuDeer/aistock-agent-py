@@ -213,7 +213,12 @@ async def test_iterate_consumer_publishes_broadcast(mock_event_bus, mock_node_ap
         await consumer.handle(event)
 
     mock_event_bus.publish.assert_called_once_with(
-        "broadcast", payload={"report_date": "2026-07-30"}
+        "broadcast",
+        payload={
+            "report_date": "2026-07-30",
+            "snapshot_kind": "full",
+            "review_status": "ok",
+        },
     )
     # 持久化 content 必须携带受控 brief_summary，否则 brief_evening 会降级
     _, kwargs = mock_node_api.save_analysis_report.call_args
@@ -745,9 +750,14 @@ async def test_snapshot_consumer_review_degraded_forces_degraded(mock_event_bus,
     ):
         await consumer.handle(event)
 
-    # quick → broadcast，分派不受 review_degraded 影响
+    # quick → broadcast，分派不受 review_degraded 影响；R03 透传 quick/degraded 标记
     mock_event_bus.publish.assert_called_once_with(
-        CHANNEL_BROADCAST, payload={"report_date": "2026-07-30"}
+        CHANNEL_BROADCAST,
+        payload={
+            "report_date": "2026-07-30",
+            "snapshot_kind": "quick",
+            "review_status": "degraded",
+        },
     )
     _, kwargs = mock_node_api.save_analysis_report.call_args
     assert kwargs["report_type"] == "market_snapshot"
