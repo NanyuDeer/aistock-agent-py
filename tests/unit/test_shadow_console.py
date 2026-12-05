@@ -97,6 +97,24 @@ def test_extract_side_markdown_gets_rendered_html() -> None:
     assert "<li>要点</li>" in side["html"]
 
 
+def test_extract_side_markdown_dict_renders_markdown_field() -> None:
+    """review 信封的 content 是 {markdown, trace} 字典，不能退化成 JSON 原文。"""
+    side = shadow_console._extract_side(
+        {
+            "variant": "review_shadow_full",
+            "content_type": "markdown",
+            "content": {
+                "markdown": "# 复盘\n\n- 要点",
+                "trace": {"candidates": []},
+            },
+            "status": "valid",
+        }
+    )
+    assert side["html"] is not None
+    assert "<h4>复盘</h4>" in side["html"]
+    assert "<li>要点</li>" in side["html"]
+
+
 def test_extract_side_plain_json_has_no_html() -> None:
     side = shadow_console._extract_side(
         {"variant": "unknown", "content": {"a": 1}}
