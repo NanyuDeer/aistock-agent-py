@@ -2431,6 +2431,8 @@ def _validate_origin_consumption(
 
     ``extra_sources``：本次检索证据登记表（与 snapshot.sources 一起参与判定）。
     """
+    from aistock_agent.domain.event.event_origin import resolve_record_origin
+
     merged: Mapping[str, SourceRecord] = {**snapshot.sources, **(extra_sources or {})}
     for candidate in trace.candidates:
         cited: dict[str, list[str]] = {}
@@ -2446,7 +2448,12 @@ def _validate_origin_consumption(
                     cited.setdefault(sid, []).append(f"chain:{node.stage}")
         for sid, locations in cited.items():
             src = merged.get(sid)
-            if src is None or src.kind != "event_evidence" or src.origin != "peripheral":
+            if src is None or src.kind != "event_evidence":
+                continue
+            # 存量 origin 可能是旧版整源白名单写的 peripheral；混合源（jin10/
+            # tavily/anysearch）必须按标题+正文读时重算，否则境内政策证据会被误拒。
+            origin = resolve_record_origin(src.provider, src.title, src.content, src.origin)
+            if origin != "peripheral":
                 continue
             if candidate.category not in _OVERSEAS_MACRO_ALLOWED_CATEGORIES:
                 raise ValueError(

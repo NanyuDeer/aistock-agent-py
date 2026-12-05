@@ -240,6 +240,73 @@ def test_broad_rally_does_not_match_below_all_thresholds() -> None:
     )
 
 
+def test_broad_rally_matches_breadth_only_when_index_flat() -> None:
+    # 2026-12-02 生产：上涨 67%、涨停 85、跌停 0，但核心指数未达 +0.8%，
+    # 旧规则全不命中 → 被判「无现象」。广度足够强时应认普涨。
+    facts = _neutral_facts()
+    for key, value in (
+        ("SH000001", 0.4),
+        ("SZ399001", 0.55),
+        ("SZ399006", 0.62),
+        ("SH000300", -0.15),
+        ("SH000905", -0.1),
+        ("SH000852", 1.67),
+    ):
+        _set_index_change(facts, key, value)
+    facts["breadth"] = {
+        "advance_ratio": 0.6713,
+        "total_count": 5224,
+        "decline_count": 1540,
+    }
+    facts["limits"] = {
+        "up_count": 85,
+        "down_count": 0,
+        "broken_count": 29,
+        "highest_board": 6,
+    }
+    facts["turnover"] = {"change_pct": 0.0}
+
+    discovery = discover_market_phenomenon(facts, _all_market_sources(), _CAPTURED_AT, [])
+
+    assert discovery.status == "detected"
+    assert discovery.primary is not None
+    assert discovery.primary.kind == "broad_rally"
+    assert next(item for item in discovery.diagnostics if item.rule == "broad_rally").matched
+
+
+def test_breadth_only_rally_still_requires_enough_limit_ups() -> None:
+    # 广度 67% 但涨停只有 30 家：不认普涨，避免把普通上涨日误报成现象。
+    facts = _neutral_facts()
+    for key, value in (
+        ("SH000001", 0.4),
+        ("SZ399001", 0.55),
+        ("SZ399006", 0.62),
+        ("SH000300", -0.15),
+        ("SH000905", -0.1),
+        ("SH000852", 1.67),
+    ):
+        _set_index_change(facts, key, value)
+    facts["breadth"] = {
+        "advance_ratio": 0.6713,
+        "total_count": 5224,
+        "decline_count": 1540,
+    }
+    facts["limits"] = {
+        "up_count": 30,
+        "down_count": 0,
+        "broken_count": 0,
+        "highest_board": 4,
+    }
+    facts["turnover"] = {"change_pct": 0.0}
+
+    discovery = discover_market_phenomenon(facts, _all_market_sources(), _CAPTURED_AT, [])
+
+    assert discovery.status == "no_phenomenon"
+    assert (
+        next(item for item in discovery.diagnostics if item.rule == "broad_rally").matched is False
+    )
+
+
 def test_broad_decline_binds_real_sources_in_frozen_order() -> None:
     facts = _neutral_facts()
     for key in ("SH000001", "SZ399001", "SZ399006", "SH000300", "SH000905", "SH000852"):
