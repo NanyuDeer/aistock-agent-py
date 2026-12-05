@@ -438,6 +438,7 @@ def test_archive_payload_valid_candidate(monkeypatch: pytest.MonkeyPatch) -> Non
         "flags": {
             "review_research_shadow": True,
             "review_shadow_full_report": True,
+            "review_shadow_full_chain": False,
             "review_on_demand_search": False,
             "review_v4_enhancement": False,
         },
