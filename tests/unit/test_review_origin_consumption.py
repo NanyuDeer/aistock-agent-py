@@ -188,3 +188,17 @@ def test_origin_consumption_ignores_domestic_and_market_fact():
         _trace("industry_technology_supply", ["EV_1"]),
         _snapshot(origin="peripheral", kind="market_fact"),
     )
+
+
+def test_origin_consumption_recomputes_mixed_source_domestic_event():
+    # 2026-12-03 新链事故：金十「深圳市委常委会」存量 origin=peripheral，
+    # 但内容是境内政策；消费校验必须按混合源内容重算，不能直接信任旧标签。
+    snap = _snapshot(origin="peripheral")
+    ev = snap.sources["EV_1"].model_copy(
+        update={
+            "title": "深圳：大力推动科技创新和产业创新深度融合",
+            "content": "12月3日，深圳市委常委会召开扩大会议，聚焦集成电路、人工智能等产业集中发力。",
+        }
+    )
+    snap = snap.model_copy(update={"sources": {"EV_1": ev}})
+    _validate_origin_consumption(_trace("domestic_macro_policy", ["EV_1"]), snap)

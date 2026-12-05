@@ -18,7 +18,10 @@ _MIXED_SOURCES: frozenset[str] = frozenset(
         "jin10",
         # 检索通道（A2 按需搜索）：搜索引擎/快讯工具**天然混合**境内与海外内容，
         # 整源白名单必然误判——按内容（境内强标记 > 海外宏观强词）重算才对。
-        # 这些名字只出现在「检索证据登记表」的 provider 上，不会与事件库源冲突。
+        # SourceRecord.provider 实际会落成 tavily / anysearch 等短名，不能只认
+        # 工具注册名 tavily_finance_search。
+        "tavily",
+        "anysearch",
         "tavily_finance_search",
         "search_cls_news",
         "get_cls_news",
@@ -40,6 +43,11 @@ _DOMESTIC_MARKERS: tuple[str, ...] = (
     # 外围，复盘引用被拒 → 整份复盘失败；这些词只用于境内政策语境）
     "LPR", "贷款市场报价利率", "政策利率", "公开市场操作", "逆回购", "MLF",
     "降准", "存款准备金率",
+    # 地方/中央党政机关（2026-12-03 生产事故：金十「深圳市委常委会」被存量为
+    # peripheral，复盘新链引用 domestic_macro_policy 被拒；这类词精度高，优先于
+    # 文中的「亚太」「APEC」等海外宏观词）。
+    "市委", "省委", "省政府", "常委会", "国务院", "地方政府", "产业创新",
+    "现代化产业体系",
 )
 
 # 境内「央行」：排除海外央行前缀与「日央行」简称，避免把日本/欧洲央行
@@ -101,6 +109,23 @@ def derive_event_origin(source: str, title: str, summary: str) -> tuple[str, str
     if match_stock_names(text):
         return ("domestic", "entity_rule", 0.8)
     return ("unknown", "unknown", 0.0)  # 不默认 domestic
+
+
+def resolve_record_origin(
+    source: str,
+    title: str,
+    summary: str,
+    stored_origin: str | None = None,
+) -> str:
+    """消费侧的统一地域解析：混合源/无存量标签时按内容重算。
+
+    为什么需要它：SourceRecord 里的 ``origin`` 可能是旧版整源白名单写下的
+    peripheral；``_validate_origin_consumption`` 若直接信任旧标签，就会把
+    金十的境内政策证据拒掉。混合源必须读时重算。
+    """
+    if is_mixed_source(source) or not stored_origin:
+        return derive_event_origin(source, title, summary)[0]
+    return stored_origin
 
 
 def is_peripheral(ev: dict[str, Any]) -> bool:

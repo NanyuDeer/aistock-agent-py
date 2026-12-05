@@ -111,6 +111,37 @@ def test_is_peripheral_predicate():
     assert is_peripheral({"event_origin": "unknown"}) is False
 
 
+def test_domestic_local_government_news_not_peripheral():
+    # 2026-12-03 复盘新链事故：金十「深圳市委常委会」被存量为 peripheral，
+    # 引用 domestic_macro_policy 被 _validate_origin_consumption 拒绝。
+    # 地方党政机关词是境内强标记，必须优先于文中的「亚太/APEC」等海外词。
+    title = "深圳：大力推动科技创新和产业创新深度融合 聚焦集成电路、人工智能等产业集中发力"
+    summary = (
+        "12月3日，深圳市委常委会召开扩大会议。会议强调，要大力推动科技创新和产业创新深度融合，"
+        "聚焦集成电路、人工智能、机器人等产业集中发力；要巩固拓展APEC会议成果成效，"
+        "抓住用好成立世界湾区经济合作联盟、亚太共同体研究中心等机遇。"
+    )
+    assert derive_event_origin("jin10", title, summary)[0] == "domestic"
+    # 存量已是 peripheral 的混合源，读时也要按内容重算
+    assert (
+        is_peripheral(
+            {
+                "source": "jin10",
+                "event_origin": "peripheral",
+                "title": title,
+                "summary": summary,
+            }
+        )
+        is False
+    )
+
+
+def test_tavily_provider_name_is_mixed_source():
+    # SourceRecord.provider 实际落成 tavily/anysearch 短名，不能只认工具注册名
+    assert derive_event_origin("tavily", "沪深两市成交额突破2万亿元", "")[0] == "domestic"
+    assert derive_event_origin("anysearch", "沪深两市成交额突破2万亿元", "")[0] == "domestic"
+
+
 def test_is_peripheral_recomputes_mixed_source():
     # 存量行曾按整源白名单写成 peripheral：读时按内容重算，境内事实不再判外围
     assert (

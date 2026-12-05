@@ -1,5 +1,23 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [fix/review-p0-r02-r18] 2026-12-05 — review 现象发现 P0：广度普涨 + 混合源地域重算
+
+**开发者**: Aria
+
+### 修复
+
+- R02 `domain/attribution/phenomenon_discovery.py`：新增「指数平、个股强」的广度普涨分支——上涨占比≥0.65、涨停≥60、跌停≤10、中位涨幅>0 时认 `broad_rally`；`config.py` 新增三个阈值。修复 12-02（上涨 67%、涨停 85、跌停 0）被判「无现象」。
+- R18 `domain/event/event_origin.py`：新增 `resolve_record_origin`；混合源（含 `tavily`/`anysearch` 短名）读时按内容重算；补「市委/省委/省政府/国务院/常委会/产业创新/现代化产业体系」境内标记。`review._validate_origin_consumption` 改用重算 origin，修复 12-03 新链被外围证据校验挡住。
+- 存量 `origin=peripheral` 的混合源记录在读路径重算，不需要改历史数据。
+
+### 测试
+
+- `tests/unit/test_phenomenon_discovery.py` +2 例（广度普涨命中 / 涨停不足不命中）。
+- `tests/unit/test_event_origin.py` +2 例（地方党政新闻非外围 / tavily/anysearch 短名混合源）、`test_review_origin_consumption.py` +1 例（混合源境内事件重算）。
+- 验证：目标测试 55 passed；ruff 通过；12-02/03/04 冻结快照重跑 discovery 正确。
+
+---
+
 ## [feat/review-same-day-rarity] 2026-12-04 — 现象罕见度只认同日分位（市场洞见 M1）
 
 **开发者**: 王昌泽

@@ -477,6 +477,13 @@ class Settings(BaseSettings):
     # 上涨（下跌）家数与总家数之比的最小值。
     phenomenon_broad_breadth_ratio: float = 0.55
 
+    # 现象发现：指数平、个股强（广度普涨）的补充判据。
+    # 2026-12-02 实测：上涨 67%、涨停 85、跌停 0，但核心指数未达 +0.8%，
+    # broad_rally 全不命中 → 被判「无现象」。允许广度足够强时也认普涨。
+    phenomenon_breadth_rally_min_ratio: float = 0.65
+    phenomenon_breadth_rally_min_limit_up: int = 60
+    phenomenon_breadth_rally_max_limit_down: int = 10
+
     # 现象发现：同向异动的辅助确认条件。
     # 涨跌停家数差（用于 broad_rally / broad_decline 的辅助确认）。
     phenomenon_broad_limit_count_gap: int = 20
