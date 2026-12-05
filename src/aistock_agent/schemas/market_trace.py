@@ -23,6 +23,15 @@ MarketPhenomenonKind: TypeAlias = Literal[
     "sentiment_extreme",
 ]
 
+# S13/F1：先把「今天这段行情」分成三类，再谈证据归因。
+# insufficient_data 不是第四类行情，而是「等权/基准缺失，拒绝硬分类」的状态。
+MarketMoveKind: TypeAlias = Literal[
+    "broad_same_direction",
+    "weight_effect",
+    "sector_rotation",
+    "insufficient_data",
+]
+
 
 class SourceRecord(BaseModel):
     source_id: str
@@ -111,6 +120,38 @@ class PhenomenonDiscoveryResult(BaseModel):
         elif self.primary is not None or self.concurrent_phenomena:
             raise ValueError("non-detected discovery must not contain phenomena")
         return self
+
+
+class MarketMoveProfile(BaseModel):
+    """S13/F1：当日行情的「现象定义」，先分类再进证据裁决。
+
+    权重贡献是代理值（指数 − 等权），不是个股贡献分解：
+    能回答「权重拖累还是普跌」，不能回答「是哪几只权重」。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    as_of: str
+    kind: MarketMoveKind
+    direction: Literal["up", "down", "flat", "unknown"]
+    benchmark: str | None = None
+    index_change_pct: float | None = None
+    equal_weight_change_pct: float | None = None
+    median_change_pct: float | None = None
+    # 指数 − 等权（pp）。负 = 权重拖累指数；正 = 权重支撑指数。
+    weight_gap_pct: float | None = None
+    advance_ratio: float | None = None
+    advance_count: int | None = None
+    decline_count: int | None = None
+    limit_up_count: int | None = None
+    limit_down_count: int | None = None
+    # 板块首尾离散度 = 涨幅前五均值 − 跌幅前五均值（pp）。
+    sector_dispersion_pct: float | None = None
+    turnover_change_pct: float | None = None
+    confidence: Literal["high", "medium", "low"] = "low"
+    evidence_ids: list[str] = Field(default_factory=list)
+    reasons: list[str] = Field(default_factory=list)
+    missing_fields: list[str] = Field(default_factory=list)
 
 
 class CandidateExplanation(BaseModel):
@@ -238,6 +279,9 @@ class MarketTraceSnapshot(BaseModel):
     trade_date: str
     captured_at: datetime
     a_share: dict[str, object]
+    # S13/F1：行情现象定义。加性可选字段，旧缓存缺省 None 兼容；
+    # 计算只读 a_share + sources，与快照一起冻结，回放不依赖实时库。
+    market_move: MarketMoveProfile | None = None
     sources: dict[str, SourceRecord]
     missing_fields: list[str]
     # S12/M5 事件证据时点两对齐：不进证据池的 source_id 与人类可读原因。

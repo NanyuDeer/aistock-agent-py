@@ -25,6 +25,7 @@ from zoneinfo import ZoneInfo
 import structlog
 
 from aistock_agent.config import settings
+from aistock_agent.domain.attribution.market_move import build_market_move_profile
 from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
 from aistock_agent.domain.briefing.morning_forecast_extractor import extract_morning_forecast
 from aistock_agent.domain.event.event_store import EventRecord
@@ -1438,6 +1439,10 @@ async def build_market_trace_snapshot(report_date: str) -> MarketTraceSnapshot:
             market_start=market_start.isoformat(),
         )
 
+    # ── 4.9 行情现象定义（S13/F1）──
+    # 只读已冻结的 a_share + sources，和快照一起落盘；F2–F4 回放不再查库。
+    market_move = build_market_move_profile(normalized_a_share, sources, report_date)
+
     # ── 5. 在冻结事实和真实来源上确定性发现市场现象 ──
     # 罕见度必须从快照数据里取（已随 close-snapshot 冻结），不能在这里查库：
     # review 会重算 discovery 并与快照比对，任何实时输入都会让重算不可复现。
@@ -1471,6 +1476,7 @@ async def build_market_trace_snapshot(report_date: str) -> MarketTraceSnapshot:
         trade_date=report_date,
         captured_at=captured_at,
         a_share=normalized_a_share,
+        market_move=market_move,
         sources=sources,
         missing_fields=missing_fields,
         time_excluded_sources=time_excluded_sources,
