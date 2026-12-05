@@ -140,6 +140,10 @@ git commit -m "refactor(insight): 抽出前瞻分布统计口径到 forwardStats
 
 ## Task 2: PIT 基线格子
 
+> **2026-12-05 修订**：Task 1 发现真实接口是 `blockRepresentatives(codes: Int8Array, lo, hi, h, target) → number`
+> （返回**目标档命中的块数**，即 n_eff），不是计划初稿假设的「返回块代表数组」；门槛常量是
+> `NEFF_MIN=30`（合并）/ `NEFF_MIN_SEGMENT=10`（分段），不是 20。本节按真实接口重写。
+
 **Files:**
 - Create: `aistock-app-api/src/modules/insight/pitBaseline.ts`
 - Test: `aistock-app-api/src/modules/insight/__tests__/pitBaseline.spec.ts`
@@ -152,32 +156,35 @@ import { test } from 'node:test';
 import { cellsAt, type PitInputs } from '../pitBaseline';
 
 function inputs(): PitInputs {
-    // 30 个交易日，广度档位在 0/1 之间交替；指数每日 +1%
-    const dates = Array.from({ length: 30 }, (_, i) => `2026-11-${String(i + 1).padStart(2, '0')}`);
+    // 60 个交易日，广度档位 0/1 交替；指数每日 +0.5%
+    const dates = Array.from({ length: 60 }, (_, i) => `2026-10-${String((i % 28) + 1).padStart(2, '0')}`);
     return {
         states: dates.map((d, i) => ({ date: d, buckets: { breadth: i % 2, limit: 0, vol: 1, margin: 0, momentum: 1, dispersion: 2 } })),
-        indexPct: dates.map(() => 0.01),
+        indexPct: dates.map(() => 0.005),
     };
 }
 
-test('无前视：任何格子的 date_max 都不晚于 cutoff 减 horizon', () => {
-    const cells = cellsAt(inputs(), '2026-11-30', 5);
+test('无前视：每条格子的 date_max 不晚于 cutoff 往前 horizon 个交易日', () => {
+    const cells = cellsAt(inputs(), '2026-10-28', 5);
     assert.ok(cells.length > 0);
-    for (const c of cells) assert.ok(c.dateMax <= '2026-11-25', `${c.dim}${c.bucket} dateMax=${c.dateMax}`);
+    const cutoffIdx = 27;                     // 2026-10-28 在序列里的位置
+    const lastAllowed = cutoffIdx - 5;
+    for (const c of cells) {
+        assert.ok(c.dateMax <= inputs().indexPct[lastAllowed].date, `${c.dim}${c.bucket} dateMax=${c.dateMax}`);
+    }
 });
 
 test('确定性：同一 cutoff 两次结果逐字段相等', () => {
-    assert.deepEqual(cellsAt(inputs(), '2026-11-30', 5), cellsAt(inputs(), '2026-11-30', 5));
+    assert.deepEqual(cellsAt(inputs(), '2026-10-28', 5), cellsAt(inputs(), '2026-10-28', 5));
 });
 
-test('cutoff 提前，样本数不增', () => {
-    const a = cellsAt(inputs(), '2026-11-30', 5).reduce((s, c) => s + c.nEff, 0);
-    const b = cellsAt(inputs(), '2026-11-20', 5).reduce((s, c) => s + c.nEff, 0);
-    assert.ok(b <= a);
+test('cutoff 提前，总 n_eff 不增', () => {
+    const sum = (cut: string) => cellsAt(inputs(), cut, 5).reduce((s, c) => s + c.nEff, 0);
+    assert.ok(sum('2026-10-20') <= sum('2026-10-28'));
 });
 
 test('CI 字段为 null（研判层不消费 bootstrap）', () => {
-    for (const c of cellsAt(inputs(), '2026-11-30', 5)) {
+    for (const c of cellsAt(inputs(), '2026-10-28', 5)) {
         assert.equal(c.ciLow, null);
         assert.equal(c.probUpLow, null);
     }
@@ -191,20 +198,23 @@ Expected: FAIL，模块不存在
 
 - [ ] **Step 3: 实现**
 
+先读 `forwardStats.ts` 里 `blockRepresentatives` 的实现，**确认 `lo`/`hi` 是闭区间还是半开区间**，按真实语义调用（不要猜）。
+
 ```ts
 /**
- * 给定 cutoff 生成「当时可得」的基线格子（M2）。
+ * 给定 cutoff 生成「当时可得」的基线格子（S12/M2）。
  *
- * 为什么不能读 forward_return_dist：那张表是"现在"的分布；用它算历史洞察，
- * 等于让 12-01 的结论看到 12-01 之后才实现的收益。
+ * 无前视的代码表达只有一句：某天的前瞻收益只有在 s + horizon 已实现之后才能进样本，
+ * 所以可取的最大样本日索引是 `N-1-horizon`。`dateMax` 必须取自这个边界，不能取序列末尾。
  *
- * 口径与 S3 一致（分位插值 / 块代表 / n_eff 门槛），但**不跑 bootstrap** —— 研判层
- * 只用 p25/p50/p75/prob_up/status，CI 不参与任何判断，跑它只会让单日重算慢一个量级。
+ * 口径复用 forwardStats（分位插值 / 块计数 / n_eff 门槛），不跑 bootstrap：
+ * 研判层只用 p25/p50/p75/prob_up/status，CI 不参与任何判断。
  */
 import type { FrdCell } from './claimEmission';
 import { NEFF_MIN, blockRepresentatives, quantile } from './forwardStats';
 
 const DIMS = ['breadth', 'limit', 'momentum', 'vol', 'margin', 'dispersion'] as const;
+const MAX_BUCKET = 2;
 
 export interface PitInputs {
     states: Array<{ date: string; buckets: Record<string, number | null> }>;
@@ -213,43 +223,46 @@ export interface PitInputs {
 }
 
 export function cellsAt(inputs: PitInputs, cutoff: string, horizon = 20): FrdCell[] {
-    const idx = inputs.indexPct
+    const days = inputs.indexPct
         .filter((x) => x.date <= cutoff)
+        .slice()
         .sort((a, b) => a.date.localeCompare(b.date));
-    // 累计净值：cum[i] = Π(1+pct)
-    const cum: number[] = [];
-    idx.forEach((x, i) => cum.push((i === 0 ? 1 : cum[i - 1]) * (1 + x.pct)));
+    const n = days.length;
+    if (n <= horizon) return [];
 
-    const bucketIndex = buildBucketIndex(inputs);
+    // 累计净值 cum[i] = Π(1+pct)，用于算任意区间的前瞻收益
+    const cum: number[] = [];
+    days.forEach((d, i) => cum.push((i === 0 ? 1 : cum[i - 1]) * (1 + d.pct)));
+
+    const lastSampleIdx = n - 1 - horizon;     // 之后的日子前瞻收益还没实现
+    const bucketOf = buildBucketIndex(inputs);
+
     const cells: FrdCell[] = [];
     for (const dim of DIMS) {
-        const maxBucket = 2;
-        for (let bucket = 0; bucket <= maxBucket; bucket += 1) {
-            const days = idx
-                .map((x, i) => ({ i, date: x.date, b: findBucket(bucketIndex, x.date, dim) }))
-                .filter((d) => d.b === bucket && d.i + horizon < cum.length);
-            if (days.length === 0) continue;
-            const rets = days.map((d) => cum[d.i + horizon] / cum[d.i] - 1);
-            const blocks = blockRepresentatives(
-                days.map(() => bucket),
-                rets,
-                horizon,
-                days.map((d) => d.date),
-            );
-            if (blocks.length === 0) continue;
+        const codes = Int8Array.from(days, (d) => {
+            const v = bucketOf.get(d.date)?.get(dim);
+            return v === null || v === undefined ? -1 : v;   // -1 = 档位缺失，不参与任何 bucket
+        });
+        for (let bucket = 0; bucket <= MAX_BUCKET; bucket += 1) {
+            const idxs: number[] = [];
+            for (let i = 0; i <= lastSampleIdx; i += 1) if (codes[i] === bucket) idxs.push(i);
+            if (idxs.length === 0) continue;
+
+            const rets = idxs.map((i) => cum[i + horizon] / cum[i] - 1);
+            const nEff = blockRepresentatives(codes, 0, lastSampleIdx + 1, horizon, bucket);
             const sorted = rets.slice().sort((a, b) => a - b);
-            const probUp = rets.filter((r) => r > 0).length / rets.length;
+
             cells.push({
                 dim, bucket, horizon, caliber: 'ew_all',
-                status: blocks.length >= NEFF_MIN ? 'ok' : 'insufficient',
-                nEff: blocks.length,
+                status: nEff >= NEFF_MIN ? 'ok' : 'insufficient',
+                nEff,
                 p25: quantile(sorted, 0.25),
                 p50: quantile(sorted, 0.5),
                 p75: quantile(sorted, 0.75),
-                probUp,
+                probUp: rets.filter((r) => r > 0).length / rets.length,
                 probUpLow: null, probUpHigh: null, ciLow: null, ciHigh: null,
-                dateMin: blocks[0].date,
-                dateMax: blocks[blocks.length - 1].date,
+                dateMin: days[idxs[0]].date,
+                dateMax: days[idxs[idxs.length - 1]].date,
             });
         }
     }
@@ -263,14 +276,9 @@ function buildBucketIndex(inputs: PitInputs): Map<string, Map<string, number | n
     for (const s of inputs.states) idx.set(s.date, new Map(Object.entries(s.buckets)));
     return idx;
 }
-
-function findBucket(index: Map<string, Map<string, number | null>>, date: string, dim: string): number | null {
-    const v = index.get(date)?.get(dim);
-    return v === null || v === undefined ? null : v;
-}
 ```
 
-> 实现注记：`dateMax` 必须来自**已实现收益的最后一天**（`i + horizon < cum.length`），这正是「无前视」的代码表达，不要改成 `days` 的最后一天。
+> 注：`blockRepresentatives` 的 `hi` 传 `lastSampleIdx + 1`（半开）还是 `lastSampleIdx`（闭），以 Step 3 开头核实的真实语义为准，两者只在边界块上差一天。
 
 - [ ] **Step 4: 跑测试**
 
