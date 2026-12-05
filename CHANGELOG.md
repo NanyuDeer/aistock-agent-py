@@ -66,6 +66,30 @@
 - 注：`test_scheduler.py::test_morning_task_runs_on_trading_day` 因本机未配 OPENAI_API_KEY 失败，与本次改动无关。
 ---
 
+## [feat/review-rerun-report] 2026-12-05 — review 回放写只读 review_rerun + 交接/缺口文档
+
+**开发者**: Aria
+
+### 新增
+
+- `common/review_rerun_report.py`：把回放归档（baseline/candidate/discovery）压成前端稳定内容 `review_rerun.v1`（status/primary/confidence/candidates/evidence/revisions/summary/tokens/duration）。
+- `scripts/write_review_rerun_report.py`：读取单日回放目录，POST 到 app-api `/internal/analysis-reports`，写入独立 `report_type=review_rerun`、`user_id=NULL`；支持 `--dry-run`。**不写/不覆盖历史 review 行**（12-03 有真实 18:30 full 报告）。
+- 单测 `tests/unit/test_review_rerun_report.py`（2 例：单臂字段抽取、双臂 + discovery 变化）。
+
+### 文档
+
+- `docs/planning/2026-12-05-north-star-gap-inventory-and-remediation.md`：北极星缺口盘点 + 12-05 盲评/回改修复结果 + R19/G13 状态。
+- `docs/planning/2026-12-05-review-handoff.txt`：review 交接（跑通顺序、铁律、验收）。
+- `docs/planning/2026-12-05-review-north-star-full-chain.html`：review 12 环节完整链路图。
+- `docs/00-文档地图.md` / `docs/architecture/integration-status.html` / `docs/项目工作台.html`：登记新文档与 review 链路入口。
+
+### 验证
+
+- `uv run pytest tests/unit/test_review_rerun_report.py -q` → 2 passed；`check_docs.py` 通过。
+- 12-02 回放目录 dry-run 载荷字段完整（baseline confirmed / candidate hypothesis / evidence 5 / revisions 3）。
+
+---
+
 ## [feat/review-same-day-rarity] 2026-12-04 — 现象罕见度只认同日分位（市场洞见 M1）
 
 **开发者**: 王昌泽

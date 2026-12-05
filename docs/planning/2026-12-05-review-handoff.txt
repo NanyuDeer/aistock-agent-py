@@ -1,0 +1,460 @@
+review 交接：从「影子前半段」到「完整跑通北极星链路」
+日期：2026-12-05
+适用仓库：aistock-agent-py
+配套图：docs/planning/2026-12-05-review-north-star-full-chain.html
+缺口真源：docs/planning/2026-12-05-north-star-gap-inventory-and-remediation.md
+
+
+============================================================
+一、铁律
+============================================================
+
+1. 先修「现象发现」，再开研究内核。现在生产 12-02~12-04 连续
+   attribution_status=not_applicable、0 候选；后面全开也只会得到空结果。
+2. 每一步先冻结案例/影子，再灰度；没有真实输出证据不宣称完成。
+3. 不要给每个 worker 复制 review 的细分布尔 flag。review/morning 是试点，
+   跑通后必须收敛到 capability 枚举（见第三节）。
+4. 不改目标来迁就架构。北极为准：
+   docs/brain-v4/north-star.md
+5. 区分「影子」和「live」：
+   - 影子 = 用户输出不变，只多一份 candidate/归档；
+   - live = 用户输出改变。
+   现在只有 Step 2 是真正的生产影子；A2 full、反证、回改、协作、单写
+   一旦打开就是 live，别误称为影子。
+6. 成功判据（用户 2026-12-05 补充）：
+   - 新链更好 ≠「更难确认主因」；而是「更能确认主因 + 思考更深 + 原因更准」。
+   - 如果新链只是更保守、把旧链本来能确认的主因丢了，算退化，不算进步。
+   - 遇到这种情况，优先把链路图里的「修正：先证伪 → 局部回改 → 裁决」跑通，
+     而不是把「不确定」当成优点。
+7. APP 可见性：
+   - APP 只读 `agent_analysis_reports` 的 `review` 行；rerun 默认不写这张表。
+   - 2026-12-05 用户批准：已先备份再覆盖 12-02/03/04 的 review 行，
+     APP 现在能看到旧链 rerun（summary 带「【重跑·旧链】」）。
+   - 备份在 `docs/agent-outputs/reruns/2026-12-05/backup_app_reports/`；
+     12-03 原行是真实 18:30 full（not_applicable），不是没有报告。
+   - 长期应改为只读 `review_rerun` 类型/接口/页面，避免长期覆盖历史。
+
+
+============================================================
+二、跑通顺序
+============================================================
+
+Step 0 · 修 P0（不做这步，后面全白开）
+------------------------------------------------------------
+1. 服务器 HEAD = a1075fd6，已包含 8f7aa3bc（罕见度只认同日分位）。
+   2026-12-05 17:10 复核：pm2 online，restart 79；12-04 快照是修复前生成的，
+   所以还没有 phenomenon_rarity_as_of。下一个交易日是 12-07（周一），
+   不是 12-08；12-07 15:30 看新快照验证。
+2. 在 domain/attribution/phenomenon_discovery.py 新增「指数平、个股强」的
+   广度-指数背离规则；复核 sentiment_extreme 的炸板率/涨停阈值；
+   诊断里补 rule score。
+3. 12-04 18:30 full 失败根因已确认（2026-12-05 日志）：
+   - 18:30:10 close-snapshot?date=2026-12-04 请求失败；
+   - 18:30:39 run_review_snapshot_failed：last-close 兜底数据日 2026-12-03
+     与请求日 2026-12-04 不一致，拒绝产片；
+   - ReviewFullConsumer 仍发布 snapshot，payload 带
+     review_degraded=true / review_status=degraded；晚报/广播使用降级快照。
+   修法：
+   - close-snapshot 重试/等待（18:30→18:45→19:00）；
+   - 失败时显式标记 full 缺失，不让晚报把 quick 当权威；
+   - review_full_done 日志/事件改为带 status（现在是无条件打印，
+     容易误读成成功）；
+   - 19:00 无 full 告警。
+4. 注意：run_review 在 discovery=no_phenomenon/insufficient_data 且无异动闸门时
+   直接构造空 trace，跳过 LLM/研究/增强（review.py:3286-3305）。12-04 因此
+   0 个 review 影子归档、没有 review_research_shadow 日志。
+   要测全链，别等自然现象日：用已有冻结案例，或把 12-03 影子归档/12-01 报告
+   做成案例，再加一个只影响影子/回放的强制研究测试模式。
+5. 验收：
+   - 有现象的日子不再误判成 not_applicable；
+   - 平静日允许 not_applicable，但 diagnostics 必须能解释（不是静默空）；
+   - 12-04 冻结快照重放能发现现象。
+
+2026-12-05 17:45 已按冻结快照重跑（同一快照、当前代码 + 本地修复 R02/R18）：
+- 12-02：discovery no_phenomenon → detected（broad_rally）。
+  旧链 confirmed / 4 候选 / primary=industry_technology_supply / medium；
+  新链 hypothesis / 4 候选 / primary=null / low；3 次检索、5 条证据、3 次回改。
+  旧链断言「DeepSeek 昇腾+光模块驱动国产算力」，新链说「普涨主因尚难确认，
+  存量资金向小盘再配置+尾盘宽基 ETF 托底」。12-02 最适合做人工盲评。
+- 12-03：discovery detected（sector_concentration）。
+  旧链 hypothesis / 4 候选 / low；新链 hypothesis / 4 候选 / low；
+  3 次检索、3 条证据、4 次回改。两者结论接近，新链不再被外围证据校验挡住。
+- 12-04：discovery no_phenomenon → detected（broad_decline）。
+  旧链 hypothesis / 4 候选 / medium；新链 hypothesis / 4 候选 / low；
+  3 次检索、7 条证据、3 次回改。旧链更肯定，新链更谨慎。
+- 产物：docs/agent-outputs/reruns/2026-12-05/<date>/；
+  统一评测台 3 张 rerun 卡片。
+- 重要：rerun 没有写 agent_analysis_reports，所以 APP 页面看不到；
+  只能在 8899 统一评测台和 reruns/ 目录看。要进 APP 必须另做只读页/测试库，
+  不要把 rerun 写进正式报告。
+- 本地修复（未 commit / 未部署）：
+  * R02：phenomenon_discovery 增加「广度普涨」分支 + config 三阈值；
+  * R18：event_origin.resolve_record_origin + 混合源读时重算 + 地方党政/产业境内标记；
+    review._validate_origin_consumption 改用重算 origin。
+  目标测试 55 passed；服务器文件已还原，生产进程未重启。
+
+
+Step 1 · 案例和 GT
+------------------------------------------------------------
+生产 data/cases/review 现在有 2 个案例：
+- case_20260716_review_今日沪深核心指数同步下跌_市场广度明显偏弱_投资者情绪整体偏谨慎
+- case_20260807_review_今日涨跌停与炸板情绪指标出现极端值_短线情绪剧烈波动_多空分歧明显
+
+还缺 1 个「指数平、个股强」的案例（12-03 适合做成案例）。
+按 docs/planning/2026-12-02-d2-case-gt-template.md 写 GT 并签核。
+没有 3 个案例，flag_gate 只会返回 no_cases。
+
+
+Step 2 · A2 研究循环（生产影子，唯一不改用户输出的步骤）
+------------------------------------------------------------
+REVIEW_RESEARCH_SHADOW=true
+REVIEW_SHADOW_FULL_REPORT=true
+REVIEW_ON_DEMAND_SEARCH=false
+
+验收：
+- docs/agent-outputs/runs/<date>/review/<run_id>.json 有 research candidate、
+  证据行、token；
+- 用户报告逐字节不变。
+
+已核实的生产样本（2026-12-03）：
+- 1 个 review 影子归档；
+- candidate 有 evidence_ledger（14 条），shadow tokens=88,368；
+- baseline=hypothesis，candidate=confirmed，primary_cause_same=false。
+12-04 没有归档，是因为 no_phenomenon 直接短路，不是影子写坏。
+
+注意：A2 full（REVIEW_ON_DEMAND_SEARCH=true）会覆盖影子模式，直接改用户输出；
+它不是影子。要全链影子，先做 Step 3。
+
+
+Step 3 · 全链路影子（要先补代码）
+------------------------------------------------------------
+现状：影子 candidate 只跑「研究 + 合成」，不跑增强段。
+一旦打开 master/A1/P3，run() 会对 baseline trace 也跑增强，用户输出就变了。
+所以「打开增强 flag 观察影子」目前是做不到的。
+
+要真正做到全链路影子：
+1. config.py 新增类似 review_shadow_full_chain 的开关；
+2. review.py 让 _enhance_trace_v4_inner / _enhancement_plan 接受显式 plan
+   （或 contextvar）：
+   - baseline 路径继续用全局 plan（保持 off，用户输出不变）；
+   - shadow 路径用 shadow_plan（研究 + 充分性 + 反证 + 回改 + 协作 + 单写）；
+3. shadow 用独立 TokenMeter / review_shadow_token_budget；
+4. 归档 candidate = 研究 candidate + 增强后的 trace + revision/协作字段；
+5. common/run_archive.py / shadow_console.py 展示 revision/协作字段；
+6. 补单测和回放。
+
+关键：不能只加一个 if 就直接调用全局 _enhance_trace_v4；那会把 baseline 也改掉。
+如果不想改代码，就跳到 Step 4，在 staging/冻结案例全开，不要在生产开增强。
+
+
+Step 4 · 冻结案例 / staging 全链跑通（live，但不在生产）
+------------------------------------------------------------
+目标：验证 A2 full + 充分性 + 反证 + 回改 + 协作 + 单写 + 投影能跑完。
+
+建议顺序（一次只开一个维度）：
+1) A2 full：
+   REVIEW_ON_DEMAND_SEARCH=true
+   验收：输出 trace 有 SEARCH_* 来源；账本 entries > 0；PIT 无泄漏。
+   注意：A2 full 时 shadow candidate 会被禁用，不要等影子归档。
+2) 充分性：
+   REVIEW_SUFFICIENCY_GATE_ENABLED=true
+   验收：出现 gap 轮次 / review_sufficiency 日志；重裁决后 trace 合法。
+3) 反证：
+   REVIEW_V4_ENHANCEMENT=true
+   验收：debate 后有 counter-evidence；击穿条件生效。
+4) 回改：
+   REVIEW_LOCAL_REVISION=true
+   验收：artifact local_revisions 有 before/after/trigger；确定性校验通过。
+5) 协作：
+   REVIEW_COLLABORATION_ENABLED=true
+   review_collaboration_conflict_threshold 默认 1.0；测试可临时调低。
+   验收：档位 2/3 触发时有席位/claim；token 记账覆盖协作。
+6) 单写 + 投影：
+   PROJECTION_LAYER_ENABLED=true
+   METHOD_CARD_MODE=drive
+   METHOD_CARD_DRIVE_ENABLED=true
+   验收：attribution_status/primary/confidence/candidate statuses 由单写者裁决；
+   长文/卡片投影只渲染、不新增结论。
+
+每次用 flag_gate 对比 off/on：
+python -m aistock_agent.iterate.flag_gate gate \
+  --agent review --flag <flag> \
+  --case-ids <case_20260716...>,<case_20260807...>,<新案例>
+退出码 0=可开，1=退化，2=未跑成。
+
+REVIEW_TOKEN_BUDGET 在这步之前先测 P90；0 只记账、不设上限。
+不要用删测试/跳测试让 gate 变绿。
+
+
+Step 5 · 生产 live 灰度
+------------------------------------------------------------
+前置：Step 0 P0 修完 + Step 4 每个 flag 的 flag_gate exit 0 +
+至少 1 个交易日影子/冻结案例观察。
+
+顺序：
+1) A2 live（REVIEW_ON_DEMAND_SEARCH=true）先观察 1-3 个交易日；
+2) 再开 REVIEW_SUFFICIENCY_GATE_ENABLED=true；
+3) 再开 REVIEW_V4_ENHANCEMENT=true；
+4) 再开 REVIEW_LOCAL_REVISION / REVIEW_COLLABORATION_ENABLED；
+5) 最后 PROJECTION_LAYER_ENABLED / 方法卡。
+每一步保留回滚：只关 flag，不回滚代码。
+出问题先 `ALL_AGENT_ROLLOUT=off`？注意：review 现在没接 capability，
+这个全局开关对 review 的细分布尔无效；review 只能逐个关旧 flag。
+这也是要尽快收敛开关的原因。
+
+
+Step 6 · 出口与验证
+------------------------------------------------------------
+PROJECTION_LAYER_ENABLED=true
+PREDICTION_FORESIGHT_ENABLED=true
+REVIEW_FACT_LEDGER_ENABLED=true
+REVIEW_FACTS_CONTEXT_ENABLED=true
+REVIEW_TOKEN_BUDGET=<生产 P90 × 1.5>
+
+手动跑全链：
+curl -X POST http://127.0.0.1:8080/admin/trigger/review_quick \
+  -H "X-Internal-Token: $INTERNAL_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"with_chain": true}'
+
+with_chain=true 才会补发 review_done，触发链组装/预见；
+否则只写报告，不验证全链路。
+
+验收：
+- 预测记录有父子关系；
+- 16:00 验证回写（12-04 已核：updated=17；stats n=547，hit_rate 38.57%）；
+- 有现象日不再 skipped；平静日 skipped 必须带 skip_reason。
+- 事实账本有写入；次日研究能读（review_facts_context_enabled）。
+- token 真实、按阶段记账；超 1.2 倍硬上限有结构化降级。
+
+
+Step 7 · 离线自进化
+------------------------------------------------------------
+- iterate/adapters.py 的 services/ 死路径已经在当前 HEAD 修好，不要再改它；
+  先检查 iterate 的 producer/case 是否齐。
+- ITERATE_ENABLED=true 先影子产片；看 experiments/case 是否产出。
+- 错误轴样本够了再开 METHOD_LEARNING_ENABLED=true；
+- A/B 案例集不能为空；
+- 晋级只到 ab_passed，生产方法卡人工发布（北极星 §3.5 的刻意设计）。
+- 生产默认 iterate_enabled=false、method_learning_enabled=false，
+  调度心跳里没有这两个 job，这是现状，不是故障。
+
+
+============================================================
+三、开关收敛：review 跑通之后，所有 worker 怎么接
+============================================================
+
+你的判断是对的：不能每个 worker 都复制一套 review 的细分布尔。
+项目里其实已经有通用机制，只是 review/morning 还没接。
+
+3.1 现有通用机制（已实现）
+------------------------------------------------------------
+- src/aistock_agent/agents/rollout.py
+  resolve_capability(settings, profile, capability, manifest)
+- 优先级（高 → 低）：
+  1) ALL_AGENT_ROLLOUT=off 全局 kill switch
+  2) AGENT_OVERRIDES_JSON 里该 profile 的覆盖
+  3) manifest.capabilities 指向的 Settings 枚举
+  4) 默认 off（fail-closed）
+- 已定义的 capability 枚举（规范 §6.3）：
+  RESEARCH_KERNEL_MODE=off|shadow|active
+  BRIEFING_CONTRACT_MODE=off|shadow|active
+  INTERACTIVE_ANALYSIS_MODE=off|shadow|active
+  ATTRIBUTION_MODE=off|shadow|active
+  INSIGHT_MODE=fast|fast_shadow_deep|full
+  METHOD_CARD_MODE=off|inject|drive|ab
+  LINEAGE_MODE=off|write|enforce
+  SHADOW_ARCHIVE_MODE=off|on
+
+3.2 review / morning 现在的问题
+------------------------------------------------------------
+- review.manifest.yaml 已声明：
+    capabilities:
+      research_kernel: RESEARCH_KERNEL_MODE
+      shadow_archive: SHADOW_ARCHIVE_MODE
+    rollout:
+      mode_flag: RESEARCH_KERNEL_MODE
+      override_key: review
+- morning.manifest.yaml 也已声明 research_kernel / briefing_contract /
+  shadow_archive。
+- 但 review.py 和 morning.py 仍在读各自的细分布尔，没有调用
+  resolve_capability。
+- 所以不是「只有 review 一个」，而是「review/morning 这两个研究内核 worker
+  还是布尔；broadcast/midday/stock/trend_score 等已经用 capability」。
+- 结果：研究内核的开关没有统一入口，16 个 worker 全铺开后会爆炸。
+
+3.3 建议的收敛方式
+------------------------------------------------------------
+不要做成一个「全开/全关」的大开关，而是「一个模式 + 一个能力包」：
+
+RESEARCH_KERNEL_MODE=off|shadow|active
+  off    = 旧链单次生成
+  shadow = 研究循环 + 账本 + candidate（后续再扩到全链路影子）
+  active = 完整链路（研究→补证→反证→回改→协作→单写→投影→预见）
+
+METHOD_CARD_MODE=off|inject|drive|ab
+LINEAGE_MODE=off|write|enforce
+SHADOW_ARCHIVE_MODE=off|on
+
+单 worker 例外：
+  AGENT_OVERRIDES_JSON='{"review":"shadow"}'
+没有例外就不写 env。
+
+全局回滚：
+  ALL_AGENT_ROLLOUT=off
+
+阈值/预算/轮次留在 config，不放进 rollout flag：
+  review_token_budget / max_rounds / gap_rounds /
+  collaboration_conflict_threshold 等。
+
+3.4 review / morning 代码怎么改
+------------------------------------------------------------
+1. 读 manifest + resolve_capability：
+   mode = resolve_capability(settings, "review", "research_kernel", manifest)
+   morning 同理，用 "morning" + "research_kernel"。
+2. 用 mode 派生 stage plan：
+   off    -> 旧链单次生成；
+   shadow -> 研究循环 + 账本 + candidate（不跑增强）；
+   active -> 研究 + 充分性 + 反证 + 回改 + 协作 + 单写 + 投影。
+3. 细分 flag 只保留为调试/灰度临时覆盖，默认跟随 mode；
+   生产 env 不再为每个 stage 写布尔。
+4. 旧 flag 保留一个版本作为 deprecated alias，映射到 mode；
+   D4 后删除（规范 §6.3 第 5 条）。
+5. 启动日志打印解析后的 mode / capability / overrides，
+   便于确认「文件写了什么」和「实际跑了什么」一致。
+6. CI 门禁：新增 worker 级布尔必须说明为什么 capability 枚举不够；
+   新增 flag 必须同时更新 manifest 与规范 §6.3 的枚举表。
+
+3.5 迁移顺序
+------------------------------------------------------------
+review 试点跑通
+  -> review/morning 收敛成 RESEARCH_KERNEL_MODE 三态
+  -> 用 AGENT_OVERRIDES_JSON 做单 worker 例外
+  -> event / prediction 按同一模式接入
+  -> 其余 worker 只登记 manifest，不新增布尔
+  -> D4 删除旧布尔
+
+
+============================================================
+四、验收
+============================================================
+
+生产只读探针（无需 SSH）：
+- GET /api/agent/report/review/<date>
+  看 attribution_status / candidates / unresolved_questions
+- GET /api/predictions?status=all&page=1&pageSize=1
+  看 pending / verified / skipped / hitRate
+
+离线门控：
+python -m aistock_agent.iterate.flag_gate gate \
+  --agent review --flag review_v4_enhancement \
+  --case-ids <case_20260716...>,<case_20260807...>,<新案例>
+
+退出码 0=可开，1=退化，2=未跑成。
+无案例/案例缺失/回放失败一律 fail-closed。
+
+文档门禁：
+python scripts/check_docs.py
+
+
+============================================================
+五、关键文件
+============================================================
+
+- src/aistock_agent/agents/workers/review.py
+- src/aistock_agent/agents/workers/morning.py
+- src/aistock_agent/agents/rollout.py
+- src/aistock_agent/agents/workers/review.manifest.yaml
+- src/aistock_agent/agents/workers/morning.manifest.yaml
+- src/aistock_agent/config.py
+- src/aistock_agent/domain/attribution/phenomenon_discovery.py
+- src/aistock_agent/domain/attribution/market_trace_snapshot.py
+- src/aistock_agent/research/on_demand_search.py
+- src/aistock_agent/research/review_sufficiency.py
+- src/aistock_agent/research/gap_loop.py
+- src/aistock_agent/research/debate_gate.py
+- src/aistock_agent/research/local_revision.py
+- src/aistock_agent/research/collaboration/
+- src/aistock_agent/research/judgment_writer.py
+- src/aistock_agent/projection/long_form.py / card.py
+- src/aistock_agent/common/run_archive.py / shadow_console.py
+- src/aistock_agent/verification/prediction_validator.py / verifier.py
+- src/aistock_agent/iterate/flag_gate.py / method_learning.py
+
+
+============================================================
+六、不要做
+============================================================
+
+- 不要在 P0 没修前把 A2 full / 增强段全开到生产。
+- 不要把「A2 full / 增强」叫成影子；它们会改用户输出。
+- 不要在 token budget 还是 0 时宣称有硬上限。
+- 不要用删测试/跳测试让门控变绿。
+- 不要给每个 worker 复制一套细分布尔；新行为走 capability 枚举。
+
+
+============================================================
+附录 A：历史重跑 prompt（12-02 / 12-03 / 12-04）
+============================================================
+
+把下面这段原样发给另一个会话的 AI：
+
+------------------------------------------------------------
+【任务】
+在不改生产输出、不覆盖冻结快照的前提下，为 review 的 2026-12-02 /
+2026-12-03 / 2026-12-04 生成「同一冻结快照下的旧链 vs 新链」对比，
+并让结果进入统一评测台。
+
+【背景】
+- 12-02/03/04 生产 review 为空 / not_applicable；
+- 12-04 18:30 full 因 close-snapshot 未就绪失败，只有 15:30 quick；
+- 12-03 quick 影子已有 1 个 candidate（14 条 evidence，88,368 tokens）；
+- 冻结事实快照在 docs/agent-outputs/review/：
+  * trace-quick-20261202-20261202T073000022377Z-facts.json
+  * trace-quick-20261203-20261203T073000034748Z-facts.json
+  * trace-20261203-20261203T103000014642Z-facts.json（full）
+  * trace-quick-20261204-20261204T073000042550Z-facts.json
+
+【必须遵守】
+- 只读生产：不写 agent_analysis_reports、不写 prediction_records、不改
+  .env、不重启 pm2。
+- 不覆盖 -facts.json；不调用 run_review(report_date=...) 重跑历史
+  （它会重新取数，且 replay 模式会拒绝）。
+- 用冻结 snapshot + 当前代码；PIT：published_at > captured_at 不入账。
+- 旧链 = A2 / 充分性 / 增强全关；新链 = A2 + 充分性 + master + A1 + P3 +
+  projection 全开，在独立子进程/独立 settings 里跑，不污染生产。
+- 发现闸门用当前代码重算：旧快照没有 phenomenon_rarity_as_of，按
+  「无同日分位」处理（退回绝对阈值），不要把 T-2 rarity 再喂进去；
+  原始冻结文件保持不变。
+- 如果某天快照缺失/损坏/无法重算，明确写「不可重跑」，不要编。
+
+【步骤】
+1. 读 docs/planning/2026-12-05-review-handoff.txt 和
+   docs/planning/2026-12-05-north-star-gap-inventory-and-remediation.md；
+   核对服务器 HEAD、pm2、实际 flags。
+2. 写一个 rerun 脚本（放 scripts/ 或 /tmp，不进生产路径）：
+   load facts -> MarketTraceSnapshot -> 重算 discovery ->
+   旧链/新链各跑一次 -> 收集 trace / markdown / evidence / token / duration。
+3. 每个日期输出到 docs/agent-outputs/reruns/2026-12-05/<date>/：
+   baseline.json、candidate.json、compare.md。
+4. 生成 ShadowComparisonEnvelope，写到
+   docs/agent-outputs/runs/<date>/review/review_<date>_rerun-<hash>.json
+   （新文件，不覆盖已有归档），刷新统一评测台；
+   如果 console 不支持同日多卡片，额外生成一个 rerun 对比页，
+   不要破坏现有归档。
+5. 跑相关测试 / check_docs；报告三列表：
+   日期 / 旧链 / 新链（status、主因、候选数、证据数、token、耗时、
+   与生产原报告的差异）。
+6. 报告里必须包含新链的 attribution_summary、primary cause、evidence URLs、
+   unresolved_questions，方便人工拿去做外部 AI 对照。
+
+【验收】
+- 3 个日期都有 compare.md 或明确「不可重跑」原因；
+- 新链报告有 evidence URLs 和 attribution_summary；
+- 统一评测台能看到 rerun 卡片，或给出 rerun 对比页链接；
+- 生产报告、预测记录、冻结快照零改动。
+
+【你可以做什么】
+读代码、SSH 只读、写脚本、跑 pytest、跑 replay/chain、生成对比页；
+不要部署、不要改 env、不要写正式 DB、不要覆盖生产归档。
+------------------------------------------------------------

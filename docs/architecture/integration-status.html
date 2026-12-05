@@ -66,7 +66,7 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 <td>forecast（预见，原 prediction 大盘；<strong>独立 agent，不占 16 worker 名单</strong>）</td>
 <td>2→3 档候选</td>
 <td>2026-12-02 归属王昌泽；lineage 已写：<code>prediction:&lt;date&gt;:market</code> 写入 prediction 记录，review 父经 resolver + <code>select_relation</code>（#226）；生产 62 条，最新 12-01 有 judgment_id/父 review，更早记录无 lineage；<strong>先重新设计并评审，评审通过后再接新链 D1（当前不接）</strong></td>
-<td>重设计方案 + 评审；历史预判检索、证据账本、研究内核；生产记录无 <code>parent_status</code></td>
+<td>重设计方案 + 评审（设计已出：<code>docs/superpowers/specs/2026-12-04-forecast-worker-redesign-design.md</code>，待评审）；历史预判检索、证据账本、研究内核；生产记录无 <code>parent_status</code>。<strong>2026-12-04 生产核查：12-02/03/04 连续 3 个交易日 <code>status=skipped</code>、<code>skip_reason=attribution_status=not_applicable</code></strong> —— 大盘预见实际已停止产出（最后一次 pending 为 12-01）；<code>prediction_service.py:773</code> 的 gate 只放行 <code>attribution_status ∈ {confirmed, hypothesis}</code>，而上游 review 报告（v2.0）不含该字段，推导口径待 review owner 复核</td>
 </tr>
 <tr>
 <td>prediction（板块）</td>
@@ -93,10 +93,16 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 <td>D2 未通过：生产 <code>BRIEFING_CONTRACT_MODE=off</code>，影子 0 次；需 3 个 iterate 格式案例 + 生产 shadow ≥3 交易日；回放切片 <code>evening_brief</code> 字段未定义前 <code>flag_gate</code> fail-closed；生产存量 <code>brief_evening</code> 无 <code>judgment_id</code></td>
 </tr>
 <tr>
-<td>midday_broadcast / rhythm_master</td>
+<td>midday_broadcast</td>
 <td>1 档</td>
-<td><strong>midday_broadcast D1 完成</strong>（T06）：<code>DualLayerScript</code> + 影子 + 回放三件套（adapter / <code>_build_state</code> / <code>midday_report</code> 切片）；<code>BRIEFING_CONTRACT_MODE</code> 默认 off；rhythm_master 未接</td>
-<td>midday_broadcast：3 个冻结案例 + GT 签核 + <code>flag_gate</code> + 生产影子；rhythm_master：契约/影子/回放；<code>midday_report</code> producer 待补</td>
+<td><strong>D1 完成</strong>（T06）：<code>DualLayerScript</code> + 影子 + 回放三件套（adapter / <code>_build_state</code> / <code>midday_report</code> 切片）；<code>BRIEFING_CONTRACT_MODE</code> 默认 off</td>
+<td>3 个冻结案例 + GT 签核 + <code>flag_gate</code> + 生产影子；<code>midday_report</code> producer 待补</td>
+</tr>
+<tr>
+<td>rhythm_master</td>
+<td>1 档</td>
+<td><strong>D1 完成</strong>（T11）：取数接缝 <code>rhythm_source</code> + <code>REPLAY_READY_AGENTS</code> 登记 + <code>evaluate_position</code> 确定性评分器 + 研判段三分法日志（#230/#238/#239，生产 <code>bd50b770</code>）。<strong>D2（2026-12-04 执行）</strong>：7 个冻结案例（<code>rhythm_shadow_archive_scan</code>）✅；3 份 GT 人工签核 （<code>reviewer=王昌泽</code>、<code>confidence=high</code>、<code>d2_blockers=[]</code>）✅，其中 12-07 after_close <strong>人工否决模型 1 档→0</strong>（basis 12-04 收盘 -1.24%、广度 0.08、stage=ebb、certainty=low）；<code>flag_gate</code> <strong>safe_to_enable=true</strong>（old=new=0.7381，三案 0.7143/1.0/0.5），证据 <code>data/flag_gates/rhythm_master_judgment_shadow_20261204_205111_819332.json</code> ✅</td>
+<td><strong>仅差生产影子满 3 个交易日</strong>（已观察 12-03、12-04）。注：<code>synthesis_available=false</code> 是设计（无 high 锚点时 <code>launch_outlook</code> 为空数组），不是故障；<code>market_thermal</code> 在 after_close/morning 为 null 属预期（该两档不读盘中快照）</td>
 </tr>
 <tr>
 <td>wind_leader</td>
@@ -107,8 +113,8 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 <tr>
 <td>stock / sector / hot_burst</td>
 <td>1 档</td>
-<td><strong>sector D1 完成</strong>（T07）：<code>ReportArtifact</code> + 影子 + 回放三件套 + <code>evaluate_report</code> 评分；<code>INTERACTIVE_ANALYSIS_MODE</code> 默认 off；stock/hot_burst 未接</td>
-<td>sector：3 个冻结案例 + GT 签核 + <code>flag_gate</code> + 生产影子；其余两家契约/影子/回放</td>
+<td><strong>stock D1 完成 + D2 产片源已接</strong>（T18，2026-12-04 高婧雯）：<code>ReportArtifact</code> + 影子 + 回放三件套（adapter / <code>_build_state</code> / <code>stock_snapshot</code> 切片 fail-closed）+ 契约/降级测试；<code>INTERACTIVE_ANALYSIS_MODE</code> 默认 off，旧链文案不变；切片契约（quote/capital_flow/profit_forecast/performance_report + symbol/captured_at，<code>industry_graph</code> 标 UNSPECIFIED）已由 <code>case_sourcers.stock_snapshot</code> 落实为产片源（观察池 3 只、仅当日实时采集、<code>captured_at=event_time</code>、拒绝历史回补；report 型 GT 改人工签核，不自动生成）。<strong>sector D1 完成</strong>（T07）：<code>ReportArtifact</code> + 影子 + 回放三件套 + <code>evaluate_report</code> 评分；hot_burst 未接</td>
+<td>stock：D2 代码侧已就绪（<code>stock_snapshot</code> 产片源）；剩余为服务器侧执行——产 3 个冻结案例 + 人工 GT（summary/section 关键词）签核 + 生产 shadow ≥3 交易日 + <code>flag_gate</code> exit 0，本地不伪造证据；sector：3 个冻结案例 + GT 签核 + <code>flag_gate</code> + 生产影子；hot_burst：契约/影子/回放</td>
 </tr>
 <tr>
 <td>trend_score</td>
@@ -198,6 +204,11 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 <tr>
 <td>预测到期验证</td>
 <td><code>prediction_records</code>: verified 837 / pending 390 / skipped 12</td>
+<td>PostgreSQL</td>
+</tr>
+<tr>
+<td>市场洞见生成</td>
+<td>12-04 生产核查：<code>market_insight_daily</code> 24 行（11-03~12-04），每日 18:2x 生成；但 <strong>12-01~12-04 每天 <code>degraded=["purge"]</code></strong> —— <code>margin_purge_daily</code> 最新只到 12-03，当日出清未在研判前落库（时序/失败待查）</td>
 <td>PostgreSQL</td>
 </tr>
 <tr>
@@ -298,9 +309,9 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 <td>消费侧未来接新链工件（active 档）时需按 §5 契约读取并复核展示边界；即时通知/组件库暂无新链数据源可接</td>
 </tr>
 <tr>
-<td>alert / stock / sector / hot_burst 契约/provenance</td>
-<td>未接线</td>
-<td>1 档 Packet（wind_leader、trend_score 已接，见上表）</td>
+<td>alert / sector / hot_burst 契约/provenance</td>
+<td>stock 已接（T18，<code>ReportArtifact</code> + 影子 + 回放）；sector 契约/影子已接、provenance 未落库；alert/hot_burst 未接线</td>
+<td>1 档 Packet（wind_leader、trend_score、stock 已接，见上表）</td>
 </tr>
 <tr>
 <td>midday / broadcast 研究内核</td>
