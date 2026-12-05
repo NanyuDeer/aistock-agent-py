@@ -52,6 +52,13 @@ class StockTraceNodeClient:
             {"result": result.model_dump(mode="json")},
         )
 
+    async def get_frozen_snapshot(self, snapshot_id: str) -> StockTraceSnapshot | None:
+        payload = _normalize(await self._client.get(f"/internal/stock-trace/snapshots/{snapshot_id}"))
+        if not isinstance(payload, dict):
+            return None
+        payload["trigger_event"] = payload.pop("trigger_event_json", None)
+        return StockTraceSnapshot.model_validate(payload)
+
     async def report_job(
         self, job_id: str, status: str, *, error_code: str | None = None,
         increment_attempt: bool = False, error_detail: str | None = None,

@@ -7,6 +7,7 @@ A 股数据，也不包含 LLM 调用。字段名采用 snake_case，对 Node �
 
 from datetime import date, datetime
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -195,3 +196,11 @@ class StockTraceTriggerResponse(BaseModel):
     status: Literal["completed", "degraded"]
     report_id: str | int | None = None
     degraded_reason: str | None = None
+
+
+class AlertShadowSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    symbol: str = Field(pattern=r"^\d{6}$")
+    alert_event: AlertEventBinding
+    snapshot_id: UUID
