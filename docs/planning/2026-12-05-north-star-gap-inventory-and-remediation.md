@@ -120,10 +120,11 @@ phenomenon_discovery = {
   - `review_2026-12-03_rerun-777dcfba.json`
   - `review_2026-12-04_rerun-a7dbf383.json`
 
-**APP 可见性（2026-12-05，用户批准）**：已先备份再覆盖 12-02/03/04 的 `review` 行，APP 大盘溯源页现在能看到旧链 rerun（summary 带「【重跑·旧链】」）。
-- 备份：`docs/agent-outputs/reruns/2026-12-05/backup_app_reports/review_<date>.json`
-- 12-03 原行是真实 18:30 full（`not_applicable`，snapshot `trace-20261203-...T103000`），已备份；不是“没有报告”。
-- 长期仍建议改为 `review_rerun` 只读页（G13），避免长期覆盖历史 review 行。
+**APP 可见性（2026-12-05，用户批准）**：临时覆盖已完成，随后按部署流程还原原 `review` 行，并写入独立 `review_rerun` 三份（12-02/03/04）。
+- 原 review 行已从备份还原：`docs/agent-outputs/reruns/2026-12-05/backup_app_reports/review_<date>.json`
+- `review_rerun` 已写入（app-api `GET /api/agent/review-rerun` 列表 + `/:date` 已验证）。
+- 12-03 原行是真实 18:30 full（`not_applicable`，snapshot `trace-20261203-...T103000`），已还原。
+- APP 前端 #175 不在服务器目录，需 H5/App 构建后新页面才可见；当前 APP 大盘溯源页显示的是还原后的原 review 行。
 
 ### 1.8 本地修复（未部署）
 
@@ -133,6 +134,39 @@ phenomenon_discovery = {
 | R18 | `event_origin.py` 增加 `resolve_record_origin`；混合源（含 tavily/anysearch 短名）读时重算；补「市委/省委/省政府/国务院/常委会/产业创新/现代化产业体系」境内标记；`review._validate_origin_consumption` 改用重算 origin | `test_event_origin.py` / `test_review_origin_consumption.py` 新增 3 例；目标测试 55 passed |
 
 代码在本地工作区，**未 commit / 未部署到生产**；服务器文件在重跑后已 `git checkout` 还原，生产进程未重启。
+
+### 1.9 2026-12-05 19:20 post-#250 新链重跑（已部署代码）
+
+`#250` 已实现「refutes/qualifies 分流 + 市场事实强制 qualifies + judgment_writer 现象/行情上下文」。用部署后的代码重跑新链（只跑 candidate，旧链沿用）：
+
+| 日期 | post-#250 新链 | 盲评结论 | 判断 |
+|---|---|---|---|
+| 12-02 | **confirmed**，primary=`industry_technology_supply`，medium；摘要自述「仅解释结构性超额、广度覆盖有限」 | 不足以确认单一主因 | **过度确认**：摘要已承认广度覆盖有限，却仍 confirmed |
+| 12-03 | hypothesis，primary=null，medium；摘要「存量资金高低切换主导结构分化，但单一流动性解释不足以完全覆盖」 | 存量资金高低切换可确认（72/100） | **确认不足**：机制正确但没确认 |
+| 12-04 | **confirmed**，primary=`global_risk_liquidity`，medium；debate 指出多重因素/时序错位 | 不足以确认单一主因（内部约 7 成、外部约 3 成） | **过度确认**：外部风险只解释约 3 成，却 confirmed |
+
+执行证据：三天的 debate → revision → collaboration → writer 都跑了；12-04 collaboration 升到 tier=2；revision 全部 `severity=qualifies`，没有 `refutes`。
+
+**结论**：修正段「先证伪 → 局部回改 → 裁决」**已经实现并跑通**，但**校准不达标**：
+- 12-02/12-04 该 hypothesis 却 confirmed（过度确认）；
+- 12-03 该 confirmed 却 hypothesis（确认不足）。
+- `#250` 解决了 07-16 的「限定性反证误降级」，但把「保留主因」放得过宽；judgment_writer 的「确认主因必须解释现象本身」还只是 prompt 规则，没有确定性 guard。
+
+下一步不是再调 prompt，而是给 judgment_writer 加确定性闸门：
+- 现象为 broad_rally/broad_decline 时，候选若只解释结构性超额/单一外部因子，不能 confirmed；
+- broad_decline 且 debate/revision 显示多驱动（内部+外部），不能单类 confirmed；
+- sector_concentration 且机制/证据充分时，允许 confirmed（12-03 型）。
+
+**12-04 重跑稳定性（2026-12-05 19:47）**：同一 post-#250 代码、同一冻结快照再跑一次，结果从 `confirmed(global_risk_liquidity)` 变为 `hypothesis(primary=null/low)`，摘要「普跌广度远超单一产业主题可解释范围…」。
+两次差异来自 revision 的 severity 判定：v2 全部 `qualifies` → 保留主因 → confirmed；v3 `global_risk_liquidity` 被判 `refutes` → 降级 → hypothesis。说明修正段的 severity 分类仍受 LLM 输出波动影响，需要确定性 guard 和稳定性验收，不能只看单次结果。
+- 最新 12-04 归档：`docs/agent-outputs/runs/2026-12-04/review/review_2026-12-04_rerun-post250.json`
+- 评测台已刷新（19:48），最新 candidate 摘要「普跌广度远超…」可见
+- `review_rerun` 已更新为 v3 hypothesis
+- 评测台已补齐 12-02/03 的 post250 归档；三份最新 candidate 摘要分别为：
+  12-02「国产算力与AI应用产业链共振…广度覆盖有限」、12-03「存量资金高低切换…」、
+  12-04「普跌广度远超单一产业主题…」
+- `GET /api/agent/review-rerun` 当前状态：12-02 baseline/candidate 均 confirmed；
+  12-03 均 hypothesis；12-04 均 hypothesis
 
 ### 1.9 2026-12-05 18:00 人工盲评与「回改过度降级」修复（本地，未部署）
 
@@ -237,7 +271,7 @@ phenomenon_discovery = {
 | G10 | PM2 环境变量会覆盖 `.env.production` | 既有教训：空值 env 优先级更高 | 开关状态与文件不一致 | 改 env 后必须 `pm2 restart <id> --update-env && pm2 save --force`；启动日志打印关键 flag | 启动日志与预期一致 |
 | G11 | 只完成了「平台层 D1」，不等于研究内核 | 多数 worker 是 manifest/血缘/影子/回放，无 research 内核 | 容易把「已接新链」理解成「已像分析师」 | 工作台把「平台层」与「研究内核」分两列打勾 | 两列分开，禁止合并口径 |
 | G12 | 晚报/晨报等出口仍可能引用空 review | 12-04 `briefing/post` 摘要为空；`judgment_ids` 为空 | 用户看到「没现象」 | 随 R01/R02 恢复；出口加「上游不可用」显式降级标记 | 上游空时出口显式标 `insufficient`，不伪装成正常 |
-| G13 | APP 看不到 rerun 新旧对比 | APP 只读 `agent_analysis_reports` 的 `review` 行；rerun 只写 `docs/agent-outputs/runs` 与 8899 评测台 | 人工对比只能在 8899 看 | 🚧 代码已实现（未部署）：agent-py `common/review_rerun_report.py` + `scripts/write_review_rerun_report.py` 写独立类型 `review_rerun`；app-api 新增 `GET /api/agent/review-rerun` 列表 + `/:date` 严格读取（不降级）；APP 交易复盘页 + 个人中心入口。**不得再用「备份后覆盖 review 行」的临时方案** | 部署后写 12-02/03/04 三份并验证 APP 可见；历史 review 行零改动 |
+| G13 | APP 看不到 rerun 新旧对比 | APP 只读 `agent_analysis_reports` 的 `review` 行；rerun 只写 `docs/agent-outputs/runs` 与 8899 评测台 | 人工对比只能在 8899 看 | ✅ agent-py/app-api 已部署：`review_rerun` 写入 + `GET /api/agent/review-rerun` 列表/`:date` 已验证；⏳ APP 前端 #175 需 H5/App 构建（服务器无 app-frontend 目录） | API 可读 12-02/03/04 三份；APP 构建后新页面可见；历史 review 行零改动 |
 
 ---
 

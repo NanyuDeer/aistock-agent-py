@@ -27,12 +27,13 @@ review 交接：从「影子前半段」到「完整跑通北极星链路」
    - 遇到这种情况，优先把链路图里的「修正：先证伪 → 局部回改 → 裁决」跑通，
      而不是把「不确定」当成优点。
 7. APP 可见性：
-   - APP 只读 `agent_analysis_reports` 的 `review` 行；rerun 默认不写这张表。
-   - 2026-12-05 用户批准：已先备份再覆盖 12-02/03/04 的 review 行，
-     APP 现在能看到旧链 rerun（summary 带「【重跑·旧链】」）。
-   - 备份在 `docs/agent-outputs/reruns/2026-12-05/backup_app_reports/`；
+   - 2026-12-05 已临时覆盖 review 行做验证，随后按部署流程还原原 review 行。
+   - 原行备份在 `docs/agent-outputs/reruns/2026-12-05/backup_app_reports/`；
      12-03 原行是真实 18:30 full（not_applicable），不是没有报告。
-   - 长期应改为只读 `review_rerun` 类型/接口/页面，避免长期覆盖历史。
+   - 已写入独立 `review_rerun` 三份；app-api `GET /api/agent/review-rerun`
+     列表 + `/:date` 已验证。
+   - APP 前端 #175 不在服务器目录，需 H5/App 构建后新页面才可见；
+     当前 APP 大盘溯源页显示还原后的原 review 行。
 
 
 ============================================================
@@ -92,6 +93,31 @@ Step 0 · 修 P0（不做这步，后面全白开）
   * R18：event_origin.resolve_record_origin + 混合源读时重算 + 地方党政/产业境内标记；
     review._validate_origin_consumption 改用重算 origin。
   目标测试 55 passed；服务器文件已还原，生产进程未重启。
+
+2026-12-05 19:20 post-#250 新链重跑（已部署 #250/#251/#252 后）：
+- 12-02：candidate confirmed / industry_technology_supply / medium，
+  摘要自述「仅解释结构性超额、广度覆盖有限」；盲评认为不足以确认单一主因 → **过度确认**。
+- 12-03：candidate hypothesis / primary=null / medium，
+  摘要「存量资金高低切换主导结构分化，但单一流动性解释不足以完全覆盖」；
+  盲评认为存量资金高低切换可确认 → **确认不足**。
+- 12-04：candidate confirmed / global_risk_liquidity / medium，
+  debate 指出多重因素/时序错位；盲评认为内部约 7 成、外部约 3 成 → **过度确认**。
+- debate→revision→collaboration→writer 全跑了；12-04 collaboration tier=2；
+  revision 全部 severity=qualifies，没有 refutes。
+- 结论：修正段已实现并跑通，但校准不达标。#250 解决了 07-16 的限定性反证误降级，
+  却把「保留主因」放得过宽；judgment_writer 的「确认主因必须解释现象本身」还只是
+  prompt 规则，没有确定性 guard。
+- 下一步：给 judgment_writer 加确定性闸门：
+  * broad_rally/broad_decline：候选只解释结构性超额/单一外部因子，不能 confirmed；
+  * broad_decline 且 debate/revision 显示多驱动（内部+外部），不能单类 confirmed；
+  * sector_concentration 且机制/证据充分时，允许 confirmed（12-03 型）。
+- 2026-12-05 19:47 再跑 12-04：结果从 confirmed(global_risk_liquidity) 变为
+  hypothesis(primary=null/low)，摘要「普跌广度远超单一产业主题可解释范围」。
+  两次差异来自 revision severity：v2 全部 qualifies → confirmed；
+  v3 global_risk_liquidity 判 refutes → hypothesis。
+  说明修正段的 severity 分类受 LLM 输出波动影响，需要确定性 guard + 稳定性验收。
+- 最新 12-04 归档：review_2026-12-04_rerun-post250.json；评测台 19:48 已刷新；
+  review_rerun 已更新为 v3 hypothesis。
 
 
 Step 1 · 案例和 GT
