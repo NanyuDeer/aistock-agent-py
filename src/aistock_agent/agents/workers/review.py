@@ -730,6 +730,9 @@ class _ReviewGenerationResult:
     shadow_status: str = "skipped"
     shadow_error: str | None = None
     shadow_tokens: dict[str, int] = dataclass_field(default_factory=dict)
+    # 全链路影子：增强段的回改留痕与独立 token（不进入 baseline 的任何出口）。
+    shadow_revision_events: list[dict[str, object]] = dataclass_field(default_factory=list)
+    shadow_chain_tokens: dict[str, int] = dataclass_field(default_factory=dict)
     # 真实 baseline token 汇总（由 _generate_trace_entry 的父 meter 填）；None 表示
     # 未采集到，archive 里写 null，绝不用 0 冒充。
     baseline_tokens: dict[str, int] | None = None
@@ -774,6 +777,8 @@ class _ReviewResearchState:
     shadow_status: str = "skipped"
     shadow_error: str | None = None
     shadow_tokens: dict[str, int] = dataclass_field(default_factory=dict)
+    shadow_revision_events: list[dict[str, object]] = dataclass_field(default_factory=list)
+    shadow_chain_tokens: dict[str, int] = dataclass_field(default_factory=dict)
 
 
 def _stage_research_state(context: StageContext) -> _ReviewResearchState:
@@ -794,6 +799,7 @@ class _ReviewStagePlan:
     on_demand: bool
     research_shadow: bool
     shadow_full: bool
+    shadow_full_chain: bool
 
 
 def _review_stage_plan() -> _ReviewStagePlan:
@@ -807,6 +813,7 @@ def _review_stage_plan() -> _ReviewStagePlan:
         on_demand=on_demand,
         research_shadow=research_shadow,
         shadow_full=shadow_full,
+        shadow_full_chain=settings.review_shadow_full_chain and shadow_full,
     )
 
 
@@ -1005,6 +1012,43 @@ class _ReviewShadowCandidateStage:
                 deactivate()
                 if parent_meter is not None:
                     activate(parent_meter)
+            if _review_stage_plan().shadow_full_chain:
+                # 全链路影子：candidate 再跑反证/回改/协作/单写/投影；baseline 仍用
+                # 全局 plan（默认全 off），用户报告逐字节不变。
+                shadow_plan = _EnhancementPlan(
+                    debate=True,
+                    revision=True,
+                    collaboration=True,
+                    projection=True,
+                    stop_check=settings.method_card_drive_enabled,
+                    risk_override=True,
+                    judgment=True,
+                )
+                shadow_sink: list[dict[str, object]] = []
+                chain_parent = current_meter()
+                chain_meter = TokenMeter(
+                    name="review_shadow_full_chain",
+                    budget=settings.review_shadow_token_budget,
+                )
+                activate(chain_meter)
+                try:
+                    candidate = await _enhance_trace_v4_inner(
+                        candidate,
+                        state.snapshot,
+                        state.llm,
+                        extra_sources=search_sources,
+                        revision_sink=shadow_sink,
+                        plan=shadow_plan,
+                    )
+                finally:
+                    state.shadow_revision_events = shadow_sink
+                    state.shadow_chain_tokens = _flat_token_summary(chain_meter.summary())
+                    logger.info(
+                        "review_shadow_full_chain_tokens", **chain_meter.summary()
+                    )
+                    deactivate()
+                    if chain_parent is not None:
+                        activate(chain_parent)
             state.shadow_trace = candidate
             state.shadow_status = "valid"
             return context
@@ -1235,6 +1279,8 @@ async def _generate_trace_entry_inner(
         shadow_status=final_state.shadow_status,
         shadow_error=final_state.shadow_error,
         shadow_tokens=final_state.shadow_tokens,
+        shadow_revision_events=final_state.shadow_revision_events,
+        shadow_chain_tokens=final_state.shadow_chain_tokens,
     )
 
 
@@ -1383,6 +1429,7 @@ def _archive_review_shadow(
         as_of = snapshot.captured_at.isoformat()
         evidence_rows = _shadow_evidence_rows(resolved_sources)
         comparison = _shadow_comparison(trace, generation.shadow_trace)
+        comparison["candidate_revision_count"] = len(generation.shadow_revision_events)
         # 信封外层强约束（extra=forbid），role/snapshot_id/flags 没有独立槽位；
         # 作为运行上下文暂存在 comparison.run_context，保证审计信息不丢。
         comparison["run_context"] = {
@@ -1392,6 +1439,7 @@ def _archive_review_shadow(
             "flags": {
                 "review_research_shadow": settings.review_research_shadow,
                 "review_shadow_full_report": settings.review_shadow_full_report,
+                "review_shadow_full_chain": settings.review_shadow_full_chain,
                 "review_on_demand_search": settings.review_on_demand_search,
                 "review_v4_enhancement": settings.review_v4_enhancement,
             },
@@ -1418,6 +1466,8 @@ def _archive_review_shadow(
                     "markdown": candidate_markdown,
                     "trace": candidate_trace_dump or None,
                     "evidence_ledger": evidence_rows,
+                    "revision_events": generation.shadow_revision_events,
+                    "enhance_tokens": generation.shadow_chain_tokens or None,
                 },
                 status=_SHADOW_STATUS.get(generation.shadow_status),
             ),
@@ -1760,6 +1810,7 @@ async def _enhance_trace_v4(
     *,
     extra_sources: Mapping[str, SourceRecord] | None = None,
     revision_sink: list[dict[str, object]] | None = None,
+    plan: _EnhancementPlan | None = None,
 ) -> MarketTraceResult:
     """计量外壳：反证 / 回改 / 协作 / 裁决各阶段的用量单独记账（北极星 §3.8）。"""
     meter = TokenMeter(name="review_enhance", budget=settings.review_token_budget)
@@ -1772,6 +1823,7 @@ async def _enhance_trace_v4(
                 llm,
                 extra_sources=extra_sources,
                 revision_sink=revision_sink,
+                plan=plan,
             )
     finally:
         deactivate()
@@ -1803,6 +1855,7 @@ async def _enhance_trace_v4_inner(
     *,
     extra_sources: Mapping[str, SourceRecord] | None = None,
     revision_sink: list[dict[str, object]] | None = None,
+    plan: _EnhancementPlan | None = None,
 ) -> MarketTraceResult:
     """研究内核增强：debate_gate（反证）→[A1 局部回改]→ 协作 → judgment_writer（单写者）。
 
@@ -1819,7 +1872,7 @@ async def _enhance_trace_v4_inner(
         revision_sink: 留痕出口：回改的 RevisionEvent + RevisionDecision 追加到这里，
             由调用方写进 AgentState / artifact（默认 None 表示不需要留痕）。
     """
-    plan = _enhancement_plan()
+    plan = plan or _enhancement_plan()
     if plan is None:
         return trace
     # 安全网：增强链路任何环节产出语义非法的 trace，都不能让它逃出本函数。

@@ -59,9 +59,15 @@ class SnapshotPayload(TypedDict):
 
 
 class ReportPayload(TypedDict):
-    """iterate / broadcast 通道 payload（仅 report_date）。"""
+    """iterate / broadcast 通道 payload。
+
+    broadcast 增加 snapshot_kind/review_status（R03）：quick 链路必须在晚报里显式
+    标记「非 full 权威」，不能把 15:30 quick 当成收盘 full 结论。
+    """
 
     report_date: str
+    snapshot_kind: NotRequired[str]
+    review_status: NotRequired[str]
 
 
 class ReviewDonePayload(TypedDict):

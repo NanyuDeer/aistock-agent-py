@@ -1,5 +1,32 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/review-shadow-full-chain-r03] 2026-12-05 — 全链路影子 + full review 重试/告警
+
+**开发者**: Aria
+
+### 新增
+
+- `review_shadow_full_chain`（默认 false）：影子 candidate 在合成后再跑「反证 → 回改 → 协作 → 单写 → 投影」；使用显式 `_EnhancementPlan` + 独立 `TokenMeter(name="review_shadow_full_chain")`，baseline 仍读全局 plan（默认全 off），用户报告逐字节不变。
+- `_enhance_trace_v4` / `_enhance_trace_v4_inner` 支持显式 `plan` 参数；shadow 不走全局 `_enhancement_plan()`。
+- RunArchive 影子归档新增 `revision_events`、`enhance_tokens`、`comparison.candidate_revision_count`，便于评测台看回改留痕。
+
+### 修复（R03）
+
+- 18:45 新增 `review_full_retry`：已有 full 报告则跳过；只有 quick 时补发一次 `review_full`（event_id 幂等）。
+- 19:00 新增 `review_full_1900_check`：仍无 full 时 `review_full_missing_at_1900` error 告警，不静默把 quick 当权威。
+- `review_full_done` 日志带 `status=ok|degraded`。
+- 晚报标记：quick 链路 / 降级 review 生成的 `brief_evening` 增加 `provisional=true` + `provisional_reason`，广播不再把 quick 当收盘 full 权威。
+
+### 测试
+
+- `tests/unit/test_review_feature_flag.py` +2 例（显式 plan 在全局 off 时生效；shadow_full_chain 依赖/互斥）。
+- `tests/unit/test_scheduler.py` +4 例（full 报告识别、18:45 跳过/补发、19:00 告警）并断言新 job 注册。
+- `tests/unit/test_event_consumers.py` 更新 broadcast payload 断言（quick/full 标记）。
+- 验证：相关 92 passed；ruff 通过；`check_docs.py` 通过。
+- 注：`test_scheduler.py::test_morning_task_runs_on_trading_day` 因本机未配 OPENAI_API_KEY 失败，与本次改动无关。
+
+---
+
 ## [feat/review-same-day-rarity] 2026-12-04 — 现象罕见度只认同日分位（市场洞见 M1）
 
 **开发者**: 王昌泽

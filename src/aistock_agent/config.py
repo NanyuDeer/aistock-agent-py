@@ -603,6 +603,10 @@ class Settings(BaseSettings):
     # 研究 memo + 账本再合成一份完整 MarketTraceResult（candidate），写入 RunArchive
     # 供双栏评测；baseline 用户报告逐字节不变。必须同时 review_research_shadow=true。
     review_shadow_full_report: bool = False
+    # 全链路影子（Step 3）：影子 candidate 再跑「反证 → 回改 → 协作 → 单写 → 投影」，
+    # 用显式 shadow plan + 独立 TokenMeter；baseline 仍用全局 plan（默认全 off），
+    # 用户报告逐字节不变。仅 review_shadow_full_report=true 时生效。
+    review_shadow_full_chain: bool = False
     # 充分性门 + 定向补证（P0-RK-04）：默认 False，A2 先影子/灰度观察后再开。
     review_sufficiency_gate_enabled: bool = False
     # review 研究阶段是否注入前一交易日 FACT 账本（L3）；默认关。

@@ -81,6 +81,60 @@ def test_no_flags_means_no_enhancement(monkeypatch):
 
 
 # ============================================================================
+# 全链路影子：显式 plan 优先于全局 flag（baseline 仍保持全局 off）
+# ============================================================================
+
+
+@pytest.mark.asyncio
+async def test_explicit_plan_runs_debate_even_when_global_flags_off(monkeypatch):
+    """shadow 显式 plan 可以跑增强，而 baseline 的全局 plan 仍为 off。"""
+    _all_off(monkeypatch)
+    snapshot = _make_valid_snapshot()
+    trace = _make_valid_trace()
+    calls: list[str] = []
+
+    async def fake_debate(t, s, llm):  # noqa: ARG001
+        calls.append("debate")
+        return t
+
+    monkeypatch.setattr(review_module, "debate_gate", fake_debate)
+    plan = review_module._EnhancementPlan(
+        debate=True,
+        revision=False,
+        collaboration=False,
+        projection=False,
+        stop_check=False,
+        risk_override=False,
+        judgment=False,
+    )
+
+    out = await review_module._enhance_trace_v4_inner(
+        trace, snapshot, None, plan=plan
+    )
+
+    assert calls == ["debate"]
+    assert out is trace
+    # baseline 读全局 plan：全 off → 不进增强
+    assert _enhancement_plan() is None
+
+
+def test_shadow_full_chain_requires_shadow_full_report(monkeypatch):
+    """review_shadow_full_chain 是 shadow_full_report 的修饰项；A2 完整开启时互斥。"""
+    _all_off(monkeypatch)
+    monkeypatch.setattr(settings, "review_shadow_full_report", True)
+    monkeypatch.setattr(settings, "review_shadow_full_chain", True)
+    monkeypatch.setattr(settings, "review_on_demand_search", False)
+    assert review_module._review_stage_plan().shadow_full_chain is True
+
+    monkeypatch.setattr(settings, "review_on_demand_search", True)
+    assert review_module._review_stage_plan().shadow_full_chain is False
+
+    monkeypatch.setattr(settings, "review_on_demand_search", False)
+    monkeypatch.setattr(settings, "review_shadow_full_report", False)
+    assert review_module._review_stage_plan().shadow_full_chain is False
+
+
+# ============================================================================
 # REVIEW-02：影子完整 candidate 的 flag 依赖收敛
 # ============================================================================
 
