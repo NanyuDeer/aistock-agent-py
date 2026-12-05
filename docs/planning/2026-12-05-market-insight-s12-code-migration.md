@@ -205,7 +205,6 @@ import type { FrdCell } from './claimEmission';
 import { NEFF_MIN, blockRepresentatives, quantile } from './forwardStats';
 
 const DIMS = ['breadth', 'limit', 'momentum', 'vol', 'margin', 'dispersion'] as const;
-const CALIBERS = ['ew_all', 'hs300'] as const;
 
 export interface PitInputs {
     states: Array<{ date: string; buckets: Record<string, number | null> }>;
@@ -221,12 +220,13 @@ export function cellsAt(inputs: PitInputs, cutoff: string, horizon = 20): FrdCel
     const cum: number[] = [];
     idx.forEach((x, i) => cum.push((i === 0 ? 1 : cum[i - 1]) * (1 + x.pct)));
 
+    const bucketIndex = buildBucketIndex(inputs);
     const cells: FrdCell[] = [];
     for (const dim of DIMS) {
         const maxBucket = 2;
         for (let bucket = 0; bucket <= maxBucket; bucket += 1) {
             const days = idx
-                .map((x, i) => ({ i, date: x.date, b: findBucket(inputs, x.date, dim) }))
+                .map((x, i) => ({ i, date: x.date, b: findBucket(bucketIndex, x.date, dim) }))
                 .filter((d) => d.b === bucket && d.i + horizon < cum.length);
             if (days.length === 0) continue;
             const rets = days.map((d) => cum[d.i + horizon] / cum[d.i] - 1);
@@ -253,14 +253,19 @@ export function cellsAt(inputs: PitInputs, cutoff: string, horizon = 20): FrdCel
             });
         }
     }
-    // hs300 口径本轮不重算（研判层默认只用 ew_all；若要，另开工单）
-    void CALIBERS;
+    // hs300 口径本轮不重算：研判层默认只用 ew_all；需要时另开工单
     return cells;
 }
 
-function findBucket(inputs: PitInputs, date: string, dim: string): number | null {
-    const s = inputs.states.find((x) => x.date === date);
-    const v = s?.buckets[dim];
+function buildBucketIndex(inputs: PitInputs): Map<string, Map<string, number | null>> {
+    // 预建 date -> {dim: bucket}：逐日 linear search 会让 2000 天 × 6 维退化成 O(n²)
+    const idx = new Map<string, Map<string, number | null>>();
+    for (const s of inputs.states) idx.set(s.date, new Map(Object.entries(s.buckets)));
+    return idx;
+}
+
+function findBucket(index: Map<string, Map<string, number | null>>, date: string, dim: string): number | null {
+    const v = index.get(date)?.get(dim);
     return v === null || v === undefined ? null : v;
 }
 ```
@@ -338,7 +343,7 @@ const [states, series] = await Promise.all([
     loadBucketSeries(dates[dates.length - 1]),
 ]);
 const allStates = await loadAllStates();      // 新增：SELECT trade_date, bucket_* 全量升序
-const indexPct = await loadIndexDaily(0);     // 新增：SELECT trade_date, pct_chg FROM index_daily 升序（不要 LIMIT）
+const indexPct = await loadIndexDaily();     // 新增：SELECT trade_date, pct_chg FROM index_daily 升序（不要 LIMIT）
 const pit = { states: allStates, indexPct };
 
 for (const state of states) {
@@ -367,8 +372,7 @@ export async function loadAllStates(): Promise<Array<{ date: string; buckets: Re
     }));
 }
 
-export async function loadIndexDaily(pctOnly = 0): Promise<Array<{ date: string; pct: number }>> {
-    void pctOnly;
+export async function loadIndexDaily(): Promise<Array<{ date: string; pct: number }>> {
     const r = await pool.query(
         `SELECT trade_date::text AS d, (pct_chg / 100.0)::float8 AS pct
            FROM index_daily WHERE ts_code = '000300.SH' ORDER BY trade_date ASC`,
