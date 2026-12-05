@@ -1054,6 +1054,103 @@ async def test_publish_review_quick_event_skips_non_trading_day():
         await _publish_review_quick_event()  # 不应抛异常
 
 
+def test_is_full_review_report_detects_data_source_and_snapshot_kind():
+    from aistock_agent.domain.jobs import _is_full_review_report
+
+    assert _is_full_review_report({"data_source": "review_agent_full"})
+    assert _is_full_review_report(
+        {"content": {"market_trace": {"snapshot": {"snapshot_kind": "full"}}}}
+    )
+    assert not _is_full_review_report({"data_source": "review_agent_quick"})
+    assert not _is_full_review_report(None)
+
+
+@pytest.mark.asyncio
+async def test_retry_review_full_skips_when_full_already_exists():
+    """18:45 重试：已有 full 报告时不重复发布。"""
+    from unittest.mock import AsyncMock, patch
+
+    from aistock_agent.domain.jobs import _retry_review_full_event
+
+    mock_bus = AsyncMock()
+    with (
+        patch("aistock_agent.domain.jobs.is_trading_day", return_value=True),
+        patch("aistock_agent.domain.jobs.shanghai_today") as mock_today,
+        patch(
+            "aistock_agent.domain.jobs.node_api.get_analysis_report_quiet",
+            new_callable=AsyncMock,
+            return_value={"data_source": "review_agent_full"},
+        ),
+        patch(
+            "aistock_agent.domain.jobs._get_event_bus",
+            new_callable=AsyncMock,
+            return_value=mock_bus,
+        ),
+    ):
+        from datetime import date
+        mock_today.return_value = date(2026, 7, 30)
+        await _retry_review_full_event()
+
+    mock_bus.publish.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_retry_review_full_publishes_when_only_quick_exists():
+    """18:45 重试：只有 quick 报告时补发 review_full。"""
+    from unittest.mock import AsyncMock, patch
+
+    from aistock_agent.domain.jobs import _retry_review_full_event
+
+    mock_bus = AsyncMock()
+    mock_bus.publish = AsyncMock(return_value="evt-retry")
+    with (
+        patch("aistock_agent.domain.jobs.is_trading_day", return_value=True),
+        patch("aistock_agent.domain.jobs.shanghai_today") as mock_today,
+        patch(
+            "aistock_agent.domain.jobs.node_api.get_analysis_report_quiet",
+            new_callable=AsyncMock,
+            return_value={"data_source": "review_agent_quick"},
+        ),
+        patch(
+            "aistock_agent.domain.jobs._get_event_bus",
+            new_callable=AsyncMock,
+            return_value=mock_bus,
+        ),
+    ):
+        from datetime import date
+        mock_today.return_value = date(2026, 7, 30)
+        await _retry_review_full_event()
+
+    mock_bus.publish.assert_called_once()
+    assert mock_bus.publish.call_args[0][0] == "review_full"
+    assert mock_bus.publish.call_args[1]["event_id"] == "review_full_retry_2026-07-30"
+
+
+@pytest.mark.asyncio
+async def test_check_review_full_1900_alerts_when_missing():
+    """19:00 仍无 full → 显式 error（不静默把 quick 当权威）。"""
+    from unittest.mock import AsyncMock, patch
+
+    from aistock_agent.domain import jobs
+
+    with (
+        patch("aistock_agent.domain.jobs.is_trading_day", return_value=True),
+        patch("aistock_agent.domain.jobs.shanghai_today") as mock_today,
+        patch(
+            "aistock_agent.domain.jobs.node_api.get_analysis_report_quiet",
+            new_callable=AsyncMock,
+            return_value={"data_source": "review_agent_quick"},
+        ),
+        patch.object(jobs, "logger") as mock_logger,
+    ):
+        from datetime import date
+        mock_today.return_value = date(2026, 7, 30)
+        await jobs._check_review_full_1900()
+
+    mock_logger.error.assert_called_once()
+    assert mock_logger.error.call_args[0][0] == "review_full_missing_at_1900"
+
+
 def _scheduler_settings_mock(**overrides):
     """构造 ``services.scheduler.settings`` 的 MagicMock。
 
@@ -1106,6 +1203,8 @@ def test_start_scheduler_registers_quick_full_crons_when_enabled():
     job_ids = [call.kwargs["id"] for call in mock_scheduler.add_job.call_args_list]
     assert "review_quick" in job_ids
     assert "review_full" in job_ids
+    assert "review_full_retry" in job_ids
+    assert "review_full_1900_check" in job_ids
     assert "prediction_validate" in job_ids
     assert "attribution_feedback" in job_ids
     assert "event_scrape_daily" in job_ids

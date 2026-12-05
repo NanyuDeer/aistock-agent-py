@@ -830,6 +830,77 @@ async def _publish_review_full_event() -> None:
         logger.error("scheduler_review_full_publish_failed", error=str(exc), exc_info=True)
 
 
+def _is_full_review_report(report: object) -> bool:
+    """报告是否为 full review（data_source 或快照 kind 任一可证）。"""
+    if not isinstance(report, dict):
+        return False
+    if report.get("data_source") == "review_agent_full":
+        return True
+    content = report.get("content")
+    if isinstance(content, dict):
+        market_trace = content.get("market_trace")
+        if isinstance(market_trace, dict):
+            snapshot = market_trace.get("snapshot")
+            if isinstance(snapshot, dict) and snapshot.get("snapshot_kind") == "full":
+                return True
+    return False
+
+
+async def _retry_review_full_event() -> None:
+    """18:45 重试：close-snapshot 若在 18:30 未就绪，再补发一次 review_full。
+
+    幂等：已有 full review 时直接跳过；不重复覆盖。仍失败则由 19:00 告警兜底。
+    """
+    report_day = shanghai_today()
+    if not is_trading_day(report_day):
+        logger.info("scheduler_skip_non_trading_day", task="review_full_retry")
+        return
+    report_date = report_day.isoformat()
+
+    existing = await node_api.get_analysis_report_quiet("review", report_date)
+    if _is_full_review_report(existing):
+        logger.info("review_full_retry_already_done", report_date=report_date)
+        return
+
+    try:
+        event_bus = await _get_event_bus()
+        if event_bus is None:
+            logger.error("scheduler_event_bus_unavailable", task="review_full_retry")
+            return
+        trace_id = f"sched-full-retry-{report_date}-{int(time.monotonic())}"
+        await event_bus.publish(
+            "review_full",
+            payload={"report_date": report_date, "trace_id": trace_id},
+            event_id=f"review_full_retry_{report_date}",
+        )
+        logger.info(
+            "scheduler_review_full_retry_published",
+            report_date=report_date,
+            trace_id=trace_id,
+        )
+    except Exception as exc:
+        logger.error(
+            "scheduler_review_full_retry_failed", error=str(exc), exc_info=True
+        )
+
+
+async def _check_review_full_1900() -> None:
+    """19:00 兜底：仍无 full review 时显式告警（不要静默把 quick 当权威）。"""
+    report_day = shanghai_today()
+    if not is_trading_day(report_day):
+        return
+    report_date = report_day.isoformat()
+    existing = await node_api.get_analysis_report_quiet("review", report_date)
+    if _is_full_review_report(existing):
+        logger.info("review_full_1900_ok", report_date=report_date)
+        return
+    logger.error(
+        "review_full_missing_at_1900",
+        report_date=report_date,
+        hint="close-snapshot 仍未就绪或 full review 未落库；晚报只能使用 quick，需人工确认",
+    )
+
+
 async def _get_event_bus() -> EventBus | None:
     """获取全局 EventBus 实例（由 main.py lifespan 初始化）。"""
     from aistock_agent.domain.event.event_bus import EventBus
@@ -1281,6 +1352,31 @@ def register_all_jobs(scheduler: AsyncIOScheduler) -> None:
             ),
             id="review_full",
             name="full review (event-driven)",
+            replace_existing=True,
+        )
+        # R03：18:30 close-snapshot 未就绪时 18:45 再补发一次；19:00 仍无 full 则告警。
+        scheduler.add_job(
+            _retry_review_full_event,
+            CronTrigger(
+                day_of_week="mon-fri",
+                hour=18,
+                minute=45,
+                timezone=settings.scheduler_timezone,
+            ),
+            id="review_full_retry",
+            name="full review retry (18:45)",
+            replace_existing=True,
+        )
+        scheduler.add_job(
+            _check_review_full_1900,
+            CronTrigger(
+                day_of_week="mon-fri",
+                hour=19,
+                minute=0,
+                timezone=settings.scheduler_timezone,
+            ),
+            id="review_full_1900_check",
+            name="full review missing check (19:00)",
             replace_existing=True,
         )
         logger.info("scheduler_quick_snapshot_enabled")

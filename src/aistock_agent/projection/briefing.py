@@ -529,11 +529,15 @@ async def build_and_persist_brief(
     *,
     api: BriefingClient = node_api,
     parent_fetch: FetchReport | None = None,
+    provisional_reason: str | None = None,
 ) -> bool:
     """聚合并持久化 Brief，供公开读取与播报消费。
 
     evening 落库副本额外携带 §5.7 血缘（judgment/artifact ID + review 父解析）；
     morning 输出保持原样。``parent_fetch`` 仅用于测试注入父读取，生产走 ``node_api``。
+
+    ``provisional_reason``（R03）：quick 快照/降级 review 生成晚报时显式标记
+    ``provisional=true``，避免把 15:30 quick 当成收盘 full 权威。
     """
     brief = await build_brief(brief_type, report_date, api=api)
     content: dict[str, object] = brief
@@ -541,6 +545,9 @@ async def build_and_persist_brief(
         content = await attach_evening_lineage(
             brief, report_date, parent_fetch=parent_fetch
         )
+    if provisional_reason:
+        content["provisional"] = True
+        content["provisional_reason"] = provisional_reason
     saved = await api.save_analysis_report(
         report_type=f"brief_{brief_type}",
         report_date=report_date,
