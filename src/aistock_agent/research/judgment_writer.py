@@ -86,6 +86,18 @@ _JUDGMENT_WRITER_PROMPT = """你是单写者裁决分析师。汇总所有候选
   alternative_chain_id 只能是已有 weak（或 null）。
 - insufficient：不得有 supported/weak 候选（必须全部降为 insufficient 或 rejected），
   primary_chain_id 与 alternative_chain_id 都必须为 null。
+- 反证/不利证据不自动阻止 confirmed：只有反证直接推翻主因的关键前提时才降为
+  hypothesis；若反证只是限定适用范围/强度（如「板块性而非系统性」「幅度低于预期」），
+  应保留 supported，并在 attribution_summary 中体现该限定。
+- 确认主因不是「选涨幅/跌幅榜最强的板块」，而是「解释现象本身」：
+  * 若现象是 broad_rally / broad_decline，候选链必须说明机制如何覆盖市场广度
+    （权重、涨停/跌停占比、资金流占比、跨板块扩散），而不是只在
+    observable_result 里直接断言广度；
+  * 只能解释单一产业主题、无法说明为何 60%+ 个股同向波动的候选，最多 weak；
+    若没有其他能覆盖广度的候选，attribution_status 应为 hypothesis。
+- 若指数明显分化（小盘显著强于权重，或沪深300/上证50 逆势），而现象是
+  broad_rally / sector_concentration：单一产业主题只能解释结构性超额，
+  不足以单独解释普涨广度；应优先考虑市场定位/流动性/风格类候选，或 hypothesis。
 - attribution_summary 语义必须与 primary_chain_id（或最被支持的候选）一致。
 - 不得引入输入里没有的事实。
 - 三字段均可为空数组（证据不足时）。
@@ -213,6 +225,57 @@ def _apply_adjudication(
     return updated
 
 
+def _dict(value: object) -> dict[str, object]:
+    return value if isinstance(value, dict) else {}
+
+
+def _phenomenon_context(snapshot: MarketTraceSnapshot) -> dict[str, object]:
+    """现象本身（裁决必须解释它，而不是只挑最强板块）。"""
+    discovery = snapshot.phenomenon_discovery
+    primary = discovery.primary
+    return {
+        "status": discovery.status,
+        "kind": primary.kind if primary is not None else None,
+        "summary": primary.summary if primary is not None else None,
+        "severity": primary.severity if primary is not None else None,
+        "fact_ids": list(primary.fact_ids) if primary is not None else [],
+        "concurrent": [item.kind for item in discovery.concurrent_phenomena],
+    }
+
+
+def _market_context(snapshot: MarketTraceSnapshot) -> dict[str, object]:
+    """关键行情视图：让裁决能判断「候选是否解释了广度/指数分化」。"""
+    a_share = _dict(snapshot.a_share)
+    indexes = {
+        str(_dict(item).get("name") or key): _dict(item).get("change_pct")
+        for key, item in _dict(a_share.get("indexes")).items()
+    }
+    breadth = _dict(a_share.get("breadth"))
+    limits = _dict(a_share.get("limits"))
+    turnover = _dict(a_share.get("turnover"))
+    sectors = _dict(a_share.get("sectors"))
+    top_gainers = [
+        [str(_dict(item).get("name") or ""), _dict(item).get("pct_change")]
+        for item in list(sectors.get("top_gainers") or [])[:5]
+    ]
+    top_losers = [
+        [str(_dict(item).get("name") or ""), _dict(item).get("pct_change")]
+        for item in list(sectors.get("top_losers") or [])[:5]
+    ]
+    return {
+        "indexes": indexes,
+        "advance_ratio": breadth.get("advance_ratio"),
+        "advance_count": breadth.get("advance_count"),
+        "decline_count": breadth.get("decline_count"),
+        "limit_up": limits.get("up_count"),
+        "limit_down": limits.get("down_count"),
+        "broken": limits.get("broken_count"),
+        "turnover_change_pct": turnover.get("change_pct"),
+        "top_gainers": top_gainers,
+        "top_losers": top_losers,
+    }
+
+
 async def generate_adjudication_fields(
     trace: MarketTraceResult,
     snapshot: MarketTraceSnapshot,
@@ -230,6 +293,8 @@ async def generate_adjudication_fields(
         "attribution_status": trace.attribution_status,
         "primary_chain_id": trace.primary_chain_id,
         "alternative_chain_id": trace.alternative_chain_id,
+        "phenomenon": _phenomenon_context(snapshot),
+        "market": _market_context(snapshot),
         "candidates": [
             {
                 "id": c.id,
