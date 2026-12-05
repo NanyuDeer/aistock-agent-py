@@ -166,7 +166,12 @@ async def test_quick_snapshot_triggers_broadcast(ctx):
         await snap_consumer.handle(snap_event)
 
     ctx.event_bus.publish.assert_called_once_with(
-        CHANNEL_BROADCAST, payload={"report_date": "20260730"}
+        CHANNEL_BROADCAST,
+        payload={
+            "report_date": "20260730",
+            "snapshot_kind": "quick",
+            "review_status": "ok",
+        },
     )
 
 

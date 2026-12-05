@@ -525,6 +525,21 @@ class Settings(BaseSettings):
     # severity=high 的最小评分。
     phenomenon_high_severity_score: int = 3
 
+    # ── S13/F1 行情现象定义（2026-12-05）──
+    # 权重贡献用「指数 − 等权」差值代理（方案 A），不引市值权重。
+    # 基准优先沪深300（权重效应最敏感），缺失时退回上证指数。
+    market_move_benchmark: str = "000300.SH"
+    market_move_fallback_benchmark: str = "000001.SH"
+    # 指数与等权的差额达到此值（pp）才认为权重在主导。
+    market_move_weight_gap_pct: float = 0.8
+    # 全市场同向的广度门槛：上涨占比 ≥ 此值 = 普涨，≤ 对应值 = 普跌。
+    market_move_broad_advance_ratio_up: float = 0.70
+    market_move_broad_advance_ratio_down: float = 0.30
+    # 板块轮动：指数与等权都接近平、广度中性、板块首尾离散度达此值（pp）。
+    market_move_rotation_index_abs_pct: float = 0.6
+    market_move_rotation_eqw_abs_pct: float = 1.0
+    market_move_rotation_sector_dispersion_pct: float = 3.0
+
     # 异常检测（与现象分类解耦的前置判断，2026-11-09 新增）。
     # 目的：把「今天没事」和「今天动了但形态不认识」分开，避免后者被误判成前者。
     # 任一核心指数涨跌幅绝对值超过此值 → price 异常。

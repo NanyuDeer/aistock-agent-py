@@ -97,6 +97,8 @@ COMPLETE_CLOSE: dict[str, object] = {
         "decline_count": 2000,
         "flat_count": 500,
         "advance_ratio": 0.5,
+        "equal_weight_change_pct": 0.5,
+        "median_change_pct": 0.4,
         "source": "tushare:daily",
     },
     "turnover": {
@@ -237,6 +239,10 @@ async def test_snapshot_keeps_facts_and_evidence_separate(mocker):
     assert snapshot.sources["GLOBAL_001"].kind == "market_fact"
     assert snapshot.sources["NEWS_001"].kind == "event_evidence"
     assert not hasattr(snapshot, "cause")
+    # S13/F1：行情现象定义随快照一起冻结（000300 +0.2% vs 等权 +0.5%，同向小差额）
+    assert snapshot.market_move is not None
+    assert snapshot.market_move.kind == "broad_same_direction"
+    assert snapshot.market_move.weight_gap_pct == -0.3
 
 
 @pytest.mark.asyncio

@@ -254,13 +254,16 @@ def _market_context(snapshot: MarketTraceSnapshot) -> dict[str, object]:
     limits = _dict(a_share.get("limits"))
     turnover = _dict(a_share.get("turnover"))
     sectors = _dict(a_share.get("sectors"))
+    # mypy strict：sectors.get() 是 object，先窄化再切片；空列表兜底不改变旧行为。
+    top_gainers_raw = sectors.get("top_gainers")
+    top_losers_raw = sectors.get("top_losers")
     top_gainers = [
         [str(_dict(item).get("name") or ""), _dict(item).get("pct_change")]
-        for item in list(sectors.get("top_gainers") or [])[:5]
+        for item in (top_gainers_raw if isinstance(top_gainers_raw, list) else [])[:5]
     ]
     top_losers = [
         [str(_dict(item).get("name") or ""), _dict(item).get("pct_change")]
-        for item in list(sectors.get("top_losers") or [])[:5]
+        for item in (top_losers_raw if isinstance(top_losers_raw, list) else [])[:5]
     ]
     return {
         "indexes": indexes,
