@@ -276,8 +276,18 @@ def _extract_side(raw: object) -> dict[str, object]:
         else:
             content_type = "json"
     rendered_html: str | None = None
-    if content_type == "markdown" and isinstance(content, str):
-        rendered_html = render_markdown(content, heading_offset=3)
+    if content_type == "markdown":
+        # 新信封（review）把正文放在 content.markdown，trace 等其他字段并列；
+        # 只渲染正文，避免整块 dict 退化成 JSON 原文。
+        markdown = (
+            content
+            if isinstance(content, str)
+            else content.get("markdown")
+            if isinstance(content, dict)
+            else None
+        )
+        if isinstance(markdown, str) and markdown.strip():
+            rendered_html = render_markdown(markdown, heading_offset=3)
     elif content_type == "briefing_v1" and isinstance(content, dict):
         rendered_html = _render_briefing(content)
     return {
