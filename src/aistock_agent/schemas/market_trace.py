@@ -240,10 +240,21 @@ class MarketTraceSnapshot(BaseModel):
     a_share: dict[str, object]
     sources: dict[str, SourceRecord]
     missing_fields: list[str]
+    # S12/M5 事件证据时点两对齐：不进证据池的 source_id 与人类可读原因。
+    # 与 missing_fields 分开：后者是「缺哪些字段」的枚举（discovery / review /
+    # case_sourcers 都按字段名消费），自由文本塞进去会被误当字段名单。
+    # 加性默认空，旧缓存/旧 facts 缺省兼容。
+    time_excluded_sources: list[str] = Field(default_factory=list)
+    time_exclusion_notes: list[str] = Field(default_factory=list)
     phenomenon_discovery: PhenomenonDiscoveryResult
     # 每规则一个罕见度分位（rule -> 0~1）。**冻结在快照里**，不在发现时查库 ——
     # review 会重算 discovery 并与快照比对，输入若来自实时查询就无法复现。
     phenomenon_rarity: dict[str, float] = Field(default_factory=dict)
+    # 这组分位对应的交易日。与 snapshot.trade_date 不等 = 用的是旧分位，已退回绝对阈值。
+    phenomenon_rarity_as_of: str | None = None
+    # 未采用罕见度的原因：missing / window_short / missing_as_of /
+    # stale_same_day_missing / no_rule_parsed。为空 = 同日常分位生效。
+    phenomenon_rarity_skipped: str | None = None
     data_availability: dict[str, DataAvailability] = Field(default_factory=dict)
 
     def research_view(self, *, content_chars: int = 120) -> dict[str, object]:
