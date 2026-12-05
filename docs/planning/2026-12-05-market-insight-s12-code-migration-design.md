@@ -169,6 +169,7 @@ export function cellsAt(inputs: PitInputs, cutoff: string): FrdCell[]
 | 字段 | 位置 | 说明 |
 |---|---|---|
 | `baseline[].date_min/date_max` | 已有（#175） | 本次开始**真正被用于** PIT 断言 |
+| `purge.balance_delta_pct` | 新（`PurgeFacts`） | 余额较前一日的百分比变动，供 M4 写「资金动向」；缺失时该句省略，不写「未知」 |
 | `invalidation_windows` | 新 | `string[]`，与 `invalidation` 一一对应的观察窗口 |
 | `degraded` 新值 `no_valid_invalidator` | 已有字段新取值 | 前端显示「今日无可执行的失效条件」 |
 | `purge_as_of` / `provenance.purge.trade_date` | 已有（#176） | 本次修 M4 时继续使用 |
