@@ -1,0 +1,25 @@
+id: stock_trace
+owner: 李俊良
+entry: aistock_agent.consumers.stock_trace_consumer:main
+status: legacy
+triggers:
+  - type: event
+    event: stock-trace.jobs
+contracts:
+  input: StockTraceSnapshot
+  output: AttributionArtifact.v1
+  profile: stock_trace
+  judgment_profile: stock_trace
+capabilities:
+  attribution: ATTRIBUTION_MODE
+rollout:
+  mode_flag: ATTRIBUTION_MODE
+  override_key: stock_trace
+research_kernel: none
+depends_on:
+  - research.contracts
+legacy:
+  adapter: legacy_stock_trace
+  callers:
+    - consumers.stock_trace_consumer.StockTraceConsumer
+  delete_when: D4

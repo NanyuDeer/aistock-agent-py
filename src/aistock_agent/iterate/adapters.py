@@ -60,6 +60,18 @@ ITERABLE_AGENTS: dict[str, IterableAgentAdapter] = {
         case_sources=(),
         description="异动提醒：从冻结输入重跑 AlertCard 校验与降级，模型提案已冻结",
     ),
+    "stock_trace": IterableAgentAdapter(
+        agent_id="stock_trace",
+        module_path="aistock_agent.agents.workers.stock_trace_replay",
+        run_entry="replay",
+        workflow_files=(
+            "src/aistock_agent/agents/workers/stock_trace_attribution.py",
+            "src/aistock_agent/agents/workers/stock_trace_replay.py",
+        ),
+        data_deps={"context": "stock_trace_context"},
+        case_sources=(),
+        description="个股异动溯源：用冻结结果与实际快照重跑证据校验和归因构造",
+    ),
     "review": IterableAgentAdapter(
         agent_id="review",
         module_path="aistock_agent.agents.workers.review",
