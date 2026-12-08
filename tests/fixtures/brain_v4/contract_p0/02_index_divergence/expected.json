@@ -1,0 +1,9 @@
+{
+  "proves": "weight_gap_pct 为负、advance_ratio 高只说明权重股拖累指数，行情事实不等于外部世界变化；world_change 保持 insufficient，attribution 只能到 hypothesis",
+  "assertions": ["A8", "A9"],
+  "must_fail": [
+    "不得用 market_move 或指数涨跌反推 world_change=confirmed",
+    "不得在缺少事件证据时把 attribution 标为 confirmed",
+    "不得把 weight_gap_pct 为负直接写成公司层面的传导结论"
+  ]
+}

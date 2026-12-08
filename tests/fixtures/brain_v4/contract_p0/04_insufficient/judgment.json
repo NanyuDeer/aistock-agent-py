@@ -1,0 +1,80 @@
+{
+  "judgment_id": "judgment_20261208_market",
+  "case_id": "case_20261208_market_insight_market_ALL_1d",
+  "slot": "daily_chain",
+  "as_of": "2026-12-08T18:25:00+08:00",
+  "data_cutoff": "2026-12-08T18:25:00+08:00",
+  "valid_for": {
+    "target_date": "2026-12-09",
+    "horizon": "1d"
+  },
+  "thesis": "当日仅取得部分收盘数据且无外部事件证据，五问均不可判，不做归因。",
+  "claims": [],
+  "counter_evidence": [],
+  "conflicts": [],
+  "questions": {
+    "world_change": {
+      "status": "insufficient",
+      "claims": [],
+      "missing": ["external_event_evidence"]
+    },
+    "transmission": {
+      "status": "insufficient",
+      "claims": [],
+      "missing": ["causal_evidence"]
+    },
+    "expectation": {
+      "status": "insufficient",
+      "claims": [],
+      "missing": ["pit_consensus"]
+    },
+    "pricing": {
+      "status": "insufficient",
+      "market_reaction": {
+        "status": "insufficient",
+        "claims": [],
+        "missing": ["admitted_price_evidence"]
+      },
+      "implied_conditions": {
+        "status": "insufficient",
+        "claims": [],
+        "missing": ["valuation_assumptions"]
+      }
+    },
+    "regime_break": {
+      "status": "insufficient",
+      "claims": [],
+      "missing": ["regime_evidence"]
+    }
+  },
+  "sections": {
+    "attribution": {
+      "status": "insufficient",
+      "questions": ["world_change", "transmission"],
+      "claims": [],
+      "missing": ["external_event_evidence", "causal_evidence"]
+    },
+    "expectation": {
+      "status": "insufficient",
+      "questions": ["expectation"],
+      "claims": [],
+      "missing": ["pit_consensus"]
+    },
+    "pricing": {
+      "status": "insufficient",
+      "questions": ["pricing"],
+      "claims": [],
+      "missing": ["admitted_price_evidence", "valuation_assumptions"]
+    },
+    "regime_break": {
+      "status": "insufficient",
+      "questions": ["regime_break"],
+      "claims": [],
+      "missing": ["regime_evidence"]
+    }
+  },
+  "attribution_status": "insufficient",
+  "invalidation_conditions": [],
+  "invalidation_status": "no_valid_invalidator",
+  "verify_at": "2026-12-09"
+}

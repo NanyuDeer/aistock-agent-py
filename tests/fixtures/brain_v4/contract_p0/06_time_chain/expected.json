@@ -1,0 +1,10 @@
+{
+  "proves": "after_close 在 D 日生成 D+1 决策且不消费研判；D+1 的 morning/midday/tail 引用同一 rhythm case 与锚定 D 日的 market_insight 研判；morning 直接继承 after_close、midday 跨过 morning 回退 after_close、tail 直接继承 midday；只切换 referenced_judgments 时 position_index 与 ledger 逐位不变",
+  "assertions": ["A1", "A2", "A2a", "A7", "A10"],
+  "must_fail": [
+    "after_close（purpose=position_timing）不得出现非空 expected_judgment_refs 或 judgment_reads",
+    "midday 的 basis_slot 不得写成相邻的 morning；实际回退来源是 after_close，须标 inheritance_status=fallback",
+    "pair_a 与 pair_b 除 referenced_judgments 外任一字段不同，或 position_index/ledger 不相等",
+    "morning/midday/tail 不得把研判锚定日改成 2026-12-09，或引用 valid_for 不覆盖 target_date 的研判"
+  ]
+}

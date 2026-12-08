@@ -1,0 +1,64 @@
+[
+  {
+    "claim_id": "claim_20261208_001",
+    "case_id": "case_20261208_market_insight_market_ALL_1d",
+    "slot": "daily_chain",
+    "question": "transmission",
+    "statement": "权重股走弱拖累指数，weight_gap_pct=-1.62，中小市值个股涨多跌少，但缺少成分股暴露证据确认具体传导路径。",
+    "evidence_ids": ["ev_20261208_001"],
+    "evidence_support": [
+      {
+        "evidence_id": "ev_20261208_001",
+        "relation": "indirect",
+        "reason": "结构化行情给出权重与等权收益差为负，只能证明权重拖累现象，无法定位具体权重股与公司暴露"
+      }
+    ],
+    "assumptions": ["等权收益可代表中小市值个股整体表现"],
+    "alternative_explanations": ["权重股走弱可能同时受自身基本面消息驱动"],
+    "unknowns": ["缺少成分股层面的资金流与公告证据"],
+    "invalid_if": [
+      {
+        "condition": "指数与等权收益差转正且上涨家数占比回落至五成以下",
+        "window": "2d",
+        "verify_at": "2026-12-10"
+      }
+    ],
+    "invalidation_status": "available",
+    "status": "hypothesis",
+    "produced_by": "market_insight@p0"
+  },
+  {
+    "claim_id": "claim_20261208_002",
+    "case_id": "case_20261208_market_insight_market_ALL_1d",
+    "slot": "daily_chain",
+    "question": "pricing",
+    "statement": "指数收跌 0.48%、weight_gap_pct=-1.62，但上涨家数占比 0.63，价格反应呈现权重拖累下的结构性分化。",
+    "evidence_ids": ["ev_20261208_001"],
+    "evidence_support": [
+      {
+        "evidence_id": "ev_20261208_001",
+        "relation": "direct",
+        "reason": "收盘行情直接记录指数跌幅、等权涨幅与上涨家数占比，构成可核验的价格反应"
+      }
+    ],
+    "assumptions": [],
+    "alternative_explanations": ["权重股走弱可能来自自身基本面而非市场整体风险偏好"],
+    "unknowns": ["价格反应不能单独识别市场原有预期"],
+    "pricing_detail": {
+      "market_reaction": "上证指数收跌 0.48%，等权口径上涨 1.14%，weight_gap_pct=-1.62，上涨家数占比 0.63",
+      "implied_conditions": [],
+      "assumptions": [],
+      "unrecognizable_reason": "缺少估值模型与风格因子假设，无法识别现价隐含条件"
+    },
+    "invalid_if": [
+      {
+        "condition": "指数与等权收益差转正",
+        "window": "3d",
+        "verify_at": "2026-12-11"
+      }
+    ],
+    "invalidation_status": "available",
+    "status": "hypothesis",
+    "produced_by": "market_insight@p0"
+  }
+]

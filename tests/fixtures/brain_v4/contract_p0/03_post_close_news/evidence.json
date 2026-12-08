@@ -1,0 +1,30 @@
+[
+  {
+    "evidence_id": "ev_20261208_001",
+    "kind": "news",
+    "source": "财联社",
+    "source_ref": "cls_20261208_1620_industry_policy",
+    "title": "先进制造业支持政策盘后发布",
+    "content": "收盘后 16:00 有关部门发布支持先进制造业的产业政策，16:20 由财经媒体首次公开报道。",
+    "occurred_at": "2026-12-08T16:00:00+08:00",
+    "published_at": "2026-12-08T16:20:00+08:00",
+    "observed_at": null,
+    "fetched_at": "2026-12-08T16:22:00+08:00",
+    "admission": "ok",
+    "source_quality": "high"
+  },
+  {
+    "evidence_id": "ev_20261208_002",
+    "kind": "structured",
+    "source": "tushare",
+    "source_ref": "ts_daily_20261208_market",
+    "title": "A股收盘行情",
+    "content": "上证指数收涨 0.65%，先进制造板块午后拉升 2.3%，成交额较前一交易日放大 9%。",
+    "occurred_at": "2026-12-08T15:00:00+08:00",
+    "published_at": null,
+    "observed_at": "2026-12-08T15:00:00+08:00",
+    "fetched_at": "2026-12-08T15:12:00+08:00",
+    "admission": "ok",
+    "source_quality": "high"
+  }
+]

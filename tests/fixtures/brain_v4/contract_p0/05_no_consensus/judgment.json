@@ -1,0 +1,86 @@
+{
+  "judgment_id": "judgment_20261208_market",
+  "case_id": "case_20261208_market_insight_market_ALL_1d",
+  "slot": "daily_chain",
+  "as_of": "2026-12-08T18:25:00+08:00",
+  "data_cutoff": "2026-12-08T18:25:00+08:00",
+  "valid_for": {
+    "target_date": "2026-12-09",
+    "horizon": "1d"
+  },
+  "thesis": "降准构成可确认的外部变化，市场沿流动性链条反应；但缺少满足 PIT 的市场共识，预期差不可判，定价只确认价格反应。",
+  "claims": ["claim_20261208_001", "claim_20261208_002", "claim_20261208_003"],
+  "counter_evidence": [],
+  "conflicts": [],
+  "questions": {
+    "world_change": {
+      "status": "confirmed",
+      "claims": ["claim_20261208_001"],
+      "missing": []
+    },
+    "transmission": {
+      "status": "hypothesis",
+      "claims": ["claim_20261208_002"],
+      "missing": ["company_exposure"]
+    },
+    "expectation": {
+      "status": "insufficient",
+      "claims": [],
+      "missing": ["pit_consensus"]
+    },
+    "pricing": {
+      "status": "hypothesis",
+      "market_reaction": {
+        "status": "confirmed",
+        "claims": ["claim_20261208_003"],
+        "missing": []
+      },
+      "implied_conditions": {
+        "status": "insufficient",
+        "claims": [],
+        "missing": ["valuation_assumptions"]
+      }
+    },
+    "regime_break": {
+      "status": "insufficient",
+      "claims": [],
+      "missing": ["regime_evidence"]
+    }
+  },
+  "sections": {
+    "attribution": {
+      "status": "hypothesis",
+      "questions": ["world_change", "transmission"],
+      "claims": ["claim_20261208_001", "claim_20261208_002"],
+      "missing": ["company_exposure"]
+    },
+    "expectation": {
+      "status": "insufficient",
+      "questions": ["expectation"],
+      "claims": [],
+      "missing": ["pit_consensus"]
+    },
+    "pricing": {
+      "status": "hypothesis",
+      "questions": ["pricing"],
+      "claims": ["claim_20261208_003"],
+      "missing": ["valuation_assumptions"]
+    },
+    "regime_break": {
+      "status": "insufficient",
+      "questions": ["regime_break"],
+      "claims": [],
+      "missing": ["regime_evidence"]
+    }
+  },
+  "attribution_status": "hypothesis",
+  "invalidation_conditions": [
+    {
+      "condition": "央行公告被撤回或政策执行时间变更",
+      "window": "3d",
+      "verify_at": "2026-12-11"
+    }
+  ],
+  "invalidation_status": "available",
+  "verify_at": "2026-12-11"
+}

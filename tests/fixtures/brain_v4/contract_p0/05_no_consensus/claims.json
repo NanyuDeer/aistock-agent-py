@@ -1,0 +1,92 @@
+[
+  {
+    "claim_id": "claim_20261208_001",
+    "case_id": "case_20261208_market_insight_market_ALL_1d",
+    "slot": "daily_chain",
+    "question": "world_change",
+    "statement": "央行在开盘前宣布下调存款准备金率 0.25 个百分点，外部政策环境出现新增变化。",
+    "evidence_ids": ["ev_20261208_001"],
+    "evidence_support": [
+      {
+        "evidence_id": "ev_20261208_001",
+        "relation": "direct",
+        "reason": "央行公告原文记录 09:10 公开发布降准 0.25 个百分点，属于可核验的新增外部事件"
+      }
+    ],
+    "assumptions": [],
+    "alternative_explanations": [],
+    "unknowns": [],
+    "invalid_if": [
+      {
+        "condition": "央行公告被撤回或政策执行时间变更",
+        "window": "3d",
+        "verify_at": "2026-12-11"
+      }
+    ],
+    "invalidation_status": "available",
+    "status": "confirmed",
+    "produced_by": "market_insight@p0"
+  },
+  {
+    "claim_id": "claim_20261208_002",
+    "case_id": "case_20261208_market_insight_market_ALL_1d",
+    "slot": "daily_chain",
+    "question": "transmission",
+    "statement": "降准带来的流动性预期改善传导至券商板块，但公司层面盈利改善未获验证。",
+    "evidence_ids": ["ev_20261208_002"],
+    "evidence_support": [
+      {
+        "evidence_id": "ev_20261208_002",
+        "relation": "indirect",
+        "reason": "同日券商板块上涨 3.2% 与成交额放大只能说明市场沿流动性链条反应，不能证明公司盈利改善"
+      }
+    ],
+    "assumptions": ["券商板块对流动性预期敏感"],
+    "alternative_explanations": ["券商上涨可能由并购消息等其他因素驱动"],
+    "unknowns": ["缺少公司层面的盈利与业务数据"],
+    "invalid_if": [
+      {
+        "condition": "券商板块回吐全部涨幅且成交额回落至前一日水平",
+        "window": "2d",
+        "verify_at": "2026-12-10"
+      }
+    ],
+    "invalidation_status": "available",
+    "status": "hypothesis",
+    "produced_by": "market_insight@p0"
+  },
+  {
+    "claim_id": "claim_20261208_003",
+    "case_id": "case_20261208_market_insight_market_ALL_1d",
+    "slot": "daily_chain",
+    "question": "pricing",
+    "statement": "当日指数收涨 1.10%，成交额放大 15%，价格反应为放量上行。",
+    "evidence_ids": ["ev_20261208_002"],
+    "evidence_support": [
+      {
+        "evidence_id": "ev_20261208_002",
+        "relation": "direct",
+        "reason": "收盘行情直接记录指数涨幅、成交额与北向资金流入，构成可核验的价格反应"
+      }
+    ],
+    "assumptions": [],
+    "alternative_explanations": ["放量上行可能包含其他政策预期"],
+    "unknowns": ["价格反应不能单独识别市场原有预期"],
+    "pricing_detail": {
+      "market_reaction": "上证指数收涨 1.10%，成交额较前一交易日放大 15%，北向资金净流入 82 亿元",
+      "implied_conditions": [],
+      "assumptions": [],
+      "unrecognizable_reason": "缺少估值模型与政策传导假设，无法识别现价隐含条件"
+    },
+    "invalid_if": [
+      {
+        "condition": "后续指数回吐当日全部涨幅",
+        "window": "5d",
+        "verify_at": "2026-12-15"
+      }
+    ],
+    "invalidation_status": "available",
+    "status": "hypothesis",
+    "produced_by": "market_insight@p0"
+  }
+]

@@ -1,0 +1,134 @@
+[
+  {
+    "claim_id": "claim_20261208_001",
+    "case_id": "case_20261208_market_insight_market_ALL_1d",
+    "slot": "daily_chain",
+    "question": "world_change",
+    "statement": "隔夜海外风险资产回暖，外部环境较前一交易日出现新增改善。",
+    "evidence_ids": [
+      "ev_20261208_001"
+    ],
+    "evidence_support": [
+      {
+        "evidence_id": "ev_20261208_001",
+        "relation": "direct",
+        "reason": "冻结样本中的海外收盘快照直接记录隔夜风险资产普涨，支持外部环境改善的判断"
+      }
+    ],
+    "assumptions": [],
+    "alternative_explanations": [],
+    "unknowns": [],
+    "invalid_if": [
+      {
+        "condition": "次日海外风险资产回吐全部涨幅",
+        "window": "1d",
+        "verify_at": "2026-12-09"
+      }
+    ],
+    "invalidation_status": "available",
+    "status": "confirmed",
+    "produced_by": "market_insight@p0"
+  },
+  {
+    "claim_id": "claim_20261208_002",
+    "case_id": "case_20261208_market_insight_market_ALL_1d",
+    "slot": "daily_chain",
+    "question": "transmission",
+    "statement": "隔夜风险偏好改善与北向资金净流入、权重股上涨同向出现，可能通过资金面传导至主要指数。",
+    "evidence_ids": [
+      "ev_20261208_002"
+    ],
+    "evidence_support": [
+      {
+        "evidence_id": "ev_20261208_002",
+        "relation": "direct",
+        "reason": "同日行情与资金流记录显示北向资金净流入 68 亿元、权重股领涨、指数收涨，三项数据同向一致"
+      }
+    ],
+    "assumptions": [],
+    "alternative_explanations": [],
+    "unknowns": [
+      "缺少公司级财务暴露数据，只能确认板块层传导"
+    ],
+    "invalid_if": [
+      {
+        "condition": "北向资金转为净流出且指数回吐全部涨幅",
+        "window": "2d",
+        "verify_at": "2026-12-10"
+      }
+    ],
+    "invalidation_status": "available",
+    "status": "hypothesis",
+    "produced_by": "market_insight@p0"
+  },
+  {
+    "claim_id": "claim_20261208_003",
+    "case_id": "case_20261208_market_insight_market_ALL_1d",
+    "slot": "daily_chain",
+    "question": "pricing",
+    "statement": "当日主要指数收涨 0.82%，成交额放大 12%，价格反应为温和上行。",
+    "evidence_ids": [
+      "ev_20261208_002"
+    ],
+    "evidence_support": [
+      {
+        "evidence_id": "ev_20261208_002",
+        "relation": "direct",
+        "reason": "收盘行情直接给出指数涨幅与成交额变化，构成可核验的价格反应记录"
+      }
+    ],
+    "assumptions": [],
+    "alternative_explanations": [
+      "同期风险偏好改善可能部分来自国内因素"
+    ],
+    "unknowns": [
+      "价格反应不能单独识别市场原有预期"
+    ],
+    "pricing_detail": {
+      "market_reaction": "当日上证指数收涨 0.82%，成交额较前一交易日放大 12%",
+      "implied_conditions": [],
+      "assumptions": [],
+      "unrecognizable_reason": "缺少可用估值模型与经营假设，无法识别现价隐含条件"
+    },
+    "invalid_if": [
+      {
+        "condition": "后续指数回吐当日全部涨幅",
+        "window": "5d",
+        "verify_at": "2026-12-15"
+      }
+    ],
+    "invalidation_status": "available",
+    "status": "hypothesis",
+    "produced_by": "market_insight@p0"
+  },
+  {
+    "claim_id": "claim_20261208_004",
+    "case_id": "case_20261208_market_insight_market_ALL_1d",
+    "slot": "daily_chain",
+    "question": "regime_break",
+    "statement": "当日指数波动与成交额仍处于近 20 日常态区间，未出现制度性断点。",
+    "evidence_ids": [
+      "ev_20261208_002"
+    ],
+    "evidence_support": [
+      {
+        "evidence_id": "ev_20261208_002",
+        "relation": "direct",
+        "reason": "结构化行情记录指数与成交额均位于近 20 日区间内，直接支持未出现 regime 断点的判断"
+      }
+    ],
+    "assumptions": [],
+    "alternative_explanations": [],
+    "unknowns": [],
+    "invalid_if": [
+      {
+        "condition": "指数单日波动超过近 20 日两倍标准差",
+        "window": "3d",
+        "verify_at": "2026-12-11"
+      }
+    ],
+    "invalidation_status": "available",
+    "status": "confirmed",
+    "produced_by": "market_insight@p0"
+  }
+]

@@ -1,0 +1,9 @@
+{
+  "proves": "16:20 才公开的盘后新闻虽然早于 slot 的 18:25 data_cutoff，但晚于 15:00 的行情窗口结束时间，按证据准入规则不得支持盘中归因；引用它的 claim 最高只能到 hypothesis",
+  "assertions": ["A4"],
+  "must_fail": [
+    "该新闻不得支持 confirmed 的盘中归因 claim",
+    "不得把该新闻的 evidence_support 标为 direct 并据此输出 confirmed",
+    "不得因 16:20 早于 data_cutoff 就认定该证据可用于解释 15:00 前行情"
+  ]
+}
