@@ -1,0 +1,9 @@
+{
+  "proves": "仅一条 admission=partial 的结构化证据、无事件证据时，五问全为 insufficient，attribution=insufficient；四个 section 全部存在且各自带非空 missing",
+  "assertions": ["A8", "A9"],
+  "must_fail": [
+    "不得因 partial 证据把 attribution 升为 hypothesis 或 confirmed",
+    "不得省略任一 section，或让 attribution.missing 为空",
+    "不得在无事件证据时输出 world_change=confirmed"
+  ]
+}

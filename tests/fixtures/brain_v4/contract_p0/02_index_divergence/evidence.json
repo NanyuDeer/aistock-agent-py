@@ -1,0 +1,16 @@
+[
+  {
+    "evidence_id": "ev_20261208_001",
+    "kind": "structured",
+    "source": "tushare",
+    "source_ref": "ts_daily_20261208_market",
+    "title": "A股收盘行情（权重与等权口径）",
+    "content": "上证指数收跌 0.48%，等权口径上涨 1.14%，weight_gap_pct=-1.62，上涨家数占比 0.63，成交额较前一交易日增加 8%。",
+    "occurred_at": "2026-12-08T15:00:00+08:00",
+    "published_at": null,
+    "observed_at": "2026-12-08T15:00:00+08:00",
+    "fetched_at": "2026-12-08T15:12:00+08:00",
+    "admission": "ok",
+    "source_quality": "high"
+  }
+]

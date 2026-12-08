@@ -1,0 +1,35 @@
+{
+  "decision_id": "decision_case_20261208_rhythm_master_market_ALL_1d_morning",
+  "case_id": "case_20261208_rhythm_master_market_ALL_1d",
+  "slot": "morning",
+  "run_date": "2026-12-09",
+  "target_date": "2026-12-09",
+  "kind": "position",
+  "position_index": 2,
+  "position_text": "建议仓位：五成~六成",
+  "basis_decision_id": "decision_case_20261208_rhythm_master_market_ALL_1d_after_close",
+  "basis_slot": "after_close",
+  "basis_source": "inherited_decision",
+  "inheritance_status": "direct",
+  "chain": {
+    "stage": "launch",
+    "level": 40,
+    "score": 1
+  },
+  "ledger": {
+    "items": [],
+    "base_index": 2,
+    "adjust": 0,
+    "final_index": 2,
+    "gate_hit": false
+  },
+  "branches": [
+    {
+      "branch_id": "branch_001",
+      "condition": "上证收盘守住观察锚点 3020 点",
+      "window": "1d",
+      "verify_at": "2026-12-09"
+    }
+  ],
+  "referenced_judgments": []
+}

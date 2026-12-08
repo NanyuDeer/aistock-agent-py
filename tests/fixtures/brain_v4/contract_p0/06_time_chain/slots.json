@@ -1,0 +1,171 @@
+[
+  {
+    "case_id": "case_20261208_rhythm_master_market_ALL_1d",
+    "slot": "after_close",
+    "run_date": "2026-12-08",
+    "target_date": "2026-12-09",
+    "as_of": "2026-12-08T17:30:00+08:00",
+    "started_at": "2026-12-08T17:30:12+08:00",
+    "backfilled": false,
+    "data_cutoff": "2026-12-08T17:30:00+08:00",
+    "purpose": "position_timing",
+    "market_window_end": null,
+    "expected_judgment_refs": [],
+    "available_judgments": [],
+    "judgment_reads": [],
+    "rerun_count": 0
+  },
+  {
+    "case_id": "case_20261208_rhythm_master_market_ALL_1d",
+    "slot": "morning",
+    "run_date": "2026-12-09",
+    "target_date": "2026-12-09",
+    "as_of": "2026-12-09T09:00:00+08:00",
+    "started_at": "2026-12-09T09:00:08+08:00",
+    "backfilled": false,
+    "data_cutoff": "2026-12-09T09:00:00+08:00",
+    "purpose": "position_timing",
+    "market_window_end": null,
+    "expected_judgment_refs": [
+      {
+        "ref_id": "ref_01",
+        "profile": "market_insight",
+        "subject": {
+          "type": "market",
+          "code": "ALL",
+          "name": "A股市场"
+        },
+        "anchor_date": "2026-12-08",
+        "horizon": "1d",
+        "valid_for": {
+          "target_date": "2026-12-09",
+          "horizon": "1d"
+        }
+      }
+    ],
+    "available_judgments": ["judgment_20261208_market"],
+    "judgment_reads": [
+      {
+        "ref_id": "ref_01",
+        "profile": "market_insight",
+        "subject": {
+          "type": "market",
+          "code": "ALL",
+          "name": "A股市场"
+        },
+        "anchor_date": "2026-12-08",
+        "horizon": "1d",
+        "valid_for": {
+          "target_date": "2026-12-09",
+          "horizon": "1d"
+        },
+        "status": "available",
+        "judgment_id": "judgment_20261208_market",
+        "reason": ""
+      }
+    ],
+    "rerun_count": 0
+  },
+  {
+    "case_id": "case_20261208_rhythm_master_market_ALL_1d",
+    "slot": "midday",
+    "run_date": "2026-12-09",
+    "target_date": "2026-12-09",
+    "as_of": "2026-12-09T12:30:00+08:00",
+    "started_at": "2026-12-09T12:30:09+08:00",
+    "backfilled": false,
+    "data_cutoff": "2026-12-09T12:30:00+08:00",
+    "purpose": "position_timing",
+    "market_window_end": null,
+    "expected_judgment_refs": [
+      {
+        "ref_id": "ref_01",
+        "profile": "market_insight",
+        "subject": {
+          "type": "market",
+          "code": "ALL",
+          "name": "A股市场"
+        },
+        "anchor_date": "2026-12-08",
+        "horizon": "1d",
+        "valid_for": {
+          "target_date": "2026-12-09",
+          "horizon": "1d"
+        }
+      }
+    ],
+    "available_judgments": ["judgment_20261208_market"],
+    "judgment_reads": [
+      {
+        "ref_id": "ref_01",
+        "profile": "market_insight",
+        "subject": {
+          "type": "market",
+          "code": "ALL",
+          "name": "A股市场"
+        },
+        "anchor_date": "2026-12-08",
+        "horizon": "1d",
+        "valid_for": {
+          "target_date": "2026-12-09",
+          "horizon": "1d"
+        },
+        "status": "available",
+        "judgment_id": "judgment_20261208_market",
+        "reason": ""
+      }
+    ],
+    "rerun_count": 0
+  },
+  {
+    "case_id": "case_20261208_rhythm_master_market_ALL_1d",
+    "slot": "tail",
+    "run_date": "2026-12-09",
+    "target_date": "2026-12-09",
+    "as_of": "2026-12-09T14:30:00+08:00",
+    "started_at": "2026-12-09T14:30:07+08:00",
+    "backfilled": false,
+    "data_cutoff": "2026-12-09T14:30:00+08:00",
+    "purpose": "position_timing",
+    "market_window_end": null,
+    "expected_judgment_refs": [
+      {
+        "ref_id": "ref_01",
+        "profile": "market_insight",
+        "subject": {
+          "type": "market",
+          "code": "ALL",
+          "name": "A股市场"
+        },
+        "anchor_date": "2026-12-08",
+        "horizon": "1d",
+        "valid_for": {
+          "target_date": "2026-12-09",
+          "horizon": "1d"
+        }
+      }
+    ],
+    "available_judgments": ["judgment_20261208_market"],
+    "judgment_reads": [
+      {
+        "ref_id": "ref_01",
+        "profile": "market_insight",
+        "subject": {
+          "type": "market",
+          "code": "ALL",
+          "name": "A股市场"
+        },
+        "anchor_date": "2026-12-08",
+        "horizon": "1d",
+        "valid_for": {
+          "target_date": "2026-12-09",
+          "horizon": "1d"
+        },
+        "status": "available",
+        "judgment_id": "judgment_20261208_market",
+        "reason": ""
+      }
+    ],
+    "rerun_count": 0
+  }
+]

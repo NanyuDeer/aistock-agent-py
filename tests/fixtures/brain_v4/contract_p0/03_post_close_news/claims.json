@@ -1,0 +1,69 @@
+[
+  {
+    "claim_id": "claim_20261208_001",
+    "case_id": "case_20261208_market_insight_market_ALL_1d",
+    "slot": "daily_chain",
+    "question": "world_change",
+    "statement": "盘后发布的产业政策可能构成新增外部变化，但其公开时间晚于行情窗口，盘中是否已定价无法确认。",
+    "evidence_ids": ["ev_20261208_001", "ev_20261208_002"],
+    "evidence_support": [
+      {
+        "evidence_id": "ev_20261208_001",
+        "relation": "context",
+        "reason": "该政策信息于 16:20 首次公开，晚于被解释行情 15:00 的窗口结束时间，只能作为事后背景"
+      },
+      {
+        "evidence_id": "ev_20261208_002",
+        "relation": "indirect",
+        "reason": "盘中板块拉升只能说明存在待解释行情，不能证明当时市场已知晓该政策"
+      }
+    ],
+    "assumptions": [],
+    "alternative_explanations": ["盘中拉升可能由其他未记录因素驱动"],
+    "unknowns": ["盘中是否有参与者提前获知政策信息"],
+    "invalid_if": [
+      {
+        "condition": "出现盘中已公开的同类政策证据",
+        "window": "1d",
+        "verify_at": "2026-12-09"
+      }
+    ],
+    "invalidation_status": "available",
+    "status": "hypothesis",
+    "produced_by": "market_insight@p0"
+  },
+  {
+    "claim_id": "claim_20261208_002",
+    "case_id": "case_20261208_market_insight_market_ALL_1d",
+    "slot": "daily_chain",
+    "question": "pricing",
+    "statement": "当日指数收涨 0.65%，先进制造板块午后拉升 2.3%，价格反应为结构性上行。",
+    "evidence_ids": ["ev_20261208_002"],
+    "evidence_support": [
+      {
+        "evidence_id": "ev_20261208_002",
+        "relation": "direct",
+        "reason": "收盘行情直接记录指数涨幅、板块涨幅与成交额变化，构成可核验的价格反应"
+      }
+    ],
+    "assumptions": [],
+    "alternative_explanations": ["板块拉升可能由其他行业消息驱动"],
+    "unknowns": ["价格反应不能单独识别市场原有预期"],
+    "pricing_detail": {
+      "market_reaction": "上证指数收涨 0.65%，先进制造板块午后拉升 2.3%，成交额放大 9%",
+      "implied_conditions": [],
+      "assumptions": [],
+      "unrecognizable_reason": "缺少估值模型与板块盈利假设，无法识别现价隐含条件"
+    },
+    "invalid_if": [
+      {
+        "condition": "次日板块回吐全部盘中涨幅",
+        "window": "1d",
+        "verify_at": "2026-12-09"
+      }
+    ],
+    "invalidation_status": "available",
+    "status": "hypothesis",
+    "produced_by": "market_insight@p0"
+  }
+]

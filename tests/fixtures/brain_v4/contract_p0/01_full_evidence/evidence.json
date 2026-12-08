@@ -1,0 +1,30 @@
+[
+  {
+    "evidence_id": "ev_20261208_001",
+    "kind": "news",
+    "source": "财联社",
+    "source_ref": "cls_20261208_0830_global_risk",
+    "title": "隔夜海外风险资产回暖",
+    "content": "隔夜美股三大指数收涨，欧洲主要股指同步走强，全球风险偏好回升。",
+    "occurred_at": "2026-12-08T06:00:00+08:00",
+    "published_at": "2026-12-08T08:30:00+08:00",
+    "observed_at": null,
+    "fetched_at": "2026-12-08T08:32:00+08:00",
+    "admission": "ok",
+    "source_quality": "high"
+  },
+  {
+    "evidence_id": "ev_20261208_002",
+    "kind": "structured",
+    "source": "tushare",
+    "source_ref": "ts_daily_20261208_market",
+    "title": "A股收盘行情与资金流",
+    "content": "上证指数收涨 0.82%，北向资金净流入 68 亿元，成交额较前一交易日放大 12%，指数与成交额均处于近 20 日常态区间。",
+    "occurred_at": "2026-12-08T15:00:00+08:00",
+    "published_at": null,
+    "observed_at": "2026-12-08T15:00:00+08:00",
+    "fetched_at": "2026-12-08T15:12:00+08:00",
+    "admission": "ok",
+    "source_quality": "high"
+  }
+]

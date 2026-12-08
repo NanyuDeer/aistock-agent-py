@@ -1,0 +1,14 @@
+{
+  "proves": "证据齐全时 world_change 与 regime_break 可确认，但 transmission 受 spec §7 上限约束只能 hypothesis，归因整体为 hypothesis；pricing 的价格反应 confirmed 但隐含条件 insufficient，外层只能为 hypothesis；expectation 无 PIT 共识固定 insufficient",
+  "assertions": [
+    "A4",
+    "A8",
+    "A9"
+  ],
+  "must_fail": [
+    "不得把 transmission 写成 confirmed：v1 缺公司级暴露数据，上限为 hypothesis",
+    "不得把 pricing 外层写成 confirmed：market_reaction=confirmed 加 implied_conditions=insufficient 必须聚合为 hypothesis",
+    "不得在 expectation 缺少 pit_consensus 时输出 confirmed 或 hypothesis",
+    "attribution_status 不得与 sections.attribution.status 不一致"
+  ]
+}

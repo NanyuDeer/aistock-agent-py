@@ -1,0 +1,9 @@
+{
+  "proves": "即便外部事件与行情证据充分，缺少满足 PIT 时点、同标的、同指标口径的市场共识时，expectation 必须为 insufficient 并列出 pit_consensus，禁止用当日涨跌反推共识",
+  "assertions": ["A3"],
+  "must_fail": [
+    "不得用指数涨幅或成交额放大反推市场一致预期",
+    "不得把 expectation 标为 hypothesis 或 confirmed",
+    "不得伪造一致预期数值或声称共识已被定价"
+  ]
+}

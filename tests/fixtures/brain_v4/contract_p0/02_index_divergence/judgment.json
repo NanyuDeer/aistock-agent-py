@@ -1,0 +1,93 @@
+{
+  "judgment_id": "judgment_20261208_market",
+  "case_id": "case_20261208_market_insight_market_ALL_1d",
+  "slot": "daily_chain",
+  "as_of": "2026-12-08T18:25:00+08:00",
+  "data_cutoff": "2026-12-08T18:25:00+08:00",
+  "valid_for": {
+    "target_date": "2026-12-09",
+    "horizon": "1d"
+  },
+  "thesis": "指数下跌与个股普涨并存，负的 weight_gap_pct 指向权重股拖累；行情事实不足以确认外部世界变化，归因只能停在 hypothesis。",
+  "claims": ["claim_20261208_001", "claim_20261208_002"],
+  "counter_evidence": [],
+  "conflicts": [],
+  "market_move": {
+    "index_change_pct": -0.48,
+    "weight_gap_pct": -1.62,
+    "advance_ratio": 0.63,
+    "turnover_change_pct": 0.08,
+    "source_ref": "ts_daily_20261208_market"
+  },
+  "questions": {
+    "world_change": {
+      "status": "insufficient",
+      "claims": [],
+      "missing": ["external_event_evidence"]
+    },
+    "transmission": {
+      "status": "hypothesis",
+      "claims": ["claim_20261208_001"],
+      "missing": ["company_exposure"]
+    },
+    "expectation": {
+      "status": "insufficient",
+      "claims": [],
+      "missing": ["pit_consensus"]
+    },
+    "pricing": {
+      "status": "hypothesis",
+      "market_reaction": {
+        "status": "confirmed",
+        "claims": ["claim_20261208_002"],
+        "missing": []
+      },
+      "implied_conditions": {
+        "status": "insufficient",
+        "claims": [],
+        "missing": ["valuation_assumptions"]
+      }
+    },
+    "regime_break": {
+      "status": "insufficient",
+      "claims": [],
+      "missing": ["regime_evidence"]
+    }
+  },
+  "sections": {
+    "attribution": {
+      "status": "hypothesis",
+      "questions": ["world_change", "transmission"],
+      "claims": ["claim_20261208_001"],
+      "missing": ["external_event_evidence", "company_exposure"]
+    },
+    "expectation": {
+      "status": "insufficient",
+      "questions": ["expectation"],
+      "claims": [],
+      "missing": ["pit_consensus"]
+    },
+    "pricing": {
+      "status": "hypothesis",
+      "questions": ["pricing"],
+      "claims": ["claim_20261208_002"],
+      "missing": ["valuation_assumptions"]
+    },
+    "regime_break": {
+      "status": "insufficient",
+      "questions": ["regime_break"],
+      "claims": [],
+      "missing": ["regime_evidence"]
+    }
+  },
+  "attribution_status": "hypothesis",
+  "invalidation_conditions": [
+    {
+      "condition": "出现明确外部事件证据且权重与等权收益差转正",
+      "window": "2d",
+      "verify_at": "2026-12-10"
+    }
+  ],
+  "invalidation_status": "available",
+  "verify_at": "2026-12-11"
+}

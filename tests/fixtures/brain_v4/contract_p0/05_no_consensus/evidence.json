@@ -1,0 +1,30 @@
+[
+  {
+    "evidence_id": "ev_20261208_001",
+    "kind": "news",
+    "source": "中国人民银行",
+    "source_ref": "pbc_20261208_0900_rrr_cut",
+    "title": "央行宣布下调存款准备金率 0.25 个百分点",
+    "content": "中国人民银行 09:00 公告，自 2026-12-15 起下调金融机构存款准备金率 0.25 个百分点。",
+    "occurred_at": "2026-12-08T09:00:00+08:00",
+    "published_at": "2026-12-08T09:10:00+08:00",
+    "observed_at": null,
+    "fetched_at": "2026-12-08T09:12:00+08:00",
+    "admission": "ok",
+    "source_quality": "high"
+  },
+  {
+    "evidence_id": "ev_20261208_002",
+    "kind": "structured",
+    "source": "tushare",
+    "source_ref": "ts_daily_20261208_market",
+    "title": "A股收盘行情与资金流",
+    "content": "上证指数收涨 1.10%，成交额较前一交易日放大 15%，北向资金净流入 82 亿元，券商板块上涨 3.2%。",
+    "occurred_at": "2026-12-08T15:00:00+08:00",
+    "published_at": null,
+    "observed_at": "2026-12-08T15:00:00+08:00",
+    "fetched_at": "2026-12-08T15:12:00+08:00",
+    "admission": "ok",
+    "source_quality": "high"
+  }
+]

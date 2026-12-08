@@ -1,0 +1,16 @@
+[
+  {
+    "evidence_id": "ev_20261208_001",
+    "kind": "structured",
+    "source": "tushare",
+    "source_ref": "ts_daily_20261208_partial",
+    "title": "A股收盘行情（数据不完整）",
+    "content": "仅取得指数收盘价，成交额与涨跌家数缺失，数据完整性 42%。",
+    "occurred_at": "2026-12-08T15:00:00+08:00",
+    "published_at": null,
+    "observed_at": "2026-12-08T15:00:00+08:00",
+    "fetched_at": "2026-12-08T15:40:00+08:00",
+    "admission": "partial",
+    "source_quality": "high"
+  }
+]
