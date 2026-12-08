@@ -1,0 +1,192 @@
+import asyncio
+from datetime import timedelta
+from pathlib import Path
+from typing import NoReturn
+from unittest.mock import Mock
+
+import pytest
+
+from aistock_agent.agents.workers.stock_trace_attribution import StockTraceReplayCase
+from aistock_agent.domain.stock.stock_trace_client import StockTraceNodeClient
+from aistock_agent.research.contracts import ShadowComparisonEnvelope
+from tests.unit.test_stock_trace import FakeLlm, FakeNodeClient, valid_result
+
+
+async def make_case(*, late: bool = False, unknown: bool = False) -> StockTraceReplayCase:
+    result = valid_result()
+    snapshot = await StockTraceNodeClient(FakeNodeClient()).get_analysis_context(
+        result.event_id, 1,
+    )
+    assert snapshot is not None
+    cutoff = snapshot.trigger_event.triggered_at
+    if late or unknown:
+        source = snapshot.source_records[0]
+        source.captured_at = cutoff + timedelta(seconds=10)
+        source.payload = (
+            {"first_observed_at": (cutoff + timedelta(seconds=1)).isoformat()}
+            if late else {}
+        )
+    return StockTraceReplayCase(
+        event_id=result.event_id,
+        trigger_revision=1,
+        analysis_version=result.analysis_version,
+        data_cutoff=cutoff,
+        snapshot=snapshot,
+        result=result,
+        baseline=result.model_dump(mode="json"),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("late,unknown", [(True, False), (False, True)])
+async def test_stock_trace_shadow_excludes_post_cutoff_primary_evidence(
+    late: bool, unknown: bool,
+) -> None:
+    case = await make_case(late=late, unknown=unknown)
+
+    artifact = case.build_artifact()
+
+    assert artifact.status == "insufficient"
+    assert artifact.evidence_ids == []
+    assert artifact.evidence_quotes == []
+    assert "时间依据" in artifact.primary_cause
+    assert case.result.attribution_status == "confirmed"
+    assert case.baseline["primary_phrase"] == case.result.primary_phrase
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("hypothesis", [False, True])
+async def test_stock_trace_artifact_preserves_eligible_evidence(hypothesis: bool) -> None:
+    case = await make_case()
+    if hypothesis:
+        case.result.attribution_status = "hypothesis"
+        case.baseline = case.result.model_dump(mode="json")
+    artifact = case.build_artifact()
+    assert artifact.status == ("partial" if hypothesis else "ok")
+    assert artifact.primary_cause == case.result.primary_phrase
+    assert artifact.evidence_ids == ["announcement-1"]
+    assert artifact.evidence_quotes == ["Official disclosure"]
+
+
+@pytest.mark.asyncio
+async def test_shadow_worker_archives_once_and_replays_both_arms(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from aistock_agent.agents.workers import stock_trace_shadow
+    from aistock_agent.agents.workers.stock_trace import StockTraceWorker
+    from aistock_agent.common.shadow_console import refresh_shadow_console
+    from aistock_agent.iterate import replay_runner
+    from aistock_agent.iterate.case_builder import load_case
+    from scripts.build_stock_trace_replay_case import build_stock_trace_replay_case
+
+    archive = tmp_path / "runs" / "2026-07-30" / "stock_trace" / "capture.json"
+    console = tmp_path / "console.html"
+    monkeypatch.setattr(stock_trace_shadow, "run_archive_path", lambda **_: archive)
+    monkeypatch.setattr(
+        stock_trace_shadow, "refresh_shadow_console",
+        lambda: refresh_shadow_console(runs_dir=tmp_path / "runs", out_path=console),
+    )
+    monkeypatch.setattr(stock_trace_shadow.settings, "all_agent_rollout", True)
+    monkeypatch.setattr(stock_trace_shadow.settings, "agent_overrides_json", "{}")
+    monkeypatch.setattr(stock_trace_shadow.settings, "attribution_mode", "off")
+    client = StockTraceNodeClient(FakeNodeClient())
+    worker = StockTraceWorker(client, llm_factory=FakeLlm)
+    result = valid_result()
+
+    off = await worker.analyze(result.event_id, 1, result.analysis_version)
+    assert off.status == "completed"
+    assert not stock_trace_shadow._tasks
+
+    monkeypatch.setattr(stock_trace_shadow.settings, "attribution_mode", "shadow")
+    first, retry = await asyncio.gather(
+        worker.analyze(result.event_id, 1, result.analysis_version),
+        worker.analyze(result.event_id, 1, result.analysis_version),
+    )
+    await asyncio.gather(*list(stock_trace_shadow._tasks))
+    assert first == retry == off
+    assert list(archive.parent.iterdir()) == [archive]
+    assert console.is_file()
+    archived = ShadowComparisonEnvelope.model_validate_json(archive.read_bytes())
+    assert archived.candidate.status == "valid"
+    assert archived.candidate.content
+    assert archived.baseline.content == result.model_dump(mode="json")
+    saved = archive.read_bytes()
+
+    frozen = await make_case()
+    changed_snapshot = frozen.snapshot.model_copy(update={"snapshot_id": "other-snapshot"})
+    changed_result = frozen.result.model_copy(update={"snapshot_id": "other-snapshot"})
+    await stock_trace_shadow._archive_shadow(
+        frozen.event_id, frozen.trigger_revision, frozen.analysis_version, changed_snapshot, changed_result,
+    )
+    assert archive.read_bytes() == saved
+
+    data = tmp_path / "data"
+    case = await build_stock_trace_replay_case(archive, data)
+    case_id = str(case["case_id"])
+    monkeypatch.setattr(replay_runner, "_load_case", lambda cid: load_case(cid, data))
+
+    def forbid_live_access(*args: object, **kwargs: object) -> NoReturn:
+        pytest.fail("isolated Stock Trace replay must never enter a live path")
+
+    monkeypatch.setattr(replay_runner, "apply_replay_patches", forbid_live_access)
+    monkeypatch.setattr(StockTraceNodeClient, "get_analysis_context", forbid_live_access)
+    monkeypatch.setattr(stock_trace_shadow, "_archive_comparison", forbid_live_access)
+    monkeypatch.setenv("ATTRIBUTION_MODE", "off")
+    baseline = await replay_runner.run_once("stock_trace", case_id, "base")
+    assert baseline["structured"] == archived.baseline.content
+    monkeypatch.setenv("ATTRIBUTION_MODE", "shadow")
+    candidate = await replay_runner.run_once("stock_trace", case_id, "candidate")
+    assert isinstance(archived.candidate.content, dict)
+    assert candidate["structured"] == {
+        **archived.candidate.content, "report_text": result.primary_phrase,
+    }
+    assert archive.read_bytes() == saved
+
+
+@pytest.mark.asyncio
+async def test_replay_rejects_missing_and_mismatched_inputs() -> None:
+    from aistock_agent.agents.workers.stock_trace_replay import replay
+    from aistock_agent.iterate.replay_layer import read_stock_trace_slice
+
+    case = await make_case()
+    data = case.model_dump(mode="json")
+    data["trigger_revision"] += 1
+    state = read_stock_trace_slice({
+        "event_time": case.data_cutoff.isoformat(),
+        "window_before": {"stock_trace_context": data},
+    })
+    assert (await replay(state))["structured"] == {
+        "status": "invalid", "reason": "invalid_stock_trace_context",
+    }
+    assert read_stock_trace_slice({}) == {"reason": "missing_stock_trace_context"}
+    assert read_stock_trace_slice({
+        "event_time": (case.data_cutoff + timedelta(seconds=1)).isoformat(),
+        "window_before": {"stock_trace_context": case.model_dump(mode="json")},
+    }) == {"reason": "stock_trace_cutoff_mismatch"}
+
+
+@pytest.mark.asyncio
+async def test_shadow_timeout_and_archive_failure_are_observable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from aistock_agent.agents.workers import stock_trace_shadow
+
+    case = await make_case()
+    log = Mock()
+    monkeypatch.setattr(stock_trace_shadow, "logger", log)
+
+    def broken_archive(*args: object) -> NoReturn:
+        raise OSError("archive unavailable")
+
+    monkeypatch.setattr(stock_trace_shadow, "CANDIDATE_DEADLINE_SECONDS", 0)
+    monkeypatch.setattr(stock_trace_shadow, "_archive_comparison", broken_archive)
+    await stock_trace_shadow._archive_shadow(
+        case.event_id, 1, case.analysis_version, case.snapshot, case.result,
+    )
+    assert log.warning.call_args.args[0] == "stock_trace_shadow_timeout"
+
+    monkeypatch.setattr(stock_trace_shadow, "CANDIDATE_DEADLINE_SECONDS", 60)
+    await stock_trace_shadow._archive_shadow(
+        case.event_id, 1, case.analysis_version, case.snapshot, case.result,
+    )
+    assert log.warning.call_args.args[0] == "stock_trace_shadow_archive_failed"
