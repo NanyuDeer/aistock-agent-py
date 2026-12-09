@@ -14,6 +14,7 @@ import structlog
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
+from aistock_agent.agents.workers.stock_trace_shadow import start_shadow
 from aistock_agent.config import settings
 from aistock_agent.domain.stock.stock_trace_client import StockTraceNodeClient
 from aistock_agent.domain.stock.stock_trace_validator import (
@@ -334,6 +335,7 @@ class StockTraceWorker:
                     validate_stock_trace_result(result, snapshot)
                     if attempt == 1:
                         _metrics.record_stock_trace_validation_retry_success()
+                    start_shadow(event_id, trigger_revision, analysis_version, snapshot, result)
                     return StockTraceWorkerOutcome(status="completed", result=result)
                 except (ValueError, StockTraceValidationError) as exc:
                     # 解析/校验类失败：记录 + 纠错重试一次（第二次循环直接落到返回值）

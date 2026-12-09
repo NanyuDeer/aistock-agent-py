@@ -323,6 +323,27 @@ def read_alert_slice(case: dict[str, object]) -> dict[str, object]:
     return {"alert_context": frozen}
 
 
+def read_stock_trace_slice(case: dict[str, object]) -> dict[str, object]:
+    """Validate the frozen Stock Trace case at the boundary of isolated replay."""
+    from datetime import datetime
+
+    from aistock_agent.agents.workers.stock_trace_attribution import StockTraceReplayCase
+
+    window = case.get("window_before")
+    payload = window.get("stock_trace_context") if isinstance(window, dict) else None
+    event_time = case.get("event_time")
+    if not isinstance(payload, dict) or not isinstance(event_time, str):
+        return {"reason": "missing_stock_trace_context"}
+    try:
+        frozen = StockTraceReplayCase.model_validate(payload)
+        boundary = datetime.fromisoformat(event_time)
+    except ValueError:
+        return {"reason": "invalid_stock_trace_context"}
+    if boundary.utcoffset() is None or boundary != frozen.data_cutoff:
+        return {"reason": "stock_trace_cutoff_mismatch"}
+    return {"stock_trace_context": frozen}
+
+
 def read_hot_burst_slice(case: dict[str, object]) -> dict[str, object]:
     """Inject a verified, frozen ranking snapshot without calling a live-data reader."""
     from aistock_agent.agents.workers.hot_burst_ranking import (
