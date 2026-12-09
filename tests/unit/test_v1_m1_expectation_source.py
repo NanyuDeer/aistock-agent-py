@@ -1,6 +1,6 @@
-"""V1-M1：宏观预期台账 → Q3 缺口/证据，以及 Q3 缺口接冻结回放。
+"""V1-M1：宏观预期台账 → Q3 缺口，以及 Q3 缺口接冻结回放。
 
-覆盖方案 v3 §13 的验收项，重点是把**反例**钉住：
+覆盖方案 v3 §13 的验收项与首期收口裁决，重点是把**反例**钉住：
 
 - cutoff 之后才可见的观测不参与判定（禁止事后追认）；
 - 跨条目（不同 item_id）不配对；
@@ -8,7 +8,7 @@
 - 供应商日历漂移只进翻历记录，不晋级为「发布时刻已证」；
 - 首次抓取就已有 actual → 台账有值但 Q3 仍 insufficient；
 - 后续 actual 变化 → 追加，不覆盖首发；
-- 只有可复核来源同时证明公布时刻与首发值，才构造证据对象；
+- **首期零证据**：即使上游异常声称 allowed=true，也不构造任何宏观证据；
 - 11月CPI 真实样本是 post_hoc，必须显式标记。
 
 样本：`tests/fixtures/brain_v4/v1_m1/pit_cn_cpi_202611_post_hoc.json` 是 app-api
@@ -28,6 +28,7 @@ import pytest
 
 from aistock_agent.domain.top_level.expectation_source import (
     BLOCKER_TEXT,
+    OFFICIAL_PROOF_BLOCKER,
     MacroPitLedger,
     build_q3_expectation,
     fetch_q3_expectation,
@@ -74,10 +75,11 @@ def _ledger(payload: dict[str, object]) -> MacroPitLedger:
     return ledger
 
 
-def _allowed_payload(cutoff: datetime = CUTOFF) -> dict[str, object]:
-    """构造一份「契约齐备」的台账：发布前共识 + 发布后首发值 + 可复核来源。
+def _claimed_allowed_payload(cutoff: datetime = CUTOFF) -> dict[str, object]:
+    """构造一份**上游异常声称可投影**的台账：共识 + 首发值 + 完整 release_proof。
 
-    **不是真实观测**：只用于证明 allowed 分支与 slot 准入真的会拦住越界证据。
+    **不是真实观测，也不该出现**：用于证明 agent-py 不会因为响应里写着
+    `allowed=true` 就构造证据。首期没有官方首发来源，这类响应只能是上游缺陷。
     """
     return {
         "indicator": "CN_CPI_YOY",
@@ -159,7 +161,7 @@ def test_post_hoc_fixture_parses_as_ledger_not_evidence() -> None:
 
 
 def test_q3_for_post_hoc_sample_is_insufficient_with_zero_evidence() -> None:
-    """Q3 必须是 insufficient + 三个具体缺口；**一个证据对象都不许构造**。"""
+    """Q3 必须是 insufficient + 具体缺口；**一个证据对象都不许构造**。"""
     ledger = _ledger(_fixture())
     q3 = build_q3_expectation(ledger, slot=_slot())
 
@@ -170,10 +172,12 @@ def test_q3_for_post_hoc_sample_is_insufficient_with_zero_evidence() -> None:
         BLOCKER_TEXT["no_consensus_before_public_date"],
         BLOCKER_TEXT["actual_release_time_unproven"],
         BLOCKER_TEXT["first_actual_unverified"],
+        BLOCKER_TEXT["official_release_proof_unavailable"],
     }
     # 台账数值只进审计
     assert q3.audit["consensus_value"] is None
     assert q3.audit["first_observed_actual_value"] == 0.6
+    assert q3.audit["payload_claimed_allowed"] is False
     assert q3.to_gap_mapping() == {"expectation": q3.missing}
 
 
@@ -193,8 +197,8 @@ def test_blocker_codes_have_human_text() -> None:
     }
     assert app_api_codes <= set(BLOCKER_TEXT)
     assert all(BLOCKER_TEXT[code].strip() for code in app_api_codes)
-    # agent 侧自有的两个码
-    assert {"metric_mismatch", "pit_unavailable"} <= set(BLOCKER_TEXT)
+    # agent 侧自有的码
+    assert {"metric_mismatch", "pit_unavailable", OFFICIAL_PROOF_BLOCKER} <= set(BLOCKER_TEXT)
 
 
 def test_parse_is_tolerant_of_missing_and_malformed_fields() -> None:
@@ -239,40 +243,42 @@ def test_object_mismatch_blocks_without_borrowing_other_period() -> None:
     assert {"metric_mismatch", "period_mismatch", "unit_mismatch"} <= set(q3.blockers)
 
 
-# ---- allowed 分支与 slot 准入 ----
+# ---- 首期：不信任上游 allowed，恒零证据 ----
 
 
-def test_allowed_path_builds_two_evidence_without_faking_published_at() -> None:
-    """契约齐备时才构造证据：共识 published_at 留空，实际值用可复核公布时刻。"""
-    q3 = build_q3_expectation(_ledger(_allowed_payload()), slot=_slot())
+def test_claimed_allowed_response_still_yields_zero_evidence() -> None:
+    """上游异常声称 allowed=true（含完整 release_proof）→ 仍然零证据 + 明确缺口。"""
+    ledger = _ledger(_claimed_allowed_payload())
+    # 先确认台账本身把「声称」原样解析出来了
+    assert ledger.allowed is True
+    assert ledger.release_proof.complete is True
+    assert ledger.consensus is not None
 
-    assert q3.allowed is True
-    assert q3.blockers == ()
-    assert len(q3.evidence) == 2
-
-    consensus = next(item for item in q3.evidence if "consensus" in item.evidence_id)
-    actual = next(item for item in q3.evidence if item.evidence_id.endswith("_actual"))
-
-    # 禁止把 observed_at 填进 published_at
-    assert consensus.published_at is None
-    assert consensus.observed_at == datetime(2026, 12, 9, 9, 0, tzinfo=SHANGHAI)
-    assert consensus.admission == "partial"
-    assert consensus.source_ref == "wscn:macrodatas:1599940"
-
-    assert actual.published_at == PUBLIC_DATE
-    assert actual.observed_at == RELEASE_AFTER_CLOSE
-    assert actual.admission == "ok"
-
-
-def test_allowed_path_still_obeys_slot_cutoff() -> None:
-    """证据可用时间晚于 cutoff → 逐条 failed，不进 claim，并补缺口。"""
-    early = datetime(2026, 12, 9, 9, 10, tzinfo=SHANGHAI)
-    q3 = build_q3_expectation(_ledger(_allowed_payload(cutoff=early)), slot=_slot(early))
+    q3 = build_q3_expectation(ledger, slot=_slot())
 
     assert q3.allowed is False
     assert q3.evidence == ()
-    assert "evidence_after_cutoff" in q3.blockers
-    assert BLOCKER_TEXT["evidence_after_cutoff"] in q3.missing
+    assert OFFICIAL_PROOF_BLOCKER in q3.blockers
+    assert BLOCKER_TEXT[OFFICIAL_PROOF_BLOCKER] in q3.missing
+    # 异常来源要能排障：审计里如实记录上游的声称
+    assert q3.audit["payload_claimed_allowed"] is True
+    assert q3.audit["consensus_value"] == 0.6
+    assert q3.audit["first_observed_actual_value"] == 0.6
+
+
+def test_claimed_allowed_never_produces_claim_evidence() -> None:
+    """零证据在回放里必须体现为「没有可引用的宏观证据」，而不是隐藏的半成品。"""
+    q3 = build_q3_expectation(_ledger(_claimed_allowed_payload()), slot=_slot())
+    base = replay_inputs(SYNTHETIC_GROUP)
+    inputs = replace(
+        base,
+        gaps={**dict(base.gaps), **q3.to_gap_mapping()},
+        expectation_evidence=(),
+        drafts=[draft for draft in base.drafts if draft.question != "expectation"],
+    )
+    result = replay_frozen_case(inputs)
+    assert result.snapshot.questions["expectation"].status == "insufficient"
+    assert all("macro_pit" not in item.evidence_id for item in result.snapshot.evidence)
 
 
 # ---- node_api 接线 ----
@@ -322,7 +328,7 @@ async def test_fetch_q3_uses_node_api_and_degrades_on_failure() -> None:
     )
     assert ok.allowed is False
     assert ok.post_hoc is True
-    assert len(ok.missing) == 3
+    assert len(ok.missing) == 4
 
     unavailable = await fetch_q3_expectation(
         slot=_slot(), period="2026-11", api=_CaptureClient(None)

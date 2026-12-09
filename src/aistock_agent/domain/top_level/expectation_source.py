@@ -1,14 +1,16 @@
-"""V1-M1：把 Node 的宏观预期 PIT 台账接成 Q3（expectation）的缺口与证据。
+"""V1-M1：把 Node 的宏观预期 PIT 台账接成 Q3（expectation）的缺口。
 
-三条纪律（对应 2026-12-09 V1-M1 方案 v3 的评审裁决）：
+三条纪律（对应 2026-12-09 V1-M1 方案 v3 与首期收口裁决）：
 
-1. **台账 ≠ 证据**。`projection.allowed=false` 时**不构造任何证据对象**（共识也不造）：
-   观测数值只留在审计里，Q3 输出 `insufficient` + 具体缺口。
-   理由：一条只有「我方看到时刻」的共识，进不了「事前共识已知」的判定；
+1. **首期只交付台账 + 缺口**。当前没有可核验的官方首发证明来源，所以本模块
+   **不构造任何宏观证据对象**：`Q3Expectation.evidence` 恒为空，
+   Q3 输出 `insufficient` + 具体缺口。观测数值只留在审计里。
+   理由：一条只有「我方看到时刻」的共识进不了「事前共识已知」的判定；
    硬塞一个 `partial` 证据只会让下游误以为有预期基准（PRD §4.4）。
-2. **禁止把 `observed_at` 填进 `published_at`**。前者是「我方可见」，后者是
-   「市场公开」。共识的首次公开时刻我们并不掌握 → `published_at=None`，
-   准入上限自然是 `partial`；实际值的 `published_at` 只取可复核来源给出的公布时刻。
+2. **不信任上游的 allowed**。即使 Node 响应异常地声称 `projection.allowed=true`
+   （例如未来误开了成功路径），这里也只记审计并照旧返回缺口 —— 证据投影等
+   官方来源接入后再实现，届时一起验证同条目配对、共识早于发布、官方首发值
+   与 slot 时间准入。
 3. **缺口必须机器可读 + 人可读**。`blockers` 是稳定码（进审计与测试），
    `missing` 是中文缺口句（进 Q3 `QuestionState.missing`），两者由同一张表派生。
 
@@ -25,7 +27,6 @@ from typing import Any
 
 import structlog
 
-from aistock_agent.domain.top_level.derive import check_evidence_admission
 from aistock_agent.schemas.top_level_contract import EvidenceEnvelope, SlotEnvelope
 from aistock_agent.tools.data.data_client import NodeApiClient, node_api
 
@@ -38,6 +39,7 @@ BLOCKER_TEXT: dict[str, str] = {
     "no_first_observed_actual": "没有实际值观测",
     "actual_release_time_unproven": "实际公布时刻未获可复核来源证实",
     "first_actual_unverified": "首发实际值未经可复核来源证实",
+    "official_release_proof_unavailable": "官方首发证据来源尚未接入，本批不投影预期证据",
     "unit_missing": "指标单位缺失，不能跨单位比较",
     "unit_mismatch": "同一期间的指标单位不一致",
     "period_mismatch": "观测的统计期与研判对象不一致",
@@ -45,8 +47,10 @@ BLOCKER_TEXT: dict[str, str] = {
     "cross_item_not_paired": "共识与实际值不属于同一次发布",
     "metric_mismatch": "台账指标与研判对象不匹配",
     "pit_unavailable": "宏观预期台账不可用（取数失败）",
-    "evidence_after_cutoff": "证据可用时间晚于本次 cutoff",
 }
+
+#: 本批唯一允许的结论：Q3 不可判。证据投影在官方来源接入后才实现。
+OFFICIAL_PROOF_BLOCKER = "official_release_proof_unavailable"
 
 #: 缺省指标键与单位：V1 本批只接中国 CPI 同比。
 DEFAULT_METRIC = "CN_CPI_YOY"
@@ -314,14 +318,18 @@ def parse_pit_ledger(payload: object) -> MacroPitLedger | None:
 
 @dataclass(frozen=True)
 class Q3Expectation:
-    """Q3（预期问）的投影结果：要么零证据 + 缺口，要么两条证据。"""
+    """Q3（预期问）的投影结果：首期**恒为零证据 + 缺口**。
 
-    allowed: bool
+    ``evidence`` 字段保留是为了形状稳定：官方来源接入后在此构造，
+    本批任何路径都不填充（评审第 3 条）。
+    """
+
     blockers: tuple[str, ...]
     missing: tuple[str, ...]
     evidence: tuple[EvidenceEnvelope, ...] = ()
     post_hoc: bool = False
     audit: Mapping[str, Any] = field(default_factory=dict)
+    allowed: bool = False
 
     def to_gap_mapping(self) -> dict[str, tuple[str, ...]]:
         """接到 `JudgmentInput.gaps` 的形状：`{"expectation": (...)}`。"""
@@ -345,14 +353,17 @@ def build_q3_expectation(
     metric: str = DEFAULT_METRIC,
     period: str | None = None,
     unit: str = DEFAULT_UNIT,
-    evidence_prefix: str = "ev_macro_pit",
 ) -> Q3Expectation:
-    """台账 → Q3 缺口/证据。
+    """台账 → Q3 缺口（首期恒不可投影）。
 
     - 对象不一致（指标/期间/单位）直接补 blocker，**不借用**别期的数值；
-    - `allowed=false` → 零证据，`missing` 由 blockers 派生；
-    - `allowed=true` → 构造两条证据并逐条过 slot 准入，越界即作废并记 blocker。
+    - 上游 blockers 原样保留，再补一条本批的根因缺口；
+    - **无论上游是否声称 allowed=true，都返回零证据**：审计里记 `payload_claimed_allowed`
+      留痕，但不改变结论。真实首发证据投影等官方来源接入后再实现。
+    - `slot` 参数保留给后续的证据准入（届时与首发证据一起验证），本批不读。
     """
+    del slot  # 本批不做证据准入；参数保留以固定调用契约
+
     blockers: list[str] = list(ledger.blockers)
     target_period = period if period is not None else ledger.period
 
@@ -366,90 +377,17 @@ def build_q3_expectation(
     elif unit != ledger.unit:
         blockers.append("unit_mismatch")
 
-    allowed = ledger.allowed and not any(
-        code in blockers
-        for code in ("metric_mismatch", "period_mismatch", "unit_missing", "unit_mismatch")
-    )
-
-    evidence: list[EvidenceEnvelope] = []
-    if allowed:
-        consensus = ledger.consensus
-        first_actual = ledger.first_observed_actual
-        proof = ledger.release_proof
-        if consensus is None or first_actual is None or not proof.complete:
-            # 理论上 allowed 已经保证齐备；这里做一次防御，绝不半成品投影。
-            allowed = False
-            for code in (
-                "no_consensus_before_public_date" if consensus is None else "",
-                "no_first_observed_actual" if first_actual is None else "",
-                "first_actual_unverified" if not proof.complete else "",
-            ):
-                if code and code not in blockers:
-                    blockers.append(code)
-        else:
-            consensus_envelope = EvidenceEnvelope(
-                evidence_id=f"{evidence_prefix}_{target_period}_consensus",
-                kind="structured",
-                source="consensus:provider",
-                source_ref=consensus.source_ref,
-                title=f"{metric} {target_period} 事前共识",
-                content=(
-                    f"metric={metric}, period={target_period}, "
-                    f"expected_value={consensus.value}, unit={unit}, "
-                    "aggregation=provider_consensus, published_at=（未获证）"
-                ),
-                occurred_at=None,
-                # 我们只掌握「我方看到它的时刻」，不掌握共识首次公开时刻。
-                published_at=None,
-                observed_at=consensus.observed_at,
-                fetched_at=consensus.observed_at,
-                admission="partial",
-            )
-            actual_envelope = EvidenceEnvelope(
-                evidence_id=f"{evidence_prefix}_{target_period}_actual",
-                kind="structured",
-                source="release:verified",
-                source_ref=proof.proof_source,
-                title=f"{metric} {target_period} 首发实际值",
-                content=(
-                    f"metric={metric}, period={target_period}, "
-                    f"value={first_actual.value}, unit={unit}, "
-                    f"release_time={proof.actual_release_time.isoformat() if proof.actual_release_time else '?'}"
-                ),
-                occurred_at=None,
-                # 这里可以放真实公布时刻：它来自可复核来源，不是 observed_at。
-                published_at=proof.actual_release_time,
-                observed_at=first_actual.observed_at,
-                fetched_at=first_actual.observed_at,
-                admission="ok" if proof.proof_source else "partial",
-            )
-            admitted: list[EvidenceEnvelope] = []
-            failed = False
-            for envelope in (consensus_envelope, actual_envelope):
-                admission, reasons = check_evidence_admission(envelope, slot)
-                if admission == "failed":
-                    failed = True
-                    logger.warning(
-                        "v1_m1_evidence_failed_admission",
-                        evidence_id=envelope.evidence_id,
-                        reasons=reasons,
-                    )
-                    continue
-                admitted.append(envelope.model_copy(update={"admission": admission}))
-            if failed or len(admitted) != 2:
-                # 不构造半成品：一条越界就让这一对整体作废，避免下游把孤立共识当基准。
-                if "evidence_after_cutoff" not in blockers:
-                    blockers.append("evidence_after_cutoff")
-                evidence = []
-                allowed = False
-            else:
-                evidence = admitted
+    if OFFICIAL_PROOF_BLOCKER not in blockers:
+        blockers.append(OFFICIAL_PROOF_BLOCKER)
 
     audit = {
         "blockers": list(blockers),
         "post_hoc": ledger.post_hoc,
         "visible_rows": ledger.visible_rows,
         "series_key": ledger.series_key,
+        "period": target_period,
+        # 上游异常声称可投影时留痕：结论不变，但排障能看到异常来源。
+        "payload_claimed_allowed": ledger.allowed,
         "release_proof": {
             "actual_release_time_proven": ledger.release_proof.actual_release_time_proven,
             "first_value_proven": ledger.release_proof.first_value_proven,
@@ -464,7 +402,7 @@ def build_q3_expectation(
             }
             for change in ledger.calendar_changes
         ],
-        # 台账数值只进审计，不进 claim/evidence 之外的契约字段。
+        # 台账数值只进审计，不进任何契约证据字段。
         "consensus_value": None if ledger.consensus is None else ledger.consensus.value,
         "first_observed_actual_value": (
             None if ledger.first_observed_actual is None else ledger.first_observed_actual.value
@@ -481,12 +419,12 @@ def build_q3_expectation(
     }
 
     return Q3Expectation(
-        allowed=allowed,
         blockers=tuple(blockers),
         missing=_missing_of(blockers),
-        evidence=tuple(evidence),
+        evidence=(),
         post_hoc=ledger.post_hoc,
         audit=audit,
+        allowed=False,
     )
 
 
