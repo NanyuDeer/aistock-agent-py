@@ -49,7 +49,8 @@ EVENT_STORE_EVENTS: list[dict[str, object]] = [
         "content_hash": "hash123",
         "scrape_at": "2026-07-19 07:00:00",
         "score_date": "2026-07-19",
-        "payload": {"symbol": "600519"},
+        # S13/F2：事件证据必须带首次公开时间（strict 键 + 时分）才进快照
+        "payload": {"symbol": "600519", "publish_time": "2026-07-19 09:30:00"},
     },
     {
         "event_id": "2026-07-19-fedcba9876543210",
@@ -64,7 +65,7 @@ EVENT_STORE_EVENTS: list[dict[str, object]] = [
         "content_hash": "hash456",
         "scrape_at": "2026-07-19 06:30:00",
         "score_date": "2026-07-19",
-        "payload": {"symbol": "000001"},
+        "payload": {"symbol": "000001", "publish_time": "2026-07-19 07:00:00"},
     },
 ]
 
@@ -221,7 +222,9 @@ async def test_build_market_trace_falls_back_to_telegraph_when_event_store_empty
         f"缺库时应走直采，实际调用: {node_get_calls}"
     )
     assert EVENT_STORE_SOURCE_IDS["2026-07-19-0123456789abcdef"] not in snapshot.sources
-    assert snapshot.sources["NEWS_001"].kind == "event_evidence"
+    # 直采路径解析出了 NEWS_001，但缺首次公开时间 → 准入阶段排除（S13/F2）；
+    # 这里验证的是「降级确实回到了直采」，不是「新闻一定进快照」。
+    assert "NEWS_001" in snapshot.time_excluded_sources
     assert snapshot.collection_status["cls_news"].provider == "cls"
 
 
@@ -253,7 +256,8 @@ async def test_build_market_trace_falls_back_when_event_store_read_fails(mocker)
 
     assert any("/internal/news/" in c for c in node_get_calls)
     assert EVENT_STORE_SOURCE_IDS["2026-07-19-0123456789abcdef"] not in snapshot.sources
-    assert snapshot.sources["NEWS_001"].kind == "event_evidence"
+    # 同前：直采结果被解析出来，但缺首次公开时间 → 准入阶段排除
+    assert "NEWS_001" in snapshot.time_excluded_sources
 
 
 # ============================================================================
@@ -289,3 +293,76 @@ def test_normalize_event_store_facts_all_missing_url_invalid_for_causality():
     # 与 _normalize_news_facts 一致：facts 已写入 sources，但状态标记不可用
     assert EVENT_STORE_SOURCE_IDS["2026-07-19-0123456789abcdef"] in sources
     assert EVENT_STORE_SOURCE_IDS["2026-07-19-fedcba9876543210"] in sources
+
+
+# ============================================================================
+# S13/F2：事件证据的行情窗口准入按「首次公开时间」判
+# ============================================================================
+
+
+@pytest.mark.asyncio
+async def test_event_store_event_without_publish_time_is_excluded(mocker):
+    """事件库事件只有 ctime（抓取时间近似）/无严格发布字段 → 不进快照并留原因。
+
+    这是本轮修正的落点：事件库分支的 ``occurred_at`` 来自 ``scrape_at``，
+    不能用来判断「行情启动前市场是否已知」。
+    """
+    ctime_only_events = [
+        {**ev, "payload": {"symbol": "", "ctime": "2026-07-19 07:20:00"}}
+        for ev in EVENT_STORE_EVENTS
+    ]
+    node_get_calls: list[str] = []
+
+    async def _node_get_side_effect(path: str, **_kwargs):
+        node_get_calls.append(path)
+        return COMPLETE_CLOSE
+
+    mocker.patch.object(node_api, "get", side_effect=_node_get_side_effect)
+    mocker.patch(
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
+        new=AsyncMock(return_value=[]),
+    )
+    mocker.patch(
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
+        return_value={"results": []},
+    )
+    mocker.patch(
+        "aistock_agent.domain.event.event_store.load_event_scrape",
+        new=AsyncMock(return_value=ctime_only_events),
+    )
+
+    snapshot = await build_market_trace_snapshot("2026-07-19")
+
+    event_ids = set(EVENT_STORE_SOURCE_IDS.values())
+    assert not (event_ids & set(snapshot.sources)), "缺首发时间的事件证据不得进入快照"
+    assert event_ids <= set(snapshot.time_excluded_sources)
+    assert any("缺首次公开时间" in note for note in snapshot.time_exclusion_notes)
+
+
+@pytest.mark.asyncio
+async def test_event_store_event_published_after_market_start_is_excluded(mocker):
+    """published_at 晚于行情启动（收盘）→ 即使 occurred_at（scrape_at）更早也排除。"""
+    late_published = [
+        {**ev, "payload": {"symbol": "", "publish_time": "2026-07-19 20:00:00"}}
+        for ev in EVENT_STORE_EVENTS
+    ]
+    mocker.patch.object(node_api, "get", AsyncMock(return_value=COMPLETE_CLOSE))
+    mocker.patch(
+        "aistock_agent.domain.attribution.market_trace_snapshot.collect_global_market_facts",
+        new=AsyncMock(return_value=[]),
+    )
+    mocker.patch(
+        "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
+        return_value={"results": []},
+    )
+    mocker.patch(
+        "aistock_agent.domain.event.event_store.load_event_scrape",
+        new=AsyncMock(return_value=late_published),
+    )
+
+    snapshot = await build_market_trace_snapshot("2026-07-19")
+
+    event_ids = set(EVENT_STORE_SOURCE_IDS.values())
+    assert not (event_ids & set(snapshot.sources))
+    assert event_ids <= set(snapshot.time_excluded_sources)
+    assert any("首次公开时间晚于行情启动" in note for note in snapshot.time_exclusion_notes)

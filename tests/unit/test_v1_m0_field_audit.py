@@ -21,6 +21,7 @@ from aistock_agent.domain.attribution.market_move import build_market_move_profi
 from aistock_agent.domain.event.event_store import (
     FIRST_PUBLISHED_AT_KEYS,
     PUBLISH_TIME_FALLBACK_KEYS,
+    is_yyyymmdd_digits,
     published_at_from_payload,
 )
 from aistock_agent.domain.top_level.m0_audit import (
@@ -196,7 +197,7 @@ def test_m0_app_api_write_path_ignores_public_date() -> None:
 
 
 def test_published_at_accepts_timestamp_with_time_of_day() -> None:
-    """严格清单里带时分的两个字段可以解析（时区口径沿用既有惯例）。"""
+    """严格清单里带时分的字段可以解析（时区口径沿用既有惯例）。"""
     assert published_at_from_payload({"published_at": "2026-12-08T05:40:00Z"}) == (
         datetime.fromisoformat("2026-12-08T13:40:00+08:00")
     )
@@ -206,18 +207,57 @@ def test_published_at_accepts_timestamp_with_time_of_day() -> None:
     assert published_at_from_payload({"published_at": "2026-12-08 13:40"}) == (
         datetime.fromisoformat("2026-12-08T13:40:00+08:00")
     )
+    assert published_at_from_payload({"public_date": "2026-12-08 09:30:00"}) == (
+        datetime.fromisoformat("2026-12-08T09:30:00+08:00")
+    )
 
 
-def test_public_date_accepts_unix_timestamp_but_not_date_only() -> None:
-    """``public_date`` 是宏观日历的发布时刻：unix 秒可解析，纯日期必须返回 None。"""
+def test_public_date_accepts_unix_timestamp() -> None:
+    """``public_date`` 是宏观日历的发布时刻：unix 秒与毫秒都要能解析。"""
     assert published_at_from_payload({"public_date": 1765153200}) == (
         datetime.fromtimestamp(1765153200, ZoneInfo("Asia/Shanghai"))
     )
-    # 1765153200 的毫秒形式同样解析成同一时刻
+    # 13 位毫秒形式解析成同一时刻
     assert published_at_from_payload({"public_date": 1765153200000}) == (
         datetime.fromtimestamp(1765153200, ZoneInfo("Asia/Shanghai"))
     )
+    assert published_at_from_payload({"public_date": "1765153200"}) == (
+        datetime.fromtimestamp(1765153200, ZoneInfo("Asia/Shanghai"))
+    )
+
+
+@pytest.mark.parametrize("value", [20261208, "20261208"])
+def test_yyyymmdd_digits_are_day_precision_not_timestamp(value: object) -> None:
+    """8 位 YYYYMMDD（整数或字符串）是日粒度：返回 None，绝不按 Unix 秒解析。
+
+    按秒解析会落到 1970-08-23，看着「解析成功」其实全错——这类静默错误必须先挡住。
+    """
+    assert published_at_from_payload({"public_date": value}) is None
+    assert published_at_from_payload({"published_at": value}) is None
+    assert published_at_from_payload({"publish_time": value}) is None
+
+
+def test_iso_date_only_is_day_precision() -> None:
+    """``YYYY-MM-DD`` 同样只有日粒度：返回 None。"""
     assert published_at_from_payload({"public_date": "2026-12-08"}) is None
+    assert published_at_from_payload({"published_at": "2026-12-08"}) is None
+
+
+def test_yyyymmdd_helper_matches_rule() -> None:
+    assert is_yyyymmdd_digits("20261208")
+    assert is_yyyymmdd_digits(20261208)
+    assert not is_yyyymmdd_digits("1765153200")  # 10 位秒
+    assert not is_yyyymmdd_digits("1765153200000")  # 13 位毫秒
+    assert not is_yyyymmdd_digits("2026-12-08")
+    assert not is_yyyymmdd_digits("2026120")
+
+
+def test_day_precision_key_does_not_block_precise_key() -> None:
+    """同一 payload 里日粒度键被跳过，后面的精确键仍应命中。"""
+    payload = {"published_at": 20261208, "publish_time": "2026-12-08 09:30:00"}
+    assert published_at_from_payload(payload) == (
+        datetime.fromisoformat("2026-12-08T09:30:00+08:00")
+    )
 
 
 @pytest.mark.parametrize("key", ["event_time", "ctime", "ctime_stamp", "create_time", "date"])

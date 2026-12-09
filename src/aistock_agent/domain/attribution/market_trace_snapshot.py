@@ -69,34 +69,92 @@ def annotate_source_quality(
     return snapshot
 
 
+def _event_evidence_time_exclusion(
+    source: SourceRecord,
+    *,
+    market_start: datetime,
+    snapshot_captured_at: datetime,
+) -> str | None:
+    """事件证据的时间准入：只看**首次公开时间**（S13/F2 修正）。
+
+    三条判定，按顺序：
+
+    1. 缺 ``published_at`` → 排除。``occurred_at`` 在事件库分支来自 ``scrape_at``，
+       那是抓取时间，用它顶替会把盘后消息说成盘中已知；
+    2. ``published_at`` 晚于行情启动 → 排除（公开时间决定「市场是否已知」，
+       与 ``occurred_at`` 无关：occurred_at 再早也救不回来）；
+    3. ``captured_at`` 晚于快照时刻 → 排除（该数据没进入本次冻结快照）。
+
+    注意第 3 条只与快照时刻比较：``captured_at`` 晚于行情启动但早于快照时刻是
+    正常的（收盘后抓取当日盘中已公开的消息），不能因此排除。
+    """
+    if source.published_at is None:
+        return (
+            f"{source.source_id} 缺首次公开时间（published_at），"
+            "无法判定行情启动前是否已知；已按保守口径排除"
+        )
+    if source.published_at > market_start:
+        return (
+            f"{source.source_id} 首次公开时间晚于行情启动"
+            f"（{source.published_at.isoformat()}），不作为归因证据"
+        )
+    if source.captured_at > snapshot_captured_at:
+        return f"{source.source_id} 抓取时间晚于快照，不可用"
+    return None
+
+
+def _other_evidence_time_exclusion(
+    source: SourceRecord,
+    *,
+    market_start: datetime,
+    snapshot_captured_at: datetime,
+) -> str | None:
+    """非事件证据（market_fact 等）沿用原有语义：``occurred_at`` 即业务时点。"""
+    if source.occurred_at is None:
+        return f"{source.source_id} 缺首次公开时间，无法判定是否为盘中已知；已按保守口径排除"
+    if source.occurred_at > market_start:
+        return (
+            f"{source.source_id} 发生于行情启动之后（{source.occurred_at.isoformat()}），"
+            "不作为归因证据"
+        )
+    if source.captured_at > snapshot_captured_at:
+        return f"{source.source_id} 抓取时间晚于快照，不可用"
+    return None
+
+
 def filter_sources_by_time(
     sources: dict[str, SourceRecord],
     *,
     market_start: datetime,
     snapshot_captured_at: datetime,
 ) -> tuple[dict[str, SourceRecord], list[str]]:
-    """只保留「行情启动前已发生」且「快照前已抓到」的证据（S12/M5）。
+    """只保留「行情启动前市场已知」且「快照前已抓到」的证据（S12/M5 → S13/F2）。
 
-    为什么必须做：归因不能用盘后消息解释盘中走势。但「首次公开时间」尚未物化
-    （``event_entities`` 只有 ``event_start_time`` 与 ``publish_time``=抓取时间），
-    所以这里只做两条能确定的对齐；缺首发时间的**排除并写进 notes**，不猜。
+    为什么必须做：归因不能用盘后消息解释盘中走势。
 
-    返回 ``(保留的 sources, 排除原因列表)``。排除原因会落到快照新增的
+    口径按证据类型分开：
+
+    - ``event_evidence``：用 ``published_at``（首次公开时间）判断市场是否已知；
+      缺 ``published_at`` 一律排除，不用 ``occurred_at``/``captured_at`` 顶替；
+    - 其他（``market_fact`` 等）：维持原有语义——``occurred_at`` 是数据时点，
+      拿它当「公开时间」会把 ``GLOBAL_*`` 等行情事实误剔。
+
+    返回 ``(保留的 sources, 排除原因列表)``。排除原因会落到快照的
     ``time_exclusion_notes``（不是 ``missing_fields``——后者是字段名枚举）。
     """
     kept: dict[str, SourceRecord] = {}
     notes: list[str] = []
     for sid, src in sources.items():
-        if src.occurred_at is None:
-            notes.append(f"{sid} 缺首次公开时间，无法判定是否为盘中已知；已按保守口径排除")
-            continue
-        if src.occurred_at > market_start:
-            notes.append(
-                f"{sid} 发生于行情启动之后（{src.occurred_at.isoformat()}），不作为归因证据"
+        if src.kind == "event_evidence":
+            reason = _event_evidence_time_exclusion(
+                src, market_start=market_start, snapshot_captured_at=snapshot_captured_at
             )
-            continue
-        if src.captured_at > snapshot_captured_at:
-            notes.append(f"{sid} 抓取时间晚于快照，不可用")
+        else:
+            reason = _other_evidence_time_exclusion(
+                src, market_start=market_start, snapshot_captured_at=snapshot_captured_at
+            )
+        if reason is not None:
+            notes.append(reason)
             continue
         kept[sid] = src
     return kept, notes
@@ -1427,10 +1485,11 @@ async def build_market_trace_snapshot(report_date: str) -> MarketTraceSnapshot:
     if targeted_count:
         logger.info("targeted_search_facts_added", count=targeted_count)
 
-    # ── 4.5 事件证据时点两对齐（S12/M5）──
-    # 只校验 event_evidence：market_fact 的 occurred_at 是数据时点（如 trade_date），
-    # 不是「首次公开时间」，误用它会把 GLOBAL_* 等行情事实一并剔掉。
-    # 两条对齐：occurred_at <= 行情启动兜底（当日收盘）、captured_at <= 快照时刻。
+    # ── 4.5 事件证据时间准入（S12/M5 → S13/F2）──
+    # event_evidence 判「首次公开时间」（published_at）是否早于行情启动；
+    # 缺 published_at 一律排除，不用 occurred_at（事件库分支可能是 scrape_at）顶替。
+    # captured_at 只用于确认该证据进了本次冻结快照，不参与「市场是否已知」。
+    # market_fact 不走这条规则（其 occurred_at 是数据时点，如 trade_date）。
     market_start = _market_start_time(trade_date_dt, captured_at)
     event_sources = {sid: src for sid, src in sources.items() if src.kind == "event_evidence"}
     kept_events, time_exclusion_notes = filter_sources_by_time(
@@ -1783,8 +1842,8 @@ async def build_quick_snapshot(report_date: str) -> MarketTraceSnapshot:
         )
     )
 
-    # ── 4.5 事件证据时点两对齐（S12/M5，与 full 版一致）──
-    # 只校验 event_evidence；market_fact 的 occurred_at 是数据时点而非公开时间。
+    # ── 4.5 事件证据时间准入（S12/M5 → S13/F2，与 full 版同一函数）──
+    # 判据是 published_at（首次公开时间），不是 occurred_at；market_fact 不受影响。
     market_start = _market_start_time(trade_date_dt, captured_at)
     event_sources = {sid: src for sid, src in sources.items() if src.kind == "event_evidence"}
     kept_events, time_exclusion_notes = filter_sources_by_time(

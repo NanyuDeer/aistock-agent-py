@@ -62,6 +62,9 @@ FIRST_PUBLISHED_AT_KEYS: tuple[str, ...] = (
 
 # 只有日粒度的时间（无时:分）不足以证明「盘中/盘前已知」，一律不当发布时刻用。
 _TIME_OF_DAY_RE = re.compile(r"[T ]\d{1,2}:\d{2}")
+# 纯数字且正好 8 位 → 视为 YYYYMMDD 日粒度，**不是** Unix 时间戳。
+# 为什么必须显式判：``20261208`` 按秒解析会落到 1970-08-23，看着有值其实全错。
+_YYYYMMDD_DIGITS_RE = re.compile(r"^\d{8}$")
 
 
 def has_time_of_day(text: str) -> bool:
@@ -72,19 +75,27 @@ def has_time_of_day(text: str) -> bool:
     return bool(_TIME_OF_DAY_RE.search(stripped))
 
 
+def is_yyyymmdd_digits(value: object) -> bool:
+    """整数或数字字符串且正好 8 位 —— 按 YYYYMMDD 日粒度处理，不当 Unix 时间戳。"""
+    return bool(_YYYYMMDD_DIGITS_RE.match(str(value).strip()))
+
+
 def published_at_from_payload(payload: Any) -> datetime | None:
     """从事件原始 payload 抽**首次公开时间**；取不到就返回 None，绝不猜。
 
-    两条限制（S13/F2 红线）：
+    三条限制（S13/F2 红线）：
 
     1. 只认 :data:`FIRST_PUBLISHED_AT_KEYS`（``published_at`` / ``publish_time`` /
        ``public_date``）。``event_time`` / ``ctime`` / ``create_time`` / ``date``
        可能表示事件发生、入库或只有日期，不能当作「向市场公开」；
-    2. 必须带时分精度。日粒度（``YYYY-MM-DD``）只能说明「那天披露过」，拿它当盘中
-       已知时间会把盘后公告说成盘前已知。
+    2. 必须带时分精度。日粒度（``YYYY-MM-DD`` 或 8 位 ``YYYYMMDD``）只能说明
+       「那天披露过」，拿它当盘中已知时间会把盘后公告说成盘前已知；
+    3. 8 位数字**不按** Unix 时间戳解析：``20261208`` 当秒会落到 1970 年，
+       看着「解析成功」实则是错的。
 
     时区与 unix 时间戳的归一化沿用既有惯例：无时区按上海，``Z`` 视为 UTC，
-    数字串按秒（>1e10 视毫秒）。
+    数字串按秒（>1e10 视毫秒）。某个键是日粒度时跳过该键（同一 payload 里后面
+    还有更精确的发布字段时仍可命中）。
     """
     if not isinstance(payload, dict):
         return None
@@ -94,6 +105,9 @@ def published_at_from_payload(payload: Any) -> datetime | None:
             continue
         text = str(value).strip()
         if not text or not has_time_of_day(text):
+            continue
+        if is_yyyymmdd_digits(text):
+            # 8 位数字是 YYYYMMDD 日粒度：跳过，不当时间戳
             continue
         if text.isdigit():
             seconds = int(text)
