@@ -8,9 +8,9 @@ import asyncio
 import json
 import time
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Literal, cast
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import httpx
 import structlog
@@ -516,6 +516,23 @@ class NodeApiClient:
             f"/internal/news/telegraph?date={date_iso}&limit={limit}",
             timeout=self._NEWS_TELEGRAPH_TIMEOUT_S,
         )
+
+    async def get_macro_expectation_pit(
+        self, indicator: str, period: str, cutoff: datetime
+    ) -> dict[str, object] | None:
+        """GET /internal/macro/expectation-pit — 宏观预期 PIT 台账（V1-M1）。
+
+        ``cutoff`` **必填且必须带时区**：Node 侧刻意不设默认值，默认「现在」会让
+        回放偷偷前视。裸 datetime 直接拒绝，避免隐式本地时区把截面挪几个小时。
+
+        失败返回 ``None``，由调用方把 Q3 记为 insufficient —— 观测缺失时**不编造**。
+        """
+        if cutoff.tzinfo is None or cutoff.tzinfo.utcoffset(cutoff) is None:
+            raise ValueError("cutoff 必须带时区（不接受裸 datetime）")
+        query = urlencode(
+            {"indicator": indicator, "period": period, "cutoff": cutoff.isoformat()}
+        )
+        return await self._get_dict(f"/internal/macro/expectation-pit?{query}")
 
     async def post_calendar_event(self, body: dict[str, object]) -> dict[str, object] | None:
         """POST /internal/calendar/events（L3 前瞻解析产物 upsert，§4.4/§4.8 C1）。

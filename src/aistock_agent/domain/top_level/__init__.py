@@ -32,6 +32,15 @@ from aistock_agent.domain.top_level.expectation import (
     first_published_actual,
     select_consensus,
 )
+from aistock_agent.domain.top_level.expectation_source import (
+    BLOCKER_TEXT,
+    MacroPitLedger,
+    Q3Expectation,
+    build_q3_expectation,
+    fetch_q3_expectation,
+    parse_pit_ledger,
+    unavailable_q3,
+)
 from aistock_agent.domain.top_level.judgment_projection import (
     JudgmentInput,
     build_judgment_id,
@@ -61,6 +70,13 @@ from aistock_agent.domain.top_level.world_state_view import (
 )
 
 __all__ = [
+    "BLOCKER_TEXT",
+    "MacroPitLedger",
+    "Q3Expectation",
+    "build_q3_expectation",
+    "fetch_q3_expectation",
+    "parse_pit_ledger",
+    "unavailable_q3",
     "ReplayExclusion",
     "ReplayInputs",
     "ReplayProvenance",
