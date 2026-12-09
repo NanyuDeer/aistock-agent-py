@@ -192,11 +192,15 @@ def downgrade_fully_excluded_statuses(
     excluded_ids: list[str],
     *,
     reason: str = "all_items_excluded_by_time",
+    reasons: Mapping[str, str] | None = None,
 ) -> list[str]:
     """把「产出的证据全被时间准入排除」的来源状态从 available 降为 degraded。
 
     为什么必须做：``available`` 表示「有可用证据」。全被排除后仍报 available，
     会让上游以为这条链路正常，实际归因里一条新闻都没有。
+
+    ``reasons`` 可按 status key 覆盖默认原因（如检索链路用
+    ``published_at_precision_unverified`` 说明「为什么全被排除」）。
 
     返回被降级的 status key（供日志/测试）。
     """
@@ -208,9 +212,34 @@ def downgrade_fully_excluded_statuses(
         status = collection_status.get(key)
         if status is None or status.state != "available":
             continue
-        collection_status[key] = status.model_copy(update={"state": "degraded", "reason": reason})
+        effective = (reasons or {}).get(key, reason)
+        collection_status[key] = status.model_copy(
+            update={"state": "degraded", "reason": effective}
+        )
         downgraded.append(key)
     return downgraded
+
+
+def record_search_time_admission_gap(
+    excluded_ids: list[str], notes: list[str]
+) -> list[str]:
+    """把检索证据「因精度不可证被排除」记成一条可审计的原因（幂等）。
+
+    检索结果照旧入 ``sources``（保留展示与人工核验），但它们的 ``published_at`` 一律
+    为空 → 时间准入会全部排除。这里补一条汇总说明，避免只看到一条条
+    「缺首次公开时间」而不知道是**系统性**的精度缺口。
+
+    只看被排除的 id 前缀（``SEARCH_``），不依赖 ``sources``——调用时它们已被剔除。
+    返回被排除的检索 source_id。
+    """
+    search_ids = sorted(sid for sid in excluded_ids if sid.startswith("SEARCH_"))
+    if search_ids and not any(SEARCH_TIME_ADMISSION_REASON in note for note in notes):
+        notes.append(
+            f"检索证据的发布时间精度未经核验（{SEARCH_TIME_ADMISSION_REASON}）："
+            f"共享服务无法区分绝对时间与相对时间换算，暂不纳入严格归因 —— "
+            f"{', '.join(search_ids)}"
+        )
+    return search_ids
 
 
 async def _fetch_direct_cls_news(
@@ -900,14 +929,15 @@ _CLS_PROVIDER_HINTS: tuple[str, ...] = ("cls", "财联社", "cailianpress")
 # - ``ctime``：财联社原始条目的发布秒（上面两个字段都由它派生）。
 _CLS_PUBLISH_TIME_VALUE_KEYS: tuple[str, ...] = ("timestamp", "time", "ctime")
 
-# 共享搜索服务对「只知道到天」的 anysearch 结果会补成 23:59:59（保守日粒度哨兵，
-# 见 search_providers._parse_anysearch_published_at）——这个值不是真实发布时刻。
-_SEARCH_DAY_PRECISION_TIME = (23, 59, 59)
-
-# 共享搜索服务里，只有 anysearch 的发布时间来自结果页面的 date 元数据；
-# tavily 的 published_date 官方语义是「发布/最后更新的最佳估计」（可能是更新时间），
-# doubao 无该字段。两者都不能当首次公开时间。
-_SEARCH_PROVIDER_WITH_CONCRETE_TIME = "anysearch"
+# 检索类证据的准入原因（机器可读，落到 SourceCollectionStatus.reason 与快照缺口）。
+# 为什么整条检索链路都暂不纳入严格归因：共享服务只给一个 ``published_at``，不区分
+# 「页面写明的绝对时间」「只有日期被补成 23:59:59」「相对时间按调用时刻换算」三种
+# 来源——下层无法证明它是首次公开时刻，宁缺不猜。检索能力本身保留（结果照样入
+# sources 供展示/后续人工核验），只是不参与「行情启动前是否已知」的判定。
+SEARCH_TIME_ADMISSION_REASON = "published_at_precision_unverified"
+# 已知的共享服务精度瑕疵（写在这里供接缝评审参考，本轮不修共享服务）：
+# - anysearch 只知道到天时补成 23:59:59（见 search_providers._parse_anysearch_published_at）；
+# - 相对时间（N days ago）按调用时刻换算成具体时间。
 
 
 def _is_cls_provider(provider: str) -> bool:
@@ -948,27 +978,25 @@ def _event_store_published_at(event: Mapping[str, object]) -> datetime | None:
 
 
 def _search_published_at(item: Mapping[str, object], provider: str) -> datetime | None:
-    """检索结果的首次公开时间（精度 + 来源语义双闸门）。
+    """检索结果的首次公开时间 —— **当前一律不认**，返回 None。
 
-    共享搜索服务已经把 provider 的发布时间归一到 ``published_at``（ISO 或 None）。
-    这里只接受能证明「具体公开时刻」的值：
+    原因（2026-12-09 收口）：共享搜索服务只把 provider 的时间归一到 ``published_at``
+    一个字段，没有精度/语义标记，无法区分下面三种来源：
 
-    - provider 必须是 anysearch（页面自带的 date 元数据）；
-    - 值必须带时分；被补成 ``23:59:59`` 的日粒度哨兵值一律拒绝。
+    - 结果页面写明的绝对时间（可当首次公开时刻）；
+    - 只有日期、被共享服务补成 ``23:59:59`` 的日粒度值（不是真实时刻）；
+    - 相对时间（``N days ago``）按**调用时刻**换算出来的估算值（不是发布时刻）。
 
-    tavily 的 ``published_date`` 是「发布/最后更新的最佳估计」，可能给的是更新
-    时间 → 一律不认。相对时间（"3 days ago"）由共享服务按调用时刻换算成具体时间，
-    下层无法再识别 —— 这条接缝记录在交付文档里，需要共享服务补精度/语义标记后
-    才能放开（本轮不改共享服务）。
+    其中后两种一旦被当成首次公开时间，就会把盘后稿件说成盘中已知。因此在共享服务
+    补上 ``published_at_precision``（exact/day/estimated）之前，检索证据一律不进严格
+    归因；检索本身照旧执行、结果照旧入 ``sources``（保留可展示与人工核验能力），
+    准入原因记进 :data:`SEARCH_TIME_ADMISSION_REASON`。
+
+    参考（历史判断，不再使用）：tavily 的 ``published_date`` 官方语义是「发布/最后
+    更新的最佳估计」，可能给的是更新时间；doubao 无该字段。
     """
-    if provider != _SEARCH_PROVIDER_WITH_CONCRETE_TIME:
-        return None
-    published = published_at_from_value(item.get("published_at"))
-    if published is None:
-        return None
-    if (published.hour, published.minute, published.second) == _SEARCH_DAY_PRECISION_TIME:
-        return None
-    return published
+    del item, provider  # 语义与精度都不可证，参数保留以固定调用契约
+    return None
 
 
 def _event_evidence_source(
@@ -1723,14 +1751,18 @@ async def build_market_trace_snapshot(report_date: str) -> MarketTraceSnapshot:
                 emitted=news_emitted,
             )
             news_source_kind = direct_kind
-            if "cls_news" in missing_fields:
-                # 直采成功 → cls_news 不再缺失（事件库阶段写的 missing 要撤掉）
-                missing_fields.remove("cls_news")
             more_excluded, more_notes = apply_event_time_admission(
                 sources, market_start=market_start, snapshot_captured_at=captured_at
             )
             time_excluded_sources = [*time_excluded_sources, *more_excluded]
             time_exclusion_notes = [*time_exclusion_notes, *more_notes]
+            # 缺口只在「直采最终确实留下合格证据」时才清除：空响应、全部被时间
+            # 准入排除时 cls_news 依旧是缺的（不能因为拿到过响应就撤缺口）。
+            if any(sid.startswith("NEWS_") for sid in sources):
+                if "cls_news" in missing_fields:
+                    missing_fields.remove("cls_news")
+            else:
+                _append_missing(missing_fields, "cls_news")
         else:
             # 事件库全被排除、直采也失败：cls_news 必须降级，不能沿用事件库的 available
             previous = collection_status.get("cls_news")
@@ -1740,20 +1772,33 @@ async def build_market_trace_snapshot(report_date: str) -> MarketTraceSnapshot:
                 item_count=(previous.item_count if previous is not None else 0),
                 reason="event_store_all_excluded_and_direct_unavailable",
             )
+            _append_missing(missing_fields, "cls_news")
             time_exclusion_notes = [
                 *time_exclusion_notes,
                 "事件库当日记录全部未通过时间准入，直采也不可用：本快照没有可用新闻证据",
             ]
     # 来源状态修正：产出的证据全被时间准入排除时不得继续报 available
+    search_excluded = record_search_time_admission_gap(
+        time_excluded_sources, time_exclusion_notes
+    )
     downgraded = downgrade_fully_excluded_statuses(
         collection_status,
         {"cls_news": news_emitted, **search_emitted},
         time_excluded_sources,
+        # 检索链路全被排除是「精度不可证」，不是普通的时间越界
+        reasons={key: SEARCH_TIME_ADMISSION_REASON for key in search_emitted},
     )
     if downgraded:
         for key in downgraded:
             _append_missing(missing_fields, key)
         logger.info("source_status_downgraded_all_excluded", path="full", keys=downgraded)
+    if search_excluded:
+        logger.info(
+            "search_evidence_time_excluded",
+            path="full",
+            excluded_count=len(search_excluded),
+            reason=SEARCH_TIME_ADMISSION_REASON,
+        )
 
     # ── 4.9 行情现象定义（S13/F1）──
     # 只读已冻结的 a_share + sources，和快照一起落盘；F2–F4 回放不再查库。
@@ -2113,14 +2158,18 @@ async def build_quick_snapshot(report_date: str) -> MarketTraceSnapshot:
                 emitted=news_emitted,
             )
             news_source_kind = direct_kind
-            if "cls_news" in missing_fields:
-                # 直采成功 → cls_news 不再缺失（事件库阶段写的 missing 要撤掉）
-                missing_fields.remove("cls_news")
             more_excluded, more_notes = apply_event_time_admission(
                 sources, market_start=market_start, snapshot_captured_at=captured_at
             )
             time_excluded_sources = [*time_excluded_sources, *more_excluded]
             time_exclusion_notes = [*time_exclusion_notes, *more_notes]
+            # 缺口只在「直采最终确实留下合格证据」时才清除：空响应、全部被时间
+            # 准入排除时 cls_news 依旧是缺的（不能因为拿到过响应就撤缺口）。
+            if any(sid.startswith("NEWS_") for sid in sources):
+                if "cls_news" in missing_fields:
+                    missing_fields.remove("cls_news")
+            else:
+                _append_missing(missing_fields, "cls_news")
         else:
             # 事件库全被排除、直采也失败：cls_news 必须降级，不能沿用事件库的 available
             previous = collection_status.get("cls_news")
@@ -2130,19 +2179,32 @@ async def build_quick_snapshot(report_date: str) -> MarketTraceSnapshot:
                 item_count=(previous.item_count if previous is not None else 0),
                 reason="event_store_all_excluded_and_direct_unavailable",
             )
+            _append_missing(missing_fields, "cls_news")
             time_exclusion_notes = [
                 *time_exclusion_notes,
                 "事件库当日记录全部未通过时间准入，直采也不可用：本快照没有可用新闻证据",
             ]
+    search_excluded = record_search_time_admission_gap(
+        time_excluded_sources, time_exclusion_notes
+    )
     downgraded = downgrade_fully_excluded_statuses(
         collection_status,
         {"cls_news": news_emitted, **search_emitted},
         time_excluded_sources,
+        # 检索链路全被排除是「精度不可证」，不是普通的时间越界
+        reasons={key: SEARCH_TIME_ADMISSION_REASON for key in search_emitted},
     )
     if downgraded:
         for key in downgraded:
             _append_missing(missing_fields, key)
         logger.info("source_status_downgraded_all_excluded", path="quick", keys=downgraded)
+    if search_excluded:
+        logger.info(
+            "search_evidence_time_excluded",
+            path="quick",
+            excluded_count=len(search_excluded),
+            reason=SEARCH_TIME_ADMISSION_REASON,
+        )
 
     # ── 5. 确定性 discovery ──
     # quick 快照同样带罕见度，但**必须与同日校验**：15:30 时当日 state_rarity 还没算

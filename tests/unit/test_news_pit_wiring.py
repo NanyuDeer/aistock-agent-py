@@ -416,7 +416,12 @@ def _search_status(
     return sources
 
 
-def test_anysearch_concrete_time_becomes_published_at() -> None:
+def test_search_published_at_is_not_admitted_until_precision_available() -> None:
+    """检索结果照旧入 sources（保留检索能力），但 published_at 一律为空。
+
+    共享服务只给一个 published_at，不区分「页面绝对时间 / 日期补 23:59:59 /
+    相对时间换算」，因此本轮收紧：任何检索结果都不进严格归因。
+    """
     sources = _search_status(
         [
             {
@@ -427,9 +432,11 @@ def test_anysearch_concrete_time_becomes_published_at() -> None:
             }
         ]
     )
-    assert sources["SEARCH_001"].published_at == datetime.fromisoformat(
-        "2026-07-19T10:20:00+08:00"
-    )
+    # 检索能力保留：证据照样在
+    assert "SEARCH_001" in sources
+    assert sources["SEARCH_001"].source_id == "SEARCH_001"
+    # 但发布时间不可证 → 不进严格归因
+    assert sources["SEARCH_001"].published_at is None
 
 
 def test_anysearch_day_precision_sentinel_is_rejected() -> None:
@@ -483,7 +490,7 @@ def test_legacy_published_date_key_is_ignored() -> None:
     assert sources["SEARCH_001"].occurred_at == datetime(2026, 7, 19, 7, 30, tzinfo=UTC)
 
 
-def test_targeted_search_uses_same_precision_gate() -> None:
+def test_targeted_search_uses_same_strict_rule() -> None:
     from aistock_agent.domain.attribution.market_trace_snapshot import (
         _normalize_targeted_search_facts,
     )
@@ -516,9 +523,9 @@ def test_targeted_search_uses_same_precision_gate() -> None:
         datetime(2026, 7, 19, 7, 30, tzinfo=UTC),
         datetime(2026, 7, 19, tzinfo=UTC),
     )
-    assert sources["SEARCH_S01"].published_at == datetime.fromisoformat(
-        "2026-07-19T13:05:00+08:00"
-    )
+    # 两条都保留（检索能力不降），但都不进严格归因（精度不可证）
+    assert set(sources) == {"SEARCH_S01", "SEARCH_S02"}
+    assert sources["SEARCH_S01"].published_at is None
     assert sources["SEARCH_S02"].published_at is None
 
 
@@ -585,3 +592,141 @@ async def test_successful_fallback_clears_cls_news_missing(mocker) -> None:
 
     assert snapshot.collection_status["cls_news"].state == "available"
     assert "cls_news" not in snapshot.missing_fields
+
+
+# ---------------- 检索证据：保留能力、记录准入原因（2026-12-09 收口） ----------------
+
+@pytest.mark.asyncio
+async def test_search_evidence_kept_but_excluded_with_reason(mocker) -> None:
+    """检索结果保留在快照里，但不进严格归因，且原因可审计。"""
+    _service_patches(
+        mocker,
+        close_data=copy.deepcopy(COMPLETE_CLOSE),
+        telegraph={"date": TRADE_DATE, "items": [], "total": 0, "degraded": False},
+        latest={},
+        searches=[
+            {
+                "results": [
+                    {
+                        "title": "检索到的政策新闻",
+                        "content": "正文",
+                        "url": "https://example.com/policy",
+                        # 即便是「具体时刻」也不认：精度不可证
+                        "published_at": "2026-07-19T10:20:00+08:00",
+                    }
+                ],
+                "provider": "anysearch",
+                "outcome": "ok",
+            }
+        ],
+    )
+
+    snapshot = await build_market_trace_snapshot(TRADE_DATE)
+
+    # 检索能力保留：结果仍被解析出来（随后按时间准入排除）
+    assert "SEARCH_001" in snapshot.time_excluded_sources
+    assert "SEARCH_001" not in snapshot.sources
+    # 原因可审计：汇总 note + 来源状态
+    assert any(
+        "published_at_precision_unverified" in note for note in snapshot.time_exclusion_notes
+    )
+    status = snapshot.collection_status["tavily_domestic_policy"]
+    assert status.state == "degraded"
+    assert status.reason == "published_at_precision_unverified"
+    assert "tavily_domestic_policy" in snapshot.missing_fields
+
+
+def test_search_adapter_returns_none_for_every_provider() -> None:
+    """适配器对任何 provider 都不给发布时刻（含任何「具体时刻」的输入）。"""
+    from aistock_agent.domain.attribution.market_trace_snapshot import _search_published_at
+
+    item = {"published_at": "2026-07-19T10:20:00+08:00"}
+    for provider in ("anysearch", "tavily", "doubao"):
+        assert _search_published_at(item, provider) is None
+
+
+# ---------------- cls_news 缺口：只有真正拿到合格证据才清除 ----------------
+
+def _event_without_time() -> dict:
+    return {
+        "event_id": "2026-07-19-0123456789abcdef",
+        "title": "缺发布时间的事件",
+        "summary": "payload 没有任何时间字段",
+        "url": "https://www.cls.cn/detail/1",
+        "impact_score": 5,
+        "direction": "positive",
+        "involved_keywords": [],
+        "source": "cls",
+        "source_level": "C",
+        "content_hash": "hash",
+        "scrape_at": "2026-07-19 07:00:00",
+        "score_date": "2026-07-19",
+        "payload": {"symbol": ""},
+    }
+
+
+@pytest.mark.asyncio
+async def test_fallback_empty_response_keeps_cls_news_gap(mocker) -> None:
+    """事件库全被排除、直采返回空列表 → cls_news 缺口必须保留。"""
+    _service_patches(
+        mocker,
+        close_data=copy.deepcopy(COMPLETE_CLOSE),
+        telegraph={"date": TRADE_DATE, "items": [], "total": 0, "degraded": False},
+        latest={},
+    )
+    mocker.patch(
+        "aistock_agent.domain.event.event_store.load_event_scrape",
+        new=AsyncMock(return_value=[_event_without_time()]),
+    )
+
+    snapshot = await build_market_trace_snapshot(TRADE_DATE)
+
+    assert "cls_news" in snapshot.missing_fields
+    assert snapshot.collection_status["cls_news"].state == "empty"
+
+
+@pytest.mark.asyncio
+async def test_fallback_all_excluded_keeps_cls_news_gap(mocker) -> None:
+    """事件库全被排除、直采新闻也全被时间准入排除 → cls_news 缺口必须保留。"""
+    _service_patches(
+        mocker,
+        close_data=copy.deepcopy(COMPLETE_CLOSE),
+        telegraph={
+            "date": TRADE_DATE,
+            # 盘后才公开：进 sources 但被时间准入排除
+            "items": [_cls_item("盘后发布会", time="2026-07-19 20:00:00")],
+            "total": 1,
+            "degraded": False,
+        },
+        latest={},
+    )
+    mocker.patch(
+        "aistock_agent.domain.event.event_store.load_event_scrape",
+        new=AsyncMock(return_value=[_event_without_time()]),
+    )
+
+    snapshot = await build_market_trace_snapshot(TRADE_DATE)
+
+    assert not [sid for sid in snapshot.sources if sid.startswith("NEWS_")]
+    assert "cls_news" in snapshot.missing_fields
+    assert snapshot.collection_status["cls_news"].state == "degraded"
+
+
+@pytest.mark.asyncio
+async def test_fallback_direct_failure_keeps_cls_news_gap(mocker) -> None:
+    """事件库全被排除、直采抛异常 → cls_news 缺口必须保留。"""
+    _service_patches(
+        mocker,
+        close_data=copy.deepcopy(COMPLETE_CLOSE),
+        telegraph=RuntimeError("telegraph down"),
+        latest=RuntimeError("latest down"),
+    )
+    mocker.patch(
+        "aistock_agent.domain.event.event_store.load_event_scrape",
+        new=AsyncMock(return_value=[_event_without_time()]),
+    )
+
+    snapshot = await build_market_trace_snapshot(TRADE_DATE)
+
+    assert "cls_news" in snapshot.missing_fields
+    assert snapshot.collection_status["cls_news"].state == "degraded"
