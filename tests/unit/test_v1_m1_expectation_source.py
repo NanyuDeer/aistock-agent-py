@@ -191,14 +191,16 @@ def test_blocker_codes_have_human_text() -> None:
         "first_actual_unverified",
         "unit_missing",
         "unit_mismatch",
-        "period_mismatch",
         "mapping_drift",
         "cross_item_not_paired",
     }
     assert app_api_codes <= set(BLOCKER_TEXT)
     assert all(BLOCKER_TEXT[code].strip() for code in app_api_codes)
-    # agent 侧自有的码
-    assert {"metric_mismatch", "pit_unavailable", OFFICIAL_PROOF_BLOCKER} <= set(BLOCKER_TEXT)
+    # agent 侧自有的码：period_mismatch 只在「台账期间 vs 研判对象期间」不一致时产生
+    # （app-api 的目标期间已在查询层锁定，不再产出该码）
+    assert {"metric_mismatch", "period_mismatch", "pit_unavailable", OFFICIAL_PROOF_BLOCKER} <= set(
+        BLOCKER_TEXT
+    )
 
 
 def test_parse_is_tolerant_of_missing_and_malformed_fields() -> None:
