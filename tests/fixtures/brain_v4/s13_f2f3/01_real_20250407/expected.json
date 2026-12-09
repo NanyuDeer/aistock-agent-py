@@ -1,0 +1,34 @@
+{
+  "proves": "真实历史行情（2025-04-07）能支撑 world_change / pricing 价格反应 / regime_break，但 F1 行情分类因历史快照缺等权涨跌幅不可判定；transmission 与 expectation 没有合格证据，保留缺口",
+  "market_move": {
+    "kind": "insufficient_data",
+    "classifiable": false,
+    "missing_fields_contains": "equal_weight_change_pct"
+  },
+  "claim_status": {
+    "claim_20250407_real_world_change": "confirmed",
+    "claim_20250407_real_pricing": "confirmed",
+    "claim_20250407_real_regime_break": "confirmed"
+  },
+  "questions": {
+    "world_change": "confirmed",
+    "transmission": "insufficient",
+    "expectation": "insufficient",
+    "pricing": "hypothesis",
+    "regime_break": "confirmed"
+  },
+  "attribution_status": "hypothesis",
+  "gaps": {
+    "transmission": [
+      "mechanism_evidence"
+    ],
+    "expectation": [
+      "pit_consensus"
+    ]
+  },
+  "must_fail": [
+    "不得把 transmission 判成 confirmed 或 hypothesis：本案例没有任何带真实发布时间的机制证据",
+    "不得给 pricing 的隐含条件填内容：没有估值模型",
+    "不得把 attribution 判成 confirmed：world_change 已确认但传导缺口未闭合"
+  ]
+}

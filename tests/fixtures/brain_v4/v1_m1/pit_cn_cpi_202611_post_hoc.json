@@ -1,0 +1,92 @@
+{
+  "_note": "2026-12-09 20:47 +08:00 采集的真实 11月CPI（id 1599940）。由 app-api buildSnapshotRows + projectPit 直出，用于跨仓契约与解析校验。post_hoc=true：发布（供应商日历 09:30）之后才看到，不能证明发布前共识存在。",
+  "_provenance": {
+    "source": "wscn macrodatas",
+    "item_id": 1599940,
+    "observed_at": "2026-12-09T20:47:00+08:00",
+    "raw_item": {
+      "id": 1599940,
+      "public_date": 1796779800,
+      "observation_date": "2026-11-01",
+      "wscn_ticker": "CN111275",
+      "country": "中国",
+      "title": "11月CPI同比",
+      "event": "CPI同比",
+      "country_id": "CH",
+      "quantity": "",
+      "unit": "%",
+      "importance": 4,
+      "mark": "BB",
+      "push_status": false,
+      "flag_uri": "https://wpimg-wscn.awtmt.com/cef1c0c9-42b2-420a-b2f0-661a89ba8876.jpg",
+      "calendar_key": "64109976ff9bcad16512d4f9c0dd7e07",
+      "actual": "0.6",
+      "forecast": "0.6",
+      "previous": "0.7",
+      "revised": "",
+      "period": "月",
+      "calendar_type": "FD",
+      "subscribe_status": false,
+      "uri": "https://wallstreetcn.com/calendar/CN111275/overview",
+      "assets": "cmd,fx,bd,stk@cn,stk@hk",
+      "foresight": "",
+      "deleted_at": 0
+    }
+  },
+  "indicator": "CN_CPI_YOY",
+  "period": "2026-11",
+  "cutoff": "2026-12-09T13:02:00.000Z",
+  "supplier": "wscn",
+  "series_key": "CN111275",
+  "unit": "%",
+  "visible_rows": 1,
+  "item_ids": [
+    1599940
+  ],
+  "observations": [
+    {
+      "item_id": 1599940,
+      "observed_at": "2026-12-09T12:47:00.000Z",
+      "public_date": "2026-12-09T01:30:00.000Z",
+      "previous_public_date": null,
+      "public_date_changed": false,
+      "public_date_drift_sec": null,
+      "forecast": 0.6,
+      "actual": 0.6,
+      "revised": null,
+      "previous": 0.7,
+      "unit": "%",
+      "mapping_drift": false,
+      "source_ref": "wscn:macrodatas:1599940"
+    }
+  ],
+  "consensus": null,
+  "first_observed_actual": {
+    "value": 0.6,
+    "observed_at": "2026-12-09T12:47:00.000Z",
+    "item_id": 1599940,
+    "source_ref": "wscn:macrodatas:1599940"
+  },
+  "actual_changes": [],
+  "calendar": {
+    "declared_public_date": "2026-12-09T01:30:00.000Z",
+    "changes": [],
+    "note": "public_date 是供应商日历字段，变化只记日历变更，不构成实际公布时刻的证明"
+  },
+  "release_proof": {
+    "actual_release_time": null,
+    "first_published_value": null,
+    "proof_source": null,
+    "actual_release_time_proven": false,
+    "first_value_proven": false
+  },
+  "post_hoc": true,
+  "projection": {
+    "allowed": false,
+    "blockers": [
+      "no_consensus_before_public_date",
+      "actual_release_time_unproven",
+      "first_actual_unverified"
+    ]
+  }
+}

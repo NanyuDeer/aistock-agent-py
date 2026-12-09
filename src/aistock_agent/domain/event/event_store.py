@@ -38,6 +38,117 @@ MAJOR_IMPACT_THRESHOLD = 4
 # 属记录不裁决项（辩论裁决 D2），上多 worker 前需 DB 级并发控制。
 _save_lock = asyncio.Lock()
 
+# 时间线兜底用的宽松清单（**只用于事件时间**，不用于首次公开时间）。
+# 物化事件时若抽不出绝对日期，会用这里的字段兜底 ``event_start_time``；
+# 这些字段里 ``event_time`` 可能是事件发生/日历预定时间，``ctime``/``create_time``
+# 可能是建库或入库时间，``date`` 往往只有日粒度——它们都证明不了「向市场公开」。
+PUBLISH_TIME_FALLBACK_KEYS: tuple[str, ...] = (
+    "publish_time",
+    "published_at",
+    "event_time",
+    "ctime_stamp",
+    "ctime",
+    "create_time",
+    "date",
+)
+
+# 首次公开时间（SourceRecord.published_at / event_entities.publish_time）的**严格清单**。
+# 只接受明确表示「发布时间」的字段；语义不明的字段一律不进，宁缺不猜。
+FIRST_PUBLISHED_AT_KEYS: tuple[str, ...] = (
+    "published_at",
+    "publish_time",
+    "public_date",
+)
+
+# 只有日粒度的时间（无时:分）不足以证明「盘中/盘前已知」，一律不当发布时刻用。
+_TIME_OF_DAY_RE = re.compile(r"[T ]\d{1,2}:\d{2}")
+# 纯数字且正好 8 位 → 视为 YYYYMMDD 日粒度，**不是** Unix 时间戳。
+# 为什么必须显式判：``20261208`` 按秒解析会落到 1970-08-23，看着有值其实全错。
+_YYYYMMDD_DIGITS_RE = re.compile(r"^\d{8}$")
+
+
+def has_time_of_day(text: str) -> bool:
+    """判断原始时间串是否带时分（含 unix 时间戳）。"""
+    stripped = text.strip()
+    if stripped.isdigit():
+        return True
+    return bool(_TIME_OF_DAY_RE.search(stripped))
+
+
+def is_yyyymmdd_digits(value: object) -> bool:
+    """整数或数字字符串且正好 8 位 —— 按 YYYYMMDD 日粒度处理，不当 Unix 时间戳。"""
+    return bool(_YYYYMMDD_DIGITS_RE.match(str(value).strip()))
+
+
+def published_at_from_value(value: object) -> datetime | None:
+    """把单个「来源发布时间」值归一到上海时区；日粒度与不可解析一律 None。
+
+    这是**值层面**的唯一规则，供两个入口共用：
+
+    - :func:`published_at_from_payload`：按通用严格键清单取值；
+    - 来源适配器（如财联社）已知某字段就是该来源的发布时间时，直接传值。
+
+    判别：
+
+    - ``int`` / ``float``：unix 秒（>1e10 视毫秒）；8 位整数按 ``YYYYMMDD`` 拒绝；
+    - 数字字符串：同上；
+    - 文本：必须带时分；``YYYY-MM-DD`` / 8 位 ``YYYYMMDD`` 一律当「只知道到天」→ None；
+    - 无时区按上海，``Z`` 按 UTC（沿用既有惯例）。
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int | float):
+        if is_yyyymmdd_digits(value):
+            return None
+        seconds = float(value)
+        if seconds > 10_000_000_000:
+            seconds /= 1000
+        try:
+            return datetime.fromtimestamp(seconds, ZoneInfo("Asia/Shanghai"))
+        except (ValueError, OverflowError, OSError):
+            return None
+    text = str(value).strip()
+    if not text or not has_time_of_day(text) or is_yyyymmdd_digits(text):
+        return None
+    if text.isdigit():
+        return published_at_from_value(int(text))
+    normalized = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=ZoneInfo("Asia/Shanghai"))
+    return parsed.astimezone(ZoneInfo("Asia/Shanghai"))
+
+
+def published_at_from_payload(payload: Any) -> datetime | None:
+    """从事件原始 payload 抽**首次公开时间**；取不到就返回 None，绝不猜。
+
+    三条限制（S13/F2 红线）：
+
+    1. 只认 :data:`FIRST_PUBLISHED_AT_KEYS`（``published_at`` / ``publish_time`` /
+       ``public_date``）。``event_time`` / ``ctime`` / ``create_time`` / ``date``
+       可能表示事件发生、入库或只有日期，不能当作「向市场公开」；
+    2. 必须带时分精度。日粒度（``YYYY-MM-DD`` 或 8 位 ``YYYYMMDD``）只能说明
+       「那天披露过」，拿它当盘中已知时间会把盘后公告说成盘前已知；
+    3. 8 位数字**不按** Unix 时间戳解析：``20261208`` 当秒会落到 1970 年，
+       看着「解析成功」实则是错的。
+
+    单个值的判别统一走 :func:`published_at_from_value`。某个键是日粒度时跳过该键
+    （同一 payload 里后面还有更精确的发布字段时仍可命中）。
+
+    注意：来源适配器（财联社等）已知某字段的语义时，可以直接调
+    :func:`published_at_from_value`，**不改这份通用键清单**。
+    """
+    if not isinstance(payload, dict):
+        return None
+    for key in FIRST_PUBLISHED_AT_KEYS:
+        published = published_at_from_value(payload.get(key))
+        if published is not None:
+            return published
+    return None
+
 
 class EventRecord(TypedDict):
     """统一事件模型（收敛 stock_trace StockSourceRecord 与 review SourceRecord）。

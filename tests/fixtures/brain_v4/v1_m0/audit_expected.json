@@ -1,0 +1,216 @@
+{
+  "_note": "由 build_m0_report 重新计算即可复现；market_case 的输入是冻结行情来源，expectation_event 的输入是 macro_expectations 的建表/写入/读取列清单。",
+  "market_case": {
+    "trade_date": "2025-04-07",
+    "schema": [
+      {
+        "field": "evidence_id",
+        "status": "partial",
+        "note": "source_id 是来源命名（BREADTH_ALL / INDEX_000300_SH），跨日复用，投影时须加交易日前缀"
+      },
+      {
+        "field": "kind",
+        "status": "ok",
+        "note": "kind ← SourceRecord.kind"
+      },
+      {
+        "field": "source",
+        "status": "ok",
+        "note": "source ← SourceRecord.provider"
+      },
+      {
+        "field": "source_ref",
+        "status": "missing",
+        "note": "SourceRecord 无 source_ref；投影退化为 url 或 provider:source_id"
+      },
+      {
+        "field": "title",
+        "status": "ok",
+        "note": "title ← SourceRecord.title"
+      },
+      {
+        "field": "content",
+        "status": "ok",
+        "note": "content ← SourceRecord.content"
+      },
+      {
+        "field": "occurred_at",
+        "status": "partial",
+        "note": "market_fact 是交易日 UTC 零点；event_evidence 由 scrape_at 填充（抓取时间冒充业务时间）"
+      },
+      {
+        "field": "published_at",
+        "status": "partial",
+        "note": "事件类首次公开时间；字段已加，历史事件 payload 多无该值"
+      },
+      {
+        "field": "observed_at",
+        "status": "derived",
+        "note": "SourceRecord 无 observed_at；日频事实按当日收盘派生，事件类留空"
+      },
+      {
+        "field": "fetched_at",
+        "status": "ok",
+        "note": "fetched_at ← SourceRecord.captured_at"
+      },
+      {
+        "field": "admission",
+        "status": "derived",
+        "note": "SourceRecord 无 admission（只有 quality=来源权威性），准入完全由投影判定"
+      },
+      {
+        "field": "source_quality",
+        "status": "ok",
+        "note": "source_quality ← SourceRecord.quality"
+      }
+    ],
+    "values": {
+      "trade_date": "2025-04-07",
+      "source_count": 6,
+      "market_fact_count": 6,
+      "event_evidence_count": 0,
+      "fields": [
+        {
+          "field": "evidence_id",
+          "status": "ok",
+          "note": "6 条来源均有 source_id"
+        },
+        {
+          "field": "source_ref",
+          "status": "missing",
+          "note": "0 条有 url，其余只能退化为 provider:source_id"
+        },
+        {
+          "field": "occurred_at",
+          "status": "missing",
+          "note": "本案例没有事件类证据；occurred_at 的语义只能对 market_fact 逐条判"
+        },
+        {
+          "field": "published_at",
+          "status": "missing",
+          "note": "本案例没有事件类证据，published_at 无值可验"
+        },
+        {
+          "field": "observed_at",
+          "status": "derived",
+          "note": "结构化 6 条按当日收盘 2025-04-07 15:00 派生，事件类留空"
+        },
+        {
+          "field": "fetched_at",
+          "status": "ok",
+          "note": "全部来源都有 captured_at，可直接作 fetched_at"
+        },
+        {
+          "field": "admission",
+          "status": "derived",
+          "note": "由 check_evidence_admission + 投影上限派生，源头无该字段"
+        },
+        {
+          "field": "data_cutoff",
+          "status": "ok",
+          "note": "slot.data_cutoff=2025-04-07T16:00:00+08:00（来自运行截面，不在来源里）"
+        },
+        {
+          "field": "as_of",
+          "status": "ok",
+          "note": "slot.as_of=2025-04-07T16:00:00+08:00（来自运行截面，不在来源里）"
+        }
+      ]
+    },
+    "market_move": {
+      "kind": "insufficient_data",
+      "classifiable": false,
+      "missing_fields": [
+        "equal_weight_change_pct"
+      ],
+      "note": "等权/中位涨跌幅缺失，历史快照无法分类"
+    }
+  },
+  "expectation_event": {
+    "indicator": "CN_CPI_YOY",
+    "period": "2025-03",
+    "pipeline": {
+      "row_count": 2,
+      "actual_row_count": 1,
+      "columns": {
+        "table": [
+          "actual",
+          "as_of",
+          "country",
+          "forecast",
+          "importance",
+          "indicator",
+          "period",
+          "previous",
+          "publish_at",
+          "title_raw",
+          "unit"
+        ],
+        "written": [
+          "actual",
+          "as_of",
+          "country",
+          "forecast",
+          "importance",
+          "indicator",
+          "period",
+          "previous",
+          "title_raw",
+          "unit"
+        ],
+        "read": [
+          "actual",
+          "as_of",
+          "forecast",
+          "importance",
+          "indicator",
+          "period",
+          "previous"
+        ]
+      },
+      "fields": [
+        {
+          "field": "consensus_value",
+          "status": "ok",
+          "note": "2/2 行有 forecast；同一 (indicator, period, as_of) 冲突时原地覆盖"
+        },
+        {
+          "field": "actual_first_published",
+          "status": "missing",
+          "note": "actual 列既承载首发值也承载修订值，写入走 ON CONFLICT DO UPDATE 原地覆盖，没有区分首发与修订的列"
+        },
+        {
+          "field": "revised_value",
+          "status": "missing",
+          "note": "修订列：无"
+        },
+        {
+          "field": "revision_time",
+          "status": "missing",
+          "note": "无修订时间列；as_of 是抓取时刻，不是修订公开时刻"
+        },
+        {
+          "field": "publish_at",
+          "status": "partial",
+          "note": "建表=有、写入=无、读取=无（源接口的 public_date 在写入路径被丢弃）"
+        },
+        {
+          "field": "as_of",
+          "status": "ok",
+          "note": "as_of = 抓取时刻（截断到小时）：可作 PIT 过滤键，不能当发布时刻"
+        },
+        {
+          "field": "same_hour_dedup",
+          "status": "ok",
+          "note": "as_of 截断到小时（分秒恒为 0），同一小时重复抓取幂等，不会被误当成多条新信息"
+        }
+      ],
+      "verdict": {
+        "consensus_admissible": false,
+        "first_published_actual_distinguishable": false,
+        "surprise_computable": false,
+        "reason": "共识快照的发布时间未进写入/读取路径，且实际值首发与修订未分列：V1 不得据此判定「事前共识已知」或计算 surprise"
+      }
+    }
+  }
+}

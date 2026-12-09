@@ -1,0 +1,16 @@
+{
+  "case_id": "case_20261208_market_insight_market_ALL_1d",
+  "slot": "daily_chain",
+  "run_date": "2026-12-08",
+  "target_date": "2026-12-09",
+  "as_of": "2026-12-08T18:25:00+08:00",
+  "started_at": "2026-12-08T18:25:12+08:00",
+  "backfilled": false,
+  "data_cutoff": "2026-12-08T18:25:00+08:00",
+  "purpose": "explain_market_window",
+  "market_window_end": "2026-12-08T15:00:00+08:00",
+  "expected_judgment_refs": [],
+  "available_judgments": [],
+  "judgment_reads": [],
+  "rerun_count": 0
+}

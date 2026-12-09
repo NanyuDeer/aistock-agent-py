@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>世界金融思考模型 · 融合定稿图集</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f6f8;--panel:#fff;--ink:#16212c;--muted:#607080;--line:#d7dee5;--blue:#2767a5;--teal:#16806e;--amber:#a96a05;--red:#b54747;--purple:#7551a3;--soft-blue:#e9f2fb;--soft-teal:#e6f4f0;--soft-amber:#fff4dd;--soft-red:#fbeaea;--shadow:0 5px 20px #14233112}
+@media(prefers-color-scheme:dark){:root{--bg:#12171c;--panel:#1b2229;--ink:#e9eff4;--muted:#a2b0bd;--line:#35414c;--soft-blue:#1b3144;--soft-teal:#18352f;--soft-amber:#3a2d17;--soft-red:#3b2222;--shadow:0 5px 20px #0004}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif}
+main{width:min(1080px,calc(100% - 32px));margin:32px auto 64px}header{padding:20px 4px 26px}h1{font-size:30px;line-height:1.25;margin:0 0 8px}h2{font-size:21px;margin:0 0 8px}h3{font-size:16px;margin:0 0 6px}.sub,.muted{color:var(--muted)}.sub{margin:0}
+nav,.card,.callout{background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
+nav{padding:17px 20px;margin-bottom:22px}nav strong{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}nav ul{display:flex;flex-wrap:wrap;gap:8px 20px;margin:0;padding-left:18px}a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}
+section{margin:25px 0;scroll-margin-top:18px}.card{padding:22px;margin:14px 0}.label{font-size:12px;letter-spacing:.04em;font-weight:700;color:var(--blue);text-transform:uppercase}.lede{color:var(--muted);margin:0 0 16px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.panel{border:1px solid var(--line);border-radius:11px;padding:16px;background:var(--bg)}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:3px 8px;border-radius:999px;background:var(--soft-blue);color:var(--blue);margin-right:6px}
+.tag.teal{background:var(--soft-teal);color:var(--teal)}.tag.amber{background:var(--soft-amber);color:var(--amber)}.tag.red{background:var(--soft-red);color:var(--red)}
+ul.compact{padding-left:19px;margin:8px 0}.compact li{margin:4px 0}
+.flow{display:flex;align-items:stretch;gap:8px;margin:16px 0;flex-wrap:wrap}
+.node{flex:1 1 145px;min-width:130px;border:1px solid var(--line);border-radius:10px;padding:13px;background:var(--soft-blue)}
+.node strong{display:block}.node small{display:block;color:var(--muted);margin-top:3px}
+.arrow{align-self:center;color:var(--muted);font-size:21px;padding:0 2px}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+table{border-collapse:collapse;width:100%;font-size:13px;margin-top:12px}th,td{padding:9px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:700}
+.callout{padding:15px 18px;border-left:4px solid var(--amber);margin:14px 0}
+.callout.good{border-left-color:var(--teal)}.callout.bad{border-left-color:var(--red)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px;font:12px/1.55 ui-monospace,Consolas,monospace}
+small{color:var(--muted)}footer{border-top:1px solid var(--line);padding:20px 4px;color:var(--muted);font-size:13px}
+@media(max-width:700px){main{width:min(100% - 20px,1080px);margin-top:14px}h1{font-size:25px}.grid,.grid.three,.split{grid-template-columns:1fr}.arrow{transform:rotate(90deg);margin:auto}.card{padding:16px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="label">World Model · V1.1 融合定稿</div>
+<h1>世界金融思考模型</h1>
+<p class="sub">V1 先用市场洞见与节奏大师验证只读闭环。图集按最终 PRD 的字段和权限边界绘制。</p>
+</header>
+
+<nav><strong>阅读顺序</strong><ul>
+<li><a href="#shape">V1 与目标形态</a></li>
+<li><a href="#contract">统一字段契约</a></li>
+<li><a href="#claims">状态与判断字段</a></li>
+<li><a href="#expectation">预期与价格</a></li>
+<li><a href="#revision">版本与改判</a></li>
+<li><a href="#roadmap">V1 阶段门</a></li>
+</ul></nav>
+
+<section id="shape">
+<div class="card">
+<div class="label">01 · 形态边界</div>
+<h2>V1 先验证一条纵向切片</h2>
+<p class="lede">把世界模型当成共享的判断方法和状态视图，不新建第二套 Agent 编排系统。</p>
+<div class="split">
+<div class="panel">
+<span class="tag teal">V1 试点</span>
+<h3>CN 市场 · 市场洞见 + 节奏大师</h3>
+<div class="flow">
+<div class="node"><strong>带时点的证据</strong><small>事实、来源、公开/观察时间</small></div><div class="arrow">→</div>
+<div class="node"><strong>MarketInsight Judgment</strong><small>五问 claims，P0 信封</small></div><div class="arrow">→</div>
+<div class="node"><strong>WorldStateView</strong><small>领域扩展，引用 claims</small></div><div class="arrow">→</div>
+<div class="node"><strong>Rhythm 只读</strong><small>说明背景，不改变仓位</small></div>
+</div>
+<ul class="compact"><li>2–3 个有可观察判据的状态</li><li>一个通过 PIT 审计的宏观共识事件切片</li><li>内部影子回放，不发布给 C 端</li></ul>
+</div>
+<div class="panel">
+<span class="tag">目标形态</span>
+<h3>多尺度 World Judgment</h3>
+<div class="flow">
+<div class="node"><strong>Global / country / market</strong><small>各有 scope、subject、horizon</small></div><div class="arrow">→</div>
+<div class="node"><strong>Sector / company</strong><small>引用上游，补本地证据</small></div>
+</div>
+<div class="flow">
+<div class="node"><strong>专业 Agent</strong><small>独立形成 RevisionProposal</small></div><div class="arrow">→</div>
+<div class="node"><strong>World writer</strong><small>单写者仲裁并发布新版本</small></div>
+</div>
+<p class="muted">按 owner 逐步接入。WorldState 是 P0 judgment 的领域扩展，不另建平行判断账本。</p>
+</div>
+</div>
+<div class="callout good"><strong>核心规则</strong> 方法按版本固定，状态按证据更新。消费者可不同意已发布判断，但只能提交修订提案。</div>
+</div>
+</section>
+
+<section id="contract">
+<div class="card">
+<div class="label">02 · 统一字段契约</div>
+<h2>已有 P0 字段是底座，WorldState 仅加领域字段</h2>
+<p class="lede">P0 当前提交 ad267747。World profile、状态生命周期和父版本字段仍是待实现扩展。</p>
+<table>
+<thead><tr><th>Envelope</th><th>P0 已有字段</th><th>World Model 用法</th></tr></thead>
+<tbody>
+<tr><td>CaseEnvelope</td><td>case_id、profile、subject、anchor_date、horizon、baseline、trigger、created_at</td><td>V1 沿用 profile=market_insight，subject 指向 CN market</td></tr>
+<tr><td>SlotEnvelope</td><td>run_date、target_date、as_of、data_cutoff、purpose、market_window_end、refs/reads</td><td>固定本次运行的业务信息截面和实际读取版本</td></tr>
+<tr><td>ClaimEnvelope</td><td>question、statement、evidence_ids、evidence_support、assumptions、alternatives、unknowns、status、invalid_if</td><td>五问结论的唯一来源；不把状态字段复制到 WorldState</td></tr>
+<tr><td>JudgmentEnvelope</td><td>judgment_id、case_id、slot、as_of、data_cutoff、valid_for、claims、questions、sections、attribution_status</td><td>WorldState 版本身份和五问投影；扩展 parent_judgment_id、method_version、WorldStateView</td></tr>
+<tr><td>EvidenceEnvelope</td><td>evidence_id、kind、source、source_ref、occurred_at、published_at、observed_at、fetched_at、admission、source_quality</td><td>原始事实、共识快照与实际首发值共用 evidence_id；不再造 world_evidence</td></tr>
+<tr><td>DecisionEnvelope</td><td>position_index、position_text、basis_decision_id、basis_slot、inheritance_status、ledger、branches、referenced_judgments</td><td>V1 维持节奏自主决策；WorldState 引用不参与仓位计算</td></tr>
+</tbody>
+</table>
+<div class="grid">
+<div class="panel"><h3>WorldStateView · V1 增量</h3><ul class="compact"><li>scope = cn_market</li><li>method_version</li><li>parent_judgment_id</li><li>change_summary</li><li>state_claim_ids</li><li>consensus_claim_ids</li></ul></div>
+<div class="panel"><h3>StateClaim · 可选扩展</h3><ul class="compact"><li>state_key、scope</li><li>lifecycle_status、valid_from、valid_to</li><li>observation_criteria</li><li>impact_level</li><li>evidence 和 P0 claim.status 沿用原契约</li></ul></div>
+</div>
+<p class="muted">StateClaim 的 lifecycle_status 表达跨期生命周期；P0 status 表达证据支撑；impact_level 表达当前影响。三个维度互不替代。WorldState 的 judgment_id 是版本 ID，不另建 world_state_id。</p>
+</div>
+</section>
+
+<section id="claims">
+<div class="card">
+<div class="label">03 · 判断状态</div>
+<h2>证据、生命周期、当前影响分开记录</h2>
+<div class="grid three">
+<div class="panel"><span class="tag">P0 status</span><h3>证据支撑程度</h3><p>confirmed / hypothesis / insufficient / not_applicable</p><small>由证据、缺口和适用性派生</small></div>
+<div class="panel"><span class="tag amber">State lifecycle</span><h3>跨期变化</h3><p>proposed / active / strengthened / weakened / falsified / expired</p><small>每次变化追加新 judgment / claim version</small></div>
+<div class="panel"><span class="tag teal">impact_level</span><h3>当前相关程度</h3><p>low / medium / high / insufficient</p><small>V1 只记录证据支持的离散值，不做连续衰减</small></div>
+</div>
+<div class="callout">不强制每天填满 drivers、open_questions 或 break_signals。没有足够依据时允许空结果，并写明缺口。</div>
+</div>
+</section>
+
+<section id="expectation">
+<div class="card">
+<div class="label">04 · 动态市场预期</div>
+<h2>先保存当时共识，再比较实际首发值</h2>
+<div class="flow">
+<div class="node"><strong>ExpectationSnapshot</strong><small>metric / period / unit / expected value / source / published_at / fetched_at</small></div><div class="arrow">→</div>
+<div class="node"><strong>首发实际值</strong><small>同 metric、period、unit；来源修订追加新 evidence</small></div><div class="arrow">→</div>
+<div class="node"><strong>surprise claim</strong><small>above / below / in_line / not_comparable</small></div><div class="arrow">→</div>
+<div class="node"><strong>price reaction</strong><small>独立判断，不由 surprise 自动得出利好/利空</small></div>
+</div>
+<table>
+<thead><tr><th>字段</th><th>说明</th><th>PIT 规则</th></tr></thead>
+<tbody>
+<tr><td>metric / period / unit</td><td>标准化指标、统计期和单位</td><td>必须完全一致才可比较</td></tr>
+<tr><td>value_type / expected_value</td><td>V1 用 point 或 range；未来可扩 categorical / distribution</td><td>保持原始口径</td></tr>
+<tr><td>aggregation_method / dispersion</td><td>来源共识、mean、median 或 implied；有来源才保存分歧</td><td>记录计算或数据来源</td></tr>
+<tr><td>published_at / fetched_at</td><td>来源首次公开时间与系统抓取时间</td><td>只使用 published_at ≤ slot.data_cutoff 的共识</td></tr>
+<tr><td>actual_published_at</td><td>实际值首次公布时间</td><td>首次发布与修订分别追加，不覆盖</td></tr>
+</tbody>
+</table>
+<div class="callout bad"><strong>禁止推导</strong> “符合预期”不等于利空落地。“涨幅 + 估值分位 + 拥挤度”也不能得出 priced_in_ratio。无估值模型时，implied_conditions 保持 insufficient。</div>
+</div>
+</section>
+
+<section id="revision">
+<div class="card">
+<div class="label">05 · 版本与修订权限</div>
+<h2>下游能提出异议，只有 World writer 发布共享新版本</h2>
+<div class="flow">
+<div class="node"><strong>EvidenceEnvelope</strong><small>追加来源事实；不回写历史记录</small></div><div class="arrow">→</div>
+<div class="node"><strong>World Judgment vN</strong><small>judgment_id + parent_judgment_id + method_version</small></div><div class="arrow">→</div>
+<div class="node"><strong>RevisionProposal</strong><small>base judgment + 被挑战 claim + 新 evidence + reason</small></div><div class="arrow">→</div>
+<div class="node"><strong>World writer</strong><small>accepted / rejected，并记录 result judgment</small></div>
+</div>
+<p>用 published_at / observed_at 判断信息何时可得。fetched_at 只用于审计，不能证明旧信息是新发现。修订不能覆盖旧 judgment 或旧 evidence。</p>
+<div class="grid">
+<div class="panel"><h3>V1</h3><p>保存父版本和变化摘要；消费者分歧只记录，不自动回写。</p></div>
+<div class="panel"><h3>最终形态</h3><p>下游按固定方法和新证据提交 RevisionProposal，由单写者排序、仲裁并发布。</p></div>
+</div>
+</div>
+</section>
+
+<section id="roadmap">
+<div class="card">
+<div class="label">06 · 阶段门</div>
+<h2>V1 通过后再扩多尺度和权限</h2>
+<div class="grid">
+<div class="panel"><span class="tag teal">V1-M0–M1</span><h3>契约与 PIT 来源</h3><p>补足 P0 增量字段，盘点来源、公开时点、修订和历史覆盖。</p></div>
+<div class="panel"><span class="tag teal">V1-M2</span><h3>CN market 影子状态</h3><p>2–3 个可观察状态，加一条 PIT 预期事件切片。</p></div>
+<div class="panel"><span class="tag teal">V1-M3</span><h3>Rhythm 只读</h3><p>显示世界状态引用，position_index 和 ledger 不变。</p></div>
+<div class="panel"><span class="tag teal">V1-M4</span><h3>盲测与基线对照</h3><p>检查时间、缺口、surprise、定价边界和版本回放。</p></div>
+</div>
+<div class="callout good"><strong>最终形态</strong> 扩展 global → market → sector → company，接入其他 Agent、盘中修订和校准后的影响评估；由各 owner 分阶段加入。</div>
+</div>
+</section>
+
+<footer>
+PRD 是规范源，图集只负责展示。P0 已有字段以 ad267747 为准；WorldState、ExpectationSnapshot 和 RevisionProposal 的增量字段须完成 schema、样本及评审后才算可用。
+</footer>
+</main>
+</body>
+</html>

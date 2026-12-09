@@ -111,6 +111,9 @@ _SERVICE_ISOLATION_TARGETS: dict[str, str] = {
     "aistock_agent.tools.data.data_client.NodeApiClient.get_attribution_chain": "node_read",
     "aistock_agent.tools.data.data_client.NodeApiClient.get_rhythm_report": "node_read",
     "aistock_agent.tools.data.data_client.NodeApiClient.get_fear_greed": "node_read",
+    # V1-M1 宏观预期 PIT 台账（2026-12-09）：直接 _get_dict → _request（不经 self.get），
+    # 必须登记隔离；回放返回 None → Q3 记 pit_unavailable 缺口，绝不触网。
+    "aistock_agent.tools.data.data_client.NodeApiClient.get_macro_expectation_pit": "node_read",
     # 写方法（B4 修复）：全部 no-op，返回 None 走调用方既有降级
     "aistock_agent.tools.data.data_client.NodeApiClient.put": "node_noop",
     "aistock_agent.tools.data.data_client.NodeApiClient.delete": "node_noop",

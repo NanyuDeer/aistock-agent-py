@@ -1,0 +1,143 @@
+[
+  {
+    "claim_id": "claim_20261208_syn_world_change",
+    "question": "world_change",
+    "statement": "2026-12-08 A 股全市场同向上涨：上涨 4016 家（占比 72%），等权涨 1.35%，涨停 96 家。",
+    "supports": [
+      {
+        "evidence_id": "ev_20261208_BREADTH_ALL",
+        "relation": "direct",
+        "reason": "全市场涨跌家数给出上涨 4016 家、等权 +1.35%，是同向上涨的直接计数"
+      },
+      {
+        "evidence_id": "ev_20261208_INDEX_000300_SH",
+        "relation": "direct",
+        "reason": "沪深300 收涨 1.02%，与等权方向一致，指数层面同向"
+      }
+    ],
+    "assumptions": [],
+    "alternative_explanations": [],
+    "unknowns": [],
+    "pricing_detail": null,
+    "invalid_if": [
+      {
+        "condition": "次日上涨家数占比回落到 30% 以下",
+        "window": "1d",
+        "verify_at": "2026-12-09"
+      }
+    ]
+  },
+  {
+    "claim_id": "claim_20261208_syn_transmission",
+    "question": "transmission",
+    "statement": "盘中稳增长表态可能经风险偏好渠道传导至权重与成长板块。",
+    "supports": [
+      {
+        "evidence_id": "ev_20261208_EVENT_INTRADAY_POLICY",
+        "relation": "direct",
+        "reason": "发布于当日 13:40 的表态早于收盘，是本窗口内可核验的机制线索"
+      }
+    ],
+    "assumptions": [
+      "表态与指数上行同处一个交易时段"
+    ],
+    "alternative_explanations": [
+      "同期汇率与外部风险偏好也在变化，无法排除共同驱动"
+    ],
+    "unknowns": [
+      "缺板块级资金流分解，无法证明传导链每一环"
+    ],
+    "pricing_detail": null,
+    "invalid_if": [
+      {
+        "condition": "次日权重板块回吐全部涨幅",
+        "window": "2d",
+        "verify_at": "2026-12-10"
+      }
+    ]
+  },
+  {
+    "claim_id": "claim_20261208_syn_expectation",
+    "question": "expectation",
+    "statement": "CN_CPI_YOY 2026-11 实际 0.1%，低于事前共识 0.4%（偏离 0.3000%）。",
+    "supports": [
+      {
+        "evidence_id": "ev_consensus_CN_CPI_YOY_202611",
+        "relation": "direct",
+        "reason": "公布前一日 10:00 落库的共识快照给出同比 0.4%，是事前预期截面"
+      },
+      {
+        "evidence_id": "ev_actual_CN_CPI_YOY_202611_first",
+        "relation": "direct",
+        "reason": "首发记录 09:30 公开、值 0.1%，与共识同指标同期间同单位"
+      }
+    ],
+    "assumptions": [],
+    "alternative_explanations": [],
+    "unknowns": [],
+    "pricing_detail": null,
+    "invalid_if": [
+      {
+        "condition": "统计口径被官方修订为与共识一致",
+        "window": "5d",
+        "verify_at": "2026-12-15"
+      }
+    ]
+  },
+  {
+    "claim_id": "claim_20261208_syn_pricing",
+    "question": "pricing",
+    "statement": "当日价格反应为温和上行：沪深300 +1.02%，成交额放大 11.8%。",
+    "supports": [
+      {
+        "evidence_id": "ev_20261208_INDEX_000300_SH",
+        "relation": "direct",
+        "reason": "指数收盘涨跌幅直接记录当日价格反应幅度"
+      },
+      {
+        "evidence_id": "ev_20261208_TURNOVER_ALL",
+        "relation": "direct",
+        "reason": "成交额较前一交易日放大 11.8%，直接记录当日量能变化"
+      }
+    ],
+    "assumptions": [],
+    "alternative_explanations": [],
+    "unknowns": [],
+    "pricing_detail": {
+      "market_reaction": "沪深300 +1.02%、上证指数 +0.95%，成交额放大 11.8%",
+      "implied_conditions": [],
+      "assumptions": [],
+      "unrecognizable_reason": "缺估值模型与经营假设，现价隐含条件不可识别"
+    },
+    "invalid_if": [
+      {
+        "condition": "次日指数回吐当日全部涨幅",
+        "window": "1d",
+        "verify_at": "2026-12-09"
+      }
+    ]
+  },
+  {
+    "claim_id": "claim_20261208_syn_regime_break",
+    "question": "regime_break",
+    "statement": "当日波动与量能仍处近 20 日常态区间，未出现制度性断点。",
+    "supports": [
+      {
+        "evidence_id": "ev_20261208_TURNOVER_ALL",
+        "relation": "direct",
+        "reason": "成交额放大 11.8%，未触及近 20 日的极端分位，量能层面没有断点特征"
+      }
+    ],
+    "assumptions": [],
+    "alternative_explanations": [],
+    "unknowns": [],
+    "pricing_detail": null,
+    "invalid_if": [
+      {
+        "condition": "指数单日波动超过近 20 日两倍标准差",
+        "window": "3d",
+        "verify_at": "2026-12-11"
+      }
+    ]
+  }
+]

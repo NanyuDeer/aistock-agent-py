@@ -22,7 +22,12 @@ from aistock_agent.domain.event.event_origin import (
 )
 from aistock_agent.domain.event.event_origin import derive_event_origin
 from aistock_agent.domain.event.event_scoring import apply_source_score
-from aistock_agent.domain.event.event_store import EventRecord, normalize_event
+from aistock_agent.domain.event.event_store import (
+    PUBLISH_TIME_FALLBACK_KEYS,
+    EventRecord,
+    normalize_event,
+    published_at_from_payload,
+)
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.utils.date import shanghai_today
 
@@ -525,23 +530,17 @@ def _normalize_datetime_to_iso(value: str) -> str | None:
 def _extract_publish_time(event: EventRecord) -> str | None:
     """从事件原始数据抽取发布时间（spec §5B.3 publish_time_fallback）。
 
-    字段优先级（覆盖各源通用名）：publish_time → published_at → event_time →
-    ctime_stamp → ctime → create_time → date；payload 与 EventRecord 顶层都试
-    （normalize_event 保留原始 raw 于 payload）。
+    字段优先级取自 ``event_store.PUBLISH_TIME_FALLBACK_KEYS``（宽松清单，**只用于事件时间**）：
+    publish_time → published_at → event_time → ctime_stamp → ctime → create_time → date；
+    payload 与 EventRecord 顶层都试（normalize_event 保留原始 raw 于 payload）。
+    注意：这份清单不能用于 ``published_at``——``event_time``/``ctime`` 等字段
+    证明不了首次公开时间，严格清单见 ``event_store.FIRST_PUBLISHED_AT_KEYS``。
     抽不出 → None（外层跳过物化——无法确定事件时间，不硬塞时间线）。
     """
     candidates: list[object] = []
     payload = event.get("payload")
     if isinstance(payload, dict):
-        for key in (
-            "publish_time",
-            "published_at",
-            "event_time",
-            "ctime_stamp",
-            "ctime",
-            "create_time",
-            "date",
-        ):
+        for key in PUBLISH_TIME_FALLBACK_KEYS:
             value = payload.get(key)
             if value is not None:
                 candidates.append(value)
@@ -616,6 +615,13 @@ async def _materialize_event_entity(
             "time_source": "publish_time_fallback",
             "time_confidence": 0.5,
         }
+    # S13/F2：来源自带「带时分的首次公开时间」时，落到 event_entities.publish_time。
+    # 这条列一直被建表语句声明却从没写过——写入路径漏传，读侧就只能拿抓取时间
+    # 冒充业务时间。这里只透传严格清单（published_at / publish_time / public_date）
+    # 命中且带时分的时间；event_time / ctime / create_time / date 一律不写。
+    published = published_at_from_payload(event.get("payload"))
+    if published is not None:
+        body["publish_time"] = published.isoformat()
     # EventRecord.event_id is the scrape-store source identity, never the app authority ID.
     # Keep its namespace distinct from original-document IDs such as cninfo:<announcement>.
     source_id = event.get("event_id")

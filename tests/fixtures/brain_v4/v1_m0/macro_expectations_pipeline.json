@@ -1,0 +1,78 @@
+{
+  "_note": "结构样本，不是生产观测值：数值仅用于让字段通路可判定（forecast 有值 / actual 首发后才有值）。审计结论只依赖 source_of_truth 指向的建表与读写语句。",
+  "event": {
+    "label": "中国 2025 年 3 月 CPI 同比（月度例行发布）",
+    "indicator": "CN_CPI_YOY",
+    "period": "2025-03",
+    "scheduled_release_local": "2025-04-10T09:30:00+08:00"
+  },
+  "source_of_truth": {
+    "table": "aistock-app-api/src/db/migrations/027_macro_expectations.sql",
+    "write": "aistock-app-api/src/modules/causal/macroExpectationService.ts::saveRows",
+    "read": "aistock-app-api/src/modules/causal/macroExpectationService.ts::queryExpectations",
+    "upstream_payload": "aistock-app-api/src/modules/causal/macroExpectationService.ts::RawCalendarItem.public_date",
+    "build_rows": "aistock-app-api/src/modules/causal/macroExpectationService.ts::buildRows"
+  },
+  "table_columns": [
+    "indicator",
+    "period",
+    "country",
+    "title_raw",
+    "unit",
+    "previous",
+    "forecast",
+    "actual",
+    "importance",
+    "publish_at",
+    "as_of"
+  ],
+  "written_columns": [
+    "indicator",
+    "period",
+    "country",
+    "title_raw",
+    "unit",
+    "previous",
+    "forecast",
+    "actual",
+    "importance",
+    "as_of"
+  ],
+  "read_columns": [
+    "indicator",
+    "period",
+    "previous",
+    "forecast",
+    "actual",
+    "importance",
+    "as_of"
+  ],
+  "rows": [
+    {
+      "indicator": "CN_CPI_YOY",
+      "period": "2025-03",
+      "country": "中国",
+      "title_raw": "中国3月CPI年率",
+      "unit": "%",
+      "previous": -0.7,
+      "forecast": -0.1,
+      "actual": null,
+      "importance": 5,
+      "publish_at": null,
+      "as_of": "2025-04-08T02:00:00+00:00"
+    },
+    {
+      "indicator": "CN_CPI_YOY",
+      "period": "2025-03",
+      "country": "中国",
+      "title_raw": "中国3月CPI年率",
+      "unit": "%",
+      "previous": -0.7,
+      "forecast": -0.1,
+      "actual": -0.1,
+      "importance": 5,
+      "publish_at": null,
+      "as_of": "2025-04-10T02:00:00+00:00"
+    }
+  ]
+}
