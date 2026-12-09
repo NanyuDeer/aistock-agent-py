@@ -42,6 +42,11 @@ class SourceRecord(BaseModel):
     url: str | None
     occurred_at: datetime | None
     captured_at: datetime
+    # S13/F2：事件类来源的**首次公开时间**（业务时间），与 captured_at（抓取时间）
+    # 严格分开。加性可选字段：旧缓存/旧 facts 缺省 None 兼容。
+    # 无该值时 P0 准入最高只能到 partial（不得支撑 confirmed claim）。
+    # market_fact 不填：日频聚合的可获得时间由投影按当日收盘派生。
+    published_at: datetime | None = None
     source_level: Literal["primary", "reporting", "market_data"]
     # 溯源证据地域（外围资讯标记，2026-10-15 批次）：domestic/peripheral；
     # 无 extra="forbid"，加性可选字段，旧缓存/旧 facts 缺省 None 兼容。

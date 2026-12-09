@@ -1,0 +1,64 @@
+{
+  "consensus": [
+    {
+      "evidence_id": "ev_consensus_CN_CPI_YOY_202611",
+      "subject": {
+        "type": "country",
+        "code": "CN",
+        "name": "中国"
+      },
+      "metric": "CN_CPI_YOY",
+      "period": "2026-11",
+      "unit": "%",
+      "expected_value": 0.4,
+      "aggregation_method": "provider_consensus",
+      "value_type": "point",
+      "dispersion": null,
+      "published_at": "2026-12-07T10:00:00+08:00",
+      "fetched_at": "2026-12-07T10:00:00+08:00",
+      "source_ref": "wscn:macrodatas:CN_CPI_YOY:2026-11"
+    },
+    {
+      "evidence_id": "ev_consensus_CN_CPI_YOY_202611_late",
+      "subject": {
+        "type": "country",
+        "code": "CN",
+        "name": "中国"
+      },
+      "metric": "CN_CPI_YOY",
+      "period": "2026-11",
+      "unit": "%",
+      "expected_value": 0.3,
+      "aggregation_method": "mean",
+      "value_type": "point",
+      "dispersion": 0.1,
+      "published_at": "2026-12-08T10:00:00+08:00",
+      "fetched_at": "2026-12-08T10:00:00+08:00",
+      "source_ref": "wscn:macrodatas:CN_CPI_YOY:2026-11:revised"
+    }
+  ],
+  "actuals": [
+    {
+      "evidence_id": "ev_actual_CN_CPI_YOY_202611_first",
+      "metric": "CN_CPI_YOY",
+      "period": "2026-11",
+      "unit": "%",
+      "value": 0.1,
+      "published_at": "2026-12-08T09:30:00+08:00",
+      "fetched_at": "2026-12-08T09:31:00+08:00",
+      "source_ref": "nbs:release:CN_CPI_YOY:2026-11",
+      "revision_of": null
+    },
+    {
+      "evidence_id": "ev_actual_CN_CPI_YOY_202611_revised",
+      "metric": "CN_CPI_YOY",
+      "period": "2026-11",
+      "unit": "%",
+      "value": 0.2,
+      "published_at": "2026-12-08T11:00:00+08:00",
+      "fetched_at": "2026-12-08T11:02:00+08:00",
+      "source_ref": "nbs:release:CN_CPI_YOY:2026-11:rev1",
+      "revision_of": "ev_actual_CN_CPI_YOY_202611_first"
+    }
+  ]
+}

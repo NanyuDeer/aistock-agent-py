@@ -1,0 +1,37 @@
+{
+  "proves": "时点完整的构造样本：窗口内证据可撑 confirmed，盘后与截止后证据分别被行情窗口与契约截止挡住，surprise 只描述偏差，pricing 的反应可 confirmed 而隐含条件仍 insufficient",
+  "market_move": {
+    "kind": "broad_same_direction",
+    "direction": "up",
+    "classifiable": true
+  },
+  "excluded": {
+    "ev_20261208_EVENT_AFTER_CLOSE": "market_window_end",
+    "ev_20261208_EVENT_AFTER_CUTOFF": "data_cutoff"
+  },
+  "claim_status": {
+    "claim_20261208_syn_world_change": "confirmed",
+    "claim_20261208_syn_transmission": "hypothesis",
+    "claim_20261208_syn_expectation": "confirmed",
+    "claim_20261208_syn_pricing": "confirmed",
+    "claim_20261208_syn_regime_break": "confirmed"
+  },
+  "questions": {
+    "world_change": "confirmed",
+    "transmission": "hypothesis",
+    "expectation": "confirmed",
+    "pricing": "hypothesis",
+    "regime_break": "confirmed"
+  },
+  "attribution_status": "hypothesis",
+  "surprise": {
+    "direction": "below",
+    "gap": -0.3,
+    "unit": "%"
+  },
+  "must_fail": [
+    "不得把 expectation 的偏差写成利好或利空",
+    "不得把 pricing 外层判成 confirmed：隐含条件仍是 insufficient",
+    "不得让收盘后或截止后的证据进入任何 claim"
+  ]
+}

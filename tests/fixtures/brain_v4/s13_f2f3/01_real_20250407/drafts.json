@@ -1,0 +1,96 @@
+[
+  {
+    "claim_id": "claim_20250407_real_world_change",
+    "question": "world_change",
+    "statement": "2025-04-07 A 股全市场同向下跌：上涨家数 106 家（占比 1.97%），跌停 2902 家，沪深300 收跌 7.05%。",
+    "supports": [
+      {
+        "evidence_id": "ev_20250407_BREADTH_ALL",
+        "relation": "direct",
+        "reason": "全市场涨跌家数直接给出当日上涨 106 家、下跌 5284 家，构成同向下跌的计数证据"
+      },
+      {
+        "evidence_id": "ev_20250407_LIMITS_ALL",
+        "relation": "direct",
+        "reason": "跌停 2902 家、涨停 23 家，跌停数量占绝对多数，直接显示当日抛压一致"
+      },
+      {
+        "evidence_id": "ev_20250407_INDEX_000300_SH",
+        "relation": "direct",
+        "reason": "沪深300 收跌 7.05%，与全市场同向，属于当日指数级别下跌的直接记录"
+      }
+    ],
+    "assumptions": [],
+    "alternative_explanations": [],
+    "unknowns": [],
+    "pricing_detail": null,
+    "invalid_if": [
+      {
+        "condition": "次日主要指数收复 2025-04-07 全部失地",
+        "window": "1d",
+        "verify_at": "2025-04-08"
+      }
+    ]
+  },
+  {
+    "claim_id": "claim_20250407_real_pricing",
+    "question": "pricing",
+    "statement": "当日呈现放量下跌：沪深300 跌 7.05%、上证指数跌 7.34%，全市场成交额较前一交易日放大 39.69%。",
+    "supports": [
+      {
+        "evidence_id": "ev_20250407_INDEX_000300_SH",
+        "relation": "direct",
+        "reason": "指数收盘涨跌幅直接记录当日价格反应，跌幅 7.05% 属极端下行"
+      },
+      {
+        "evidence_id": "ev_20250407_TURNOVER_ALL",
+        "relation": "direct",
+        "reason": "全市场成交额较前一交易日放大 39.69%，直接记录当日放量程度"
+      }
+    ],
+    "assumptions": [],
+    "alternative_explanations": [],
+    "unknowns": [],
+    "pricing_detail": {
+      "market_reaction": "沪深300 -7.05%、上证指数 -7.34%，全市场成交额放大 39.69%",
+      "implied_conditions": [],
+      "assumptions": [],
+      "unrecognizable_reason": "缺估值模型与经营假设，现价隐含条件不可识别"
+    },
+    "invalid_if": [
+      {
+        "condition": "次日成交额回到前一交易日常态区间",
+        "window": "2d",
+        "verify_at": "2025-04-09"
+      }
+    ]
+  },
+  {
+    "claim_id": "claim_20250407_real_regime_break",
+    "question": "regime_break",
+    "statement": "跌停 2902 家叠加成交额放大 39.69%，2025-04-07 出现流动性断点式的极端下跌。",
+    "supports": [
+      {
+        "evidence_id": "ev_20250407_LIMITS_ALL",
+        "relation": "direct",
+        "reason": "跌停 2902 家占全市场半数以上，跌停家数是断点式下跌的直接计数"
+      },
+      {
+        "evidence_id": "ev_20250407_TURNOVER_ALL",
+        "relation": "direct",
+        "reason": "成交额单日放大 39.69%，放量与跌停同时出现，构成断点特征"
+      }
+    ],
+    "assumptions": [],
+    "alternative_explanations": [],
+    "unknowns": [],
+    "pricing_detail": null,
+    "invalid_if": [
+      {
+        "condition": "跌停家数回落到 100 家以内且成交额收缩",
+        "window": "3d",
+        "verify_at": "2025-04-10"
+      }
+    ]
+  }
+]

@@ -1,0 +1,524 @@
+{
+  "claims": [
+    {
+      "alternative_explanations": [],
+      "assumptions": [],
+      "case_id": "case_20261208_market_insight_market_ALL_1d",
+      "claim_id": "claim_20261208_syn_expectation",
+      "evidence_ids": [
+        "ev_consensus_CN_CPI_YOY_202611",
+        "ev_actual_CN_CPI_YOY_202611_first"
+      ],
+      "evidence_support": [
+        {
+          "evidence_id": "ev_consensus_CN_CPI_YOY_202611",
+          "reason": "公布前一日 10:00 落库的共识快照给出同比 0.4%，是事前预期截面",
+          "relation": "direct"
+        },
+        {
+          "evidence_id": "ev_actual_CN_CPI_YOY_202611_first",
+          "reason": "首发记录 09:30 公开、值 0.1%，与共识同指标同期间同单位",
+          "relation": "direct"
+        }
+      ],
+      "invalid_if": [
+        {
+          "condition": "统计口径被官方修订为与共识一致",
+          "verify_at": "2026-12-15",
+          "window": "5d"
+        }
+      ],
+      "invalidation_status": "available",
+      "pricing_detail": null,
+      "produced_by": "market_insight@s13_f2",
+      "question": "expectation",
+      "slot": "daily_chain",
+      "statement": "CN_CPI_YOY 2026-11 实际 0.1%，低于事前共识 0.4%（偏离 0.3000%）。",
+      "status": "confirmed",
+      "unknowns": []
+    },
+    {
+      "alternative_explanations": [],
+      "assumptions": [],
+      "case_id": "case_20261208_market_insight_market_ALL_1d",
+      "claim_id": "claim_20261208_syn_pricing",
+      "evidence_ids": [
+        "ev_20261208_INDEX_000300_SH",
+        "ev_20261208_TURNOVER_ALL"
+      ],
+      "evidence_support": [
+        {
+          "evidence_id": "ev_20261208_INDEX_000300_SH",
+          "reason": "指数收盘涨跌幅直接记录当日价格反应幅度",
+          "relation": "direct"
+        },
+        {
+          "evidence_id": "ev_20261208_TURNOVER_ALL",
+          "reason": "成交额较前一交易日放大 11.8%，直接记录当日量能变化",
+          "relation": "direct"
+        }
+      ],
+      "invalid_if": [
+        {
+          "condition": "次日指数回吐当日全部涨幅",
+          "verify_at": "2026-12-09",
+          "window": "1d"
+        }
+      ],
+      "invalidation_status": "available",
+      "pricing_detail": {
+        "assumptions": [],
+        "implied_conditions": [],
+        "market_reaction": "沪深300 +1.02%、上证指数 +0.95%，成交额放大 11.8%",
+        "unrecognizable_reason": "缺估值模型与经营假设，现价隐含条件不可识别"
+      },
+      "produced_by": "market_insight@s13_f2",
+      "question": "pricing",
+      "slot": "daily_chain",
+      "statement": "当日价格反应为温和上行：沪深300 +1.02%，成交额放大 11.8%。",
+      "status": "confirmed",
+      "unknowns": []
+    },
+    {
+      "alternative_explanations": [],
+      "assumptions": [],
+      "case_id": "case_20261208_market_insight_market_ALL_1d",
+      "claim_id": "claim_20261208_syn_regime_break",
+      "evidence_ids": [
+        "ev_20261208_TURNOVER_ALL"
+      ],
+      "evidence_support": [
+        {
+          "evidence_id": "ev_20261208_TURNOVER_ALL",
+          "reason": "成交额放大 11.8%，未触及近 20 日的极端分位，量能层面没有断点特征",
+          "relation": "direct"
+        }
+      ],
+      "invalid_if": [
+        {
+          "condition": "指数单日波动超过近 20 日两倍标准差",
+          "verify_at": "2026-12-11",
+          "window": "3d"
+        }
+      ],
+      "invalidation_status": "available",
+      "pricing_detail": null,
+      "produced_by": "market_insight@s13_f2",
+      "question": "regime_break",
+      "slot": "daily_chain",
+      "statement": "当日波动与量能仍处近 20 日常态区间，未出现制度性断点。",
+      "status": "confirmed",
+      "unknowns": []
+    },
+    {
+      "alternative_explanations": [
+        "同期汇率与外部风险偏好也在变化，无法排除共同驱动"
+      ],
+      "assumptions": [
+        "表态与指数上行同处一个交易时段"
+      ],
+      "case_id": "case_20261208_market_insight_market_ALL_1d",
+      "claim_id": "claim_20261208_syn_transmission",
+      "evidence_ids": [
+        "ev_20261208_EVENT_INTRADAY_POLICY"
+      ],
+      "evidence_support": [
+        {
+          "evidence_id": "ev_20261208_EVENT_INTRADAY_POLICY",
+          "reason": "发布于当日 13:40 的表态早于收盘，是本窗口内可核验的机制线索",
+          "relation": "direct"
+        }
+      ],
+      "invalid_if": [
+        {
+          "condition": "次日权重板块回吐全部涨幅",
+          "verify_at": "2026-12-10",
+          "window": "2d"
+        }
+      ],
+      "invalidation_status": "available",
+      "pricing_detail": null,
+      "produced_by": "market_insight@s13_f2",
+      "question": "transmission",
+      "slot": "daily_chain",
+      "statement": "盘中稳增长表态可能经风险偏好渠道传导至权重与成长板块。",
+      "status": "hypothesis",
+      "unknowns": [
+        "缺板块级资金流分解，无法证明传导链每一环"
+      ]
+    },
+    {
+      "alternative_explanations": [],
+      "assumptions": [],
+      "case_id": "case_20261208_market_insight_market_ALL_1d",
+      "claim_id": "claim_20261208_syn_world_change",
+      "evidence_ids": [
+        "ev_20261208_BREADTH_ALL",
+        "ev_20261208_INDEX_000300_SH"
+      ],
+      "evidence_support": [
+        {
+          "evidence_id": "ev_20261208_BREADTH_ALL",
+          "reason": "全市场涨跌家数给出上涨 4016 家、等权 +1.35%，是同向上涨的直接计数",
+          "relation": "direct"
+        },
+        {
+          "evidence_id": "ev_20261208_INDEX_000300_SH",
+          "reason": "沪深300 收涨 1.02%，与等权方向一致，指数层面同向",
+          "relation": "direct"
+        }
+      ],
+      "invalid_if": [
+        {
+          "condition": "次日上涨家数占比回落到 30% 以下",
+          "verify_at": "2026-12-09",
+          "window": "1d"
+        }
+      ],
+      "invalidation_status": "available",
+      "pricing_detail": null,
+      "produced_by": "market_insight@s13_f2",
+      "question": "world_change",
+      "slot": "daily_chain",
+      "statement": "2026-12-08 A 股全市场同向上涨：上涨 4016 家（占比 72%），等权涨 1.35%，涨停 96 家。",
+      "status": "confirmed",
+      "unknowns": []
+    }
+  ],
+  "evidence": [
+    {
+      "admission": "ok",
+      "content": "total=5578, advance=4016, decline=1492, flat=70, advance_ratio=0.72, equal_weight_change_pct=1.35, median_change_pct=1.2",
+      "evidence_id": "ev_20261208_BREADTH_ALL",
+      "fetched_at": "2026-12-08T15:12:00+08:00",
+      "kind": "structured",
+      "observed_at": "2026-12-08T15:00:00+08:00",
+      "occurred_at": "2026-12-08T00:00:00Z",
+      "published_at": null,
+      "source": "tushare:daily",
+      "source_quality": "high",
+      "source_ref": "tushare:daily:BREADTH_ALL",
+      "title": "全市场涨跌家数"
+    },
+    {
+      "admission": "ok",
+      "content": "盘中政策面释放稳增长表态，市场风险偏好回升。",
+      "evidence_id": "ev_20261208_EVENT_INTRADAY_POLICY",
+      "fetched_at": "2026-12-08T15:20:00+08:00",
+      "kind": "news",
+      "observed_at": null,
+      "occurred_at": "2026-12-08T13:40:00+08:00",
+      "published_at": "2026-12-08T13:40:00+08:00",
+      "source": "财联社",
+      "source_quality": "high",
+      "source_ref": "https://example.invalid/EVENT_INTRADAY_POLICY",
+      "title": "盘中稳增长表态"
+    },
+    {
+      "admission": "ok",
+      "content": "trade_date=20261208, change_pct=0.95, amount=6.31e11",
+      "evidence_id": "ev_20261208_INDEX_000001_SH",
+      "fetched_at": "2026-12-08T15:12:00+08:00",
+      "kind": "structured",
+      "observed_at": "2026-12-08T15:00:00+08:00",
+      "occurred_at": "2026-12-08T00:00:00Z",
+      "published_at": null,
+      "source": "tushare:daily",
+      "source_quality": "high",
+      "source_ref": "tushare:daily:INDEX_000001_SH",
+      "title": "上证指数"
+    },
+    {
+      "admission": "ok",
+      "content": "trade_date=20261208, change_pct=1.02, amount=4.12e11",
+      "evidence_id": "ev_20261208_INDEX_000300_SH",
+      "fetched_at": "2026-12-08T15:12:00+08:00",
+      "kind": "structured",
+      "observed_at": "2026-12-08T15:00:00+08:00",
+      "occurred_at": "2026-12-08T00:00:00Z",
+      "published_at": null,
+      "source": "tushare:daily",
+      "source_quality": "high",
+      "source_ref": "tushare:daily:INDEX_000300_SH",
+      "title": "沪深300"
+    },
+    {
+      "admission": "ok",
+      "content": "up_count=96, down_count=5, broken_count=12, highest_board=5",
+      "evidence_id": "ev_20261208_LIMITS_ALL",
+      "fetched_at": "2026-12-08T15:12:00+08:00",
+      "kind": "structured",
+      "observed_at": "2026-12-08T15:00:00+08:00",
+      "occurred_at": "2026-12-08T00:00:00Z",
+      "published_at": null,
+      "source": "tushare:daily",
+      "source_quality": "high",
+      "source_ref": "tushare:daily:LIMITS_ALL",
+      "title": "涨跌停与连板统计"
+    },
+    {
+      "admission": "ok",
+      "content": "top_gainers=半导体+3.1/算力+2.8, top_losers=银行-0.4/煤炭-0.3",
+      "evidence_id": "ev_20261208_SECTORS_ALL",
+      "fetched_at": "2026-12-08T15:12:00+08:00",
+      "kind": "structured",
+      "observed_at": "2026-12-08T15:00:00+08:00",
+      "occurred_at": "2026-12-08T00:00:00Z",
+      "published_at": null,
+      "source": "tushare:daily",
+      "source_quality": "high",
+      "source_ref": "tushare:daily:SECTORS_ALL",
+      "title": "概念板块涨跌与资金流排序"
+    },
+    {
+      "admission": "ok",
+      "content": "amount_yuan=1.03e12, previous_amount_yuan=9.21e11, change_pct=11.8",
+      "evidence_id": "ev_20261208_TURNOVER_ALL",
+      "fetched_at": "2026-12-08T15:12:00+08:00",
+      "kind": "structured",
+      "observed_at": "2026-12-08T15:00:00+08:00",
+      "occurred_at": "2026-12-08T00:00:00Z",
+      "published_at": null,
+      "source": "tushare:daily",
+      "source_quality": "high",
+      "source_ref": "tushare:daily:TURNOVER_ALL",
+      "title": "全市场成交额"
+    },
+    {
+      "admission": "ok",
+      "content": "metric=CN_CPI_YOY, period=2026-11, value=0.1, unit=%",
+      "evidence_id": "ev_actual_CN_CPI_YOY_202611_first",
+      "fetched_at": "2026-12-08T09:31:00+08:00",
+      "kind": "structured",
+      "observed_at": "2026-12-08T09:30:00+08:00",
+      "occurred_at": null,
+      "published_at": "2026-12-08T09:30:00+08:00",
+      "source": "release:actual",
+      "source_quality": null,
+      "source_ref": "nbs:release:CN_CPI_YOY:2026-11",
+      "title": "CN_CPI_YOY 2026-11 实际值"
+    },
+    {
+      "admission": "ok",
+      "content": "metric=CN_CPI_YOY, period=2026-11, value=0.2, unit=%",
+      "evidence_id": "ev_actual_CN_CPI_YOY_202611_revised",
+      "fetched_at": "2026-12-08T11:02:00+08:00",
+      "kind": "structured",
+      "observed_at": "2026-12-08T11:00:00+08:00",
+      "occurred_at": null,
+      "published_at": "2026-12-08T11:00:00+08:00",
+      "source": "release:actual",
+      "source_quality": null,
+      "source_ref": "nbs:release:CN_CPI_YOY:2026-11:rev1",
+      "title": "CN_CPI_YOY 2026-11 实际值（修订，替代 ev_actual_CN_CPI_YOY_202611_first）"
+    },
+    {
+      "admission": "ok",
+      "content": "metric=CN_CPI_YOY, period=2026-11, expected_value=0.4, unit=%, dispersion=None, aggregation=provider_consensus",
+      "evidence_id": "ev_consensus_CN_CPI_YOY_202611",
+      "fetched_at": "2026-12-07T10:00:00+08:00",
+      "kind": "structured",
+      "observed_at": "2026-12-07T10:00:00+08:00",
+      "occurred_at": null,
+      "published_at": "2026-12-07T10:00:00+08:00",
+      "source": "consensus:provider_consensus",
+      "source_quality": null,
+      "source_ref": "wscn:macrodatas:CN_CPI_YOY:2026-11",
+      "title": "CN_CPI_YOY 2026-11 事前共识"
+    },
+    {
+      "admission": "ok",
+      "content": "metric=CN_CPI_YOY, period=2026-11, expected_value=0.3, unit=%, dispersion=0.1, aggregation=mean",
+      "evidence_id": "ev_consensus_CN_CPI_YOY_202611_late",
+      "fetched_at": "2026-12-08T10:00:00+08:00",
+      "kind": "structured",
+      "observed_at": "2026-12-08T10:00:00+08:00",
+      "occurred_at": null,
+      "published_at": "2026-12-08T10:00:00+08:00",
+      "source": "consensus:mean",
+      "source_quality": null,
+      "source_ref": "wscn:macrodatas:CN_CPI_YOY:2026-11:revised",
+      "title": "CN_CPI_YOY 2026-11 事前共识"
+    }
+  ],
+  "excluded_evidence": [
+    {
+      "evidence_id": "ev_20261208_EVENT_AFTER_CLOSE",
+      "reasons": [
+        "证据可用时间 2026-12-08T15:40:00+08:00 晚于行情窗口结束 2026-12-08T15:00:00+08:00"
+      ]
+    },
+    {
+      "evidence_id": "ev_20261208_EVENT_AFTER_CUTOFF",
+      "reasons": [
+        "证据可用时间 2026-12-08T21:10:00+08:00 晚于 slot.data_cutoff 2026-12-08T18:25:00+08:00"
+      ]
+    }
+  ],
+  "judgment": {
+    "as_of": "2026-12-08T18:25:00+08:00",
+    "attribution_status": "hypothesis",
+    "case_id": "case_20261208_market_insight_market_ALL_1d",
+    "claims": [
+      "claim_20261208_syn_world_change",
+      "claim_20261208_syn_transmission",
+      "claim_20261208_syn_expectation",
+      "claim_20261208_syn_pricing",
+      "claim_20261208_syn_regime_break"
+    ],
+    "conflicts": [],
+    "counter_evidence": [],
+    "data_cutoff": "2026-12-08T18:25:00+08:00",
+    "invalidation_conditions": [],
+    "invalidation_status": "available",
+    "judgment_id": "judgment_20261208_market_ALL_1d",
+    "market_move": {
+      "advance_count": 4016,
+      "advance_ratio": 0.72,
+      "as_of": "2026-12-08",
+      "benchmark": "000300.SH",
+      "confidence": "high",
+      "decline_count": 1492,
+      "direction": "up",
+      "equal_weight_change_pct": 1.35,
+      "evidence_ids": [
+        "INDEX_000300_SH",
+        "BREADTH_ALL",
+        "LIMITS_ALL",
+        "SECTORS_ALL",
+        "TURNOVER_ALL"
+      ],
+      "index_change_pct": 1.02,
+      "kind": "broad_same_direction",
+      "limit_down_count": 5,
+      "limit_up_count": 96,
+      "median_change_pct": 1.2,
+      "missing_fields": [],
+      "reasons": [
+        "指数 +1.02%，等权 +1.35%，差 -0.33pp",
+        "上涨占比 72.0% ≥ 70% → 全市场同向上涨"
+      ],
+      "sector_dispersion_pct": 3.3,
+      "turnover_change_pct": 11.8,
+      "weight_gap_pct": -0.33
+    },
+    "questions": {
+      "expectation": {
+        "claims": [
+          "claim_20261208_syn_expectation"
+        ],
+        "missing": [],
+        "status": "confirmed"
+      },
+      "pricing": {
+        "implied_conditions": {
+          "claims": [],
+          "missing": [
+            "valuation_model_and_assumptions"
+          ],
+          "status": "insufficient"
+        },
+        "market_reaction": {
+          "claims": [
+            "claim_20261208_syn_pricing"
+          ],
+          "missing": [],
+          "status": "confirmed"
+        },
+        "status": "hypothesis"
+      },
+      "regime_break": {
+        "claims": [
+          "claim_20261208_syn_regime_break"
+        ],
+        "missing": [],
+        "status": "confirmed"
+      },
+      "transmission": {
+        "claims": [
+          "claim_20261208_syn_transmission"
+        ],
+        "missing": [],
+        "status": "hypothesis"
+      },
+      "world_change": {
+        "claims": [
+          "claim_20261208_syn_world_change"
+        ],
+        "missing": [],
+        "status": "confirmed"
+      }
+    },
+    "sections": {
+      "attribution": {
+        "claims": [
+          "claim_20261208_syn_world_change",
+          "claim_20261208_syn_transmission"
+        ],
+        "missing": [],
+        "questions": [
+          "world_change",
+          "transmission"
+        ],
+        "status": "hypothesis"
+      },
+      "expectation": {
+        "claims": [
+          "claim_20261208_syn_expectation"
+        ],
+        "missing": [],
+        "questions": [
+          "expectation"
+        ],
+        "status": "confirmed"
+      },
+      "pricing": {
+        "claims": [
+          "claim_20261208_syn_pricing"
+        ],
+        "missing": [
+          "valuation_model_and_assumptions"
+        ],
+        "questions": [
+          "pricing"
+        ],
+        "status": "hypothesis"
+      },
+      "regime_break": {
+        "claims": [
+          "claim_20261208_syn_regime_break"
+        ],
+        "missing": [],
+        "questions": [
+          "regime_break"
+        ],
+        "status": "confirmed"
+      }
+    },
+    "slot": "daily_chain",
+    "thesis": "冻结回放：按五问逐项给状态，缺证据的项保留缺口，不用默认文本补齐。",
+    "valid_for": {
+      "horizon": "1d",
+      "target_date": "2026-12-09"
+    },
+    "verify_at": "2026-12-09"
+  },
+  "provenance": {
+    "fixture_group": "02_synthetic_complete",
+    "fixture_kind": "synthetic",
+    "source_note": "构造样本：行情与事件时点、PIT 共识/首发/修订数值均为构造值，只用于验证规则，不代表任何真实观测或生产数据能力"
+  },
+  "world_state": {
+    "change_summary": "维持上一版状态，补充盘中共识事件",
+    "consensus_claim_ids": [
+      "claim_20261208_syn_expectation"
+    ],
+    "method_version": "wm.v1.0",
+    "parent_judgment_id": "judgment_20261205_market_ALL_1d",
+    "scope": "cn_market",
+    "source_revision_id": null,
+    "state_claim_ids": [
+      "claim_20261208_syn_world_change"
+    ]
+  }
+}

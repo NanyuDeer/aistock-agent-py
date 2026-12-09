@@ -1,0 +1,16 @@
+{
+  "case_id": "case_20250407_market_insight_market_ALL_1d",
+  "slot": "daily_chain",
+  "run_date": "2025-04-07",
+  "target_date": "2025-04-08",
+  "as_of": "2025-04-07T16:00:00+08:00",
+  "started_at": "2025-04-07T16:00:30+08:00",
+  "backfilled": true,
+  "data_cutoff": "2025-04-07T16:00:00+08:00",
+  "purpose": "explain_market_window",
+  "market_window_end": "2025-04-07T15:00:00+08:00",
+  "expected_judgment_refs": [],
+  "available_judgments": [],
+  "judgment_reads": [],
+  "rerun_count": 0
+}

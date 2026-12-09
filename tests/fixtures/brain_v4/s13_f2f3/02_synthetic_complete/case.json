@@ -1,0 +1,14 @@
+{
+  "case_id": "case_20261208_market_insight_market_ALL_1d",
+  "profile": "market_insight",
+  "subject": {
+    "type": "market",
+    "code": "ALL",
+    "name": "A股市场"
+  },
+  "anchor_date": "2026-12-08",
+  "horizon": "1d",
+  "baseline": "前一交易日收盘与近20日状态",
+  "trigger": "scheduled_review",
+  "created_at": "2026-12-08T18:25:00+08:00"
+}

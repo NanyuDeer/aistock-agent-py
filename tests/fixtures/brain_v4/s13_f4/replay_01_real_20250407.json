@@ -1,0 +1,377 @@
+{
+  "claims": [
+    {
+      "alternative_explanations": [],
+      "assumptions": [],
+      "case_id": "case_20250407_market_insight_market_ALL_1d",
+      "claim_id": "claim_20250407_real_pricing",
+      "evidence_ids": [
+        "ev_20250407_INDEX_000300_SH",
+        "ev_20250407_TURNOVER_ALL"
+      ],
+      "evidence_support": [
+        {
+          "evidence_id": "ev_20250407_INDEX_000300_SH",
+          "reason": "指数收盘涨跌幅直接记录当日价格反应，跌幅 7.05% 属极端下行",
+          "relation": "direct"
+        },
+        {
+          "evidence_id": "ev_20250407_TURNOVER_ALL",
+          "reason": "全市场成交额较前一交易日放大 39.69%，直接记录当日放量程度",
+          "relation": "direct"
+        }
+      ],
+      "invalid_if": [
+        {
+          "condition": "次日成交额回到前一交易日常态区间",
+          "verify_at": "2025-04-09",
+          "window": "2d"
+        }
+      ],
+      "invalidation_status": "available",
+      "pricing_detail": {
+        "assumptions": [],
+        "implied_conditions": [],
+        "market_reaction": "沪深300 -7.05%、上证指数 -7.34%，全市场成交额放大 39.69%",
+        "unrecognizable_reason": "缺估值模型与经营假设，现价隐含条件不可识别"
+      },
+      "produced_by": "market_insight@s13_f2",
+      "question": "pricing",
+      "slot": "daily_chain",
+      "statement": "当日呈现放量下跌：沪深300 跌 7.05%、上证指数跌 7.34%，全市场成交额较前一交易日放大 39.69%。",
+      "status": "confirmed",
+      "unknowns": []
+    },
+    {
+      "alternative_explanations": [],
+      "assumptions": [],
+      "case_id": "case_20250407_market_insight_market_ALL_1d",
+      "claim_id": "claim_20250407_real_regime_break",
+      "evidence_ids": [
+        "ev_20250407_LIMITS_ALL",
+        "ev_20250407_TURNOVER_ALL"
+      ],
+      "evidence_support": [
+        {
+          "evidence_id": "ev_20250407_LIMITS_ALL",
+          "reason": "跌停 2902 家占全市场半数以上，跌停家数是断点式下跌的直接计数",
+          "relation": "direct"
+        },
+        {
+          "evidence_id": "ev_20250407_TURNOVER_ALL",
+          "reason": "成交额单日放大 39.69%，放量与跌停同时出现，构成断点特征",
+          "relation": "direct"
+        }
+      ],
+      "invalid_if": [
+        {
+          "condition": "跌停家数回落到 100 家以内且成交额收缩",
+          "verify_at": "2025-04-10",
+          "window": "3d"
+        }
+      ],
+      "invalidation_status": "available",
+      "pricing_detail": null,
+      "produced_by": "market_insight@s13_f2",
+      "question": "regime_break",
+      "slot": "daily_chain",
+      "statement": "跌停 2902 家叠加成交额放大 39.69%，2025-04-07 出现流动性断点式的极端下跌。",
+      "status": "confirmed",
+      "unknowns": []
+    },
+    {
+      "alternative_explanations": [],
+      "assumptions": [],
+      "case_id": "case_20250407_market_insight_market_ALL_1d",
+      "claim_id": "claim_20250407_real_world_change",
+      "evidence_ids": [
+        "ev_20250407_BREADTH_ALL",
+        "ev_20250407_LIMITS_ALL",
+        "ev_20250407_INDEX_000300_SH"
+      ],
+      "evidence_support": [
+        {
+          "evidence_id": "ev_20250407_BREADTH_ALL",
+          "reason": "全市场涨跌家数直接给出当日上涨 106 家、下跌 5284 家，构成同向下跌的计数证据",
+          "relation": "direct"
+        },
+        {
+          "evidence_id": "ev_20250407_LIMITS_ALL",
+          "reason": "跌停 2902 家、涨停 23 家，跌停数量占绝对多数，直接显示当日抛压一致",
+          "relation": "direct"
+        },
+        {
+          "evidence_id": "ev_20250407_INDEX_000300_SH",
+          "reason": "沪深300 收跌 7.05%，与全市场同向，属于当日指数级别下跌的直接记录",
+          "relation": "direct"
+        }
+      ],
+      "invalid_if": [
+        {
+          "condition": "次日主要指数收复 2025-04-07 全部失地",
+          "verify_at": "2025-04-08",
+          "window": "1d"
+        }
+      ],
+      "invalidation_status": "available",
+      "pricing_detail": null,
+      "produced_by": "market_insight@s13_f2",
+      "question": "world_change",
+      "slot": "daily_chain",
+      "statement": "2025-04-07 A 股全市场同向下跌：上涨家数 106 家（占比 1.97%），跌停 2902 家，沪深300 收跌 7.05%。",
+      "status": "confirmed",
+      "unknowns": []
+    }
+  ],
+  "evidence": [
+    {
+      "admission": "ok",
+      "content": "total=5391, advance=106, decline=5284, flat=1, advance_ratio=0.0196624",
+      "evidence_id": "ev_20250407_BREADTH_ALL",
+      "fetched_at": "2025-04-07T08:00:00Z",
+      "kind": "structured",
+      "observed_at": "2025-04-07T15:00:00+08:00",
+      "occurred_at": "2025-04-07T00:00:00Z",
+      "published_at": null,
+      "source": "tushare:daily",
+      "source_quality": "high",
+      "source_ref": "tushare:daily:BREADTH_ALL",
+      "title": "全市场涨跌家数"
+    },
+    {
+      "admission": "ok",
+      "content": "trade_date=20250407, close=3096.5762, change_pct=-7.3438, amount=735367327.4815",
+      "evidence_id": "ev_20250407_INDEX_000001_SH",
+      "fetched_at": "2025-04-07T08:00:00Z",
+      "kind": "structured",
+      "observed_at": "2025-04-07T15:00:00+08:00",
+      "occurred_at": "2025-04-07T00:00:00Z",
+      "published_at": null,
+      "source": "tushare:index_daily",
+      "source_quality": "high",
+      "source_ref": "tushare:index_daily:INDEX_000001_SH",
+      "title": "上证指数"
+    },
+    {
+      "admission": "ok",
+      "content": "trade_date=20250407, close=3589.4406, change_pct=-7.0455, amount=512971787.7446",
+      "evidence_id": "ev_20250407_INDEX_000300_SH",
+      "fetched_at": "2025-04-07T08:00:00Z",
+      "kind": "structured",
+      "observed_at": "2025-04-07T15:00:00+08:00",
+      "occurred_at": "2025-04-07T00:00:00Z",
+      "published_at": null,
+      "source": "tushare:index_daily",
+      "source_quality": "high",
+      "source_ref": "tushare:index_daily:INDEX_000300_SH",
+      "title": "沪深300"
+    },
+    {
+      "admission": "ok",
+      "content": "up_count=23, down_count=2902, broken_count=8, highest_board=0",
+      "evidence_id": "ev_20250407_LIMITS_ALL",
+      "fetched_at": "2025-04-07T08:00:00Z",
+      "kind": "structured",
+      "observed_at": "2025-04-07T15:00:00+08:00",
+      "occurred_at": "2025-04-07T00:00:00Z",
+      "published_at": null,
+      "source": "tushare:limit_list_ths",
+      "source_quality": "high",
+      "source_ref": "tushare:limit_list_ths:LIMITS_ALL",
+      "title": "涨跌停与连板统计"
+    },
+    {
+      "admission": "ok",
+      "content": "top_gainers=玉米+4.79/转基因+4.44/大豆+2.09/粮食概念+0.47/养鸡-0.91, top_losers=MLOps概念-17.05/华为欧拉-16.8/华为盘古-16.51/空间计算-16.28/华为鲲鹏-15.66",
+      "evidence_id": "ev_20250407_SECTORS_ALL",
+      "fetched_at": "2025-04-07T08:00:00Z",
+      "kind": "structured",
+      "observed_at": "2025-04-07T15:00:00+08:00",
+      "occurred_at": "2025-04-07T00:00:00Z",
+      "published_at": null,
+      "source": "tushare:moneyflow_cnt_ths",
+      "source_quality": "high",
+      "source_ref": "tushare:moneyflow_cnt_ths:SECTORS_ALL",
+      "title": "概念板块涨跌与资金流排序"
+    },
+    {
+      "admission": "ok",
+      "content": "amount_yuan=1617968460180, previous_amount_yuan=1158224646164, change_pct=39.69",
+      "evidence_id": "ev_20250407_TURNOVER_ALL",
+      "fetched_at": "2025-04-07T08:00:00Z",
+      "kind": "structured",
+      "observed_at": "2025-04-07T15:00:00+08:00",
+      "occurred_at": "2025-04-07T00:00:00Z",
+      "published_at": null,
+      "source": "tushare:daily",
+      "source_quality": "high",
+      "source_ref": "tushare:daily:TURNOVER_ALL",
+      "title": "全市场成交额"
+    }
+  ],
+  "excluded_evidence": [],
+  "judgment": {
+    "as_of": "2025-04-07T16:00:00+08:00",
+    "attribution_status": "hypothesis",
+    "case_id": "case_20250407_market_insight_market_ALL_1d",
+    "claims": [
+      "claim_20250407_real_world_change",
+      "claim_20250407_real_pricing",
+      "claim_20250407_real_regime_break"
+    ],
+    "conflicts": [],
+    "counter_evidence": [],
+    "data_cutoff": "2025-04-07T16:00:00+08:00",
+    "invalidation_conditions": [],
+    "invalidation_status": "available",
+    "judgment_id": "judgment_20250407_market_ALL_1d",
+    "market_move": {
+      "advance_count": 106,
+      "advance_ratio": 0.01966240029679095,
+      "as_of": "2025-04-07",
+      "benchmark": "000300.SH",
+      "confidence": "low",
+      "decline_count": 5284,
+      "direction": "unknown",
+      "equal_weight_change_pct": null,
+      "evidence_ids": [
+        "INDEX_000300_SH",
+        "BREADTH_ALL",
+        "LIMITS_ALL",
+        "SECTORS_ALL",
+        "TURNOVER_ALL"
+      ],
+      "index_change_pct": -7.0455,
+      "kind": "insufficient_data",
+      "limit_down_count": 2902,
+      "limit_up_count": 23,
+      "median_change_pct": null,
+      "missing_fields": [
+        "equal_weight_change_pct"
+      ],
+      "reasons": [
+        "缺少同日等权涨跌幅或基准指数，无法区分普跌与权重拖累"
+      ],
+      "sector_dispersion_pct": 18.636,
+      "turnover_change_pct": 39.69,
+      "weight_gap_pct": null
+    },
+    "questions": {
+      "expectation": {
+        "claims": [],
+        "missing": [
+          "pit_consensus"
+        ],
+        "status": "insufficient"
+      },
+      "pricing": {
+        "implied_conditions": {
+          "claims": [],
+          "missing": [
+            "valuation_model_and_assumptions"
+          ],
+          "status": "insufficient"
+        },
+        "market_reaction": {
+          "claims": [
+            "claim_20250407_real_pricing"
+          ],
+          "missing": [],
+          "status": "confirmed"
+        },
+        "status": "hypothesis"
+      },
+      "regime_break": {
+        "claims": [
+          "claim_20250407_real_regime_break"
+        ],
+        "missing": [],
+        "status": "confirmed"
+      },
+      "transmission": {
+        "claims": [],
+        "missing": [
+          "mechanism_evidence"
+        ],
+        "status": "insufficient"
+      },
+      "world_change": {
+        "claims": [
+          "claim_20250407_real_world_change"
+        ],
+        "missing": [],
+        "status": "confirmed"
+      }
+    },
+    "sections": {
+      "attribution": {
+        "claims": [
+          "claim_20250407_real_world_change"
+        ],
+        "missing": [
+          "mechanism_evidence"
+        ],
+        "questions": [
+          "world_change",
+          "transmission"
+        ],
+        "status": "hypothesis"
+      },
+      "expectation": {
+        "claims": [],
+        "missing": [
+          "pit_consensus"
+        ],
+        "questions": [
+          "expectation"
+        ],
+        "status": "insufficient"
+      },
+      "pricing": {
+        "claims": [
+          "claim_20250407_real_pricing"
+        ],
+        "missing": [
+          "valuation_model_and_assumptions"
+        ],
+        "questions": [
+          "pricing"
+        ],
+        "status": "hypothesis"
+      },
+      "regime_break": {
+        "claims": [
+          "claim_20250407_real_regime_break"
+        ],
+        "missing": [],
+        "questions": [
+          "regime_break"
+        ],
+        "status": "confirmed"
+      }
+    },
+    "slot": "daily_chain",
+    "thesis": "冻结回放：按五问逐项给状态，缺证据的项保留缺口，不用默认文本补齐。",
+    "valid_for": {
+      "horizon": "1d",
+      "target_date": "2025-04-08"
+    },
+    "verify_at": "2025-04-08"
+  },
+  "provenance": {
+    "fixture_group": "01_real_20250407",
+    "fixture_kind": "real",
+    "source_note": "2025-04-07 真实收盘快照（指数/广度/涨跌停/成交额/板块），无事件类证据"
+  },
+  "world_state": {
+    "change_summary": "首版",
+    "consensus_claim_ids": [],
+    "method_version": "wm.v1.0",
+    "parent_judgment_id": null,
+    "scope": "cn_market",
+    "source_revision_id": null,
+    "state_claim_ids": [
+      "claim_20250407_real_world_change"
+    ]
+  }
+}

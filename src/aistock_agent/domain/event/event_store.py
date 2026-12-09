@@ -38,6 +38,81 @@ MAJOR_IMPACT_THRESHOLD = 4
 # 属记录不裁决项（辩论裁决 D2），上多 worker 前需 DB 级并发控制。
 _save_lock = asyncio.Lock()
 
+# 时间线兜底用的宽松清单（**只用于事件时间**，不用于首次公开时间）。
+# 物化事件时若抽不出绝对日期，会用这里的字段兜底 ``event_start_time``；
+# 这些字段里 ``event_time`` 可能是事件发生/日历预定时间，``ctime``/``create_time``
+# 可能是建库或入库时间，``date`` 往往只有日粒度——它们都证明不了「向市场公开」。
+PUBLISH_TIME_FALLBACK_KEYS: tuple[str, ...] = (
+    "publish_time",
+    "published_at",
+    "event_time",
+    "ctime_stamp",
+    "ctime",
+    "create_time",
+    "date",
+)
+
+# 首次公开时间（SourceRecord.published_at / event_entities.publish_time）的**严格清单**。
+# 只接受明确表示「发布时间」的字段；语义不明的字段一律不进，宁缺不猜。
+FIRST_PUBLISHED_AT_KEYS: tuple[str, ...] = (
+    "published_at",
+    "publish_time",
+    "public_date",
+)
+
+# 只有日粒度的时间（无时:分）不足以证明「盘中/盘前已知」，一律不当发布时刻用。
+_TIME_OF_DAY_RE = re.compile(r"[T ]\d{1,2}:\d{2}")
+
+
+def has_time_of_day(text: str) -> bool:
+    """判断原始时间串是否带时分（含 unix 时间戳）。"""
+    stripped = text.strip()
+    if stripped.isdigit():
+        return True
+    return bool(_TIME_OF_DAY_RE.search(stripped))
+
+
+def published_at_from_payload(payload: Any) -> datetime | None:
+    """从事件原始 payload 抽**首次公开时间**；取不到就返回 None，绝不猜。
+
+    两条限制（S13/F2 红线）：
+
+    1. 只认 :data:`FIRST_PUBLISHED_AT_KEYS`（``published_at`` / ``publish_time`` /
+       ``public_date``）。``event_time`` / ``ctime`` / ``create_time`` / ``date``
+       可能表示事件发生、入库或只有日期，不能当作「向市场公开」；
+    2. 必须带时分精度。日粒度（``YYYY-MM-DD``）只能说明「那天披露过」，拿它当盘中
+       已知时间会把盘后公告说成盘前已知。
+
+    时区与 unix 时间戳的归一化沿用既有惯例：无时区按上海，``Z`` 视为 UTC，
+    数字串按秒（>1e10 视毫秒）。
+    """
+    if not isinstance(payload, dict):
+        return None
+    for key in FIRST_PUBLISHED_AT_KEYS:
+        value = payload.get(key)
+        if value is None:
+            continue
+        text = str(value).strip()
+        if not text or not has_time_of_day(text):
+            continue
+        if text.isdigit():
+            seconds = int(text)
+            if seconds > 10_000_000_000:
+                seconds //= 1000
+            try:
+                return datetime.fromtimestamp(seconds, ZoneInfo("Asia/Shanghai"))
+            except (ValueError, OverflowError, OSError):
+                continue
+        normalized = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
+        try:
+            parsed = datetime.fromisoformat(normalized)
+        except ValueError:
+            continue
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=ZoneInfo("Asia/Shanghai"))
+        return parsed.astimezone(ZoneInfo("Asia/Shanghai"))
+    return None
+
 
 class EventRecord(TypedDict):
     """统一事件模型（收敛 stock_trace StockSourceRecord 与 review SourceRecord）。

@@ -28,7 +28,7 @@ from aistock_agent.config import settings
 from aistock_agent.domain.attribution.market_move import build_market_move_profile
 from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
 from aistock_agent.domain.briefing.morning_forecast_extractor import extract_morning_forecast
-from aistock_agent.domain.event.event_store import EventRecord
+from aistock_agent.domain.event.event_store import EventRecord, published_at_from_payload
 from aistock_agent.memory.facts import derive_quality
 from aistock_agent.schemas.market_trace import (
     DataAvailability,
@@ -757,8 +757,13 @@ def _event_evidence_source(
     captured_at: datetime,
     source_level: Literal["primary", "reporting", "market_data"],
     origin: Literal["domestic", "peripheral"],
+    published_at: datetime | None = None,
 ) -> SourceRecord:
-    """event_evidence 的 SourceRecord 共享构造器：origin 必填（漏传即 mypy 报错）。"""
+    """event_evidence 的 SourceRecord 共享构造器：origin 必填（漏传即 mypy 报错）。
+
+    ``published_at`` 只承载**来源自带的首次公开时间**（S13/F2）；拿不到就是 None，
+    不拿 ``captured_at`` 顶替——顶替会让盘后消息看起来盘前就已知。
+    """
     return SourceRecord(
         source_id=source_id,
         kind="event_evidence",
@@ -768,6 +773,7 @@ def _event_evidence_source(
         url=url,
         occurred_at=occurred_at,
         captured_at=captured_at,
+        published_at=published_at,
         source_level=source_level,
         origin=origin,
     )
@@ -947,6 +953,9 @@ def _normalize_event_store_facts(
             origin=(
                 "peripheral" if ev.get("event_origin") == "peripheral" else "domestic"
             ),
+            # S13/F2：快照只能证明「我们何时抓到」（captured_at）；首次公开时间
+            # 只有在来源 payload 自带带时分的发布时间时才填，否则留空由准入判 partial。
+            published_at=published_at_from_payload(ev.get("payload")),
         )
         if url:
             causal_ready_count += 1
