@@ -80,6 +80,48 @@ def is_yyyymmdd_digits(value: object) -> bool:
     return bool(_YYYYMMDD_DIGITS_RE.match(str(value).strip()))
 
 
+def published_at_from_value(value: object) -> datetime | None:
+    """把单个「来源发布时间」值归一到上海时区；日粒度与不可解析一律 None。
+
+    这是**值层面**的唯一规则，供两个入口共用：
+
+    - :func:`published_at_from_payload`：按通用严格键清单取值；
+    - 来源适配器（如财联社）已知某字段就是该来源的发布时间时，直接传值。
+
+    判别：
+
+    - ``int`` / ``float``：unix 秒（>1e10 视毫秒）；8 位整数按 ``YYYYMMDD`` 拒绝；
+    - 数字字符串：同上；
+    - 文本：必须带时分；``YYYY-MM-DD`` / 8 位 ``YYYYMMDD`` 一律当「只知道到天」→ None；
+    - 无时区按上海，``Z`` 按 UTC（沿用既有惯例）。
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int | float):
+        if is_yyyymmdd_digits(value):
+            return None
+        seconds = float(value)
+        if seconds > 10_000_000_000:
+            seconds /= 1000
+        try:
+            return datetime.fromtimestamp(seconds, ZoneInfo("Asia/Shanghai"))
+        except (ValueError, OverflowError, OSError):
+            return None
+    text = str(value).strip()
+    if not text or not has_time_of_day(text) or is_yyyymmdd_digits(text):
+        return None
+    if text.isdigit():
+        return published_at_from_value(int(text))
+    normalized = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=ZoneInfo("Asia/Shanghai"))
+    return parsed.astimezone(ZoneInfo("Asia/Shanghai"))
+
+
 def published_at_from_payload(payload: Any) -> datetime | None:
     """从事件原始 payload 抽**首次公开时间**；取不到就返回 None，绝不猜。
 
@@ -93,38 +135,18 @@ def published_at_from_payload(payload: Any) -> datetime | None:
     3. 8 位数字**不按** Unix 时间戳解析：``20261208`` 当秒会落到 1970 年，
        看着「解析成功」实则是错的。
 
-    时区与 unix 时间戳的归一化沿用既有惯例：无时区按上海，``Z`` 视为 UTC，
-    数字串按秒（>1e10 视毫秒）。某个键是日粒度时跳过该键（同一 payload 里后面
-    还有更精确的发布字段时仍可命中）。
+    单个值的判别统一走 :func:`published_at_from_value`。某个键是日粒度时跳过该键
+    （同一 payload 里后面还有更精确的发布字段时仍可命中）。
+
+    注意：来源适配器（财联社等）已知某字段的语义时，可以直接调
+    :func:`published_at_from_value`，**不改这份通用键清单**。
     """
     if not isinstance(payload, dict):
         return None
     for key in FIRST_PUBLISHED_AT_KEYS:
-        value = payload.get(key)
-        if value is None:
-            continue
-        text = str(value).strip()
-        if not text or not has_time_of_day(text):
-            continue
-        if is_yyyymmdd_digits(text):
-            # 8 位数字是 YYYYMMDD 日粒度：跳过，不当时间戳
-            continue
-        if text.isdigit():
-            seconds = int(text)
-            if seconds > 10_000_000_000:
-                seconds //= 1000
-            try:
-                return datetime.fromtimestamp(seconds, ZoneInfo("Asia/Shanghai"))
-            except (ValueError, OverflowError, OSError):
-                continue
-        normalized = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
-        try:
-            parsed = datetime.fromisoformat(normalized)
-        except ValueError:
-            continue
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=ZoneInfo("Asia/Shanghai"))
-        return parsed.astimezone(ZoneInfo("Asia/Shanghai"))
+        published = published_at_from_value(payload.get(key))
+        if published is not None:
+            return published
     return None
 
 

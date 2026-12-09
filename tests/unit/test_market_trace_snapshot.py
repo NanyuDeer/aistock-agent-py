@@ -182,7 +182,8 @@ TAVILY_RESULT: dict[str, object] = {
             "title": "美联储维持利率不变",
             "content": "美联储在最新议息会议上决定维持联邦基金利率目标区间不变",
             "url": "https://example.com/fed",
-            "published_date": "2020-01-01T00:00:00Z",
+            # 共享搜索服务真实输出键（旧 published_date 已不再读取）
+            "published_at": "2020-01-01T00:00:00Z",
         },
     ],
 }
@@ -237,11 +238,11 @@ async def test_snapshot_keeps_facts_and_evidence_separate(mocker):
     assert snapshot.trade_date == "2026-07-19"
     assert snapshot.sources["INDEX_000001_SH"].kind == "market_fact"
     assert snapshot.sources["GLOBAL_001"].kind == "market_fact"
-    # S13/F2：直采新闻没有首次公开时间（published_at 只认 strict 键），按保守口径
-    # 排除并写进 reason；行情事实不受影响（market_fact 仍走 occurred_at 口径）。
-    assert "NEWS_001" not in snapshot.sources
-    assert "NEWS_001" in snapshot.time_excluded_sources
-    assert any("缺首次公开时间" in note for note in snapshot.time_exclusion_notes)
+    # S13/F2 收口：财联社条目自带发布时间（time/timestamp）→ 映射为 published_at，
+    # 盘中新闻可以进快照；行情事实仍走 occurred_at 口径。
+    assert snapshot.sources["NEWS_001"].kind == "event_evidence"
+    assert snapshot.sources["NEWS_001"].published_at is not None
+    assert "NEWS_001" not in snapshot.time_excluded_sources
     assert not hasattr(snapshot, "cause")
     # S13/F1：行情现象定义随快照一起冻结（000300 +0.2% vs 等权 +0.5%，同向小差额）
     assert snapshot.market_move is not None
@@ -615,10 +616,9 @@ async def test_future_news_excluded_from_snapshot(mocker):
     # 未来事件在归一化阶段就被挡下：既不进 sources，也不进 time_excluded_sources
     assert "NEWS_002" not in snapshot.sources
     assert "NEWS_002" not in snapshot.time_excluded_sources
-    # 正常事件被解析出来（NEWS_001），但缺首次公开时间 → 准入阶段排除并留原因
-    assert "NEWS_001" not in snapshot.sources
-    assert "NEWS_001" in snapshot.time_excluded_sources
-    assert any("缺首次公开时间" in note for note in snapshot.time_exclusion_notes)
+    # 正常事件有财联社发布时间 → 保留
+    assert snapshot.sources["NEWS_001"].title == "正常事件"
+    assert snapshot.sources["NEWS_001"].published_at is not None
 
 
 # ============================================================================
@@ -1133,7 +1133,7 @@ async def test_snapshot_persists_empty_and_invalid_source_collection_statuses(mo
     mocker.patch(
         "aistock_agent.domain.attribution.market_trace_snapshot.TavilyService.search",
         side_effect=[
-            {"results": [{"title": "无 URL", "published_date": "2020-01-01T00:00:00Z"}]},
+            {"results": [{"title": "无 URL", "published_at": "2020-01-01T00:00:00Z"}]},
             {"results": []},
         ],
     )
@@ -1154,7 +1154,8 @@ async def test_snapshot_persists_empty_and_invalid_source_collection_statuses(mo
         "reason": "items_missing_url",
     }
     assert snapshot.collection_status["tavily_global_risk"].state == "empty"
-    # 检索结果本身解析出来了（SEARCH_001），但缺首次公开时间 → 准入阶段排除
+    # 检索结果解析出来了（SEARCH_001 无 URL → invalid_for_causality），
+    # 且 tavily 不提供可证明的公开时刻 → 时间准入阶段排除
     assert "SEARCH_001" not in snapshot.sources
     assert "SEARCH_001" in snapshot.time_excluded_sources
 
@@ -1355,10 +1356,10 @@ async def test_build_market_trace_snapshot_with_telegraph(mocker):
 
     snapshot = await mts.build_market_trace_snapshot("2026-07-19")
     news_sources = [s for s in snapshot.sources.values() if s.source_id.startswith("NEWS_")]
-    # S13/F2：电报两条都被解析出来，但缺首次公开时间 → 全部在准入阶段排除
-    assert news_sources == []
-    assert {"NEWS_001", "NEWS_002"} <= set(snapshot.time_excluded_sources)
-    assert sum("缺首次公开时间" in note for note in snapshot.time_exclusion_notes) == 2
+    # S13/F2 收口：电报自带 timestamp/time → 两条都保留，且都带首次公开时间
+    assert len(news_sources) == 2
+    assert news_sources[0].title == "央行降准"
+    assert all(item.published_at is not None for item in news_sources)
 
 
 @pytest.mark.asyncio
@@ -1413,9 +1414,9 @@ async def test_build_market_trace_snapshot_telegraph_fallback_to_latest(mocker):
     assert any("telegraph" in p for p in call_log)
     assert any("latest" in p for p in call_log)
     news_sources = [s for s in snapshot.sources.values() if s.source_id.startswith("NEWS_")]
-    assert news_sources == []
-    # latest 路径确实产出了证据，只是缺首次公开时间而被准入阶段排除
-    assert "NEWS_001" in snapshot.time_excluded_sources
+    # latest 条目只有 time 字段，同样是财联社发布时间 → 保留
+    assert len(news_sources) >= 1
+    assert news_sources[0].published_at is not None
 
 
 def test_normalize_search_provider_propagates_to_status() -> None:

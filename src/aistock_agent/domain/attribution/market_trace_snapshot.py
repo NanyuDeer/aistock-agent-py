@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import math
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Literal
@@ -28,7 +29,11 @@ from aistock_agent.config import settings
 from aistock_agent.domain.attribution.market_move import build_market_move_profile
 from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
 from aistock_agent.domain.briefing.morning_forecast_extractor import extract_morning_forecast
-from aistock_agent.domain.event.event_store import EventRecord, published_at_from_payload
+from aistock_agent.domain.event.event_store import (
+    EventRecord,
+    published_at_from_payload,
+    published_at_from_value,
+)
 from aistock_agent.memory.facts import derive_quality
 from aistock_agent.schemas.market_trace import (
     DataAvailability,
@@ -160,6 +165,83 @@ def filter_sources_by_time(
     return kept, notes
 
 
+def apply_event_time_admission(
+    sources: dict[str, SourceRecord],
+    *,
+    market_start: datetime,
+    snapshot_captured_at: datetime,
+) -> tuple[list[str], list[str]]:
+    """就地剔除不合格的 ``event_evidence``，返回 ``(被排除的 source_id, 原因)``。
+
+    幂等：已经剔除过的证据不在 ``sources`` 里，再调一次不会重复产出原因。
+    非事件证据（market_fact 等）不动。
+    """
+    event_sources = {sid: src for sid, src in sources.items() if src.kind == "event_evidence"}
+    kept, notes = filter_sources_by_time(
+        event_sources, market_start=market_start, snapshot_captured_at=snapshot_captured_at
+    )
+    excluded = [sid for sid in event_sources if sid not in kept]
+    for sid in excluded:
+        del sources[sid]
+    return excluded, notes
+
+
+def downgrade_fully_excluded_statuses(
+    collection_status: dict[str, SourceCollectionStatus],
+    emitted: Mapping[str, list[str]],
+    excluded_ids: list[str],
+    *,
+    reason: str = "all_items_excluded_by_time",
+) -> list[str]:
+    """把「产出的证据全被时间准入排除」的来源状态从 available 降为 degraded。
+
+    为什么必须做：``available`` 表示「有可用证据」。全被排除后仍报 available，
+    会让上游以为这条链路正常，实际归因里一条新闻都没有。
+
+    返回被降级的 status key（供日志/测试）。
+    """
+    excluded = set(excluded_ids)
+    downgraded: list[str] = []
+    for key, ids in emitted.items():
+        if not ids or not all(item in excluded for item in ids):
+            continue
+        status = collection_status.get(key)
+        if status is None or status.state != "available":
+            continue
+        collection_status[key] = status.model_copy(update={"state": "degraded", "reason": reason})
+        downgraded.append(key)
+    return downgraded
+
+
+async def _fetch_direct_cls_news(
+    report_date: str, *, snapshot_kind: str
+) -> tuple[dict[str, object] | None, Exception | None, str]:
+    """直采财联社：telegraph 优先，失败降级 latest。
+
+    返回 ``(原始响应, 抓取异常, 来源标记)``。来源标记用于归一化区分 telegraph/latest
+    的字段差异（latest 有 link，telegraph 用详情页兜底）。
+    """
+    telegraph_error: Exception | None = None
+    try:
+        telegraph_data = await node_api.get(
+            f"/internal/news/telegraph?date={report_date}&limit=200"
+        )
+        if telegraph_data is not None:
+            _log_telegraph_response(telegraph_data, report_date, snapshot_kind=snapshot_kind)
+            return telegraph_data, None, "telegraph"
+    except Exception as e:  # noqa: BLE001 — 直采失败降级 latest，不阻断快照
+        logger.warning("cls_telegraph_fetch_failed", error_class=type(e).__name__)
+        telegraph_error = e
+
+    try:
+        latest_data = await node_api.get("/internal/news/latest")
+        logger.info("cls_telegraph_fallback_to_latest", report_date=report_date)
+        return latest_data, None, "latest"
+    except Exception as e:  # noqa: BLE001
+        logger.warning("cls_news_fetch_failed", error_class=type(e).__name__)
+        return None, telegraph_error or e, "latest"
+
+
 class MarketTraceSnapshotUnavailable(Exception):  # noqa: N818
     """当日 A 股收盘事实快照不可用。
 
@@ -237,8 +319,9 @@ def _market_start_time(
 
     设计口径（S12/M5）：行情启动时点应取「当日首个 15 分钟累计跌幅超阈值」的
     分钟线时点；但 ``MarketTraceSnapshot`` 只冻结收盘事实、没有分钟级序列，
-    因此按设计规定的退化口径取「当日收盘」——判据是 ``occurred_at > 收盘``
-    才算盘后消息。拿不到可靠交易日时退化为 ``snapshot_captured_at``。
+    因此按设计规定的退化口径取「当日收盘」——判据是「首次公开时间晚于收盘
+    才算盘后消息」。**这不是真实的行情启动时刻**，只是可用信息下的保守上限；
+    拿不到可靠交易日时退化为 ``snapshot_captured_at``。
     """
     if trade_date is None:
         return snapshot_captured_at
@@ -804,6 +887,90 @@ def _normalize_global_facts(
     )
 
 
+# ---- 来源级「首次公开时间」适配（S13/F2 收口）----
+# 通用严格键清单（event_store.FIRST_PUBLISHED_AT_KEYS）保持不变；这里处理的是
+# **本来源自己的字段语义**：适配器知道财联社的哪个字段就是快讯发布时间。
+
+_CLS_PROVIDER_HINTS: tuple[str, ...] = ("cls", "财联社", "cailianpress")
+
+# 财联社快讯发布时间的字段（按可信度排序）：
+# - ``timestamp``：app-api ``ClsTelegraphItem.timestamp``（原始 ctime 的 unix 秒）；
+# - ``time``：app-api ``ClsTelegraphItem.time`` / ``ClsStockNewsItem.time``
+#   （``formatToChinaTime`` → ``YYYY-MM-DD HH:mm:ss``，上海时区）；
+# - ``ctime``：财联社原始条目的发布秒（上面两个字段都由它派生）。
+_CLS_PUBLISH_TIME_VALUE_KEYS: tuple[str, ...] = ("timestamp", "time", "ctime")
+
+# 共享搜索服务对「只知道到天」的 anysearch 结果会补成 23:59:59（保守日粒度哨兵，
+# 见 search_providers._parse_anysearch_published_at）——这个值不是真实发布时刻。
+_SEARCH_DAY_PRECISION_TIME = (23, 59, 59)
+
+# 共享搜索服务里，只有 anysearch 的发布时间来自结果页面的 date 元数据；
+# tavily 的 published_date 官方语义是「发布/最后更新的最佳估计」（可能是更新时间），
+# doubao 无该字段。两者都不能当首次公开时间。
+_SEARCH_PROVIDER_WITH_CONCRETE_TIME = "anysearch"
+
+
+def _is_cls_provider(provider: str) -> bool:
+    """判断 provider 是否财联社（事件库里的 source 可能是 cls / 财联社 / cailianpress）。"""
+    lowered = provider.strip().lower()
+    return any(hint in lowered for hint in _CLS_PROVIDER_HINTS)
+
+
+def _cls_published_at(item: object) -> datetime | None:
+    """财联社快讯的首次公开时间（来源自带、必须带时分）。
+
+    ``item`` 可以是 telegraph/latest 的条目，也可以是事件库 payload（同为原始条目）。
+    取不到带时分的时间就返回 None —— 日粒度不足以证明「盘中已知」。
+    """
+    if not isinstance(item, Mapping):
+        return None
+    for key in _CLS_PUBLISH_TIME_VALUE_KEYS:
+        published = published_at_from_value(item.get(key))
+        if published is not None:
+            return published
+    return None
+
+
+def _event_store_published_at(event: Mapping[str, object]) -> datetime | None:
+    """事件库事件的首次公开时间。
+
+    先走通用严格键（``published_at`` / ``publish_time`` / ``public_date``）；
+    不是严格键时，**只有财联社来源**才认它自己的 ``timestamp`` / ``time`` / ``ctime``
+    ——那是该来源的快讯发布时间，不是通用键白名单的扩张。
+    """
+    payload = event.get("payload")
+    published = published_at_from_payload(payload)
+    if published is not None:
+        return published
+    if _is_cls_provider(str(event.get("source") or "")):
+        return _cls_published_at(payload)
+    return None
+
+
+def _search_published_at(item: Mapping[str, object], provider: str) -> datetime | None:
+    """检索结果的首次公开时间（精度 + 来源语义双闸门）。
+
+    共享搜索服务已经把 provider 的发布时间归一到 ``published_at``（ISO 或 None）。
+    这里只接受能证明「具体公开时刻」的值：
+
+    - provider 必须是 anysearch（页面自带的 date 元数据）；
+    - 值必须带时分；被补成 ``23:59:59`` 的日粒度哨兵值一律拒绝。
+
+    tavily 的 ``published_date`` 是「发布/最后更新的最佳估计」，可能给的是更新
+    时间 → 一律不认。相对时间（"3 days ago"）由共享服务按调用时刻换算成具体时间，
+    下层无法再识别 —— 这条接缝记录在交付文档里，需要共享服务补精度/语义标记后
+    才能放开（本轮不改共享服务）。
+    """
+    if provider != _SEARCH_PROVIDER_WITH_CONCRETE_TIME:
+        return None
+    published = published_at_from_value(item.get("published_at"))
+    if published is None:
+        return None
+    if (published.hour, published.minute, published.second) == _SEARCH_DAY_PRECISION_TIME:
+        return None
+    return published
+
+
 def _event_evidence_source(
     *,
     source_id: str,
@@ -844,6 +1011,7 @@ def _normalize_news_facts(
     captured_at: datetime,
     fetch_error: Exception | None = None,
     source_kind: str = "latest",
+    emitted: list[str] | None = None,
 ) -> SourceCollectionStatus:
     """财联社快讯 → SourceRecord（event_evidence）
 
@@ -853,6 +1021,11 @@ def _normalize_news_facts(
 
     occurred_at 统一用 ``time`` 字段解析；URL 优先取 ``link``（latest 流），
     兼容旧 ``url`` 字段；telegraph 流无 URL 字段时为 None。
+
+    S13/F2 起额外写 ``published_at``：财联社的 ``timestamp``（原始 ctime 的 unix 秒）
+    或 ``time``（``YYYY-MM-DD HH:mm:ss``）就是该快讯的发布时间，由
+    :func:`_cls_published_at` 取值；只有日粒度时保持 None（进不了严格归因）。
+    ``emitted`` 记录本次产出的 source_id，供调用方在时间准入后修正来源状态。
     """
     news_items: list[dict[str, object]] = []
     if isinstance(news_data, dict):
@@ -893,9 +1066,12 @@ def _normalize_news_facts(
             url=url,
             occurred_at=occurred_at,
             captured_at=captured_at,
+            published_at=_cls_published_at(item),
             source_level="reporting",
             origin="domestic",
         )
+        if emitted is not None:
+            emitted.append(source_id)
         if url:
             causal_ready_count += 1
     if fetch_error is not None:
@@ -936,7 +1112,13 @@ def _normalize_news_facts(
             state="invalid_for_causality",
             provider="cls",
             item_count=len(news_items),
-            reason="items_missing_url_or_occurred_at",
+            # 状态原因要说清是「缺时间」还是「缺 URL」：前者意味着严格 PIT 下
+            # 这条链路整体不可用，后者只是可溯源性问题。
+            reason=(
+                "items_missing_publish_time"
+                if news_counter == 0 and skipped_no_time
+                else "items_missing_url_or_occurred_at"
+            ),
         )
     logger.info(
         "cls_news_available",
@@ -967,6 +1149,7 @@ def _normalize_event_store_facts(
     sources: dict[str, SourceRecord],
     missing_fields: list[str],
     captured_at: datetime,
+    emitted: list[str] | None = None,
 ) -> SourceCollectionStatus:
     """统一事件库 → SourceRecord（event_evidence）
 
@@ -979,6 +1162,14 @@ def _normalize_event_store_facts(
     kind=event_evidence、provider=source、title、content=summary[:500]（空则
     title）、url、occurred_at=scrape_at（解析失败兜底 captured_at）、
     source_level 映射。
+
+    S13/F2 起时间三分离：
+
+    - ``occurred_at`` = 事件时间（沿用 scrape_at，仅作展示/排序）；
+    - ``published_at`` = 首次公开时间：通用严格键优先，财联社来源再认它自己的
+      ``timestamp``/``time``/``ctime``；都没有就是 None（进不了严格归因）；
+    - ``captured_at`` = 该事件被系统获得的时间（真实 ``scrape_at``），用于
+      「是否在本次冻结截止前拿到」的判定，不再用快照时刻顶替。
     """
     if not events:
         _append_missing(missing_fields, "cls_news")
@@ -1006,15 +1197,17 @@ def _normalize_event_store_facts(
             content=summary[:500] if summary else _safe_str(ev["title"], "无标题"),
             url=url,
             occurred_at=occurred_at,
-            captured_at=captured_at,
+            # 真实 scrape_at：这条证据是什么时候被系统拿到的（不是快照时刻）
+            captured_at=occurred_at,
             source_level=_map_event_store_source_level(ev["source_level"]),
             origin=(
                 "peripheral" if ev.get("event_origin") == "peripheral" else "domestic"
             ),
-            # S13/F2：快照只能证明「我们何时抓到」（captured_at）；首次公开时间
-            # 只有在来源 payload 自带带时分的发布时间时才填，否则留空由准入判 partial。
-            published_at=published_at_from_payload(ev.get("payload")),
+            # S13/F2：首次公开时间；严格键优先，财联社来源认它自己的时间字段。
+            published_at=_event_store_published_at(ev),
         )
+        if emitted is not None:
+            emitted.append(source_id)
         if url:
             causal_ready_count += 1
     if causal_ready_count == 0:
@@ -1052,8 +1245,19 @@ def _normalize_search_facts(
     captured_at: datetime,
     fetch_errors: tuple[Exception | None, Exception | None] = (None, None),
     trade_date: datetime | None = None,
+    emitted: dict[str, list[str]] | None = None,
 ) -> dict[str, SourceCollectionStatus]:
-    """Tavily 检索结果 → SourceRecord（event_evidence）"""
+    """检索结果 → SourceRecord（event_evidence）。
+
+    时间口径（S13/F2）：
+
+    - ``occurred_at`` 只作展示/排序，来自共享服务的 ``published_at``（无则捕获时刻兜底）；
+    - ``published_at``（首次公开时间）走 :func:`_search_published_at` 的双闸门：
+      provider 语义（只认 anysearch 的页面 date 元数据）+ 精度（拒绝 23:59:59 日粒度哨兵）。
+      旧键 ``published_date`` 不再读取——共享服务早已统一输出 ``published_at``。
+
+    ``emitted`` 按来源状态键记录产出的 source_id，供时间准入后修正状态。
+    """
     search_counter = 0
     statuses: dict[str, SourceCollectionStatus] = {}
     for label, status_key, tavily_result, fetch_error in [
@@ -1089,19 +1293,19 @@ def _normalize_search_facts(
         for item in results:
             if not isinstance(item, dict):
                 continue
-            pub_date = item.get("published_date", item.get("publishedDate", ""))
-            occurred_at = _parse_datetime(pub_date)
-            # 未来数据防呆：published_date 有效且晚于捕获时刻才跳过
+            # 共享搜索服务统一输出 published_at（ISO 或 None）；旧 published_date 不再读取
+            occurred_at = _parse_datetime(item.get("published_at"))
+            # 未来数据防呆：发布时间有效且晚于捕获时刻才跳过
             if occurred_at is not None and occurred_at > captured_at:
                 continue
-            # 历史回补（目标交易日早于捕获日）下，无 published_date 的结果无法
+            # 历史回补（目标交易日早于捕获日）下，无发布时间的结果无法
             # 确认是目标日新闻（2026-08-28 存储狙击测试：query 带 '2026-07-16'
             # 但 anysearch 返回 8-28 近期新闻，缺时间戳 → 兜底捕获时刻混入切片），
             # 直接过滤；当日链路（trade_date 同日/未传）不受影响，仍按捕获时刻兜底。
             if occurred_at is None and trade_date is not None and trade_date.date() < captured_at.date():
                 continue
-            # Tavily 结果常缺 published_date（2026-08 实测无该字段）；
-            # 不丢弃，用捕获时刻兜底（仅要求 URL 可溯源）。
+            # 检索结果常缺发布时间（doubao 无该字段、tavily 不给具体时刻）；
+            # 不丢弃，用捕获时刻兜底（仅要求 URL 可溯源）。兜底值**不进** published_at。
             if occurred_at is None:
                 occurred_at = captured_at
             url = _safe_optional_str(item.get("url"))
@@ -1116,11 +1320,14 @@ def _normalize_search_facts(
                 url=url,
                 occurred_at=occurred_at,
                 captured_at=captured_at,
+                published_at=_search_published_at(item, provider),
                 source_level="reporting",
                 origin=(
                     "peripheral" if status_key == "tavily_global_risk" else "domestic"
                 ),
             )
+            if emitted is not None:
+                emitted.setdefault(status_key, []).append(source_id)
             if url:
                 causal_ready_count += 1
         if causal_ready_count == 0:
@@ -1186,6 +1393,9 @@ def _normalize_targeted_search_facts(
 
     与 _normalize_search_facts 的 SEARCH_ 前缀隔离（避免 source_id 冲突）；
     失败/空结果已在上游过滤，此处只做结构转换。返回并入条数（供观测日志）。
+
+    ``occurred_at`` 只是交易日（定向 query 自带日期），**不是**发布时间；
+    首次公开时间同样走 :func:`_search_published_at` 的双闸门，取不到就是 None。
     """
     counter = 0
     for _query, result in targeted_results:
@@ -1209,6 +1419,8 @@ def _normalize_targeted_search_facts(
                 url=url,
                 occurred_at=trade_date_dt,
                 captured_at=captured_at,
+                # 定向检索结果同样只认「能证明的公开时刻」：anysearch 页面时间且带时分
+                published_at=_search_published_at(item, provider),
                 source_level="reporting",
                 origin="domestic",
             )
@@ -1343,30 +1555,9 @@ async def build_market_trace_snapshot(report_date: str) -> MarketTraceSnapshot:
         news_source_kind = "event_store"
     else:
         # 缺库降级：走原 telegraph/latest 直采
-        try:
-            telegraph_data = await node_api.get(
-                f"/internal/news/telegraph?date={report_date}&limit=200"
-            )
-            if telegraph_data is not None:
-                news_data = telegraph_data
-                news_source_kind = "telegraph"
-                _log_telegraph_response(telegraph_data, report_date, snapshot_kind="full")
-        except Exception as e:
-            logger.warning("cls_telegraph_fetch_failed", error_class=type(e).__name__)
-            news_fetch_error = e
-
-        # 降级：电报接口失败或返回 None 时回退到最新快讯
-        if news_data is None:
-            try:
-                news_data = await node_api.get("/internal/news/latest")
-                news_source_kind = "latest"
-                # 电报失败但 latest 成功，清除电报阶段的错误标记，
-                # 避免 _normalize_news_facts 误判为 unavailable。
-                news_fetch_error = None
-                logger.info("cls_telegraph_fallback_to_latest", report_date=report_date)
-            except Exception as e:
-                logger.warning("cls_news_fetch_failed", error_class=type(e).__name__)
-                news_fetch_error = e
+        news_data, news_fetch_error, news_source_kind = await _fetch_direct_cls_news(
+            report_date, snapshot_kind="full"
+        )
 
     # 两组固定 Tavily 检索
     tavily_query_1 = f"{report_date} 中国 资本市场 政策 产业 公告"
@@ -1449,9 +1640,12 @@ async def build_market_trace_snapshot(report_date: str) -> MarketTraceSnapshot:
         data_availability,
         is_quick=False,
     )
+    # 记录各来源本轮产出的 source_id：时间准入后据此把「全被排除」的状态降级
+    news_emitted: list[str] = []
+    search_emitted: dict[str, list[str]] = {}
     if news_source_kind == "event_store":
         cls_news_status = _normalize_event_store_facts(
-            event_store_events, sources, missing_fields, captured_at
+            event_store_events, sources, missing_fields, captured_at, emitted=news_emitted
         )
     else:
         cls_news_status = _normalize_news_facts(
@@ -1461,6 +1655,7 @@ async def build_market_trace_snapshot(report_date: str) -> MarketTraceSnapshot:
             captured_at,
             news_fetch_error,
             source_kind=news_source_kind,
+            emitted=news_emitted,
         )
     collection_status = {
         "global_markets": _normalize_global_facts(
@@ -1477,6 +1672,7 @@ async def build_market_trace_snapshot(report_date: str) -> MarketTraceSnapshot:
             captured_at,
             (tavily_error_1, tavily_error_2),
             trade_date_dt,
+            emitted=search_emitted,
         )
     )
     targeted_count = _normalize_targeted_search_facts(
@@ -1491,21 +1687,73 @@ async def build_market_trace_snapshot(report_date: str) -> MarketTraceSnapshot:
     # captured_at 只用于确认该证据进了本次冻结快照，不参与「市场是否已知」。
     # market_fact 不走这条规则（其 occurred_at 是数据时点，如 trade_date）。
     market_start = _market_start_time(trade_date_dt, captured_at)
-    event_sources = {sid: src for sid, src in sources.items() if src.kind == "event_evidence"}
-    kept_events, time_exclusion_notes = filter_sources_by_time(
-        event_sources, market_start=market_start, snapshot_captured_at=captured_at
+    time_excluded_sources, time_exclusion_notes = apply_event_time_admission(
+        sources, market_start=market_start, snapshot_captured_at=captured_at
     )
-    time_excluded_sources = [sid for sid in event_sources if sid not in kept_events]
     if time_excluded_sources:
-        excluded_ids = set(time_excluded_sources)
-        sources = {sid: src for sid, src in sources.items() if sid not in excluded_ids}
         logger.info(
             "event_evidence_time_excluded",
             path="full",
             excluded_count=len(time_excluded_sources),
-            kept_count=len(kept_events),
+            kept_count=len(sources),
             market_start=market_start.isoformat(),
         )
+    # 事件库非空、但严格时间准入后一条不剩 → 降级直采，避免合法直采证据被遮蔽
+    if news_source_kind == "event_store" and not any(
+        sid.startswith("EVENT_") for sid in sources
+    ):
+        logger.info(
+            "event_store_all_time_excluded_fallback_to_direct",
+            path="full",
+            event_count=len(news_emitted),
+            excluded_count=len(time_excluded_sources),
+        )
+        direct_data, direct_error, direct_kind = await _fetch_direct_cls_news(
+            report_date, snapshot_kind="full"
+        )
+        news_emitted.clear()
+        if direct_data is not None:
+            collection_status["cls_news"] = _normalize_news_facts(
+                direct_data,
+                sources,
+                missing_fields,
+                captured_at,
+                direct_error,
+                source_kind=direct_kind,
+                emitted=news_emitted,
+            )
+            news_source_kind = direct_kind
+            if "cls_news" in missing_fields:
+                # 直采成功 → cls_news 不再缺失（事件库阶段写的 missing 要撤掉）
+                missing_fields.remove("cls_news")
+            more_excluded, more_notes = apply_event_time_admission(
+                sources, market_start=market_start, snapshot_captured_at=captured_at
+            )
+            time_excluded_sources = [*time_excluded_sources, *more_excluded]
+            time_exclusion_notes = [*time_exclusion_notes, *more_notes]
+        else:
+            # 事件库全被排除、直采也失败：cls_news 必须降级，不能沿用事件库的 available
+            previous = collection_status.get("cls_news")
+            collection_status["cls_news"] = SourceCollectionStatus(
+                state="degraded",
+                provider=(previous.provider if previous is not None else "cls"),
+                item_count=(previous.item_count if previous is not None else 0),
+                reason="event_store_all_excluded_and_direct_unavailable",
+            )
+            time_exclusion_notes = [
+                *time_exclusion_notes,
+                "事件库当日记录全部未通过时间准入，直采也不可用：本快照没有可用新闻证据",
+            ]
+    # 来源状态修正：产出的证据全被时间准入排除时不得继续报 available
+    downgraded = downgrade_fully_excluded_statuses(
+        collection_status,
+        {"cls_news": news_emitted, **search_emitted},
+        time_excluded_sources,
+    )
+    if downgraded:
+        for key in downgraded:
+            _append_missing(missing_fields, key)
+        logger.info("source_status_downgraded_all_excluded", path="full", keys=downgraded)
 
     # ── 4.9 行情现象定义（S13/F1）──
     # 只读已冻结的 a_share + sources，和快照一起落盘；F2–F4 回放不再查库。
@@ -1731,30 +1979,9 @@ async def build_quick_snapshot(report_date: str) -> MarketTraceSnapshot:
         news_source_kind = "event_store"
     else:
         # 缺库降级：走原 telegraph/latest 直采
-        try:
-            telegraph_data = await node_api.get(
-                f"/internal/news/telegraph?date={report_date}&limit=200"
-            )
-            if telegraph_data is not None:
-                news_data = telegraph_data
-                news_source_kind = "telegraph"
-                _log_telegraph_response(telegraph_data, report_date, snapshot_kind="quick")
-        except Exception as e:
-            logger.warning("cls_telegraph_fetch_failed", error_class=type(e).__name__)
-            news_fetch_error = e
-
-        # 降级：电报接口失败或返回 None 时回退到最新快讯
-        if news_data is None:
-            try:
-                news_data = await node_api.get("/internal/news/latest")
-                news_source_kind = "latest"
-                # 电报失败但 latest 成功，清除电报阶段的错误标记，
-                # 避免 _normalize_news_facts 误判为 unavailable。
-                news_fetch_error = None
-                logger.info("cls_telegraph_fallback_to_latest", report_date=report_date)
-            except Exception as e:
-                logger.warning("cls_news_fetch_failed", error_class=type(e).__name__)
-                news_fetch_error = e
+        news_data, news_fetch_error, news_source_kind = await _fetch_direct_cls_news(
+            report_date, snapshot_kind="quick"
+        )
 
     tavily_query_1 = f"{report_date} 中国 资本市场 政策 产业 公告"
     tavily_query_2 = f"{report_date} 全球股市 利率 汇率 大宗商品 地缘风险"
@@ -1811,9 +2038,12 @@ async def build_quick_snapshot(report_date: str) -> MarketTraceSnapshot:
         data_availability,
         is_quick=True,
     )
+    # 记录各来源本轮产出的 source_id：时间准入后据此把「全被排除」的状态降级
+    news_emitted: list[str] = []
+    search_emitted: dict[str, list[str]] = {}
     if news_source_kind == "event_store":
         cls_news_status = _normalize_event_store_facts(
-            event_store_events, sources, missing_fields, captured_at
+            event_store_events, sources, missing_fields, captured_at, emitted=news_emitted
         )
     else:
         cls_news_status = _normalize_news_facts(
@@ -1823,6 +2053,7 @@ async def build_quick_snapshot(report_date: str) -> MarketTraceSnapshot:
             captured_at,
             news_fetch_error,
             source_kind=news_source_kind,
+            emitted=news_emitted,
         )
     collection_status = {
         "global_markets": _normalize_global_facts(
@@ -1839,27 +2070,79 @@ async def build_quick_snapshot(report_date: str) -> MarketTraceSnapshot:
             captured_at,
             (tavily_error_1, tavily_error_2),
             trade_date_dt,
+            emitted=search_emitted,
         )
     )
 
     # ── 4.5 事件证据时间准入（S12/M5 → S13/F2，与 full 版同一函数）──
     # 判据是 published_at（首次公开时间），不是 occurred_at；market_fact 不受影响。
     market_start = _market_start_time(trade_date_dt, captured_at)
-    event_sources = {sid: src for sid, src in sources.items() if src.kind == "event_evidence"}
-    kept_events, time_exclusion_notes = filter_sources_by_time(
-        event_sources, market_start=market_start, snapshot_captured_at=captured_at
+    time_excluded_sources, time_exclusion_notes = apply_event_time_admission(
+        sources, market_start=market_start, snapshot_captured_at=captured_at
     )
-    time_excluded_sources = [sid for sid in event_sources if sid not in kept_events]
     if time_excluded_sources:
-        excluded_ids = set(time_excluded_sources)
-        sources = {sid: src for sid, src in sources.items() if sid not in excluded_ids}
         logger.info(
             "event_evidence_time_excluded",
             path="quick",
             excluded_count=len(time_excluded_sources),
-            kept_count=len(kept_events),
+            kept_count=len(sources),
             market_start=market_start.isoformat(),
         )
+    # 事件库非空但无合格证据 → 降级直采（与 full 版同一策略）
+    if news_source_kind == "event_store" and not any(
+        sid.startswith("EVENT_") for sid in sources
+    ):
+        logger.info(
+            "event_store_all_time_excluded_fallback_to_direct",
+            path="quick",
+            event_count=len(news_emitted),
+            excluded_count=len(time_excluded_sources),
+        )
+        direct_data, direct_error, direct_kind = await _fetch_direct_cls_news(
+            report_date, snapshot_kind="quick"
+        )
+        news_emitted.clear()
+        if direct_data is not None:
+            collection_status["cls_news"] = _normalize_news_facts(
+                direct_data,
+                sources,
+                missing_fields,
+                captured_at,
+                direct_error,
+                source_kind=direct_kind,
+                emitted=news_emitted,
+            )
+            news_source_kind = direct_kind
+            if "cls_news" in missing_fields:
+                # 直采成功 → cls_news 不再缺失（事件库阶段写的 missing 要撤掉）
+                missing_fields.remove("cls_news")
+            more_excluded, more_notes = apply_event_time_admission(
+                sources, market_start=market_start, snapshot_captured_at=captured_at
+            )
+            time_excluded_sources = [*time_excluded_sources, *more_excluded]
+            time_exclusion_notes = [*time_exclusion_notes, *more_notes]
+        else:
+            # 事件库全被排除、直采也失败：cls_news 必须降级，不能沿用事件库的 available
+            previous = collection_status.get("cls_news")
+            collection_status["cls_news"] = SourceCollectionStatus(
+                state="degraded",
+                provider=(previous.provider if previous is not None else "cls"),
+                item_count=(previous.item_count if previous is not None else 0),
+                reason="event_store_all_excluded_and_direct_unavailable",
+            )
+            time_exclusion_notes = [
+                *time_exclusion_notes,
+                "事件库当日记录全部未通过时间准入，直采也不可用：本快照没有可用新闻证据",
+            ]
+    downgraded = downgrade_fully_excluded_statuses(
+        collection_status,
+        {"cls_news": news_emitted, **search_emitted},
+        time_excluded_sources,
+    )
+    if downgraded:
+        for key in downgraded:
+            _append_missing(missing_fields, key)
+        logger.info("source_status_downgraded_all_excluded", path="quick", keys=downgraded)
 
     # ── 5. 确定性 discovery ──
     # quick 快照同样带罕见度，但**必须与同日校验**：15:30 时当日 state_rarity 还没算
