@@ -25,6 +25,7 @@ from pydantic import ValidationError
 
 from aistock_agent.agents.workers.rhythm_source import (
     LiveRhythmSource,
+    ReplayRhythmSource,
     RhythmSource,
     source_from_state,
 )
@@ -2187,7 +2188,9 @@ async def run(state: AgentState) -> dict[str, object]:
         # V1-M3：次日 morning 的解释性引用。只读：不参与 derive_position_index，
         # 也不改 position_text；快照必须由调用方显式注入（本地冻结输入）。
         ctx = state.get("judgment_context")
-        if isinstance(state.get("rhythm_responses"), Mapping) and isinstance(ctx, Mapping):
+        # 按实际选中的数据源判定：只有回放源（ReplayRhythmSource）才挂引用。
+        # 同时传冻结响应与 LiveRhythmSource 时，source_from_state 取注入的 Live —— 不挂。
+        if isinstance(src, ReplayRhythmSource) and isinstance(ctx, Mapping):
             ref_payload, ref_audit = build_explanation_ref(
                 state.get("judgment_snapshot"),
                 morning_case=ctx.get("case"),

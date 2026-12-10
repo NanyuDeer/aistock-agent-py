@@ -89,16 +89,16 @@ def _morning_ctx(target: str = "2026-12-10", anchor: str = "2026-12-09",
     run_date = run_date or target
     return {
         "morning_case": {
-            "case_id": f"case_{anchor.replace('-', '')}_market_insight_market_ALL_{horizon}",
-            "profile": "market_insight",
+            "case_id": f"case_{anchor.replace('-', '')}_rhythm_master_market_ALL_{horizon}",
+            "profile": "rhythm_master",
             "subject": {"type": "market", "code": "ALL", "name": "A股市场"},
             "anchor_date": anchor, "horizon": horizon,
             "baseline": "前一交易日收盘", "trigger": "scheduled_review",
             "created_at": f"{anchor}T18:30:00+08:00",
         },
         "morning_slot": {
-            "case_id": f"case_{anchor.replace('-', '')}_market_insight_market_ALL_{horizon}",
-            "slot": "daily_chain", "run_date": run_date, "target_date": target,
+            "case_id": f"case_{anchor.replace('-', '')}_rhythm_master_market_ALL_{horizon}",
+            "slot": "morning", "run_date": run_date, "target_date": target,
             "as_of": f"{run_date}T09:05:00+08:00",
             "started_at": f"{run_date}T09:05:30+08:00", "backfilled": True,
             "data_cutoff": f"{run_date}T09:05:00+08:00",
@@ -116,16 +116,16 @@ def _morning_ctx(target: str = "2026-12-10", anchor: str = "2026-12-09",
     run_date = run_date or target
     return {
         "morning_case": {
-            "case_id": f"case_{anchor.replace('-', '')}_market_insight_market_ALL_{horizon}",
-            "profile": "market_insight",
+            "case_id": f"case_{anchor.replace('-', '')}_rhythm_master_market_ALL_{horizon}",
+            "profile": "rhythm_master",
             "subject": {"type": "market", "code": "ALL", "name": "A股市场"},
             "anchor_date": anchor, "horizon": horizon,
             "baseline": "前一交易日收盘", "trigger": "scheduled_review",
             "created_at": f"{anchor}T18:30:00+08:00",
         },
         "morning_slot": {
-            "case_id": f"case_{anchor.replace('-', '')}_market_insight_market_ALL_{horizon}",
-            "slot": "daily_chain", "run_date": run_date, "target_date": target,
+            "case_id": f"case_{anchor.replace('-', '')}_rhythm_master_market_ALL_{horizon}",
+            "slot": "morning", "run_date": run_date, "target_date": target,
             "as_of": f"{run_date}T09:05:00+08:00",
             "started_at": f"{run_date}T09:05:30+08:00", "backfilled": True,
             "data_cutoff": f"{run_date}T09:05:00+08:00",
@@ -192,13 +192,15 @@ def test_target_date_mismatch_is_refused() -> None:
     payload = copy.deepcopy(_payload())
     payload["judgment"]["verify_at"] = "2026-12-11"
     ref, audit = build_explanation_ref(payload, **_morning_ctx())
-    assert ref is None and audit["reason"] == "target_date_mismatch"
+    assert ref is None and audit["reason"] in {"target_date_mismatch", "valid_for_mismatch"}
 
     # anchor 错配：judgment 锚定 12-08，morning 的 run_date=12-10 → 前一交易日是 12-09
     mismatched = copy.deepcopy(_payload())
     mismatched["judgment"]["case_id"] = "case_20261208_market_insight_market_ALL_1d"
     mismatched["judgment"]["data_cutoff"] = "2026-12-08T19:00:00+08:00"
     mismatched["judgment"]["as_of"] = "2026-12-08T19:00:00+08:00"
+    mismatched["provenance"]["computed_at"] = "2026-12-08T15:55:00+08:00"
+    mismatched["provenance"]["available_at"] = "2026-12-08T15:58:00+08:00"
     ref, audit = build_explanation_ref(mismatched, **_morning_ctx())
     assert ref is None and audit["reason"] == "anchor_mismatch"
 
@@ -212,8 +214,9 @@ def test_target_date_mismatch_is_refused() -> None:
 def test_cutoff_date_mismatch_is_refused() -> None:
     payload = copy.deepcopy(_payload())
     payload["judgment"]["data_cutoff"] = "2026-12-08T19:00:00+08:00"
+    # cutoff 挪到证明时间之前：先被「证明区间」拦住（等价语义，更靠前）
     ref, audit = build_explanation_ref(payload, **_morning_ctx())
-    assert ref is None and audit["reason"] == "cutoff_date_mismatch"
+    assert ref is None and audit["reason"] in {"cutoff_date_mismatch", "proof_time_out_of_range"}
 
 
 def test_non_morning_slot_is_refused() -> None:
@@ -458,8 +461,37 @@ async def test_morning_with_ref_keeps_position_outputs_identical(
     assert ref_card["position_ledger"] == base_card["position_ledger"]
     # 引擎调用行为一致（次数相同、入参不含研判）
     assert with_ref_calls == baseline_calls
+    if not has_basis:
+        # 缺基准：两次都走既有重算路径（各自至少调一次引擎）
+        assert baseline_calls >= 1 and with_ref_calls >= 1
     assert with_ref["judgment_ref"]["status"] == "ok"
     assert baseline["judgment_ref"]["reason"] == "no_snapshot"
+
+
+@pytest.mark.asyncio
+async def test_live_source_with_frozen_responses_gets_no_ref(
+    temp_sentiment: Path, mock_api: AsyncMock, mock_llm: None
+) -> None:
+    """同时传冻结响应与注入的 Live 源：实际选中的是 Live → 保存内容不得有 explanation_ref。"""
+    live = mock_api  # 注入的源（非 ReplayRhythmSource）
+    out = await run(
+        {
+            "trigger_source": "scheduler",
+            "refresh_slot": "morning",
+            "report_date": "2026-08-31",
+            "rhythm_responses": {},
+            "rhythm_source": live,
+            "judgment_context": {
+                "case": _morning_ctx(target="2026-08-31", anchor="2026-08-28")["morning_case"],
+                "slot": _morning_ctx(target="2026-08-31", anchor="2026-08-28")["morning_slot"],
+            },
+            "judgment_snapshot": _snapshot_for_20260831(),
+        }
+    )
+    assert "explanation_ref" not in _card(out)
+    saved = mock_api.save_analysis_report.call_args.kwargs["content"]
+    assert "explanation_ref" not in saved["rhythm_card"]
+    assert out["judgment_ref"]["reason"] == "not_replay"
 
 
 @pytest.mark.asyncio

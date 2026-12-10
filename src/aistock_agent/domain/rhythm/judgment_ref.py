@@ -60,6 +60,7 @@ REFUSAL_TEXT: dict[str, str] = {
     "anchor_mismatch": "P0 R3：case.anchor_date 不是 morning.run_date 的前一交易日",
     "run_date_mismatch": "P0 R3：morning 的 run_date 必须等于 target_date",
     "readability_proof_missing": "严格快照缺少可读证明时间（provenance.available_at）",
+    "proof_time_out_of_range": "可读证明时间不在 computed_at ≤ available_at ≤ data_cutoff 区间内",
 }
 
 
@@ -193,8 +194,20 @@ def build_explanation_ref(
     if not artifact_id or not judgment_id.endswith(f"@{artifact_id}"):
         return None, _reason("artifact_id_mismatch", f"judgment_id={judgment_id}")
 
-    if provenance.available_at is None:
+    if provenance.available_at is None or provenance.computed_at is None:
         return None, _reason("readability_proof_missing")
+    # 严格口径：computed_at ≤ available_at ≤ judgment.data_cutoff（证明不能早于算出、也不能晚于截面）
+    if not (
+        provenance.computed_at
+        <= provenance.available_at
+        <= snapshot.judgment.data_cutoff
+    ):
+        return None, _reason(
+            "proof_time_out_of_range",
+            f"computed={provenance.computed_at.isoformat()} "
+            f"available={provenance.available_at.isoformat()} "
+            f"cutoff={snapshot.judgment.data_cutoff.isoformat()}",
+        )
 
     for code in (
         _p0_r2(snapshot, morning_case, morning_slot),
