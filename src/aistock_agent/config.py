@@ -257,6 +257,10 @@ class Settings(BaseSettings):
     # ===== 迭代 Agent 自动闭环（iterate）=====
     # 默认关闭；服务器沙盒 .env 设 ITERATE_ENABLED=true 开启
     iterate_enabled: bool = False
+    # A 链路（晚间 iterate 分析报告）触发模式：
+    # auto=full 快照后自动跑（默认，零回归）；manual=只允许 scripts/trigger_iterate.py 手动触发。
+    # 注意与 iterate_enabled 区分：后者只控制 B 链路（产片/跑案例/日报）。
+    iterate_report_mode: Literal["auto", "manual"] = "auto"
     # 数据目录（切片/标准答案/实验/报告，均 gitignore）
     iterate_data_dir: str = "data"
     # 每日消费/报告：工作日 17:00（产片 16:30 之后；错开 16:00 prediction_validate）
