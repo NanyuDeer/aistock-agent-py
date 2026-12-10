@@ -1,5 +1,23 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [main] 2026-12-10 — 节奏大师主线数据不可用修复（日期对齐 + 候选池配置化）
+
+**开发者**: Aria
+
+### 修复
+
+- 根因：`after_close`（17:30）取 Tushare `ths_daily` 时当天板块日线未更新（官方 19:20/21:00 才更新），而指数 K 线已含当日；旧逻辑要求 winner 的 `last_trade_date == evidence_date`，把本可成立的主线强制降级 `unavailable`，morning/midday/tail 再继承该账本，导致「数据不可用」传播一整天。另：超额窗口未按日期对齐，实测 12-10 归档 +0.15、按日期复算为 -3.12。
+- `domain/market/mainline_engine.py`：新增 `align_candidates_by_common_date`（按候选与指数共同最大交易日截断 `pct_chgs`/`trade_dates`/`last_trade_date`，无交集返回空）；新增 `resolve_candidates_path`（进程 env > `settings.mainline_candidates_path` > v5 默认基线）。
+- `agents/workers/rhythm_master.py`：主线取数后先按日期对齐再 `judge_mainline`；`after_close` 的 winner 闸门改为对比对齐后的 `as_of_ymd`；对齐后不足 20 根的候选计入 `thin_skipped`；note 留痕「板块日线只到 X，主线按 Y 判定」。
+- `config.py` 新增 `mainline_candidates_path: str | None = None`；`.env.example` 新增 `MAINLINE_CANDIDATES_PATH=` 说明。生产 `.env.production` 指向 `src/aistock_agent/data/mainline_candidates.v35.json`（35 条候选；原生产只加载 5 条冻结基线）。
+
+### 测试
+
+- 新增 `tests/unit/test_rhythm_mainline_alignment.py`（5 例纯函数）；`test_rhythm_mainline_candidates.py` 增 `resolve_candidates_path` 优先级用例；`test_rhythm_master_compose_card.py` 增「板块日线滞后时按共同日判定」用例。
+- 验证：`pytest tests/unit -k "rhythm or mainline"` 1188 passed；mypy 3 个改动文件零错误。
+
+---
+
 ## [fix/review-p0-r02-r18] 2026-12-05 — review 现象发现 P0：广度普涨 + 混合源地域重算
 
 **开发者**: Aria

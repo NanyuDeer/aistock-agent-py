@@ -481,3 +481,71 @@ async def test_after_close_lagged_inherits_prev_day_position():
     assert position_source == "inherited_prev_day"
     assert card.evidence.position.index == 2          # 沿用上一日，不是 0
     assert any("当日 K 线未到位" in m for m in card.evidence.data_missing)
+
+
+@pytest.mark.asyncio
+async def test_after_close_aligns_mainline_to_common_sector_date():
+    """板块日线只到 T-1 时，主线和指数都截到 T-1 再算超额（2026-12-10）。
+
+    构造：指数末日 T 大涨 10%，板块末日 T-1 全为 +0.1%——
+    错位窗口会把 T 的指数涨幅算进 20 日窗口，把板块超额压成明显负数；
+    日期对齐后两边窗口一致 → 超额 0，且留痕「板块日线只到 …」。
+    """
+    from aistock_agent.agents.workers import rhythm_master as worker_mod
+    from aistock_agent.agents.workers.rhythm_master import _compose_card
+
+    index_rows = [
+        {
+            "trade_date": f"202611{i + 2:02d}" if i < 29 else "20261201",
+            "close": 3000.0 + i,
+            "pct_chg": 0.1,
+            "amount": 100.0,
+        }
+        for i in range(30)
+    ]
+    index_rows[-1]["pct_chg"] = 10.0
+    sector_rows = [
+        {
+            "trade_date": f"202611{i + 2:02d}",
+            "close": 1000.0 + i,
+            "pct_chg": 0.1,
+        }
+        for i in range(29)
+    ]
+    cands = [
+        {"name": "A", "group": "default", "tag_code": "886001.TI", "aliases": []},
+        {"name": "B", "group": "default", "tag_code": "886002.TI", "aliases": []},
+        {"name": "C", "group": "default", "tag_code": "886003.TI", "aliases": []},
+    ]
+    index_map = [{"ts_code": c["tag_code"], "name": c["name"]} for c in cands]
+    win_stub = type("W", (), {"events": [], "high_events": [], "source_missing": False})()
+
+    with (
+        patch.object(worker_mod.node_api, "get_index_kline", AsyncMock(return_value=index_rows)),
+        patch.object(worker_mod.node_api, "get_fear_greed", AsyncMock(return_value={"index": 40})),
+        patch.object(
+            worker_mod.node_api,
+            "get_close_snapshot",
+            AsyncMock(return_value={"breadth": {"total_count": 100, "advance_count": 50}}),
+        ),
+        patch.object(worker_mod.node_api, "get_rhythm_report", AsyncMock(return_value=None)),
+        patch.object(worker_mod, "load_event_timeline", AsyncMock(return_value=win_stub)),
+        patch.object(worker_mod, "load_mainline_candidates", return_value=(True, cands)),
+        patch.object(worker_mod.node_api, "get_ths_index_map", AsyncMock(return_value=index_map)),
+        patch.object(
+            worker_mod.node_api, "get_ths_daily_range", AsyncMock(return_value=sector_rows)
+        ),
+        patch.object(worker_mod, "run_synthesis", AsyncMock(return_value=None)),
+        patch.object(worker_mod, "validate_synthesis", return_value=False),
+        patch.object(worker_mod, "_load_policy_catalyst", AsyncMock(return_value=None)),
+    ):
+        card, _, _, _, _, _ = await _compose_card("2026-12-01", "after_close")
+
+    assert card.mainline_facts["state"] == "none"
+    assert any("板块日线只到 20261130" in m for m in card.evidence.data_missing)
+
+    ledger = card.evidence.position_ledger
+    assert ledger is not None
+    wp = next(w for w in ledger.watch_points if w.key == "mainline")
+    assert wp.candidates and all(abs(c.excess) < 1e-9 for c in wp.candidates)
+

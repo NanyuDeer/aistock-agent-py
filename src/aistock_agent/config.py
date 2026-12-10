@@ -371,6 +371,10 @@ class Settings(BaseSettings):
     rhythm_delta_enabled: bool = False
     # 节奏大师主线/仓位节奏开关（spec §9.2）：False=回退旧主档文案（RHYTHM_MAINLINE_ENABLED）
     rhythm_mainline_enabled: bool = True
+    # 主线候选清单路径（v35 活动配置灰度）：留空 = 默认 v5 冻结基线。
+    # 生产用 pydantic 读 `.env.production`，不会回写 os.environ；mainline_engine 的
+    # CANDIDATES_PATH 优先取进程 env（运维临时覆盖），再回退本项（2026-12-10 修）。
+    mainline_candidates_path: str | None = None
     # ===== 新链 D1（T11）：节奏大师契约化 + 影子归档（默认关，零行为变化）=====
     # shadow=True 时：卡照常落库、用户可见输出逐字不变，只额外把「候选卡 + 本次录制的
     # 冻结响应（rhythm_responses）」写入 RunArchive，供回放产片与双栏对比。

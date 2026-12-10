@@ -12,6 +12,7 @@ from math import isfinite
 from pathlib import Path
 from typing import Any
 
+from aistock_agent.config import settings
 from aistock_agent.schemas.rhythm_master import CandidateOutlook
 from aistock_agent.utils.paths import package_data_dir
 
@@ -20,8 +21,26 @@ logger = logging.getLogger(__name__)
 DEFAULT_CANDIDATES_PATH = (
     package_data_dir() / "mainline_candidates.json"
 )
-CANDIDATES_PATH = Path(
-    os.environ.get("MAINLINE_CANDIDATES_PATH", str(DEFAULT_CANDIDATES_PATH))
+
+
+def resolve_candidates_path(
+    *,
+    env_value: str | None = None,
+    settings_value: str | None = None,
+) -> Path:
+    """候选清单路径优先级：显式 env > settings（.env.*）> 默认 v5 基线。
+
+    生产用 pydantic-settings 读 `.env.production`，它不会把配置回写 os.environ；
+    若只认 os.environ，运维把 MAINLINE_CANDIDATES_PATH 写进 env 文件也不生效
+    （2026-12-10 实测：生产一直加载 5 条冻结基线而非 35 条活动配置）。
+    """
+    raw = env_value or settings_value
+    return Path(raw) if raw else DEFAULT_CANDIDATES_PATH
+
+
+CANDIDATES_PATH = resolve_candidates_path(
+    env_value=os.environ.get("MAINLINE_CANDIDATES_PATH"),
+    settings_value=settings.mainline_candidates_path,
 )
 
 # ---- 阈值表（spec T1 / T2，本文件为唯一权威）----
@@ -135,6 +154,75 @@ def load_mainline_candidates() -> tuple[bool, list[dict[str, Any]]]:
     except (OSError, ValueError) as exc:
         logger.warning("主线候选清单缺失/解析失败：%s", exc)
         return False, []
+
+
+def _normalize_ymd(value: object) -> str | None:
+    """把 trade_date 归一为 YYYYMMDD（容忍 YYYY-MM-DD / 空）。"""
+    if value is None:
+        return None
+    text = str(value).replace("-", "").strip()
+    return text or None
+
+
+def align_candidates_by_common_date(
+    candidates: list[dict[str, Any]],
+    index_rows: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[float], str | None]:
+    """把候选与指数序列截到**共同最后交易日**，再交给 judge_mainline。
+
+    为什么必须对齐（2026-12-10）：收盘定档 17:30 取 Tushare `ths_daily` 时，
+    当日板块日线尚未更新（官方 19:20/21:00 才更新），而指数 K 线已含当日。
+    原实现各取序列末尾 21 根，等于用错开一天的窗口算超额；生产实测同一张卡
+    写着半导体 +0.15，按日期对齐复算为 -3.12。
+
+    入参：
+    - `candidates`：每项含 `pct_chgs` 与一一对应的 `trade_dates`（YYYYMMDD）。
+    - `index_rows`：指数 K 线行，含 `trade_date` / `pct_chg`。
+
+    返回 `(aligned_candidates, aligned_index_pct_chgs, as_of_ymd)`：
+    - `as_of_ymd` = 所有候选与指数共同拥有的最大交易日；无交集 → None。
+    - 无交集时原样返回 candidates、空指数序列，由调用方留痕并判不可用（不猜）。
+    """
+    index_pairs: list[tuple[str, float]] = []
+    for row in index_rows:
+        d = _normalize_ymd(row.get("trade_date"))
+        if d is None or row.get("pct_chg") is None:
+            continue
+        index_pairs.append((d, float(row["pct_chg"])))
+    index_pairs.sort(key=lambda x: x[0])
+
+    if not candidates or not index_pairs:
+        return [dict(c) for c in candidates], [], None
+
+    candidate_pairs: list[list[tuple[str, float]]] = []
+    for c in candidates:
+        dates = c.get("trade_dates") or []
+        pcts = c.get("pct_chgs") or []
+        pairs: list[tuple[str, float]] = []
+        for d, p in zip(dates, pcts):
+            nd = _normalize_ymd(d)
+            if nd is not None:
+                pairs.append((nd, float(p)))
+        pairs.sort(key=lambda x: x[0])
+        candidate_pairs.append(pairs)
+
+    common = {d for d, _ in index_pairs}
+    for pairs in candidate_pairs:
+        common &= {d for d, _ in pairs}
+    if not common:
+        return [dict(c) for c in candidates], [], None
+
+    as_of = max(common)
+    aligned: list[dict[str, Any]] = []
+    for c, pairs in zip(candidates, candidate_pairs):
+        kept = [(d, p) for d, p in pairs if d <= as_of]
+        item = dict(c)
+        item["trade_dates"] = [d for d, _ in kept]
+        item["pct_chgs"] = [p for _, p in kept]
+        item["last_trade_date"] = item["trade_dates"][-1] if item["trade_dates"] else None
+        aligned.append(item)
+    aligned_index = [p for d, p in index_pairs if d <= as_of]
+    return aligned, aligned_index, as_of
 
 
 def nav_from_pct(pct_chgs: list[float]) -> list[float]:

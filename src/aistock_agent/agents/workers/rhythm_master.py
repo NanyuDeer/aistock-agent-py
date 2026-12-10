@@ -41,6 +41,7 @@ from aistock_agent.domain.market.mainline_engine import (
     MA20_MIN_BARS,
     MIN_CANDIDATES,
     RET_WINDOW,
+    align_candidates_by_common_date,
     build_mainline_notes,
     candidate_name_matches,
     detect_breakdown,
@@ -1066,26 +1067,46 @@ async def _compose_card(
                 if rows_b is None:
                     fetch_failed += 1
                     continue  # 降级 5：取数失败（≠ 数据不足，硬约束 12 禁混写归因）
-                pk = [p for p in rows_b if p.get("pct_chg") is not None]
-                if len(pk) < MA20_MIN_BARS:
+                pairs: list[tuple[str, float]] = []
+                for p in rows_b:
+                    if p.get("pct_chg") is None:
+                        continue
+                    d = _normalize_ymd(p.get("trade_date"))
+                    if d is None:
+                        continue
+                    pairs.append((d, float(cast("float", p["pct_chg"]))))
+                if len(pairs) < MA20_MIN_BARS:
                     thin_skipped += 1
                     continue  # 降级 4：pct_chg 序列不足 → 剔除
                 valid.append({
                     **c,
-                    "pct_chgs": [float(cast("float", p["pct_chg"])) for p in pk],
-                    "last_trade_date": _normalize_ymd(rows_b[-1].get("trade_date"))
-                    if rows_b else None,
+                    "pct_chgs": [p for _, p in pairs],
+                    "trade_dates": [d for d, _ in pairs],
+                    "last_trade_date": pairs[-1][0],
                 })
+            # 日期对齐（2026-12-10）：17:30 取 Tushare ths_daily 时当日板块日线尚未
+            # 更新（官方 19:20/21:00 才更新），指数 K 线却已含当日。原实现各取末尾
+            # 21 根，等于用错开一天的窗口算超额（实测同一张卡 +0.15 / 对齐后 -3.12）。
+            # 先截到所有候选与指数的共同末日，再判定/排名。
+            aligned_valid, aligned_index_pct_chgs, as_of_ymd = (
+                align_candidates_by_common_date(valid, rows)
+            )
+            # 对齐可能把「恰好 20 根」的候选截到 19 根：补记 thin，避免静默少候选。
+            aligned_scored = [
+                c for c in aligned_valid
+                if len(cast(list[float], c["pct_chgs"])) >= MA20_MIN_BARS
+            ]
+            thin_skipped += len(aligned_valid) - len(aligned_scored)
             # 已过入库门槛但算不出超额的候选（len(pct_chgs) <= RET_WINDOW）：单独计数，
             # 避免被判定层的"候选齐备但无清晰主线"掩盖真实根因（硬约束 12 同族）。
             unscorable = sum(
                 1
-                for c in valid
+                for c in aligned_scored
                 if len(cast(list[float], c["pct_chgs"])) <= RET_WINDOW
             )
             mainline_notes.extend(
                 build_mainline_notes(
-                    valid_count=len(valid),
+                    valid_count=len(aligned_scored),
                     min_candidates=MIN_CANDIDATES,
                     code_skipped=code_skipped,
                     name_skipped=name_skipped,
@@ -1094,35 +1115,48 @@ async def _compose_card(
                     unscorable=unscorable,
                 )
             )
-            if len(valid) >= MIN_CANDIDATES:
-                index_pct_chgs = [
-                    float(cast("float", r["pct_chg"]))
-                    for r in rows if r.get("pct_chg") is not None
-                ]
-                mainline = judge_mainline(valid, index_pct_chgs, evidence_date)
+            if as_of_ymd is None:
+                mainline_notes.append("板块与指数没有共同交易日，主线暂不判定")
+            elif len(aligned_scored) >= MIN_CANDIDATES:
+                judge_date = (
+                    f"{as_of_ymd[0:4]}-{as_of_ymd[4:6]}-{as_of_ymd[6:8]}"
+                )
+                if as_of_ymd != _normalize_ymd(evidence_date):
+                    mainline_notes.append(
+                        f"板块日线只到 {as_of_ymd}，主线按 {judge_date} 判定"
+                    )
+                mainline = judge_mainline(
+                    aligned_scored, aligned_index_pct_chgs, judge_date
+                )
                 # 与 judge_mainline 同源（同一 _pool_best），只做展示截断，不改判据
-                mainline_candidates = rank_candidates(valid, index_pct_chgs)
+                mainline_candidates = rank_candidates(
+                    aligned_scored, aligned_index_pct_chgs
+                )
                 if mainline.get("state") == "established":
                     winner = next(
-                        (c for c in valid if c.get("name") == mainline.get("name")), None
+                        (
+                            c for c in aligned_scored
+                            if c.get("name") == mainline.get("name")
+                        ),
+                        None,
                     )
                     if winner:
                         w_last = winner.get("last_trade_date")
-                        # H2：主线 data_date 必须 == 证据日（K 线末日），不等 → unavailable
-                        if w_last and w_last != _normalize_ymd(evidence_date):
+                        # 对齐后 w_last 应恒等于 as_of；保留闸门防未来改动绕过对齐。
+                        if w_last and w_last != as_of_ymd:
                             mainline_notes.append(
-                                f"主线数据没跟上（最新只到 {w_last}，应该是 {evidence_date}）"
+                                f"主线数据没跟上（最新只到 {w_last}，应该是 {as_of_ymd}）"
                             )
                             mainline = {
                                 "state": "unavailable", "name": None, "strength": None,
                                 "excess": None, "data_date": None,
                                 "attention": (
-                                    f"主线数据没跟上（最新只到 {w_last}，应该是 {evidence_date}）"
+                                    f"主线数据没跟上（最新只到 {w_last}，应该是 {as_of_ymd}）"
                                 ),
                                 "breakdown": None, "nav": None,
                             }
                         else:
-                            wnav = nav_from_pct(winner["pct_chgs"])  # type: ignore[arg-type]
+                            wnav = nav_from_pct(winner["pct_chgs"])
                             brk = detect_breakdown(closes, wnav)
                             label = str(winner.get("mainline") or "")
                             mainline = {
