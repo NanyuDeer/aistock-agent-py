@@ -1,5 +1,15 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [main] 2026-12-10 — AGENTS 补充板块日 K 当日补全说明
+
+**开发者**: Aria
+
+### 文档
+
+- `AGENTS.md`：`GET /internal/ths/:code/daily` 说明 2026-12-10 起 Node 在收盘后追加当日实时 bar（交易日 15:05 后、`end >= 今日`、Tushare 末根恰为前一交易日）；rhythm 17:30 收盘卡因此能拿到当日板块 pct；缺口/失败/15:05 前不追加，`THS_DAILY_APPEND_TODAY=0` 回滚。
+
+---
+
 ## [main] 2026-12-10 — 节奏大师主线数据不可用修复（日期对齐 + 候选池配置化）
 
 **开发者**: Aria
