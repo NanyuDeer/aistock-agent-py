@@ -83,8 +83,62 @@ def _payload() -> dict[str, Any]:
     return _strict_snapshot()
 
 
+def _morning_ctx(target: str = "2026-12-10", anchor: str = "2026-12-09",
+                 run_date: str | None = None, horizon: str = "1d") -> dict[str, Any]:
+    """冻结的 morning 消费截面：D 的 daily_chain 研判，D+1 的 morning 读它。"""
+    run_date = run_date or target
+    return {
+        "morning_case": {
+            "case_id": f"case_{anchor.replace('-', '')}_market_insight_market_ALL_{horizon}",
+            "profile": "market_insight",
+            "subject": {"type": "market", "code": "ALL", "name": "A股市场"},
+            "anchor_date": anchor, "horizon": horizon,
+            "baseline": "前一交易日收盘", "trigger": "scheduled_review",
+            "created_at": f"{anchor}T18:30:00+08:00",
+        },
+        "morning_slot": {
+            "case_id": f"case_{anchor.replace('-', '')}_market_insight_market_ALL_{horizon}",
+            "slot": "daily_chain", "run_date": run_date, "target_date": target,
+            "as_of": f"{run_date}T09:05:00+08:00",
+            "started_at": f"{run_date}T09:05:30+08:00", "backfilled": True,
+            "data_cutoff": f"{run_date}T09:05:00+08:00",
+            "purpose": "explain_market_window",
+            "market_window_end": f"{run_date}T09:30:00+08:00",
+            "expected_judgment_refs": [], "available_judgments": [],
+            "judgment_reads": [], "rerun_count": 0,
+        },
+    }
+
+
+def _morning_ctx(target: str = "2026-12-10", anchor: str = "2026-12-09",
+                 run_date: str | None = None, horizon: str = "1d") -> dict[str, Any]:
+    """冻结的 morning 消费截面：D 的 daily_chain 研判，D+1 的 morning 读它。"""
+    run_date = run_date or target
+    return {
+        "morning_case": {
+            "case_id": f"case_{anchor.replace('-', '')}_market_insight_market_ALL_{horizon}",
+            "profile": "market_insight",
+            "subject": {"type": "market", "code": "ALL", "name": "A股市场"},
+            "anchor_date": anchor, "horizon": horizon,
+            "baseline": "前一交易日收盘", "trigger": "scheduled_review",
+            "created_at": f"{anchor}T18:30:00+08:00",
+        },
+        "morning_slot": {
+            "case_id": f"case_{anchor.replace('-', '')}_market_insight_market_ALL_{horizon}",
+            "slot": "daily_chain", "run_date": run_date, "target_date": target,
+            "as_of": f"{run_date}T09:05:00+08:00",
+            "started_at": f"{run_date}T09:05:30+08:00", "backfilled": True,
+            "data_cutoff": f"{run_date}T09:05:00+08:00",
+            "purpose": "explain_market_window",
+            "market_window_end": f"{run_date}T09:30:00+08:00",
+            "expected_judgment_refs": [], "available_judgments": [],
+            "judgment_reads": [], "rerun_count": 0,
+        },
+    }
+
+
 def test_strict_synthetic_snapshot_is_accepted() -> None:
-    ref, audit = build_explanation_ref(_payload(), target_date="2026-12-10")
+    ref, audit = build_explanation_ref(_payload(), **_morning_ctx())
     assert audit["status"] == "ok"
     assert ref is not None
     assert ref["schema"] == EXPLANATION_REF_SCHEMA
@@ -101,7 +155,7 @@ def test_reconstructed_snapshot_is_refused() -> None:
         raw, case=_v1m2_case(), slot=_v1m2_slot("slot.json"), exported_at=_exported()
     )
     ref, audit = build_explanation_ref(
-        run.replay.snapshot.model_dump(mode="json"), target_date="2026-12-10"
+        run.replay.snapshot.model_dump(mode="json"), **_morning_ctx()
     )
     assert ref is None
     assert audit["reason"] == "not_admitted"
@@ -116,7 +170,7 @@ def test_blocked_snapshot_is_refused() -> None:
         exported_at=_exported(),
     )
     ref, audit = build_explanation_ref(
-        run.replay.snapshot.model_dump(mode="json"), target_date="2026-12-10"
+        run.replay.snapshot.model_dump(mode="json"), **_morning_ctx()
     )
     assert ref is None and audit["reason"] == "not_admitted"
     assert "blocked" in audit["detail"]
@@ -125,29 +179,50 @@ def test_blocked_snapshot_is_refused() -> None:
 def test_artifact_mismatch_is_refused() -> None:
     payload = copy.deepcopy(_payload())
     payload["judgment"]["judgment_id"] = "judgment_20261209_market_ALL_1d@m2_forged"
-    ref, audit = build_explanation_ref(payload, target_date="2026-12-10")
+    ref, audit = build_explanation_ref(payload, **_morning_ctx())
     assert ref is None and audit["reason"] == "artifact_id_mismatch"
 
 
 def test_target_date_mismatch_is_refused() -> None:
-    ref, audit = build_explanation_ref(_payload(), target_date="2026-12-11")
+    # 目标日改成 12-11：valid_for(12-10) 先不覆盖 → valid_for_mismatch
+    ref, audit = build_explanation_ref(_payload(), **_morning_ctx(target="2026-12-11"))
+    assert ref is None and audit["reason"] == "valid_for_mismatch"
+
+    # verify_at 与目标日不符（valid_for 仍匹配）
+    payload = copy.deepcopy(_payload())
+    payload["judgment"]["verify_at"] = "2026-12-11"
+    ref, audit = build_explanation_ref(payload, **_morning_ctx())
     assert ref is None and audit["reason"] == "target_date_mismatch"
+
+    # anchor 错配：judgment 锚定 12-08，morning 的 run_date=12-10 → 前一交易日是 12-09
+    mismatched = copy.deepcopy(_payload())
+    mismatched["judgment"]["case_id"] = "case_20261208_market_insight_market_ALL_1d"
+    mismatched["judgment"]["data_cutoff"] = "2026-12-08T19:00:00+08:00"
+    mismatched["judgment"]["as_of"] = "2026-12-08T19:00:00+08:00"
+    ref, audit = build_explanation_ref(mismatched, **_morning_ctx())
+    assert ref is None and audit["reason"] == "anchor_mismatch"
+
+    # 严格快照缺可读证明时间
+    no_proof = copy.deepcopy(_payload())
+    no_proof["provenance"]["available_at"] = None
+    ref, audit = build_explanation_ref(no_proof, **_morning_ctx())
+    assert ref is None and audit["reason"] == "readability_proof_missing"
 
 
 def test_cutoff_date_mismatch_is_refused() -> None:
     payload = copy.deepcopy(_payload())
     payload["judgment"]["data_cutoff"] = "2026-12-08T19:00:00+08:00"
-    ref, audit = build_explanation_ref(payload, target_date="2026-12-10")
+    ref, audit = build_explanation_ref(payload, **_morning_ctx())
     assert ref is None and audit["reason"] == "cutoff_date_mismatch"
 
 
 def test_non_morning_slot_is_refused() -> None:
-    ref, audit = build_explanation_ref(_payload(), target_date="2026-12-10", slot="after_close")
+    ref, audit = build_explanation_ref(_payload(), **_morning_ctx(), slot="after_close")
     assert ref is None and audit["reason"] == "not_morning_slot"
 
 
 def test_missing_snapshot_is_refused() -> None:
-    ref, audit = build_explanation_ref(None, target_date="2026-12-10")
+    ref, audit = build_explanation_ref(None, **_morning_ctx())
     assert ref is None and audit["reason"] == "no_snapshot"
 
 
@@ -331,6 +406,9 @@ async def _run_morning(state_extra: dict[str, Any]) -> dict[str, Any]:
             "trigger_source": "scheduler",
             "refresh_slot": "morning",
             "report_date": "2026-08-31",
+            "rhythm_responses": {},  # 本地回放：才允许挂引用
+            "judgment_context": {"case": _morning_ctx(target="2026-08-31", anchor="2026-08-28")["morning_case"],
+                              "slot": _morning_ctx(target="2026-08-31", anchor="2026-08-28")["morning_slot"]},
             **state_extra,
         }
     )
@@ -406,6 +484,9 @@ async def test_morning_omits_ref_for_non_morning_slot(
             "trigger_source": "scheduler",
             "refresh_slot": "after_close",
             "report_date": "2026-08-28",
+            "rhythm_responses": {},
+            "judgment_context": {"case": _morning_ctx(target="2026-08-31", anchor="2026-08-28")["morning_case"],
+                              "slot": _morning_ctx(target="2026-08-31", anchor="2026-08-28")["morning_slot"]},
             "judgment_snapshot": _snapshot_for_20260831(),
         }
     )

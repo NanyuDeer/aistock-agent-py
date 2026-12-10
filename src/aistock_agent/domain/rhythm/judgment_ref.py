@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +30,8 @@ import structlog
 from pydantic import ValidationError
 
 from aistock_agent.domain.top_level.replay import ReplaySnapshot
-from aistock_agent.schemas.top_level_contract import parse_case_id
+from aistock_agent.schemas.top_level_contract import CaseEnvelope, SlotEnvelope, parse_case_id
+from aistock_agent.utils.date import prev_trading_day
 
 logger = structlog.get_logger()
 
@@ -52,6 +52,14 @@ REFUSAL_TEXT: dict[str, str] = {
     "cutoff_date_mismatch": "P0 R3：data_cutoff 日期与 case.anchor_date 不一致",
     "target_date_mismatch": "P0 R3：verify_at 不是本次 morning 的目标交易日",
     "not_morning_slot": "本批只给 morning 挂引用",
+    "not_replay": "非本地回放运行：不挂研判引用",
+    "morning_context_missing": "缺少冻结的 morning case/slot，消费截面不可核验",
+    "as_of_after_slot": "P0 R2：judgment.as_of 晚于 morning slot.as_of",
+    "cutoff_after_slot": "P0 R2：judgment.data_cutoff 晚于 morning slot.data_cutoff",
+    "valid_for_mismatch": "P0 R2：valid_for 不覆盖本次 decision 的目标日/期限",
+    "anchor_mismatch": "P0 R3：case.anchor_date 不是 morning.run_date 的前一交易日",
+    "run_date_mismatch": "P0 R3：morning 的 run_date 必须等于 target_date",
+    "readability_proof_missing": "严格快照缺少可读证明时间（provenance.available_at）",
 }
 
 
@@ -100,25 +108,61 @@ def _p0_identity(snapshot: ReplaySnapshot) -> str | None:
     return None
 
 
-def _p0_time(snapshot: ReplaySnapshot) -> str | None:
-    """P0 R3：as_of / data_cutoff 的时区、先后与日期口径。返回原因码或 None。"""
+def _p0_r2(
+    snapshot: ReplaySnapshot, morning_case: CaseEnvelope, morning_slot: SlotEnvelope
+) -> str | None:
+    """P0 R2：读取时刻不晚于消费截面、valid_for 覆盖目标日、身份范围匹配。"""
     judgment = snapshot.judgment
-    as_of, cutoff = judgment.as_of, judgment.data_cutoff
-    if as_of.tzinfo is None or cutoff.tzinfo is None or as_of < cutoff:
-        return "time_invalid"
+    if judgment.as_of > morning_slot.as_of:
+        return "as_of_after_slot"
+    if judgment.data_cutoff > morning_slot.data_cutoff:
+        return "cutoff_after_slot"
     try:
-        anchor: date = parse_case_id(judgment.case_id)["anchor_date"]  # type: ignore[assignment]
+        anchor = parse_case_id(judgment.case_id)["anchor_date"]
     except (ValueError, KeyError, TypeError):
         return "case_mismatch"
-    if cutoff.date() != anchor:
+    if judgment.data_cutoff.date() != anchor:
         return "cutoff_date_mismatch"
+    if (
+        judgment.valid_for.target_date != morning_slot.target_date
+        or judgment.valid_for.horizon != morning_case.horizon
+    ):
+        return "valid_for_mismatch"
+    return _p0_identity(snapshot)
+
+
+def _p0_r3(snapshot: ReplaySnapshot, morning_slot: SlotEnvelope) -> str | None:
+    """P0 R3：前一天 anchor + 次日 morning 的 run_date/target_date 口径。"""
+    if morning_slot.run_date != morning_slot.target_date:
+        return "run_date_mismatch"
+    try:
+        anchor = parse_case_id(snapshot.judgment.case_id)["anchor_date"]
+    except (ValueError, KeyError, TypeError):
+        return "case_mismatch"
+    if anchor != prev_trading_day(morning_slot.run_date):
+        return "anchor_mismatch"
+    if snapshot.judgment.verify_at != morning_slot.target_date:
+        return "target_date_mismatch"
+    return None
+
+
+def _coerce(obj: object, cls: type) -> Any:
+    """接受模型或原始 dict（回放上下文直接来自 JSON），其余一律 None。"""
+    if obj is None or isinstance(obj, cls):
+        return obj
+    if isinstance(obj, Mapping):
+        try:
+            return cls.model_validate(obj)
+        except ValidationError:
+            return None
     return None
 
 
 def build_explanation_ref(
     source: object,
     *,
-    target_date: str,
+    morning_case: CaseEnvelope | None = None,
+    morning_slot: SlotEnvelope | None = None,
     slot: str = "morning",
 ) -> tuple[dict[str, Any] | None, dict[str, str]]:
     """构建卡面引用。
@@ -126,8 +170,12 @@ def build_explanation_ref(
     返回 ``(payload, audit)``：通过时 payload 为可 JSON 化的引用、audit 记 ``ok``；
     不通过时 payload 为 ``None``、audit 记稳定原因码（调用方写进回放记录）。
     """
+    morning_case = _coerce(morning_case, CaseEnvelope)
+    morning_slot = _coerce(morning_slot, SlotEnvelope)
     if slot != "morning":
         return None, _reason("not_morning_slot", f"slot={slot}")
+    if morning_case is None or morning_slot is None:
+        return None, _reason("morning_context_missing")
     snapshot = load_snapshot(source)
     if snapshot is None:
         return None, _reason("no_snapshot" if source is None else "snapshot_unparsable")
@@ -145,13 +193,17 @@ def build_explanation_ref(
     if not artifact_id or not judgment_id.endswith(f"@{artifact_id}"):
         return None, _reason("artifact_id_mismatch", f"judgment_id={judgment_id}")
 
-    for code in (_p0_identity(snapshot), _p0_time(snapshot)):
+    if provenance.available_at is None:
+        return None, _reason("readability_proof_missing")
+
+    for code in (
+        _p0_r2(snapshot, morning_case, morning_slot),
+        _p0_r3(snapshot, morning_slot),
+    ):
         if code is not None:
             return None, _reason(code)
 
     verify_at = snapshot.judgment.verify_at.isoformat()
-    if target_date != verify_at:
-        return None, _reason("target_date_mismatch", f"verify_at={verify_at} target={target_date}")
 
     payload: dict[str, Any] = {
         "schema": EXPLANATION_REF_SCHEMA,

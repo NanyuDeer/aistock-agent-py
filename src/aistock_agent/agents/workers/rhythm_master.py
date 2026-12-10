@@ -2186,9 +2186,17 @@ async def run(state: AgentState) -> dict[str, object]:
         }
         # V1-M3：次日 morning 的解释性引用。只读：不参与 derive_position_index，
         # 也不改 position_text；快照必须由调用方显式注入（本地冻结输入）。
-        ref_payload, ref_audit = build_explanation_ref(
-            state.get("judgment_snapshot"), target_date=card.target_date, slot=slot
-        )
+        ctx = state.get("judgment_context")
+        if isinstance(state.get("rhythm_responses"), Mapping) and isinstance(ctx, Mapping):
+            ref_payload, ref_audit = build_explanation_ref(
+                state.get("judgment_snapshot"),
+                morning_case=ctx.get("case"),
+                morning_slot=ctx.get("slot"),
+                slot=slot,
+            )
+        else:
+            ref_payload = None
+            ref_audit = {"status": "skipped", "reason": "not_replay", "detail": "非本地回放运行"}
         if ref_payload is not None:
             content["rhythm_card"]["explanation_ref"] = ref_payload  # type: ignore[index]
         logger.info("rhythm_master.judgment_ref %s", summarize_for_log(ref_audit))
