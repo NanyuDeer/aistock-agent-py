@@ -331,6 +331,10 @@ def mock_llm(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(worker_mod, "validate_synthesis", AsyncMock(return_value=False))
 
 
+_BASIS_IDX, _BASIS_LEDGER = engine.derive_position_index(
+    index_closes=BULL, mainline=None, event_d=None, event_result=None
+)
+
 _BASE_CONTENT = {
     "target_date": "2026-08-31",
     "basis_date": "2026-08-28",
@@ -338,6 +342,8 @@ _BASE_CONTENT = {
     "evidence": {"stage": "rally", "stage_reason": "收盘基准：主升"},
     "rhythm_card": {
         "score": 60.0, "level": "active",
+        "position_index": _BASIS_IDX,
+        "position_ledger": _BASIS_LEDGER.model_dump(),
         "position_band": {"text": "6~8 成，顺势持有"},
         "branches": [], "data_missing": [],
     },
@@ -399,17 +405,38 @@ def _snapshot_for_20260831() -> dict[str, Any]:
     return json.loads(json.dumps(run.replay.snapshot.model_dump(mode="json")))
 
 
+async def _frozen_responses_with_basis(api: AsyncMock) -> dict[str, Any]:
+    """用录制的 Live 源拿到真实 response_key，再把 after_close 基准卡塞进对的那个键。"""
+    from aistock_agent.agents.workers.rhythm_source import LiveRhythmSource
+
+    live = LiveRhythmSource(client=api, record=True)
+    await run(
+        {
+            "trigger_source": "scheduler",
+            "refresh_slot": "morning",
+            "report_date": "2026-08-31",
+            "rhythm_source": live,
+        }
+    )
+    responses = dict(live.responses)
+    basis_key = next(k for k in responses if k.startswith("get_rhythm_report|"))
+    responses[basis_key] = {"content": copy.deepcopy(_BASE_CONTENT), "refresh_slot": "after_close"}
+    return responses
+
+
 def _card(out: dict[str, Any]) -> dict[str, Any]:
     return out["analysis_reports"]["rhythm_master"]["rhythm_card"]
 
 
-async def _run_morning(state_extra: dict[str, Any]) -> dict[str, Any]:
+async def _run_morning(
+    state_extra: dict[str, Any], responses: dict[str, Any] | None = None
+) -> dict[str, Any]:
     return await run(
         {
             "trigger_source": "scheduler",
             "refresh_slot": "morning",
             "report_date": "2026-08-31",
-            "rhythm_responses": {},  # 本地回放：才允许挂引用
+            "rhythm_responses": responses if responses is not None else {},
             "judgment_context": {"case": _morning_ctx(target="2026-08-31", anchor="2026-08-28")["morning_case"],
                               "slot": _morning_ctx(target="2026-08-31", anchor="2026-08-28")["morning_slot"]},
             **state_extra,
@@ -427,11 +454,7 @@ async def test_morning_with_ref_keeps_position_outputs_identical(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """两条路径各跑两遍（不带 / 带引用），三个仓位产物必须逐字段相同。"""
-    if has_basis:
-        mock_api.get_rhythm_report.return_value = {
-            "content": copy.deepcopy(_BASE_CONTENT),
-            "refresh_slot": "after_close",
-        }
+    responses = await _frozen_responses_with_basis(mock_api) if has_basis else {}
 
     calls: list[int] = []
     original = engine.derive_position_index
@@ -443,11 +466,11 @@ async def test_morning_with_ref_keeps_position_outputs_identical(
     monkeypatch.setattr(worker_mod.engine, "derive_position_index", _counted)
 
     before_calls = len(calls)
-    baseline = await _run_morning({})
+    baseline = await _run_morning({}, responses)
     baseline_calls = len(calls) - before_calls
 
     before_calls = len(calls)
-    with_ref = await _run_morning({"judgment_snapshot": _snapshot_for_20260831()})
+    with_ref = await _run_morning({"judgment_snapshot": _snapshot_for_20260831()}, responses)
     with_ref_calls = len(calls) - before_calls
 
     base_card, ref_card = _card(baseline), _card(with_ref)
@@ -461,13 +484,15 @@ async def test_morning_with_ref_keeps_position_outputs_identical(
     assert ref_card["position_ledger"] == base_card["position_ledger"]
     # 引擎调用行为一致（次数相同、入参不含研判）
     assert with_ref_calls == baseline_calls
-    # 实测：继承路径仍有 1 次 derive_position_index 调用（非仓位判定入口，具体调用点待查，
-    # 见交付说明）；缺基准路径至少 1 次。两种情况下「有无引用」的次数必须一致。
     assert with_ref_calls == baseline_calls
     if has_basis:
-        assert baseline_calls <= 1
+        # 基准卡被真实读取 → 仓位判定处不重算
+        assert ref_card["position_index"] == _BASIS_IDX  # 沿用 after_close 的档位
+        assert ref_card["position_ledger"] == _BASIS_LEDGER.model_dump()
+        assert baseline_calls == 0 and with_ref_calls == 0
     else:
-        assert baseline_calls >= 1
+        # 缺基准：两次都走既有重算路径
+        assert baseline_calls == 1 and with_ref_calls == 1
     assert with_ref["judgment_ref"]["status"] == "ok"
     assert baseline["judgment_ref"]["reason"] == "no_snapshot"
 
