@@ -2,19 +2,21 @@
 
 一句话：**只读现有事实、只做投影，不新增第二套数据源**。
 
-三条纪律：
+四条纪律：
 
 1. **事实只来自 `state_daily`**。`market_insight_daily.payload` 是派生结论，
    只用于同截面对照（``compare_with_market_insight``），**绝不进证据集**——
    否则「两套结论一致」只是自证。
-2. **可得时间要说实话**。`state_daily.computed_at` 是当日 18:25，晚于收盘与日链惯例
-   16:00 截面。P0 的 F3 只看 ``observed_at``（结构化证据派生为收盘 15:00），**拦不住**
-   「16:00 就知道 18:25 才算出来的行」这种自欺。因此本模块在进投影之前先做一道
-   可得性闸门：``available_at = computed_at``，晚于 cutoff 就整条不投影，并留下缺口。
-3. **状态只做规则归类**。试点两个状态（``cn_breadth_expansion`` / ``cn_delever_selloff``）
-   的判据全部取自 `state_daily` 自身的档位与阈值（``params.breadth.high``），
-   不预测方向；没命中就不产状态 claim，状态集合留空并写明原因，
+2. **严格准入 ≠ 事后重建**。`computed_at` 只能做**否定证据**（比 cutoff 晚 → 明确不可用）；
+   要判「严格可用」必须拿出「该行这个版本在 cutoff 前可读」的证据（``readability_proof``）。
+   拿不出就只能按事后重建跑，并在缺口里说明。F3 的时间闸门只看 ``observed_at``
+   （结构化证据派生为收盘 15:00），**拦不住**「16:00 就知道 18:25 才算出来的行」，
+   所以这一层必须在影子自己做。
+3. **状态只做规则归类**。试点两个状态的判据全部取自 `state_daily` 自身档位与阈值
+   （``params.breadth.high``），不预测方向；没命中就不产状态 claim，状态集合留空并写明原因，
    但**保留有证据支持的 Q1 行情事实**。
+4. **产物身份要能区分截面与模式**。同一交易日、不同 cutoff 或不同准入模式必须得到不同
+   ``artifact_id``，且可重复生成；``admitted`` 只有严格准入才为真，供下游（节奏）筛。
 
 本模块不读库、不看时钟、不调 LLM：同一份冻结输入重复运行必须逐字段相同。
 """
@@ -55,10 +57,8 @@ from aistock_agent.schemas.top_level_contract import (
 logger = structlog.get_logger()
 
 _SHANGHAI = ZoneInfo("Asia/Shanghai")
-#: 日链惯例的收盘后截面（16:00）。晚于此截面跑出来的版本，属事后重建，必须在溯源里写明。
+#: 日链惯例的收盘后截面（16:00）。晚于此截面跑出来的版本，属事后重建。
 CANONICAL_DAILY_CHAIN_CUTOFF = time(16, 0)
-#: A 股收盘时刻：日频聚合事实的最早可获得时间。
-MARKET_CLOSE = time(15, 0)
 
 #: 试点状态 → 覆盖的现有 regime（对照用；不参与判据）。
 PILOT_STATE_REGIMES: dict[str, frozenset[str]] = {
@@ -67,20 +67,33 @@ PILOT_STATE_REGIMES: dict[str, frozenset[str]] = {
 }
 PILOT_STATES: tuple[str, ...] = tuple(PILOT_STATE_REGIMES)
 
-#: 缺口码 → 人可读缺口句。与 M1 的做法一致：机器码稳定，句子只在这里生成。
+PitMode = Literal["strict", "reconstructed_post_hoc", "blocked"]
+
+#: 缺口码 → 人可读缺口句。机器码稳定，句子只在这里生成（与 M1 同一做法）。
 GAP_TEXT: dict[str, str] = {
     "sector_transmission_evidence": "缺少板块/行业传导证据，传导问不可判",
     "verifiable_break_conditions_missing": "缺少可验证的破局条件（需要前一交易日同口径状态行）",
     "pilot_state_not_matched": "有效事实未命中试点状态（cn_breadth_expansion / cn_delever_selloff）",
-    "source_row_available_after_cutoff": "状态行的可核验可得时间晚于本次 cutoff，严格 PIT 下不可用",
+    "source_row_computed_after_cutoff": "状态行的算出时间晚于本次 cutoff，严格 PIT 下不可用",
+    "readability_proof_missing": "缺少「该行版本在 cutoff 前可读」的证据，本次回放按事后重建处理",
     "pricing_reaction_source_unavailable": "价格反应所需的状态行在本次 cutoff 前不可读",
     "state_daily_rows_missing": "冻结输入缺 state_daily 行，无法产出任何事实 claim",
+    "state_metrics_missing": "状态行的关键行情指标全部缺失，无法产出行情事实 claim",
+    "pricing_metrics_missing": "状态行的价格反应指标全部缺失，无法产出价格反应 claim",
     "drivers_not_derived": "本批不推导主导因子（PRD 允许 drivers 为空）",
 }
 
 
 def _gap(code: str) -> str:
     return GAP_TEXT[code]
+
+
+def artifact_id_for(
+    trade_date: date, *, mode: PitMode, cutoff: datetime, method_version: str
+) -> str:
+    """可区分、可重复生成的产物身份：日期 + 方法版本 + 准入模式 + 截面。"""
+    local = cutoff.astimezone(_SHANGHAI)
+    return f"m2_{trade_date:%Y%m%d}_{method_version}_{mode}_{local:%Y%m%dT%H%M%z}"
 
 
 # ---------------- 事实与可得性 ----------------
@@ -141,7 +154,7 @@ class StateFacts:
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any]) -> StateFacts | None:
-        """解析失败（缺日期/时间/档位）返回 None，由调用方写缺口而不是猜。"""
+        """解析失败（缺日期/时间）返回 None，由调用方写缺口而不是猜。"""
         trade_date = _date(payload.get("trade_date"))
         computed_at = _dt(payload.get("computed_at"))
         if trade_date is None or computed_at is None:
@@ -179,52 +192,81 @@ class StateFacts:
         )
 
 
-AvailabilityStatus = Literal["available", "after_cutoff"]
-
-
 @dataclass(frozen=True)
 class Availability:
-    """三段时间分开记：计算时间、可核验的可得时间、导出时间。"""
+    """准入判读：三段时间分开记，模式决定能不能被下游消费。"""
 
     computed_at: datetime
-    available_at: datetime
+    #: 「该行这个版本在 cutoff 前可读」的证据；没有就是 None（不拿 computed_at 充数）
+    readability_proof: datetime | None
     exported_at: datetime
     cutoff: datetime
-    status: AvailabilityStatus
-    #: 名义截面晚于日链惯例 16:00 → 这一版属事后重建，必须在溯源里写明
-    post_hoc_reconstruction: bool
+    mode: PitMode
+    artifact_id: str
     note: str
 
     @property
-    def available_before_cutoff(self) -> bool:
-        return self.status == "available"
+    def admitted(self) -> bool:
+        """只有严格准入可以给下游（节奏）用。"""
+        return self.mode == "strict"
+
+    @property
+    def has_evidence(self) -> bool:
+        """事后重建仍要出证据与 claim（供对照）；只有 blocked 才整条不投影。"""
+        return self.mode != "blocked"
 
 
 def resolve_availability(
-    facts: StateFacts, *, slot: SlotEnvelope, exported_at: datetime
+    facts: StateFacts,
+    *,
+    slot: SlotEnvelope,
+    exported_at: datetime,
+    readability_proof: datetime | None = None,
+    method_version: str = WORLD_MODEL_METHOD_VERSION,
 ) -> Availability:
-    """可得性闸门：能证明的最早可得时间只有 ``computed_at``（没有更早的凭据）。"""
-    available_at = facts.computed_at
-    available = available_at <= slot.data_cutoff
-    canonical = datetime.combine(facts.trade_date, CANONICAL_DAILY_CHAIN_CUTOFF, tzinfo=_SHANGHAI)
-    post_hoc = slot.data_cutoff > canonical
-    if available:
+    """准入三态。
+
+    - ``blocked``：``computed_at`` 已晚于 cutoff —— 算都还没算出来，明确不可用；
+    - ``strict``：另有 ``readability_proof ≤ cutoff`` 的证据 —— 严格可用；
+    - ``reconstructed_post_hoc``：算得早但拿不出可读证据 —— 按事后重建跑，缺口保留。
+
+    注意 ``computed_at ≤ cutoff`` **不等于**可用：它只排除「还没算出来」，不证明「当时读得到」。
+    """
+    computed_after = facts.computed_at > slot.data_cutoff
+    if computed_after:
+        mode: PitMode = "blocked"
         note = (
-            f"可得：{available_at.isoformat()} ≤ cutoff {slot.data_cutoff.isoformat()}；"
-            + ("名义截面晚于日链惯例 16:00，属事后重建" if post_hoc else "与日链截面一致")
+            f"不可用：状态行 {facts.computed_at.isoformat()} 才算出来，"
+            f"晚于 cutoff {slot.data_cutoff.isoformat()}"
+        )
+    elif readability_proof is not None and readability_proof <= slot.data_cutoff:
+        mode = "strict"
+        note = (
+            f"严格准入：{readability_proof.isoformat()} 有可读证据，"
+            f"不晚于 cutoff {slot.data_cutoff.isoformat()}"
         )
     else:
+        mode = "reconstructed_post_hoc"
+        proof_hint = (
+            "未提供可读证据"
+            if readability_proof is None
+            else f"可读证据 {readability_proof.isoformat()} 晚于 cutoff"
+        )
         note = (
-            f"不可得：状态行 {available_at.isoformat()} 才算出来，"
-            f"晚于 cutoff {slot.data_cutoff.isoformat()}；严格 PIT 下该行不得使用"
+            f"事后重建：{proof_hint}；状态行 {facts.computed_at.isoformat()} 早于 cutoff "
+            f"{slot.data_cutoff.isoformat()} 只说明当时算得出来，不说明当时读得到"
         )
     return Availability(
         computed_at=facts.computed_at,
-        available_at=available_at,
+        readability_proof=(
+            readability_proof.astimezone(_SHANGHAI) if readability_proof is not None else None
+        ),
         exported_at=exported_at.astimezone(_SHANGHAI),
         cutoff=slot.data_cutoff,
-        status="available" if available else "after_cutoff",
-        post_hoc_reconstruction=post_hoc,
+        mode=mode,
+        artifact_id=artifact_id_for(
+            facts.trade_date, mode=mode, cutoff=slot.data_cutoff, method_version=method_version
+        ),
         note=note,
     )
 
@@ -321,40 +363,73 @@ def match_pilot_states(facts: StateFacts) -> tuple[StateHit, ...]:
     return tuple(hits)
 
 
-def _facts_statement(facts: StateFacts) -> str:
-    return (
-        f"{facts.trade_date.isoformat()} 全市场 {facts.traded_count} 只有成交，"
-        f"上涨占比 {facts.up_ratio}，涨停 {facts.limit_up} 家、跌停 {facts.limit_down} 家，"
-        f"等权 {facts.ew_ret}"
+def _market_clauses(facts: StateFacts) -> list[str]:
+    """只拼实际存在的指标——缺哪个就不说哪个，不打印 None。"""
+    clauses: list[str] = []
+    if facts.traded_count is not None:
+        clauses.append(f"{facts.traded_count} 只有成交")
+    if facts.up_ratio is not None:
+        clauses.append(f"上涨占比 {facts.up_ratio}")
+    if facts.limit_up is not None:
+        clauses.append(f"涨停 {facts.limit_up} 家")
+    if facts.limit_down is not None:
+        clauses.append(f"跌停 {facts.limit_down} 家")
+    if facts.ew_ret is not None:
+        clauses.append(f"等权 {facts.ew_ret}")
+    return clauses
+
+
+def _reaction_clauses(facts: StateFacts) -> list[str]:
+    clauses: list[str] = []
+    if facts.ew_ret is not None:
+        clauses.append(f"等权 {facts.ew_ret}")
+    if facts.up_ratio is not None:
+        clauses.append(f"上涨占比 {facts.up_ratio}")
+    if facts.limit_up is not None or facts.limit_down is not None:
+        up = "—" if facts.limit_up is None else facts.limit_up
+        down = "—" if facts.limit_down is None else facts.limit_down
+        clauses.append(f"涨停 {up} / 跌停 {down}")
+    return clauses
+
+
+def build_claim_drafts(
+    facts: StateFacts, *, evidence_id: str
+) -> tuple[list[ClaimDraft], list[str]]:
+    """Q1 行情事实（指标齐时必给）+ 试点状态（命中才给）+ Q4 价格反应。
+
+    返回 ``(drafts, gap_codes)``：指标全缺时不硬造 claim，把原因交给上层写缺口。
+    """
+    drafts: list[ClaimDraft] = []
+    gap_codes: list[str] = []
+    invalid_if = (
+        InvalidIf(
+            condition="状态行被上游重算且关键数字与本版不一致",
+            window="1 个交易日",
+            verify_at=facts.trade_date + timedelta(days=1),
+        ),
     )
 
-
-def build_claims(facts: StateFacts, *, evidence_id: str) -> list[ClaimDraft]:
-    """Q1 行情事实（必给）+ 试点状态（命中才给）+ Q4 价格反应。"""
-    drafts: list[ClaimDraft] = [
-        ClaimDraft(
-            claim_id=f"claim_{facts.trade_date:%Y%m%d}_facts",
-            question="world_change",
-            statement=_facts_statement(facts),
-            supports=(
-                DraftSupport(
-                    evidence_id=evidence_id,
-                    relation="direct",
-                    reason=(
-                        f"状态行给出 traded={facts.traded_count}、up_ratio={facts.up_ratio}、"
-                        f"limit_up={facts.limit_up}、limit_down={facts.limit_down}、ew_ret={facts.ew_ret}"
+    market = _market_clauses(facts)
+    if market:
+        statement = f"{facts.trade_date.isoformat()} 全市场" + "，".join(market)
+        drafts.append(
+            ClaimDraft(
+                claim_id=f"claim_{facts.trade_date:%Y%m%d}_facts",
+                question="world_change",
+                statement=statement,
+                supports=(
+                    DraftSupport(
+                        evidence_id=evidence_id,
+                        relation="direct",
+                        reason="状态行逐项给出：" + "、".join(market),
                     ),
                 ),
-            ),
-            invalid_if=(
-                InvalidIf(
-                    condition="状态行被上游重算且关键数字与本版不一致",
-                    window="1 个交易日",
-                    verify_at=facts.trade_date + timedelta(days=1),
-                ),
-            ),
+                invalid_if=invalid_if,
+            )
         )
-    ]
+    else:
+        gap_codes.append("state_metrics_missing")
+
     for hit in match_pilot_states(facts):
         drafts.append(
             ClaimDraft(
@@ -373,42 +448,51 @@ def build_claims(facts: StateFacts, *, evidence_id: str) -> list[ClaimDraft]:
                 ),
             )
         )
-    drafts.append(
-        ClaimDraft(
-            claim_id=f"claim_{facts.trade_date:%Y%m%d}_pricing_reaction",
-            question="pricing",
-            statement=(
-                f"价格反应：等权 {facts.ew_ret}，上涨占比 {facts.up_ratio}，"
-                f"涨停 {facts.limit_up} 家、跌停 {facts.limit_down} 家"
-            ),
-            supports=(
-                DraftSupport(
-                    evidence_id=evidence_id,
-                    relation="direct",
-                    reason=(
-                        f"当日等权收益 {facts.ew_ret} 与上涨占比 {facts.up_ratio} 直接给出价格反应"
+
+    reaction = _reaction_clauses(facts)
+    if reaction:
+        drafts.append(
+            ClaimDraft(
+                claim_id=f"claim_{facts.trade_date:%Y%m%d}_pricing_reaction",
+                question="pricing",
+                statement="价格反应：" + "，".join(reaction),
+                supports=(
+                    DraftSupport(
+                        evidence_id=evidence_id,
+                        relation="direct",
+                        reason="状态行直接给出价格反应：" + "、".join(reaction),
                     ),
                 ),
-            ),
-            pricing_detail=PricingDetail(
-                market_reaction=(
-                    f"全市场等权 {facts.ew_ret}、上涨占比 {facts.up_ratio}、"
-                    f"涨停 {facts.limit_up} / 跌停 {facts.limit_down}"
+                pricing_detail=PricingDetail(
+                    market_reaction="，".join(reaction),
+                    implied_conditions=[],
+                    assumptions=[],
+                    unrecognizable_reason="V1 无估值模型与经营假设，定价隐含条件不可识别",
                 ),
-                implied_conditions=[],
-                assumptions=[],
-                unrecognizable_reason="V1 无估值模型与经营假设，定价隐含条件不可识别",
-            ),
-            invalid_if=(
-                InvalidIf(
-                    condition="同一交易日的等权收益或上涨占比被更正",
-                    window="1 个交易日",
-                    verify_at=facts.trade_date + timedelta(days=1),
+                invalid_if=(
+                    InvalidIf(
+                        condition="同一交易日的价格反应指标被更正",
+                        window="1 个交易日",
+                        verify_at=facts.trade_date + timedelta(days=1),
+                    ),
                 ),
-            ),
+            )
         )
-    )
-    return drafts
+    else:
+        gap_codes.append("pricing_metrics_missing")
+
+    return drafts, gap_codes
+
+
+def state_claim_ids(facts: StateFacts, drafts: Sequence[ClaimDraft]) -> list[str]:
+    """状态 claim 引用**一处确定**：只取试点状态的 claim，行情事实不算状态。"""
+    state_codes = {hit.state_key for hit in match_pilot_states(facts)}
+    return [
+        draft.claim_id
+        for draft in drafts
+        if draft.question == "world_change"
+        and any(draft.claim_id.endswith(f"_state_{key}") for key in state_codes)
+    ]
 
 
 # ---------------- 投影 ----------------
@@ -416,11 +500,15 @@ def build_claims(facts: StateFacts, *, evidence_id: str) -> list[ClaimDraft]:
 
 @dataclass(frozen=True)
 class ShadowRun:
-    """一次影子回放的完整产物（快照 + 世界状态 + 可得性判读）。"""
+    """一次影子回放的完整产物（快照 + 世界状态 + 准入判读）。"""
 
     replay: ReplayResult
     world_state: WorldStateView | None
     availability: Availability | None
+    mode: PitMode
+    admitted: bool
+    artifact_id: str
+    source_revision_id: str | None
     state_keys: tuple[str, ...]
     claims: tuple[ClaimEnvelope, ...]
     gaps: Mapping[str, tuple[str, ...]]
@@ -428,8 +516,20 @@ class ShadowRun:
     trade_date: date | None = None
 
 
-def _state_claim_ids(trade_date: date, state_keys: Sequence[str]) -> list[str]:
-    return [f"claim_{trade_date:%Y%m%d}_state_{key}" for key in state_keys]
+def _validate_calendar(facts: StateFacts, *, case: CaseEnvelope, slot: SlotEnvelope) -> None:
+    """把「交易日 / 截面 / 下一交易日」三处口径对齐，错就直接报错而不是悄悄跑。"""
+    if facts.trade_date != case.anchor_date:
+        raise ValueError(
+            f"M2：状态行 trade_date={facts.trade_date} 与 case.anchor_date={case.anchor_date} 不一致"
+        )
+    if slot.run_date != case.anchor_date:
+        raise ValueError(
+            f"M2：slot.run_date={slot.run_date} 与 case.anchor_date={case.anchor_date} 不一致"
+        )
+    if slot.target_date <= slot.run_date:
+        raise ValueError(
+            f"M2：slot.target_date={slot.target_date} 必须晚于 run_date={slot.run_date}（下一交易日）"
+        )
 
 
 def run_shadow(
@@ -438,11 +538,12 @@ def run_shadow(
     case: CaseEnvelope,
     slot: SlotEnvelope,
     exported_at: datetime,
+    readability_proof: datetime | None = None,
     parent_judgment_id: str | None = None,
     method_version: str = WORLD_MODEL_METHOD_VERSION,
     change_summary: str = "首版",
 ) -> ShadowRun:
-    """跑一次影子回放。缺事实或缺可得性时，Q1 只留缺口、不编 claim。"""
+    """跑一次影子回放。缺事实/缺准入时只留缺口，不编 claim。"""
     gaps: dict[QuestionKind, list[str]] = {}
 
     # Q2 / Q5：本批没有可判读的证据，固定写缺口（不许留空）
@@ -456,42 +557,71 @@ def run_shadow(
     gaps["expectation"] = list(q3.missing)
 
     facts = StateFacts.from_payload(state_raw)
+    drafts: list[ClaimDraft] = []
+    state_keys: tuple[str, ...] = ()
+    availability: Availability | None = None
+    source_revision_id: str | None = None
+    drafted_state_ids: list[str] = []
+
     if facts is None:
         gaps["world_change"] = [_gap("state_daily_rows_missing")]
         gaps["pricing"] = [_gap("pricing_reaction_source_unavailable")]
-        availability = None
-        drafts: list[ClaimDraft] = []
-        state_keys: tuple[str, ...] = ()
+        mode: PitMode = "blocked"
         note = "冻结输入缺 state_daily 行：Q1 只写缺口"
     else:
-        availability = resolve_availability(facts, slot=slot, exported_at=exported_at)
-        if not availability.available_before_cutoff:
-            # 严格 PIT：该行在 cutoff 前不可读，整条不投影
+        _validate_calendar(facts, case=case, slot=slot)
+        availability = resolve_availability(
+            facts,
+            slot=slot,
+            exported_at=exported_at,
+            readability_proof=readability_proof,
+            method_version=method_version,
+        )
+        mode = availability.mode
+        note = availability.note
+        source_revision_id = f"state_daily:{facts.trade_date.isoformat()}@{facts.spec_version}"
+
+        if mode == "blocked":
+            # 算都还没算出来：整条不投影
             gaps["world_change"] = [
-                f"{_gap('source_row_available_after_cutoff')}"
-                f"（状态行 {availability.available_at:%Y-%m-%d %H:%M:%S} 才算出来，"
+                f"{_gap('source_row_computed_after_cutoff')}"
+                f"（状态行 {facts.computed_at:%Y-%m-%d %H:%M:%S} 才算出来，"
                 f"cutoff {availability.cutoff:%Y-%m-%d %H:%M}）"
             ]
             gaps["pricing"] = [_gap("pricing_reaction_source_unavailable")]
-            drafts = []
-            state_keys = ()
-            note = availability.note
         else:
-            drafts = build_claims(facts, evidence_id=state_evidence_id(facts.trade_date))
+            drafts, gap_codes = build_claim_drafts(
+                facts, evidence_id=state_evidence_id(facts.trade_date)
+            )
+            world_gaps: list[str] = []
+            if "state_metrics_missing" in gap_codes:
+                world_gaps.append(_gap("state_metrics_missing"))
+            if "pricing_metrics_missing" in gap_codes:
+                gaps["pricing"] = [_gap("pricing_metrics_missing")]
             state_keys = tuple(hit.state_key for hit in match_pilot_states(facts))
             if not state_keys:
                 # 未命中试点状态：状态集合留空并记原因；Q1 行情事实仍在
-                gaps["world_change"] = [_gap("pilot_state_not_matched")]
-            note = availability.note
+                world_gaps.append(_gap("pilot_state_not_matched"))
+            if mode == "reconstructed_post_hoc":
+                # 事后重建必须留下「缺可读证据」的缺口
+                world_gaps.append(_gap("readability_proof_missing"))
+            if world_gaps:
+                gaps["world_change"] = world_gaps
+            drafted_state_ids = state_claim_ids(facts, drafts)
 
     provenance = ReplayProvenance(
         fixture_group=f"v1_m2/{case.anchor_date.isoformat()}",
         fixture_kind="real",
         source_note=note,
+        replay_mode=mode,
+        artifact_id=(availability.artifact_id if availability is not None else None),
+        computed_at=(availability.computed_at if availability is not None else None),
+        available_at=(availability.readability_proof if availability is not None else None),
+        exported_at=(availability.exported_at if availability is not None else None),
     )
 
     sources = {}
-    if facts is not None and availability is not None and availability.available_before_cutoff:
+    if facts is not None and (availability is None or availability.has_evidence):
         record = build_state_source(facts)
         sources = {record.source_id: record}
 
@@ -512,35 +642,23 @@ def run_shadow(
             method_version=method_version,
             implied_conditions_missing=("valuation_model_and_assumptions",),
             change_summary=change_summary,
-            # 零 claim 的路径（严格 PIT / 缺状态行）推不出 verify_at，这里显式给
-            verify_at=(facts.trade_date if facts is not None else case.anchor_date)
-            + timedelta(days=1),
+            # 下一交易日由 slot 承诺，不用「anchor + 1 天」猜（周五+1 会是周六）
+            verify_at=slot.target_date,
+            state_claim_ids=drafted_state_ids,
+            source_revision_id=source_revision_id,
         )
     )
 
-    claims = tuple(replay.snapshot.claims)
-    world_state: WorldStateView | None = None
-    if replay.world_state_view is not None:
-        view = replay.world_state_view
-        # state_claim_ids 只装「状态归类」claim：未命中试点状态时必须是空集合，
-        # 行情事实 claim 仍留在 judgment 里（可被审计，但不冒充状态）。
-        world_state = WorldStateView.model_validate(
-            {
-                **view.model_dump(),
-                "state_claim_ids": (
-                    _state_claim_ids(facts.trade_date, state_keys)
-                    if facts is not None
-                    else []
-                ),
-            }
-        )
-
     return ShadowRun(
         replay=replay,
-        world_state=world_state,
+        world_state=replay.world_state_view,
         availability=availability,
+        mode=mode,
+        admitted=availability.admitted if availability is not None else False,
+        artifact_id=(availability.artifact_id if availability is not None else ""),
+        source_revision_id=source_revision_id,
         state_keys=state_keys,
-        claims=claims,
+        claims=tuple(replay.snapshot.claims),
         gaps={key: tuple(value) for key, value in gaps.items()},
         provenance_note=note,
         trade_date=facts.trade_date if facts is not None else None,
@@ -567,6 +685,7 @@ class ComparisonReport:
     shadow_regime: tuple[str, ...]
     existing_regime: str
     rows: tuple[QuestionComparison, ...]
+    payload_aligned: bool = True
     missing_fields: tuple[str, ...] = ()
 
     def to_rows(self) -> list[dict[str, object]]:
@@ -603,18 +722,18 @@ def _payload_baseline(payload: Mapping[str, Any]) -> str:
     if not isinstance(baseline, list) or not baseline:
         return "现有洞察无可用基线"
     first = baseline[0] if isinstance(baseline[0], Mapping) else {}
-    return (
-        f"基线 {first.get('cell')}：P(涨)={first.get('prob_up')}，n_eff={first.get('n_eff')}"
-    )
+    return f"基线 {first.get('cell')}：P(涨)={first.get('prob_up')}，n_eff={first.get('n_eff')}"
 
 
-def compare_with_market_insight(
-    run: ShadowRun, payload: Mapping[str, Any]
-) -> ComparisonReport:
+def compare_with_market_insight(run: ShadowRun, payload: Mapping[str, Any]) -> ComparisonReport:
     """逐问对照。``payload`` 只读不引用——它不参与上面的任何证据与判定。"""
     snapshot = run.replay.snapshot
     facts_date = run.trade_date or snapshot.verify_at
     existing_regime = _payload_regime(payload)
+
+    # 对照数据截面必须与影子输入是同一份状态行
+    payload_snapshot_id = payload.get("snapshot_id")
+    payload_aligned = payload_snapshot_id == run.source_revision_id
 
     def status_of(question: str) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
         state = snapshot.questions[question]
@@ -630,10 +749,15 @@ def compare_with_market_insight(
 
     q1_status, q1_claims, q1_missing = status_of("world_change")
     shadow_state = run.state_keys[0] if run.state_keys else ""
-    available = run.availability is not None and run.availability.available_before_cutoff
-    if not available:
-        q1_consistency: str = "shadow_stricter"
-        q1_note = "严格 PIT：状态行在 cutoff 前不可读，影子不出 Q1 claim"
+    if not payload_aligned:
+        q1_consistency: str = "not_comparable"
+        q1_note = (
+            f"对照数据截面不一致：payload.snapshot_id={payload_snapshot_id}，"
+            f"期望 {run.source_revision_id}"
+        )
+    elif run.mode == "blocked":
+        q1_consistency = "shadow_stricter"
+        q1_note = "严格 PIT：状态行算得比 cutoff 还晚，影子不出 Q1 claim"
     elif shadow_state:
         q1_consistency = (
             "consistent" if existing_regime in PILOT_STATE_REGIMES[shadow_state] else "partial"
@@ -727,5 +851,6 @@ def compare_with_market_insight(
         shadow_regime=run.state_keys,
         existing_regime=existing_regime,
         rows=tuple(rows),
+        payload_aligned=payload_aligned,
         missing_fields=missing_fields,
     )
