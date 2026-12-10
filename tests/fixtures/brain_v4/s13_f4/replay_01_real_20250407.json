@@ -359,6 +359,7 @@
     "verify_at": "2025-04-08"
   },
   "provenance": {
+    "admitted": null,
     "artifact_id": null,
     "available_at": null,
     "computed_at": null,
@@ -366,6 +367,7 @@
     "fixture_group": "01_real_20250407",
     "fixture_kind": "real",
     "replay_mode": null,
+    "row_version": null,
     "source_note": "2025-04-07 真实收盘快照（指数/广度/涨跌停/成交额/板块），无事件类证据"
   },
   "world_state": {

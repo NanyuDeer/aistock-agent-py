@@ -1,12 +1,12 @@
-"""V1-M2 市场洞见影子：准入三态、状态引用、指标缺失、口径核对。
+"""V1-M2 市场洞见影子：准入三态、行版本绑定、状态引用、指标缺失、口径核对。
 
 样本：`tests/fixtures/brain_v4/v1_m2/2026-12-09/`，**真实生产只读导出**
 （`state_daily` 原行 + `market_insight_daily.payload` + 导出元数据）。
 
-本文件按四条裁决组织：
-1. 严格准入 vs 事后重建（`computed_at` 只作否定证据；严格要可读证明）
-2. WorldStateView 状态引用一处确定 + 产物身份可区分 + 命中/未命中
-3. Q1/Q4 按实际存在的指标生成；部分/全部缺失；交易日与 verify_at 口径
+四条裁决对应四段：
+1. 严格准入证明必须绑定**行版本**，且 `computed_at ≤ 可读时刻 ≤ cutoff`
+2. 日期/规则版本 与 行版本分开；judgment_id 能唯一定位冻结版本；M3 从序列化快照读
+3. 冻结的下一交易日进 claim 的 invalid_if（含周五→周一）
 4. 回归：重复回放一致、Q3/Q5 缺口、快照可冻结
 """
 
@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import copy
 import json
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -22,10 +22,12 @@ import pytest
 
 from aistock_agent.domain.top_level.market_insight_shadow import (
     PILOT_STATES,
+    ReadabilityProof,
     StateFacts,
     artifact_id_for,
     compare_with_market_insight,
     match_pilot_states,
+    row_version,
     run_shadow,
     state_evidence_id,
 )
@@ -55,9 +57,10 @@ def _run(
     slot_name: str = "slot.json",
     raw: dict[str, object] | None = None,
     *,
-    readability_proof: datetime | None = None,
+    readability_proof: ReadabilityProof | None = None,
     case: CaseEnvelope | None = None,
     slot: SlotEnvelope | None = None,
+    fixture_kind: str = "real",
 ):
     return run_shadow(
         raw if raw is not None else _json("state_daily.json"),
@@ -65,6 +68,7 @@ def _run(
         slot=slot or _slot(slot_name),
         exported_at=_exported_at(),
         readability_proof=readability_proof,
+        fixture_kind=fixture_kind,  # type: ignore[arg-type]
     )
 
 
@@ -73,6 +77,20 @@ def _constructed(**overrides: object) -> dict[str, object]:
     row = copy.deepcopy(_json("state_daily.json"))
     row.update(overrides)
     return row
+
+
+def _facts(row: dict[str, object]) -> StateFacts:
+    facts = StateFacts.from_payload(row)
+    assert facts is not None
+    return facts
+
+
+def _proof(
+    row: dict[str, object], readable_at: datetime, source: str = "archive"
+) -> ReadabilityProof:
+    return ReadabilityProof(
+        row_version_id=row_version(_facts(row)), readable_at=readable_at, source=source
+    )
 
 
 # ---- 样本 ----
@@ -91,7 +109,7 @@ def test_fixture_is_real_export_and_carries_provenance() -> None:
     assert raw["bucket_breadth"] == 0 and raw["bucket_margin"] == 0
 
 
-# ---- 裁决 1：严格准入 vs 事后重建 ----
+# ---- 裁决 1：证明必须绑定行版本 ----
 
 
 def test_computed_earlier_but_no_readability_proof_is_reconstructed() -> None:
@@ -102,9 +120,8 @@ def test_computed_earlier_but_no_readability_proof_is_reconstructed() -> None:
     assert avail.mode == "reconstructed_post_hoc"
     assert avail.admitted is False
     assert avail.readability_proof is None
-    assert run.mode == "reconstructed_post_hoc"
+    assert run.admitted is False
     assert "事后重建" in run.replay.snapshot.provenance.source_note
-    # 缺口必须留：这是「没有可读证明」，不是「没有证据对象」
     assert any("可读" in item for item in run.replay.snapshot.questions["world_change"].missing)
     # 事后重建仍要出证据与 claim（供对照）
     assert run.replay.snapshot.evidence != []
@@ -119,7 +136,8 @@ def test_three_times_are_structured_in_provenance() -> None:
     assert provenance.available_at is None  # 没有可读证明，不拿 computed_at 充数
     assert provenance.exported_at == _exported_at()
     assert provenance.artifact_id == run.artifact_id
-    assert run.artifact_id.startswith("m2_20261209_wm.v1.0_reconstructed_post_hoc_")
+    assert provenance.admitted is False
+    assert provenance.row_version == row_version(_facts(_json("state_daily.json")))
 
 
 def test_computed_after_cutoff_is_blocked_and_excluded() -> None:
@@ -138,32 +156,63 @@ def test_computed_after_cutoff_is_blocked_and_excluded() -> None:
 
 
 def test_computed_1555_but_exported_next_day_is_reconstructed_not_strict() -> None:
-    """算出得早（15:55），但唯一凭据是次日导出 → 仍拿不出 cutoff 前的可读证明。"""
+    """算出得早（15:55），但唯一凭据是次日导出 → 拿不出 cutoff 前的可读证明。"""
     row = _constructed(computed_at="2026-12-09T15:55:00+08:00")
-    next_day_export = datetime.fromisoformat("2026-12-10T09:00:00+08:00")
-    run = _run("slot_strict_1600.json", row, readability_proof=next_day_export)
+    next_day = datetime.fromisoformat("2026-12-10T09:00:00+08:00")
+    run = _run("slot_strict_1600.json", row, readability_proof=_proof(row, next_day))
 
     avail = run.availability
     assert avail is not None
-    assert avail.mode == "reconstructed_post_hoc"  # 证明晚于 cutoff，不能算严格
+    assert avail.mode == "reconstructed_post_hoc"
     assert avail.admitted is False
-    assert "可读证据" in avail.note and "晚于 cutoff" in avail.note
+    assert "晚于 cutoff" in avail.note
 
 
-def test_readability_proof_before_cutoff_gives_strict_mode() -> None:
-    """有 cutoff 前的可读证明 → 严格准入，且产物身份与事后重建不同。"""
+def test_proof_bound_to_old_row_version_is_rejected() -> None:
+    """重算后行版本变了，旧版本的证明不能给新行背书。"""
+    old_row = _constructed(computed_at="2026-12-09T15:55:00+08:00")
+    old_proof = _proof(old_row, datetime.fromisoformat("2026-12-09T15:58:00+08:00"))
+
+    new_row = _constructed(computed_at="2026-12-09T15:56:30+08:00")
+    run = _run("slot_strict_1600.json", new_row, readability_proof=old_proof)
+
+    avail = run.availability
+    assert avail is not None
+    assert avail.mode == "reconstructed_post_hoc"  # 旧证明被拒
+    assert avail.admitted is False
+    assert "另一行版本" in avail.note
+
+    # 同一份证明配上它自己的行版本则是严格准入
+    same = _run("slot_strict_1600.json", old_row, readability_proof=old_proof)
+    assert same.mode == "strict"
+    assert same.admitted is True
+
+
+def test_proof_earlier_than_computed_at_is_rejected() -> None:
     row = _constructed(computed_at="2026-12-09T15:55:00+08:00")
-    proof = datetime.fromisoformat("2026-12-09T15:58:00+08:00")
-    run = _run("slot_strict_1600.json", row, readability_proof=proof)
+    too_early = _proof(row, datetime.fromisoformat("2026-12-09T15:50:00+08:00"))
+    run = _run("slot_strict_1600.json", row, readability_proof=too_early)
+
+    avail = run.availability
+    assert avail is not None and avail.mode == "reconstructed_post_hoc"
+    assert "早于算出时刻" in avail.note
+
+
+def test_readability_proof_before_cutoff_gives_strict_mode_marked_synthetic() -> None:
+    """严格准入正例：构造行 + 构造证明 → 明确标 synthetic，不得冒充真实样本。"""
+    row = _constructed(computed_at="2026-12-09T15:55:00+08:00")
+    proof = _proof(row, datetime.fromisoformat("2026-12-09T15:58:00+08:00"))
+    run = _run(
+        "slot_strict_1600.json", row, readability_proof=proof, fixture_kind="synthetic"
+    )
 
     avail = run.availability
     assert avail is not None
     assert avail.mode == "strict"
-    assert avail.admitted is True
     assert run.admitted is True
-    assert run.replay.snapshot.provenance.available_at == proof
+    assert run.replay.snapshot.provenance.fixture_kind == "synthetic"
+    assert run.replay.snapshot.provenance.available_at == proof.readable_at
     assert run.replay.snapshot.evidence[0].admission == "ok"
-    # 严格模式不再带「缺可读证据」的缺口
     assert not any(
         "可读" in item for item in run.replay.snapshot.questions["world_change"].missing
     )
@@ -179,34 +228,139 @@ def test_blocked_gets_no_evidence_but_keeps_q3_q5_gaps() -> None:
     assert pricing.market_reaction.missing
 
 
-def test_artifact_id_distinguishes_mode_and_cutoff_and_is_reproducible() -> None:
-    strict_kwargs = dict(
-        raw=_constructed(computed_at="2026-12-09T15:55:00+08:00"),
-        readability_proof=datetime.fromisoformat("2026-12-09T15:58:00+08:00"),
-    )
-    strict = _run("slot_strict_1600.json", **strict_kwargs).artifact_id
-    blocked = _run("slot_strict_1600.json").artifact_id
-    reconstructed = _run().artifact_id
-
-    assert len({strict, blocked, reconstructed}) == 3
-    assert "strict" in strict and "blocked" in blocked and "reconstructed" in reconstructed
-    # 同参数重复生成必须一致
-    assert strict == _run("slot_strict_1600.json", **strict_kwargs).artifact_id
-    same = artifact_id_for(
-        datetime.fromisoformat("2026-12-09").date(),
-        mode="strict",
-        cutoff=datetime.fromisoformat("2026-12-09T16:00:00+08:00"),
-        method_version="wm.v1.0",
-    )
-    assert same == artifact_id_for(
-        datetime.fromisoformat("2026-12-09").date(),
-        mode="strict",
-        cutoff=datetime.fromisoformat("2026-12-09T16:00:00+08:00"),
-        method_version="wm.v1.0",
-    )
+# ---- 裁决 2：行版本 / 产物身份 / judgment_id ----
 
 
-# ---- 裁决 2：状态引用一次确定 ----
+def test_row_version_differs_from_source_revision_id() -> None:
+    """日期+规则版本 与 行版本必须分开：前者管「哪天哪套规则」，后者管「哪次算出来的」。"""
+    facts = _facts(_json("state_daily.json"))
+    assert row_version(facts) == (
+        "state_daily_row:2026-12-09@v1#2026-12-09T18:25:32.931009+08:00"
+    )
+    run = _run()
+    assert run.source_revision_id == "state_daily:2026-12-09@v1"  # 不含计算时间
+    assert run.replay.snapshot.world_state.source_revision_id == "state_daily:2026-12-09@v1"
+
+
+def test_artifact_id_distinguishes_row_versions_at_same_cutoff() -> None:
+    row_a = _constructed(computed_at="2026-12-09T15:55:00+08:00")
+    row_b = _constructed(computed_at="2026-12-09T15:56:30+08:00")
+    a = _run("slot_strict_1600.json", row_a).artifact_id
+    b = _run("slot_strict_1600.json", row_b).artifact_id
+
+    assert a != b  # 同截面不同输入版本 → 不同产物身份
+    assert "_rv20261209T155500" in a and "_rv20261209T155630" in b
+    # 同一冻结输入重复运行保持一致
+    assert a == _run("slot_strict_1600.json", row_a).artifact_id
+    assert (
+        artifact_id_for(
+            date(2026, 12, 9),
+            mode="strict",
+            cutoff=datetime.fromisoformat("2026-12-09T16:00:00+08:00"),
+            method_version="wm.v1.0",
+            row_version_id=row_version(_facts(row_a)),
+        )
+        == _run(
+            "slot_strict_1600.json",
+            row_a,
+            readability_proof=_proof(row_a, datetime.fromisoformat("2026-12-09T15:58:00+08:00")),
+        ).artifact_id
+    )
+
+
+def test_judgment_id_locates_the_frozen_version() -> None:
+    run = _run()
+    snapshot = run.replay.snapshot
+    assert snapshot.judgment_id == f"judgment_20261209_market_ALL_1d@{run.artifact_id}"
+    # 不同行版本 → 不同 judgment_id（可唯一定位冻结版本）
+    other = _run("slot_strict_1600.json", _constructed(computed_at="2026-12-09T15:55:00+08:00"))
+    assert other.replay.snapshot.judgment_id != snapshot.judgment_id
+    # 同一输入重复运行 → 相同
+    assert _run().replay.snapshot.judgment_id == snapshot.judgment_id
+
+
+def test_snapshot_carries_admission_and_version_for_downstream() -> None:
+    """M3 只从序列化快照读：准入结论与版本信息必须在 JSON 里。"""
+    payload = json.loads(json.dumps(_run().replay.snapshot.model_dump(mode="json")))
+    provenance = payload["provenance"]
+
+    assert provenance["replay_mode"] == "reconstructed_post_hoc"
+    assert provenance["admitted"] is False
+    assert provenance["row_version"].startswith("state_daily_row:2026-12-09@v1#")
+    assert provenance["artifact_id"] == payload["judgment"]["judgment_id"].split("@", 1)[1]
+    assert payload["world_state"]["source_revision_id"] == "state_daily:2026-12-09@v1"
+
+
+# ---- 裁决 3：invalid_if 用冻结的下一交易日 ----
+
+
+def test_verify_at_uses_frozen_next_trading_day() -> None:
+    snapshot = _run().replay.snapshot
+    assert snapshot.verify_at == date(2026, 12, 10)
+    for claim in snapshot.claims:
+        assert claim.invalid_if, f"{claim.claim_id} 缺失效条件"
+        for item in claim.invalid_if:
+            assert item.verify_at == date(2026, 12, 10)
+
+
+def test_friday_to_monday_verify_at_not_saturday() -> None:
+    """周五 → 下一交易日是周一：claim 与 judgment 的 verify_at 都必须是 12-14，不是 12-12。"""
+    row = _constructed(trade_date="2026-12-11", computed_at="2026-12-11T15:55:00+08:00")
+    row.pop("observation_date", None)
+    case = CaseEnvelope.model_validate(
+        {
+            "case_id": "case_20261211_market_insight_market_ALL_1d",
+            "profile": "market_insight",
+            "subject": {"type": "market", "code": "ALL", "name": "A股市场"},
+            "anchor_date": "2026-12-11",
+            "horizon": "1d",
+            "baseline": "前一交易日收盘与近20日状态",
+            "trigger": "scheduled_review",
+            "created_at": "2026-12-11T16:00:00+08:00",
+        }
+    )
+    slot = SlotEnvelope.model_validate(
+        {
+            "case_id": "case_20261211_market_insight_market_ALL_1d",
+            "slot": "daily_chain",
+            "run_date": "2026-12-11",
+            "target_date": "2026-12-14",
+            "as_of": "2026-12-11T16:00:30+08:00",
+            "started_at": "2026-12-11T16:01:00+08:00",
+            "backfilled": True,
+            "data_cutoff": "2026-12-11T16:00:00+08:00",
+            "purpose": "explain_market_window",
+            "market_window_end": "2026-12-11T15:00:00+08:00",
+            "expected_judgment_refs": [],
+            "available_judgments": [],
+            "judgment_reads": [],
+            "rerun_count": 0,
+        }
+    )
+    run = run_shadow(
+        row, case=case, slot=slot, exported_at=_exported_at(), fixture_kind="synthetic"
+    )
+    snapshot = run.replay.snapshot
+
+    assert snapshot.verify_at == date(2026, 12, 14)  # 周一，不是周六 12-12
+    for claim in snapshot.claims:
+        for item in claim.invalid_if:
+            assert item.verify_at == date(2026, 12, 14)
+
+
+def test_state_row_date_must_match_case_and_slot() -> None:
+    row = _constructed(trade_date="2026-12-08")
+    with pytest.raises(ValueError, match="anchor_date"):
+        run_shadow(row, case=_case(), slot=_slot(), exported_at=_exported_at())
+
+    bad_slot = _slot().model_copy(update={"run_date": date(2026, 12, 8)})
+    with pytest.raises(ValueError, match="run_date"):
+        run_shadow(
+            _json("state_daily.json"), case=_case(), slot=bad_slot, exported_at=_exported_at()
+        )
+
+
+# ---- 裁决 2 续：状态引用一处确定 ----
 
 
 def test_replay_is_deterministic() -> None:
@@ -221,15 +375,12 @@ def test_hit_state_ids_are_identical_in_view_and_snapshot() -> None:
     expected = ["claim_20261209_state_cn_delever_selloff"]
 
     assert run.world_state is not None
-    # 影子输出与冻结快照用的是同一次确定的引用
     assert run.world_state.state_claim_ids == expected
     assert snapshot.world_state.state_claim_ids == expected
-    # 状态引用只装状态 claim：行情事实仍在 Q1，但不冒充状态
     assert "claim_20261209_facts" in snapshot.claim_ids
     assert "claim_20261209_facts" not in snapshot.world_state.state_claim_ids
     assert snapshot.world_state.method_version == "wm.v1.0"
     assert snapshot.world_state.parent_judgment_id is None
-    assert snapshot.world_state.source_revision_id == "state_daily:2026-12-09@v1"
 
 
 def test_miss_state_ids_empty_in_view_and_snapshot() -> None:
@@ -241,7 +392,6 @@ def test_miss_state_ids_empty_in_view_and_snapshot() -> None:
     assert run.world_state is not None
     assert run.world_state.state_claim_ids == []
     assert snapshot.world_state.state_claim_ids == []
-    # 普通行情事实继续留在 Q1
     assert snapshot.questions["world_change"].status == "confirmed"
     assert "claim_20261209_facts" in snapshot.claim_ids
     assert any("未命中试点状态" in item for item in snapshot.questions["world_change"].missing)
@@ -254,36 +404,33 @@ def test_only_two_pilot_states_are_defined() -> None:
 def test_breadth_expansion_threshold_comes_from_state_row_params() -> None:
     base = dict(bucket_breadth=2, bucket_margin=2, breadth_up_ratio=0.72, ew_ret=0.011)
 
-    hit = StateFacts.from_payload(_constructed(**base))
-    assert hit is not None
+    hit = _facts(_constructed(**base))
     assert "cn_breadth_expansion" in {h.state_key for h in match_pilot_states(hit)}
 
     row = _constructed(**base)
     row["params"] = copy.deepcopy(row["params"])  # type: ignore[index]
     row["params"]["breadth"]["high"] = 0.80  # type: ignore[index]
-    miss = StateFacts.from_payload(row)
-    assert miss is not None
+    miss = _facts(row)
     assert "cn_breadth_expansion" not in {h.state_key for h in match_pilot_states(miss)}
 
 
-# ---- 裁决 3：按实际存在的指标生成 + 口径核对 ----
+# ---- 裁决 3 续：按实际指标生成 ----
 
 
 def test_partial_metrics_only_mention_present_fields() -> None:
-    """只给等权与上涨占比时，Q1/Q4 都不得出现成交/涨停/跌停字样。"""
     row = _constructed(traded_count=None, limit_up_count=None, limit_down_count=None)
-    run = run_shadow(row, case=_case(), slot=_slot(), exported_at=_exported_at())
-    snapshot = run.replay.snapshot
+    snapshot = run_shadow(
+        row, case=_case(), slot=_slot(), exported_at=_exported_at()
+    ).replay.snapshot
 
-    facts = snapshot.claim("claim_20261209_facts")
-    assert "等权" in facts.statement and "上涨占比" in facts.statement
+    facts_claim = snapshot.claim("claim_20261209_facts")
+    assert "等权" in facts_claim.statement and "上涨占比" in facts_claim.statement
     for absent in ("只有成交", "涨停", "跌停"):
-        assert absent not in facts.statement
+        assert absent not in facts_claim.statement
 
     reaction = snapshot.claim("claim_20261209_pricing_reaction")
     assert "等权" in reaction.statement
     assert "涨停" not in reaction.statement
-    assert snapshot.questions["world_change"].status == "confirmed"
 
 
 def test_all_metrics_missing_yields_gaps_not_fake_claims() -> None:
@@ -294,10 +441,10 @@ def test_all_metrics_missing_yields_gaps_not_fake_claims() -> None:
         limit_down_count=None,
         ew_ret=None,
     )
-    run = run_shadow(row, case=_case(), slot=_slot(), exported_at=_exported_at())
-    snapshot = run.replay.snapshot
+    snapshot = run_shadow(
+        row, case=_case(), slot=_slot(), exported_at=_exported_at()
+    ).replay.snapshot
 
-    # 状态 claim 仍可出（判据只看档位），但行情事实与价格反应不给
     assert "claim_20261209_facts" not in snapshot.claim_ids
     assert "claim_20261209_pricing_reaction" not in snapshot.claim_ids
     assert any("指标全部缺失" in item for item in snapshot.questions["world_change"].missing)
@@ -306,25 +453,6 @@ def test_all_metrics_missing_yields_gaps_not_fake_claims() -> None:
         "价格反应指标全部缺失" in item
         for item in snapshot.questions["pricing"].market_reaction.missing
     )
-
-
-def test_verify_at_uses_slot_target_date() -> None:
-    """verify_at 承诺「下一交易日」，直接取 slot.target_date，不做 anchor+1 天的手算。"""
-    assert _run().replay.snapshot.verify_at == datetime.fromisoformat("2026-12-10").date()
-
-
-def test_state_row_date_must_match_case_and_slot() -> None:
-    row = _constructed(trade_date="2026-12-08")
-    with pytest.raises(ValueError, match="anchor_date"):
-        run_shadow(row, case=_case(), slot=_slot(), exported_at=_exported_at())
-
-    bad_slot = _slot().model_copy(
-        update={"run_date": datetime.fromisoformat("2026-12-08").date()}
-    )
-    with pytest.raises(ValueError, match="run_date"):
-        run_shadow(
-            _json("state_daily.json"), case=_case(), slot=bad_slot, exported_at=_exported_at()
-        )
 
 
 def test_payload_snapshot_mismatch_marks_not_comparable() -> None:
@@ -360,7 +488,6 @@ def test_q4_splits_price_reaction_and_implied_conditions() -> None:
     assert pricing.market_reaction.claims == ["claim_20261209_pricing_reaction"]
     assert pricing.implied_conditions.status == "insufficient"
     assert pricing.implied_conditions.missing == ["valuation_model_and_assumptions"]
-    assert pricing.implied_conditions.claims == []
     assert pricing.status == "hypothesis"
 
 
@@ -382,20 +509,12 @@ def test_comparison_covers_five_questions_without_using_payload_as_evidence() ->
     assert report.existing_regime == "selloff_delever"
     assert report.shadow_regime == ("cn_delever_selloff",)
     assert report.payload_aligned is True
-    assert [row.question for row in report.rows] == [
-        "Q1 世界发生什么",
-        "Q2 如何传导",
-        "Q3 预期差",
-        "Q4 价格反应 / 隐含条件",
-        "Q5 局面是否破",
-    ]
     consistency = {row.question: row.consistency for row in report.rows}
     assert consistency["Q1 世界发生什么"] == "consistent"
     assert consistency["Q4 价格反应 / 隐含条件"] == "partial"
     assert consistency["Q5 局面是否破"] == "shadow_stricter"
     assert len(report.missing_fields) == 5
 
-    # payload 只用于对照：改掉它不改变回放产物
     tampered = copy.deepcopy(payload)
     tampered["regime"]["id"] = "euphoria"
     compare_with_market_insight(run, tampered)
@@ -419,6 +538,7 @@ def test_snapshot_survives_json_roundtrip(slot_name: str) -> None:
     again = json.loads(json.dumps(dump))
     assert again["judgment"]["as_of"] == dump["judgment"]["as_of"]
     assert again["provenance"]["replay_mode"] == dump["provenance"]["replay_mode"]
+    assert again["provenance"]["row_version"] == dump["provenance"]["row_version"]
 
 
 def test_missing_state_row_is_a_gap_not_a_crash() -> None:

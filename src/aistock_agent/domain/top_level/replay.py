@@ -74,6 +74,9 @@ class ReplayProvenance(BaseModel):
     # replay_mode 即准入结论：只有 strict 才能被下游（节奏）消费。
     replay_mode: Literal["strict", "reconstructed_post_hoc", "blocked"] | None = None
     artifact_id: str | None = None
+    # 输入的行版本（具体到一次计算），与「日期 + 规则版本」分开记
+    row_version: str | None = None
+    admitted: bool | None = None
     computed_at: datetime | None = None
     available_at: datetime | None = None
     exported_at: datetime | None = None
@@ -250,6 +253,8 @@ class ReplayInputs:
     state_claim_ids: Sequence[str] | None = None
     # 输入事实版本（如 state_daily:D@spec_version）；None = 旧行为（不记录）
     source_revision_id: str | None = None
+    # 显式 judgment_id（用于让不同冻结版本可唯一定位）；None = 沿用 P0 默认命名
+    judgment_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -292,6 +297,7 @@ def replay_frozen_case(inputs: ReplayInputs) -> ReplayResult:
             implied_conditions_missing=inputs.implied_conditions_missing,
             invalidation_conditions=inputs.invalidation_conditions,
             verify_at=inputs.verify_at,
+            judgment_id=inputs.judgment_id,
         )
     )
     world_state = project_world_state_view(

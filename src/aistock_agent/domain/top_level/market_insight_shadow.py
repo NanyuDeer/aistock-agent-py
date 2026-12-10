@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
@@ -33,8 +33,10 @@ import structlog
 
 from aistock_agent.domain.top_level.evidence_projection import ClaimDraft, DraftSupport
 from aistock_agent.domain.top_level.expectation_source import OFFICIAL_PROOF_BLOCKER, unavailable_q3
+from aistock_agent.domain.top_level.judgment_projection import build_judgment_id
 from aistock_agent.domain.top_level.replay import (
     ReplayInputs,
+    ReplayKind,
     ReplayProvenance,
     ReplayResult,
     replay_frozen_case,
@@ -88,12 +90,38 @@ def _gap(code: str) -> str:
     return GAP_TEXT[code]
 
 
+def row_version(facts: StateFacts) -> str:
+    """**行版本**：具体到「这一行是哪次算出来的」，与「日期 + 规则版本」分开。
+
+    `state_daily:D@spec_version` 只说明「哪天的哪套规则」，重算一次同一个 key 会指到
+    不同数值；可读证明必须绑在行版本上，否则旧证明能「背书」新算出来的行。
+    """
+    return (
+        f"state_daily_row:{facts.trade_date.isoformat()}@{facts.spec_version}"
+        f"#{facts.computed_at.isoformat()}"
+    )
+
+
 def artifact_id_for(
-    trade_date: date, *, mode: PitMode, cutoff: datetime, method_version: str
+    trade_date: date,
+    *,
+    mode: PitMode,
+    cutoff: datetime,
+    method_version: str,
+    row_version_id: str | None = None,
 ) -> str:
-    """可区分、可重复生成的产物身份：日期 + 方法版本 + 准入模式 + 截面。"""
+    """可区分、可重复生成的产物身份：日期 + 方法版本 + 模式 + 截面 + 行版本。
+
+    同一截面可能对应不同输入版本（当天重算过），因此行版本必须进 id，
+    否则两次不同输入的产物会撞成同一个身份。
+    """
     local = cutoff.astimezone(_SHANGHAI)
-    return f"m2_{trade_date:%Y%m%d}_{method_version}_{mode}_{local:%Y%m%dT%H%M%z}"
+    suffix = ""
+    if row_version_id:
+        digest = row_version_id.rsplit("#", 1)[-1]
+        parsed = _dt(digest)
+        suffix = f"_rv{parsed:%Y%m%dT%H%M%S}" if parsed is not None else "_rv-"
+    return f"m2_{trade_date:%Y%m%d}_{method_version}_{mode}_{local:%Y%m%dT%H%M%z}{suffix}"
 
 
 # ---------------- 事实与可得性 ----------------
@@ -193,12 +221,25 @@ class StateFacts:
 
 
 @dataclass(frozen=True)
+class ReadabilityProof:
+    """「某个**具体行版本**在何时可读」的证据。
+
+    只给时间戳不够：重算后数值会变，旧时间戳会变成对新行的假背书。
+    因此证明必须带 ``row_version``，且要求 ``computed_at ≤ readable_at ≤ cutoff``。
+    """
+
+    row_version_id: str
+    readable_at: datetime
+    source: str = ""
+
+
+@dataclass(frozen=True)
 class Availability:
     """准入判读：三段时间分开记，模式决定能不能被下游消费。"""
 
     computed_at: datetime
-    #: 「该行这个版本在 cutoff 前可读」的证据；没有就是 None（不拿 computed_at 充数）
-    readability_proof: datetime | None
+    #: 「该行版本在 cutoff 前可读」的证据；没有就是 None（不拿 computed_at 充数）
+    readability_proof: ReadabilityProof | None
     exported_at: datetime
     cutoff: datetime
     mode: PitMode
@@ -221,51 +262,71 @@ def resolve_availability(
     *,
     slot: SlotEnvelope,
     exported_at: datetime,
-    readability_proof: datetime | None = None,
+    readability_proof: ReadabilityProof | None = None,
     method_version: str = WORLD_MODEL_METHOD_VERSION,
 ) -> Availability:
     """准入三态。
 
     - ``blocked``：``computed_at`` 已晚于 cutoff —— 算都还没算出来，明确不可用；
-    - ``strict``：另有 ``readability_proof ≤ cutoff`` 的证据 —— 严格可用；
-    - ``reconstructed_post_hoc``：算得早但拿不出可读证据 —— 按事后重建跑，缺口保留。
+    - ``strict``：另有「**该行版本**在 ``[computed_at, cutoff]`` 之间可读」的证明；
+    - ``reconstructed_post_hoc``：算得早但拿不出可用证明 —— 按事后重建跑，缺口保留。
 
     注意 ``computed_at ≤ cutoff`` **不等于**可用：它只排除「还没算出来」，不证明「当时读得到」。
+    证明还必须绑定到当前行版本：重算前的旧证明不能给重算后的行背书。
     """
     computed_after = facts.computed_at > slot.data_cutoff
+    proof = readability_proof
+    proof_at = proof.readable_at.astimezone(_SHANGHAI) if proof is not None else None
+
     if computed_after:
         mode: PitMode = "blocked"
         note = (
             f"不可用：状态行 {facts.computed_at.isoformat()} 才算出来，"
             f"晚于 cutoff {slot.data_cutoff.isoformat()}"
         )
-    elif readability_proof is not None and readability_proof <= slot.data_cutoff:
+    elif (
+        proof is not None
+        and proof_at is not None
+        and proof.row_version_id == row_version(facts)
+        and facts.computed_at <= proof_at <= slot.data_cutoff
+    ):
         mode = "strict"
         note = (
-            f"严格准入：{readability_proof.isoformat()} 有可读证据，"
-            f"不晚于 cutoff {slot.data_cutoff.isoformat()}"
+            f"严格准入：行版本在 {proof_at.isoformat()} 可读"
+            f"（computed_at {facts.computed_at.isoformat()} ≤ 可读时刻 ≤ cutoff "
+            f"{slot.data_cutoff.isoformat()}）"
         )
     else:
         mode = "reconstructed_post_hoc"
-        proof_hint = (
-            "未提供可读证据"
-            if readability_proof is None
-            else f"可读证据 {readability_proof.isoformat()} 晚于 cutoff"
-        )
+        if proof is None:
+            proof_hint = "未提供可读证据"
+        elif proof.row_version_id != row_version(facts):
+            proof_hint = (
+                f"可读证明绑定的是另一行版本（{proof.row_version_id}），"
+                "不能给当前行版本背书"
+            )
+        elif proof_at is not None and proof_at < facts.computed_at:
+            proof_hint = f"可读时刻 {proof_at.isoformat()} 早于算出时刻，证明不成立"
+        elif proof_at is not None:
+            proof_hint = f"可读证据 {proof_at.isoformat()} 晚于 cutoff"
+        else:  # pragma: no cover - proof 非空时 readable_at 必存在
+            proof_hint = "可读证据不可用"
         note = (
             f"事后重建：{proof_hint}；状态行 {facts.computed_at.isoformat()} 早于 cutoff "
             f"{slot.data_cutoff.isoformat()} 只说明当时算得出来，不说明当时读得到"
         )
     return Availability(
         computed_at=facts.computed_at,
-        readability_proof=(
-            readability_proof.astimezone(_SHANGHAI) if readability_proof is not None else None
-        ),
+        readability_proof=proof,
         exported_at=exported_at.astimezone(_SHANGHAI),
         cutoff=slot.data_cutoff,
         mode=mode,
         artifact_id=artifact_id_for(
-            facts.trade_date, mode=mode, cutoff=slot.data_cutoff, method_version=method_version
+            facts.trade_date,
+            mode=mode,
+            cutoff=slot.data_cutoff,
+            method_version=method_version,
+            row_version_id=row_version(facts),
         ),
         note=note,
     )
@@ -393,9 +454,12 @@ def _reaction_clauses(facts: StateFacts) -> list[str]:
 
 
 def build_claim_drafts(
-    facts: StateFacts, *, evidence_id: str
+    facts: StateFacts, *, evidence_id: str, verify_at: date
 ) -> tuple[list[ClaimDraft], list[str]]:
     """Q1 行情事实（指标齐时必给）+ 试点状态（命中才给）+ Q4 价格反应。
+
+    ``verify_at`` 是**冻结的下一交易日**（来自 slot.target_date），不用
+    ``anchor + 1 天`` 手算——周五 +1 会算成周六，承诺的验证日就落空。
 
     返回 ``(drafts, gap_codes)``：指标全缺时不硬造 claim，把原因交给上层写缺口。
     """
@@ -405,7 +469,7 @@ def build_claim_drafts(
         InvalidIf(
             condition="状态行被上游重算且关键数字与本版不一致",
             window="1 个交易日",
-            verify_at=facts.trade_date + timedelta(days=1),
+            verify_at=verify_at,
         ),
     )
 
@@ -443,7 +507,7 @@ def build_claim_drafts(
                     InvalidIf(
                         condition=f"{hit.state_key} 的档位判据在下一交易日不再成立",
                         window="1 个交易日",
-                        verify_at=facts.trade_date + timedelta(days=1),
+                        verify_at=verify_at,
                     ),
                 ),
             )
@@ -473,7 +537,7 @@ def build_claim_drafts(
                     InvalidIf(
                         condition="同一交易日的价格反应指标被更正",
                         window="1 个交易日",
-                        verify_at=facts.trade_date + timedelta(days=1),
+                        verify_at=verify_at,
                     ),
                 ),
             )
@@ -538,10 +602,11 @@ def run_shadow(
     case: CaseEnvelope,
     slot: SlotEnvelope,
     exported_at: datetime,
-    readability_proof: datetime | None = None,
+    readability_proof: ReadabilityProof | None = None,
     parent_judgment_id: str | None = None,
     method_version: str = WORLD_MODEL_METHOD_VERSION,
     change_summary: str = "首版",
+    fixture_kind: ReplayKind = "real",
 ) -> ShadowRun:
     """跑一次影子回放。缺事实/缺准入时只留缺口，不编 claim。"""
     gaps: dict[QuestionKind, list[str]] = {}
@@ -591,7 +656,9 @@ def run_shadow(
             gaps["pricing"] = [_gap("pricing_reaction_source_unavailable")]
         else:
             drafts, gap_codes = build_claim_drafts(
-                facts, evidence_id=state_evidence_id(facts.trade_date)
+                facts,
+                evidence_id=state_evidence_id(facts.trade_date),
+                verify_at=slot.target_date,
             )
             world_gaps: list[str] = []
             if "state_metrics_missing" in gap_codes:
@@ -611,12 +678,18 @@ def run_shadow(
 
     provenance = ReplayProvenance(
         fixture_group=f"v1_m2/{case.anchor_date.isoformat()}",
-        fixture_kind="real",
+        fixture_kind=fixture_kind,
         source_note=note,
         replay_mode=mode,
         artifact_id=(availability.artifact_id if availability is not None else None),
+        row_version=(row_version(facts) if facts is not None else None),
+        admitted=(availability.admitted if availability is not None else False),
         computed_at=(availability.computed_at if availability is not None else None),
-        available_at=(availability.readability_proof if availability is not None else None),
+        available_at=(
+            availability.readability_proof.readable_at
+            if availability is not None and availability.readability_proof is not None
+            else None
+        ),
         exported_at=(availability.exported_at if availability is not None else None),
     )
 
@@ -646,6 +719,11 @@ def run_shadow(
             verify_at=slot.target_date,
             state_claim_ids=drafted_state_ids,
             source_revision_id=source_revision_id,
+            judgment_id=(
+                f"{build_judgment_id(case)}@{availability.artifact_id}"
+                if availability is not None
+                else None
+            ),
         )
     )
 
