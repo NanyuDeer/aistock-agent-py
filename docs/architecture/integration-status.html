@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>接入状态（2026-12-02 更新）</title><style>
+<title>接入状态（2026-12-10 更新）</title><style>
 :root{--bg:#f5f7fb;--card:#fff;--ink:#1f2937;--muted:#6b7280;--line:#e5e7eb;--brand:#4d7cfe}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
@@ -26,10 +26,12 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 -apple-system,
 .doc a{color:var(--brand)}
 </style></head><body><div class="wrap">
 <div class="nav"><a href="../项目工作台.html">← 项目工作台</a><span>源文件：docs/architecture/integration-status.md</span></div>
-<article class="doc"><h1>接入状态（2026-12-02 更新）</h1>
+<article class="doc"><h1>接入状态（2026-12-10 更新）</h1>
 <blockquote>
 <p>本文件只记录状态；<strong>规范见 <a href="2026-11-30-team-integration-spec.html">团队接入规范</a></strong>。
 状态变化时更新本文件，不改规范正文。</p>
+<p><strong>2026-12-10：15/16 worker D1 完成（iterate 为 0 档，只登记 manifest）；当前进入 D2。D2 未通过前不得标“生产跑通”。</strong>
+§1.1 生产实况仍是 2026-12-02 02:40 的快照；12-10 的 D1 状态以 §1 为准，D2 生产证据待服务器复核。</p>
 <p>平台前置 P0–P3 与 P1.1/P2.1 已完成并合入 <code>main</code>：P0 manifest loader / capability resolver、P1 契约、
 P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放接线、P3 relation selector。</p>
 </blockquote>
@@ -59,8 +61,8 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 <tr>
 <td>event</td>
 <td>1 档-A 底座（2026-12-02 裁决；2 档暂不接）</td>
-<td>自研 C+；<code>ReportArtifact</code> 契约已由平台新增（PREREQ-EVENT-CONTRACT）；manifest/ID/血缘/影子/flag 由徐思云按 EVENT-D1-01 施工</td>
-<td>D1 完成 + 3 冻结案例 + GT + 生产 shadow；2 档待 §17.2 重评条件满足</td>
+<td><strong>D1 完成</strong>（#232 EVENT-D1-01）：manifest / <code>ReportArtifact</code> 契约 / 影子 / 回放三件套 / 测试已接；自研 C+；2 档暂不接</td>
+<td>D2 未通过：3 冻结案例 + GT 签核 + <code>flag_gate</code> + 生产 shadow；2 档待 §17.2 重评条件满足</td>
 </tr>
 <tr>
 <td>forecast（预见，原 prediction 大盘；<strong>独立 agent，不占 16 worker 名单</strong>）</td>
@@ -113,8 +115,8 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 <tr>
 <td>stock / sector / hot_burst</td>
 <td>1 档</td>
-<td><strong>stock D1 完成 + D2 产片源已接</strong>（T18，2026-12-04 高婧雯）：<code>ReportArtifact</code> + 影子 + 回放三件套（adapter / <code>_build_state</code> / <code>stock_snapshot</code> 切片 fail-closed）+ 契约/降级测试；<code>INTERACTIVE_ANALYSIS_MODE</code> 默认 off，旧链文案不变；切片契约（quote/capital_flow/profit_forecast/performance_report + symbol/captured_at，<code>industry_graph</code> 标 UNSPECIFIED）已由 <code>case_sourcers.stock_snapshot</code> 落实为产片源（观察池 3 只、仅当日实时采集、<code>captured_at=event_time</code>、拒绝历史回补；report 型 GT 改人工签核，不自动生成）。<strong>sector D1 完成</strong>（T07）：<code>ReportArtifact</code> + 影子 + 回放三件套 + <code>evaluate_report</code> 评分；hot_burst 未接</td>
-<td>stock：D2 代码侧已就绪（<code>stock_snapshot</code> 产片源）；剩余为服务器侧执行——产 3 个冻结案例 + 人工 GT（summary/section 关键词）签核 + 生产 shadow ≥3 交易日 + <code>flag_gate</code> exit 0，本地不伪造证据；sector：3 个冻结案例 + GT 签核 + <code>flag_gate</code> + 生产影子；hot_burst：契约/影子/回放</td>
+<td><strong>stock D1 完成 + D2 产片源已接</strong>（#240/T18，D2 产片源 #243）：<code>ReportArtifact</code> + 影子 + 回放三件套（adapter / <code>_build_state</code> / <code>stock_snapshot</code> 切片 fail-closed）+ 契约/降级测试；<code>INTERACTIVE_ANALYSIS_MODE</code> 默认 off。<strong>sector D1 完成</strong>（#233/T07）：<code>ReportArtifact</code> + 影子 + 回放三件套 + <code>evaluate_report</code>；<strong>hot_burst D1 完成</strong>（#231）：<code>RankingArtifact</code> + 影子 + 回放三件套</td>
+<td>三者均进入 D2：各 3 个冻结案例 + GT 签核 + <code>flag_gate</code> + 生产 shadow；stock 需服务器侧产 3 案例（<code>stock_snapshot</code> 产片源已就绪），sector/hot_burst 需补案例与 GT；本地不伪造证据</td>
 </tr>
 <tr>
 <td>trend_score</td>
@@ -125,8 +127,8 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 <tr>
 <td>alert / stock_trace / sector_trace</td>
 <td>1 档-B</td>
-<td><strong>sector_trace D1 完成</strong>（T08）：<code>AttributionArtifact</code> 契约/provenance + 影子；<code>ATTRIBUTION_MODE</code> 默认 off；alert/stock_trace 未接；生产存量 12-01 报告仍无 <code>judgment_ids</code>，待下一轮复核</td>
-<td>sector_trace：3 个冻结案例 + GT 签核 + <code>flag_gate</code> + 生产影子；alert/stock_trace：证据锚定/并行降级/硬截止 + 契约/影子</td>
+<td><strong>sector_trace D1 完成</strong>（#233/T08）：<code>AttributionArtifact</code> 契约/provenance + 影子；<strong>alert D1 完成</strong>（#241：影子/冻结快照/离线回放/硬截止）+ <strong>D2 评分器已合入</strong>（#242）；<strong>stock_trace D1 完成</strong>（#256/T15：<code>AttributionArtifact</code> + 影子归因 + 冻结回放 + manifest）；<code>ATTRIBUTION_MODE</code> 默认 off；生产存量 12-01 报告仍无 <code>judgment_ids</code>，待下一轮复核</td>
+<td>三者均进入 D2：3 个冻结案例 + GT 签核 + <code>flag_gate</code> + 生产 shadow ≥3 日；sector_trace 需补 <code>judgment_ids</code> 生产复核；alert 需把 D2 评分器接到签核案例</td>
 </tr>
 <tr>
 <td>insight（自选股洞察）</td>
@@ -250,8 +252,8 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 </tr>
 <tr>
 <td>回放就绪（D2 前置，规范 §5.9）</td>
-<td>review ✅ / wind_leader ✅ / trend_score ✅（T19） / morning ✅ / midday ✅ / broadcast_evening ✅（D1；<code>flag_gate --case-ids ""</code> 均返回 <code>no_cases</code>）</td>
-<td>D2 仍需案例/GT 与切片 producer：morning <code>global_markets</code>、midday <code>morning_report</code> / <code>intraday_sectors</code>、broadcast <code>brief_evening</code>、trend_score <code>trend_ranking</code>（切片契约提案待平台 owner 批准，§5.9.3）；review/wind_leader 只需补案例</td>
+<td><strong>D1 已接</strong>：review ✅ / wind_leader ✅ / trend_score ✅ / morning ✅ / midday ✅ / broadcast_evening ✅ / midday_broadcast ✅ / event ✅ / alert ✅ / hot_burst ✅ / sector ✅ / sector_trace ✅ / stock ✅ / stock_trace ✅（<code>flag_gate --case-ids ""</code> 均返回 <code>no_cases</code>）</td>
+<td>D2 仍需案例/GT 与切片 producer：morning <code>global_markets</code>、midday <code>morning_report</code> / <code>intraday_sectors</code>、broadcast <code>brief_evening</code>、trend_score <code>trend_ranking</code>（切片契约提案待平台 owner 批准，§5.9.3）；review/wind_leader/stock 等只需补案例/服务器产片</td>
 </tr>
 <tr>
 <td>方法卡注入/驱动</td>
@@ -309,9 +311,9 @@ P1.1 lineage resolver、P2 D2 门控适配器、P2.1 门控退化保护与回放
 <td>消费侧未来接新链工件（active 档）时需按 §5 契约读取并复核展示边界；即时通知/组件库暂无新链数据源可接</td>
 </tr>
 <tr>
-<td>alert / sector / hot_burst 契约/provenance</td>
-<td>stock 已接（T18，<code>ReportArtifact</code> + 影子 + 回放）；sector 契约/影子已接、provenance 未落库；alert/hot_burst 未接线</td>
-<td>1 档 Packet（wind_leader、trend_score、stock 已接，见上表）</td>
+<td>alert / sector / hot_burst / stock_trace 契约/provenance</td>
+<td><strong>D1 均已接</strong>（alert #241、sector #233、hot_burst #231、stock_trace #256）；sector 的 provenance 尚未落生产；alert/stock_trace 的 D2 评分/门控仍需签核案例</td>
+<td>D2：3 案例 + GT 签核 + <code>flag_gate</code> + 生产 shadow</td>
 </tr>
 <tr>
 <td>midday / broadcast 研究内核</td>

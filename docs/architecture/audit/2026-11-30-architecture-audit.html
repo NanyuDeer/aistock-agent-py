@@ -28,7 +28,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 -apple-system,
 <div class="nav"><a href="../../项目工作台.html">← 项目工作台</a><span>源文件：docs/architecture/audit/2026-11-30-architecture-audit.md</span></div>
 <article class="doc"><h1>aistock Python 推理层 · 架构现状审计（2026-11-30）</h1>
 <blockquote>
-<p><strong>定位：项目总纲 / 架构现状审计（14 章）</strong>。基线提交 <code>4127b596</code>；后续代码变化以 <code>integration-status.md</code> + <code>docs/架构清单/</code> 为准。</p>
+<p><strong>定位：项目总纲 / 架构现状审计（14 章）</strong>。基线提交 <code>4127b596</code>；后续代码变化以 <code>integration-status.md</code> + <code>docs/架构清单/</code> 为准。
+<strong>2026-12-10</strong>：D1 接入状态已更新到 <code>integration-status.md</code>；本文保持 11-30 基线，不逐 worker 改写。</p>
 <p>探查对象：<code>D:/aistock/aistock-agent-py</code>（Python 推理层，<code>src/aistock_agent/</code>，69,135 行 <code>.py</code>）
 基线提交：<code>4127b596 feat(tools): C11 阶段3 工具权限硬门禁（默认关、fail-closed）</code>
 探查方式：只读。读背景文档 + 逐文件阅读 + 全仓符号 grep + 运行分层适应度测试（只运行，不改代码）。

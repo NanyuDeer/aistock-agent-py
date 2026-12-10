@@ -60,9 +60,9 @@
     <div class="stat"><div class="k">架构层级</div><div class="v">6 <small>层 + 横切</small></div></div>
     <div class="stat"><div class="k">Agent worker</div><div class="v">16 <small>业务 worker（不含 general/prediction/evening/insight）</small></div></div>
     <div class="stat"><div class="k">接研究内核</div><div class="v">2 <small>/ 16（review 3 档 + morning T1 影子）</small></div></div>
-    <div class="stat"><div class="k">已接入新链</div><div class="v" style="color:var(--warn)">5 <small>/ 16（+ evening / sector_trace 部分）</small></div></div>
-    <div class="stat"><div class="k">已跑通（有影子报告）</div><div class="v" style="color:var(--ok)">2 <small>（review 影子 / morning 合同影子）</small></div></div>
-    <div class="stat"><div class="k">未接线项</div><div class="v" style="color:var(--bad)">83 <small>项（7 份层 JSON 合计，L5/L6 共用一份）</small></div></div>
+    <div class="stat"><div class="k">D1 完成</div><div class="v" style="color:var(--ok)">15 <small>/ 16（iterate 为 0 档，只登记 manifest）</small></div></div>
+    <div class="stat"><div class="k">已跑通（生产影子）</div><div class="v" style="color:var(--ok)">2 <small>（review 影子 / morning 合同影子；其余仅 D1 本地影子）</small></div></div>
+    <div class="stat"><div class="k">未接线项</div><div class="v" style="color:var(--bad)">83 <small>项（架构图 12-01 基线；D1 后未重审）</small></div></div>
   </div>
 
   <h2>开发者先读（按顺序）</h2>
@@ -122,7 +122,11 @@
     链路图说明：右半段为「修后应实现」目标态，不代表已上线；当前生产用户看到的仍是旧链，影子只跑到研究循环+账本。生产断点、12 个节点的代码位置与跑通顺序见链路图内说明。
   </p>
 
-  <h2>16 worker 新链接入矩阵（2026-12-02）</h2>
+  <h2>16 worker 新链接入矩阵（2026-12-10）</h2>
+  <p class="note" style="margin:0 0 10px;color:var(--warn)">
+    <b>2026-12-10 更新：D1 已完成 15/16（iterate 为 0 档），当前进入 D2。</b>
+    D2 口径：3 个冻结案例 + GT 人工签核 + 影子 ≥3 交易日 + 双栏对比 + <span class="code">flag_gate</span> exit 0；未满足前不要标“已跑通”。
+  </p>
   <p class="note" style="margin:0 0 10px">
     状态口径：<span class="pill idle">未接入</span> 代码未接新链 ·
     <span class="pill partial">已接入</span> D1 代码完成，但服务器未开开关或评测台无卡 ·
@@ -144,38 +148,38 @@
         <td>3 档</td><td>2 档</td><td>1 档-A</td><td>1 档-A</td><td>1 档</td><td>1 档</td><td>2 档候选</td><td>1 档-B</td><td>1 档</td><td>1 档</td><td>1 档-B</td><td>1 档</td><td>1 档-B</td><td>1 档</td><td>1 档-A</td><td>0 档</td>
       </tr>
       <tr><th>状态</th>
-        <td><span class="pill on">已跑通（影子）</span></td>
-        <td><span class="pill on">已跑通（合同影子）</span></td>
-        <td><span class="pill partial">已接入，未跑通</span></td>
-        <td><span class="pill partial">已接入，未跑通</span></td>
-        <td><span class="pill idle">未接入</span></td>
-        <td><span class="pill partial">已跑通（影子）</span></td>
-        <td><span class="pill idle">未接入内核</span></td>
-        <td><span class="pill partial">已接入，待生产验证</span></td>
-        <td><span class="pill idle">未接入</span></td>
-        <td><span class="pill idle">未接入</span></td>
-        <td><span class="pill partial">部分接入</span></td>
-        <td><span class="pill idle">未接入</span></td>
-        <td><span class="pill idle">未接入</span></td>
-        <td><span class="pill idle">未接入</span></td>
-        <td><span class="pill partial">已接入，未跑通</span></td>
-        <td><span class="pill idle">未接入（只登记）</span></td>
+        <td><span class="pill on">已跑通（影子）</span> · D2 进行</td>
+        <td><span class="pill on">已跑通（合同影子）</span> · D2 进行</td>
+        <td><span class="pill partial">D1 完成 · D2 待补</span></td>
+        <td><span class="pill partial">D1 完成 · D2 待补</span></td>
+        <td><span class="pill partial">D1 完成 · D2 待补</span></td>
+        <td><span class="pill on">D2 证据齐 · 待生产影子复核</span></td>
+        <td><span class="pill partial">D1 完成 · D2 待补</span></td>
+        <td><span class="pill partial">D1 完成 · D2 待补</span></td>
+        <td><span class="pill partial">D1 完成 · D2 待补</span></td>
+        <td><span class="pill partial">D1 完成 · D2 待补</span></td>
+        <td><span class="pill partial">D1 完成 · D2 待补</span></td>
+        <td><span class="pill partial">D1 完成 · D2 产片源已接</span></td>
+        <td><span class="pill partial">D1 完成 · D2 待补</span></td>
+        <td><span class="pill partial">D1 完成 · D2 待补</span></td>
+        <td><span class="pill partial">D1 完成 · D2 待补</span></td>
+        <td><span class="pill idle">0 档 · 仅 manifest</span></td>
       </tr>
       <tr><th>服务器开关</th>
         <td>RESEARCH_SHADOW + FULL_REPORT=true</td>
         <td>JUDGMENT_SHADOW + T1_SHADOW=true</td>
         <td>BRIEFING_CONTRACT_MODE=off</td>
         <td>BRIEFING_CONTRACT_MODE=off</td>
-        <td>—</td>
+        <td>BRIEFING_CONTRACT_MODE=off</td>
         <td><span class="code">RHYTHM_MASTER_JUDGMENT_SHADOW=true</span></td>
-        <td>—</td>
-        <td><span class="code">ATTRIBUTION_MODE</span> 默认 off · 生产未核实</td>
-        <td>—</td>
-        <td>—</td>
-        <td>—</td>
-        <td>—</td>
-        <td>—</td>
-        <td>—</td>
+        <td>EVENT_V4_ENHANCEMENT=false</td>
+        <td>ATTRIBUTION_MODE=off</td>
+        <td>默认 off · 生产未核实</td>
+        <td>ATTRIBUTION_MODE=off</td>
+        <td>ATTRIBUTION_MODE=off</td>
+        <td>INTERACTIVE_ANALYSIS_MODE=off</td>
+        <td>ATTRIBUTION_MODE=off</td>
+        <td>INTERACTIVE_ANALYSIS_MODE=off</td>
         <td>INTERACTIVE_ANALYSIS_MODE=off</td>
         <td>—</td>
       </tr>
@@ -207,22 +211,22 @@
         <td>✅</td><td>✅</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>
       </tr>
       <tr><th>输出契约（1 档起）</th>
-        <td>MarketTraceResult</td><td>BriefingEnvelope</td><td>BriefingEnvelope</td><td>DualLayerScript</td><td>—</td><td>—</td><td>5 段自研</td><td>AlertCard</td><td>—</td><td>—</td><td>Attribution（部分）</td><td>—</td><td>—</td><td>—</td><td>RankingArtifact</td><td>—</td>
+        <td>MarketTraceResult</td><td>BriefingEnvelope</td><td>BriefingEnvelope</td><td>DualLayerScript</td><td>DualLayerScript</td><td>—</td><td>ReportArtifact</td><td>AlertCard</td><td>RankingArtifact</td><td>ReportArtifact</td><td>AttributionArtifact</td><td>ReportArtifact</td><td>AttributionArtifact</td><td>RankingArtifact</td><td>RankingArtifact</td><td>—</td>
       </tr>
       <tr><th>影子·统一信封（1 档起）</th>
-        <td>✅ 已开</td><td>✅ 已开</td><td>✅ 未开</td><td>✅ 未开</td><td>—</td><td>—</td><td>—</td><td>✅ 已接 · 本地联调通过</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>✅ 未开</td><td>—</td>
+        <td>✅ 已开</td><td>✅ 已开</td><td>✅ 未开</td><td>✅ 未开</td><td>✅ 已接 · 默认 off</td><td>✅ 已接 · 默认 off</td><td>✅ 已接 · 默认 off</td><td>✅ 已接 · 默认 off</td><td>✅ 已接 · 默认 off</td><td>✅ 已接 · 默认 off</td><td>✅ 已接 · 默认 off</td><td>✅ 已接 · 默认 off</td><td>✅ 已接 · 默认 off</td><td>✅ 已接 · 默认 off</td><td>✅ 未开</td><td>—</td>
       </tr>
       <tr><th>血缘/relation（1 档起）</th>
-        <td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>—</td><td>—</td><td>—</td><td>◐ 事件 ID / 触发修订 / 快照绑定</td><td>—</td><td>—</td><td>◐ judgment_ids</td><td>—</td><td>—</td><td>—</td><td>✅ 可选父</td><td>—</td>
+        <td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>—</td><td>—</td><td>◐ 可选父 / 事件 ID</td><td>◐ 事件 ID / 快照绑定</td><td>—</td><td>✅</td><td>◐ judgment_ids</td><td>✅</td><td>✅</td><td>✅</td><td>✅ 可选父</td><td>—</td>
       </tr>
       <tr><th>回放三件套（1 档起 D1）</th>
-        <td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>—</td><td>—</td><td>✅ adapter/回放</td><td>✅ alert_context 离线回放</td><td>—</td><td>—</td><td>✅</td><td>—</td><td>—</td><td>—</td><td>✅</td><td>—</td>
+        <td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>—</td>
       </tr>
       <tr><th>flag_gate（1 档起 D2）</th>
-        <td>◐ 可评 · 缺案例</td><td>◐ 可评 · 缺案例</td><td>◐ 可评 · 缺案例</td><td>◐ 可评 · 缺案例</td><td>—</td><td>—</td><td>—</td><td>◐ 评分器已合入 · 待 3 个签核案例及门控</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>◐ 可评 · 缺案例</td><td>—</td>
+        <td>◐ 可评 · 缺案例</td><td>◐ 可评 · 缺案例</td><td>◐ 可评 · 缺案例</td><td>◐ 可评 · 缺案例</td><td>◐ 可评 · 缺案例</td><td>✅ safe_to_enable · 待影子</td><td>◐ 可评 · 缺案例</td><td>◐ 评分器已合入 · 待签核案例</td><td>◐ 可评 · 缺案例</td><td>◐ 可评 · 缺案例</td><td>◐ 可评 · 缺案例</td><td>◐ 可评 · 缺服务器案例</td><td>◐ 可评 · 缺案例</td><td>◐ 可评 · 缺案例</td><td>◐ 可评 · 缺案例</td><td>—</td>
       </tr>
       <tr><th>评测台实况（跑通验证）</th>
-        <td>7 run 有卡</td><td>1 次有卡</td><td>0 卡</td><td>0 卡</td><td>—</td><td>—</td><td>—</td><td>本地双栏已验证 · 生产未核实</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>0 卡</td><td>—</td>
+        <td>7 run 有卡</td><td>1 次有卡</td><td>0 卡</td><td>0 卡</td><td>0 卡</td><td>0 卡（D2 本地证据）</td><td>0 卡</td><td>本地双栏已验证 · 生产未核实</td><td>0 卡</td><td>0 卡</td><td>0 卡</td><td>0 卡</td><td>0 卡</td><td>0 卡</td><td>0 卡</td><td>—</td>
       </tr>
     </tbody>
   </table>
@@ -258,9 +262,9 @@
       </tr>
       <tr>
         <td>N05</td><td>晚报 brief / evening</td><td>尹辰</td><td>1 档-A</td>
-        <td><span class="pill partial">已接入，未跑通</span></td>
+        <td><span class="pill partial">D1 完成 · D2 待补</span></td>
         <td>BriefingEnvelope(EveningBody) + 血缘；服务器 <span class="code">BRIEFING_CONTRACT_MODE=off</span>，评测台 0 卡</td>
-        <td>服务器开关；回放切片；3 案例 + gate</td>
+        <td>3 案例 + GT 签核 + 生产影子 + <span class="code">flag_gate</span></td>
       </tr>
       <tr>
         <td>N06</td><td>市场洞见（研判层 S10/S11 + 「市场洞见」页）</td><td>王昌泽</td><td>非 LLM（规则层）</td>

@@ -1,6 +1,7 @@
 # aistock Python 推理层 · 架构现状审计（2026-11-30）
 
 > **定位：项目总纲 / 架构现状审计（14 章）**。基线提交 `4127b596`；后续代码变化以 `integration-status.md` + `docs/架构清单/` 为准。
+> **2026-12-10**：D1 接入状态已更新到 `integration-status.md`；本文保持 11-30 基线，不逐 worker 改写。
 >
 > 探查对象：`D:/aistock/aistock-agent-py`（Python 推理层，`src/aistock_agent/`，69,135 行 `.py`）
 > 基线提交：`4127b596 feat(tools): C11 阶段3 工具权限硬门禁（默认关、fail-closed）`
