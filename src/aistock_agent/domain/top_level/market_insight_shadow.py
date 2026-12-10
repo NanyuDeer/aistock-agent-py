@@ -110,18 +110,30 @@ def artifact_id_for(
     method_version: str,
     row_version_id: str | None = None,
 ) -> str:
-    """可区分、可重复生成的产物身份：日期 + 方法版本 + 模式 + 截面 + 行版本。
+    """可区分、可重复生成的产物身份。
 
-    同一截面可能对应不同输入版本（当天重算过），因此行版本必须进 id，
-    否则两次不同输入的产物会撞成同一个身份。
+    精度要求（2026-12-10 裁决）：**拿到微秒**。
+
+    - 精确 cutoff：``%Y%m%dT%H%M%S.%f%z``，同一分钟内的两个截面不撞；
+    - 完整行版本：``row_version = state_daily_row:D@spec#computed_at``，
+      其 date 在 id 前缀、spec 在尾部、computed_at 在 ``_rv`` 段——
+      三者合起来等于完整 row_version，且同一秒内不同微秒的行版本也能区分。
+
+    只取「秒级」会让同一天重算两次（如 15:55:00.1 与 15:55:00.9）撞成同一身份，
+    冻结产物就再也分不清是哪一版了。
     """
     local = cutoff.astimezone(_SHANGHAI)
-    suffix = ""
+    parts = [f"m2_{trade_date:%Y%m%d}_{method_version}_{mode}", f"cut{local:%Y%m%dT%H%M%S.%f%z}"]
     if row_version_id:
-        digest = row_version_id.rsplit("#", 1)[-1]
-        parsed = _dt(digest)
-        suffix = f"_rv{parsed:%Y%m%dT%H%M%S}" if parsed is not None else "_rv-"
-    return f"m2_{trade_date:%Y%m%d}_{method_version}_{mode}_{local:%Y%m%dT%H%M%z}{suffix}"
+        parsed = _dt(row_version_id.rsplit("#", 1)[-1])
+        spec = row_version_id.rsplit("@", 1)[-1].split("#", 1)[0] if "@" in row_version_id else ""
+        if parsed is not None:
+            parts.append(f"rv{parsed.astimezone(_SHANGHAI):%Y%m%dT%H%M%S.%f%z}")
+            if spec:
+                parts.append(spec)
+        else:  # pragma: no cover - 兜底：行版本字符串不可解析时至少保留一个可辨识段
+            parts.append("rv-")
+    return "_".join(parts)
 
 
 # ---------------- 事实与可得性 ----------------

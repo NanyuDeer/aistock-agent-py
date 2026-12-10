@@ -549,3 +549,21 @@ def test_missing_state_row_is_a_gap_not_a_crash() -> None:
     assert snapshot.evidence == []
     assert snapshot.questions["world_change"].status == "insufficient"
     assert "缺 state_daily 行" in " ".join(snapshot.questions["world_change"].missing)
+
+
+def test_artifact_id_carries_microseconds_and_precise_cutoff() -> None:
+    """同一秒内不同微秒的行版本必须区分；cutoff 也拿到微秒。"""
+    row_early = _constructed(computed_at="2026-12-09T15:55:00.100001+08:00")
+    row_late = _constructed(computed_at="2026-12-09T15:55:00.900001+08:00")
+
+    early = _run("slot_strict_1600.json", row_early).artifact_id
+    late = _run("slot_strict_1600.json", row_late).artifact_id
+    assert early != late
+    assert "rv20261209T155500.100001+0800" in early
+    assert "rv20261209T155500.900001+0800" in late
+    assert "cut20261209T160000.000000+0800" in early
+    # 稳定 slug：spec 版本与方法版本都在 id 里，避免跨口径撞车
+    assert early.endswith("_v1")
+    assert "wm.v1.0" in early
+    # 重复运行一致
+    assert early == _run("slot_strict_1600.json", row_early).artifact_id
