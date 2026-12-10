@@ -28,6 +28,10 @@ FIRST_READ = (
         "docs/architecture/integration-status.md",
         "docs/architecture/integration-status.html",
     ),
+    (
+        "docs/architecture/README.md",
+        "docs/architecture/README.html",
+    ),
 )
 
 # 文档地图里的历史清理引用/占位符，允许不存在

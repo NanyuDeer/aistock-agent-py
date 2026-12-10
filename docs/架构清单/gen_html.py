@@ -96,7 +96,7 @@ body.uw-only .mod .files{display:block}
 <body>
 <header>
   <h1>智慧大脑 · 完整架构图</h1>
-  <div class="sub">六层（L1–L6）+ app-api 跨仓 · 7 个只读子代理重查代码生成 · 每条节点带 file:行号证据 · 点节点看右边栏详情</div>
+  <div class="sub">六层（L1–L6）+ app-api 跨仓 · 源码审计生成 · 数据日期 /*__DATE__*/ · 每条节点带 file:行号证据 · 点节点看右边栏详情</div>
 </header>
 <div class="toolbar">
   <input id="search" placeholder="搜索 模块/文件/函数…">
@@ -251,7 +251,7 @@ document.getElementById('zOut').addEventListener('click',()=>setScale(scale-.1))
 </body>
 </html>"""
 
-html = TPL.replace("/*__DATA__*/null", DATA_JSON)
+html = TPL.replace("/*__DATA__*/null", DATA_JSON).replace("/*__DATE__*/", data["generated_at"])
 open(OUT, "w", encoding="utf-8").write(html)
 print("WROTE:", OUT)
 print("SIZE KB:", round(len(html.encode('utf-8'))/1024, 1))

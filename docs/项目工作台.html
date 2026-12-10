@@ -62,7 +62,7 @@
     <div class="stat"><div class="k">接研究内核</div><div class="v">2 <small>/ 16（review 3 档 + morning T1 影子）</small></div></div>
     <div class="stat"><div class="k">D1 完成</div><div class="v" style="color:var(--ok)">15 <small>/ 16（iterate 为 0 档，只登记 manifest）</small></div></div>
     <div class="stat"><div class="k">已跑通（生产影子）</div><div class="v" style="color:var(--ok)">2 <small>（review 影子 / morning 合同影子；其余仅 D1 本地影子）</small></div></div>
-    <div class="stat"><div class="k">未接线项</div><div class="v" style="color:var(--bad)">83 <small>项（架构图 12-01 基线；D1 后未重审）</small></div></div>
+    <div class="stat"><div class="k">未接线项</div><div class="v" style="color:var(--bad)">98 <small>项（架构图 12-10 刷新；处理方案去重口径 83）</small></div></div>
   </div>
 
   <h2>开发者先读（按顺序）</h2>
@@ -85,6 +85,11 @@
     <a class="card" href="architecture/integration-status.html">
       <div class="t"><span class="ico" style="background:#16a34a">4</span> 接入状态</div>
       <div class="d">各 worker 当前档位、接线位置、缺什么、生产 D2 证据</div>
+      <div class="go">打开 →</div>
+    </a>
+    <a class="card" href="architecture/README.html">
+      <div class="t"><span class="ico" style="background:#d97706">5</span> 项目总纲（README）</div>
+      <div class="d">当前路线 / 六层结构 / D1–D2 状态 / 文档顺序 / 维护与边界</div>
       <div class="go">打开 →</div>
     </a>
   </div>
@@ -307,7 +312,7 @@
   </p>
 
   <p class="note" style="margin-top:16px">
-    统计口径：16 为 <span class="code">2026-11-30-worker-ownership.md</span> §2 的业务名单（代码 <span class="code">AGENT_REGISTRY</span> 当前 15 个，含 general；prediction / evening / insight 不在该 16 名单）；83 为 7 份层 JSON 的 <span class="code">unwired</span> 合计。
+    统计口径：16 为 <span class="code">2026-11-30-worker-ownership.md</span> §2 的业务名单（代码 <span class="code">AGENT_REGISTRY</span> 当前 15 个，含 general；prediction / evening / insight 不在该 16 名单）；98 为 7 份层 JSON 的 <span class="code">unwired</span> 合计（2026-12-10 增量刷新；「未接线处理方案」去重口径为 83，两者不是同一统计）。
   </p>
 
   <p class="note" style="margin-top:16px">

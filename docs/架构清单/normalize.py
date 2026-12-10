@@ -7,6 +7,7 @@
 本脚本只读代码清单、只写 _render.json，不改任何生产代码。
 """
 import json, os, re
+from datetime import date
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 D = BASE
@@ -107,7 +108,7 @@ render = [
     layer_block("app-api", "app-api 跨仓（Node/TS）", raw["app-api"]["modules"], ["app-api"]),
 ]
 
-out = {"generated_at": "2026-12-01", "layers": render}
+out = {"generated_at": date.today().isoformat(), "layers": render}
 open(os.path.join(D, "_render.json"), "w", encoding="utf-8").write(json.dumps(out, ensure_ascii=False, indent=1))
 
 tot = {"m": 0, "f": 0, "s": 0, "e": 0, "u": 0, "v": 0}
