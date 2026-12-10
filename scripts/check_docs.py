@@ -28,10 +28,6 @@ FIRST_READ = (
         "docs/architecture/integration-status.md",
         "docs/architecture/integration-status.html",
     ),
-    (
-        "docs/architecture/audit/2026-11-30-architecture-audit.md",
-        "docs/architecture/audit/2026-11-30-architecture-audit.html",
-    ),
 )
 
 # 文档地图里的历史清理引用/占位符，允许不存在
