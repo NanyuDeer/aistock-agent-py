@@ -1,5 +1,25 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [iterate/2026-12-10-manual-trigger] 2026-12-10 — iterate A 链路改手动触发（服务器不发邮件）
+
+**开发者**: Aria
+
+### 改进
+
+- `config.py` 新增 `iterate_report_mode: Literal["auto", "manual"] = "auto"`；auto 保持 full 快照后自动跑（零回归），生产后续设 `ITERATE_REPORT_MODE=manual`。
+- `domain/jobs.py` 新增 `run_iterate_report(report_date, *, force=False)`：支持 already_exists / in_progress / not_ready / failed / ok 五态；模块级 `_iterate_inflight` + `asyncio.Lock` 防同日期并发；只写 `agent_analysis_reports.iterate`，不发邮件、不发广播。
+- `domain/event/event_consumers.py::IterateConsumer.handle`：auto 调统一入口；manual 跳过 LLM/写库/邮件；两种模式都在 finally 发布 `CHANNEL_BROADCAST`，避免晚报断链；删除 `maybe_notify_iterate_mail` 调用。
+- `domain/jobs.py::_run_evening_chain_task`：manual 时 `stages["iterate"]="skipped_manual"` 并继续 brief/broadcast；auto 走统一入口；移除邮件。
+- 新增 `scripts/trigger_iterate.py`（`--date`/`--force`，stdout JSON，退出码 ok/already_exists=0、failed=1、in_progress=2、not_ready=3）。
+- 新增 `common/local_change_notify.py`：`LocalChangeNotification` 类型与 `notify_local_changes` 占位（未接 SMTP，不发真实邮件）。
+
+### 测试
+
+- 新增 `tests/unit/test_iterate_manual_trigger.py`（21 例，先红后绿）。
+- 回归：`test_iterate_manual_trigger.py test_event_consumers.py test_scheduler.py test_iterate_config.py test_config.py test_brief_contract.py test_evening_manifest.py tests/test_admin_trigger.py` → 197 passed；ruff 通过；mypy 改动模块零错误。
+
+---
+
 ## [main] 2026-12-10 — AGENTS 补充板块日 K 当日补全说明
 
 **开发者**: Aria
