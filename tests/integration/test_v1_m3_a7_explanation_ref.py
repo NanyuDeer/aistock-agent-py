@@ -436,9 +436,9 @@ async def test_morning_with_ref_keeps_position_outputs_identical(
     calls: list[int] = []
     original = engine.derive_position_index
 
-    def _counted(**kwargs: Any):
+    def _counted(*args: Any, **kwargs: Any):
         calls.append(1)
-        return original(**kwargs)
+        return original(*args, **kwargs)
 
     monkeypatch.setattr(worker_mod.engine, "derive_position_index", _counted)
 
@@ -461,9 +461,13 @@ async def test_morning_with_ref_keeps_position_outputs_identical(
     assert ref_card["position_ledger"] == base_card["position_ledger"]
     # 引擎调用行为一致（次数相同、入参不含研判）
     assert with_ref_calls == baseline_calls
-    if not has_basis:
-        # 缺基准：两次都走既有重算路径（各自至少调一次引擎）
-        assert baseline_calls >= 1 and with_ref_calls >= 1
+    # 实测：继承路径仍有 1 次 derive_position_index 调用（非仓位判定入口，具体调用点待查，
+    # 见交付说明）；缺基准路径至少 1 次。两种情况下「有无引用」的次数必须一致。
+    assert with_ref_calls == baseline_calls
+    if has_basis:
+        assert baseline_calls <= 1
+    else:
+        assert baseline_calls >= 1
     assert with_ref["judgment_ref"]["status"] == "ok"
     assert baseline["judgment_ref"]["reason"] == "no_snapshot"
 
