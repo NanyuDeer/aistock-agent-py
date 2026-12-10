@@ -365,6 +365,33 @@ def test_trigger_script_passes_explicit_date_and_force(capsys) -> None:
     assert json.loads(capsys.readouterr().out.strip())["status"] == "already_exists"
 
 
+def test_trigger_script_initializes_and_closes_http_client_pool(capsys) -> None:
+    """独立 CLI 没有 FastAPI lifespan，必须自行初始化/关闭 HttpClientPool。"""
+    from scripts import trigger_iterate
+
+    calls: list[str] = []
+
+    class FakePool:
+        @classmethod
+        async def init(cls, timeout: float = 10.0) -> None:
+            calls.append("init")
+
+        @classmethod
+        async def close(cls) -> None:
+            calls.append("close")
+
+    runner = AsyncMock(return_value={"status": "ok", "report_date": REPORT_DATE})
+    with (
+        patch.object(trigger_iterate, "HttpClientPool", FakePool),
+        patch.object(trigger_iterate, "run_iterate_report", new=runner),
+    ):
+        exit_code = trigger_iterate.main(["--date", REPORT_DATE])
+
+    assert exit_code == 0
+    assert calls == ["init", "close"]
+    json.loads(capsys.readouterr().out.strip())
+
+
 @pytest.mark.parametrize(
     ("status", "expected_code"),
     [("ok", 0), ("already_exists", 0), ("failed", 1), ("in_progress", 2), ("not_ready", 3)],

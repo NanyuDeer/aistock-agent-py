@@ -1,5 +1,17 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [fix/iterate-trigger-pool-init] 2026-12-10 — 修复手动触发脚本连接池未初始化
+
+**开发者**: Aria
+
+### 修复
+
+- `scripts/trigger_iterate.py`：独立 CLI 没有 FastAPI lifespan，运行前初始化 `HttpClientPool`、结束后关闭；否则 `node_api` 读写报告全部失败（服务器实测返回 failed，且白跑一次 LLM）。
+- 运行期间把 structlog 默认写 stdout 的日志临时改道 stderr，保证 stdout 只有一行可解析 JSON。
+- `tests/unit/test_iterate_manual_trigger.py` 新增连接池初始化/关闭用例（22 例）。
+
+---
+
 ## [iterate/2026-12-10-manual-trigger] 2026-12-10 — iterate A 链路改手动触发（服务器不发邮件）
 
 **开发者**: Aria

@@ -22,6 +22,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+from aistock_agent.common.http_client import HttpClientPool  # noqa: E402
+from aistock_agent.config import settings  # noqa: E402
 from aistock_agent.domain.jobs import run_iterate_report  # noqa: E402
 from aistock_agent.utils.date import shanghai_today  # noqa: E402
 
@@ -49,10 +51,30 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+async def _run(report_date: str, *, force: bool) -> dict[str, object]:
+    """初始化独立 CLI 的 HTTP 连接池后跑 A 链路。
+
+    脚本没有 FastAPI lifespan；不初始化 HttpClientPool 时 node_api 读写报告
+    全部失败（2026-12-10 服务器实测会误报 failed，还白跑一次 LLM）。
+    """
+    await HttpClientPool.init(timeout=settings.http_timeout_seconds)
+    try:
+        return await run_iterate_report(report_date, force=force)
+    finally:
+        await HttpClientPool.close()
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     report_date = args.date or shanghai_today().isoformat()
-    result = asyncio.run(run_iterate_report(report_date, force=args.force))
+    # structlog 的 PrintLogger 默认写 stdout，会把日志混进 JSON 结果；
+    # 运行期间临时改道 stderr，保证 stdout 只有一行可解析的 JSON。
+    original_stdout = sys.stdout
+    sys.stdout = sys.stderr
+    try:
+        result = asyncio.run(_run(report_date, force=args.force))
+    finally:
+        sys.stdout = original_stdout
     print(json.dumps(result, ensure_ascii=False))
     return _EXIT_CODES.get(str(result.get("status")), 1)
 
