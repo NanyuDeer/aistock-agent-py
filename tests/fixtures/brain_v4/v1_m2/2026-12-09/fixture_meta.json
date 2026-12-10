@@ -1,0 +1,8 @@
+{
+  "source": "生产 aistock PostgreSQL，只读导出（docker exec pg psql）",
+  "source_tables": ["state_daily", "market_insight_daily"],
+  "trade_date": "2026-12-09",
+  "exported_at": "2026-12-10T16:47:00+08:00",
+  "computed_at": "2026-12-09T18:25:32.931009+08:00",
+  "note": "state_daily 原行原样导出；market_insight_daily.payload 仅作同截面对照，不进证据集"
+}

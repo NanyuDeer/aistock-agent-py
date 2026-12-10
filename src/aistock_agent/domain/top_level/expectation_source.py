@@ -47,6 +47,7 @@ BLOCKER_TEXT: dict[str, str] = {
     "cross_item_not_paired": "共识与实际值不属于同一次发布",
     "metric_mismatch": "台账指标与研判对象不匹配",
     "pit_unavailable": "宏观预期台账不可用（取数失败）",
+    "expectation_ledger_not_consulted": "本批不接入宏观预期台账（影子只做日链投影）",
 }
 
 #: 本批唯一允许的结论：Q3 不可判。证据投影在官方来源接入后才实现。
@@ -428,9 +429,16 @@ def build_q3_expectation(
     )
 
 
-def unavailable_q3(*, reason: str = "pit_unavailable") -> Q3Expectation:
-    """取数失败时的 Q3：零证据 + 明确缺口（不编造、不静默）。"""
-    return Q3Expectation(allowed=False, blockers=(reason,), missing=_missing_of((reason,)))
+def unavailable_q3(
+    *, reason: str = "pit_unavailable", extra_blockers: Sequence[str] = ()
+) -> Q3Expectation:
+    """取数失败/未接入时的 Q3：零证据 + 明确缺口（不编造、不静默）。
+
+    ``extra_blockers`` 供消费方追加根因码（例如 V1-M2 影子不调用 PIT，但仍要把
+    「官方首发证据来源尚未接入」一起说出来），缺口文本仍由 ``BLOCKER_TEXT`` 唯一派生。
+    """
+    blockers = (reason, *[code for code in extra_blockers if code != reason])
+    return Q3Expectation(allowed=False, blockers=blockers, missing=_missing_of(blockers))
 
 
 async def fetch_q3_expectation(

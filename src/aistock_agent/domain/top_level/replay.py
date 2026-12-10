@@ -235,6 +235,10 @@ class ReplayInputs:
     method_version: str = WORLD_MODEL_METHOD_VERSION
     implied_conditions_missing: Sequence[str] = DEFAULT_IMPLIED_CONDITIONS_MISSING
     change_summary: str = ""
+    # 一条 claim 都没有时（例如冻结输入里该段证据在 cutoff 前不可得），
+    # verify_at 无法从 claim.invalid_if 推出，必须由调用方显式给；二者至少一个非空。
+    invalidation_conditions: Sequence[InvalidIf] = ()
+    verify_at: date | None = None
 
 
 @dataclass(frozen=True)
@@ -275,6 +279,8 @@ def replay_frozen_case(inputs: ReplayInputs) -> ReplayResult:
             counter_evidence=inputs.counter_evidence,
             market_move=inputs.market_move,
             implied_conditions_missing=inputs.implied_conditions_missing,
+            invalidation_conditions=inputs.invalidation_conditions,
+            verify_at=inputs.verify_at,
         )
     )
     world_state = project_world_state_view(
