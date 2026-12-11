@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import random
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -57,10 +58,19 @@ def freeze_manifest(fixture: Path, label: str) -> dict[str, Any]:
     }
 
 
-def _ab_order(sample_id: str) -> tuple[str, str]:
-    """确定性 A/B 顺序：sha1 决定谁在前，可复现。"""
-    digest = hashlib.sha1(sample_id.encode()).hexdigest()
-    return ("v1_shadow", "baseline") if int(digest[0], 16) % 2 == 0 else ("baseline", "v1_shadow")
+def _ab_order(sample_id: str, private: Path) -> tuple[tuple[str, str], str]:
+    """每案**一次**随机分配；映射落私有文件，重跑一律沿用（不重新洗牌）。
+
+    返回 ((X 来源, Y 来源), 分配方式)。
+    """
+    mapping_file = private / "ab_mapping.json"
+    if mapping_file.exists():
+        saved = json.loads(mapping_file.read_text(encoding="utf-8"))
+        if saved.get("sample_id") == sample_id and len(saved.get("order", [])) == 2:
+            return tuple(saved["order"]), "reused"  # type: ignore[return-value]
+    sides = ["v1_shadow", "baseline"]
+    random.SystemRandom().shuffle(sides)
+    return (sides[0], sides[1]), "assigned"
 
 
 def _shadow_side(snapshot: Any) -> str:
@@ -115,12 +125,12 @@ def build(fixture: Path, out: Path, label: str, private_dir: Path | None = None)
     snapshot = run.replay.snapshot
     comparison = compare_with_market_insight(run, payload)
     sample_id = f"{meta['trade_date']}:{run.artifact_id}"
-    order = _ab_order(sample_id)
 
     out.mkdir(parents=True, exist_ok=True)
     # 映射与答案另存：默认放到交付目录之外，避免随评审包一起外发
     private = private_dir if private_dir is not None else out.parent / ".m4-private" / out.name
     private.mkdir(parents=True, exist_ok=True)
+    order, order_mode = _ab_order(sample_id, private)
 
     manifest = freeze_manifest(fixture, label)
     (out / "manifest.json").write_text(
@@ -128,19 +138,17 @@ def build(fixture: Path, out: Path, label: str, private_dir: Path | None = None)
     )
 
     sides = {"v1_shadow": _shadow_side(snapshot), "baseline": _baseline_side(payload)}
-    seed = hashlib.sha1(sample_id.encode()).hexdigest()[:8]
     ab = [
         f"# 匿名 A/B 对照（{label}）",
         "",
-        f"- 样本：{sample_id}",
-        # 只暴露种子，不暴露 A/B 与来源的对应关系（映射在 _private 里）
-        f"- 顺序种子：{seed}（揭盲前不公开映射）",
+        f"- 样本代号：S-{hashlib.sha1(sample_id.encode()).hexdigest()[:8]}",
+        "- 说明：X / Y 顺序由抽签决定，映射单独保管，揭盲前不公开",
         "",
     ]
     for idx, side in enumerate(order, start=1):
         tag = "X" if idx == 1 else "Y"
-        ab += [f"## 输出 {tag}", "", sides[side], ""]
-    (out / "ab_package.md").write_text("\n".join(ab), encoding="utf-8")
+        ab += [f"## 输出 {tag}", "", _mask(sides[side]), ""]
+    (out / "ab_package.md").write_text(_mask("\n".join(ab)), encoding="utf-8")
 
     facts = [
         f"# 共用事实与证据卡（{label}）",
@@ -149,10 +157,9 @@ def build(fixture: Path, out: Path, label: str, private_dir: Path | None = None)
         "- 名义 cutoff：19:00；行情窗口终点：15:00",
         f"- computed_at：{meta['computed_at']}",
         f"- exported_at：{meta['exported_at']}",
-        f"- 行版本：`{run.replay.snapshot.provenance.row_version}`",
-        f"- 回放模式：**{run.mode}**（admitted={run.admitted}）",
-        f"- 证据：{', '.join(snapshot.evidence_ids)}（admission={snapshot.evidence[0].admission}）",
-        f"- claim：{', '.join(snapshot.claim_ids)}",
+        # 行版本/回放模式/claim 列表只进私有答案：它们能指向具体管线
+        f"- 证据条数：{len(snapshot.evidence)}",
+        f"- claim 条数：{len(snapshot.claim_ids)}",
         "",
         "## 关键事实",
         "",
@@ -169,27 +176,30 @@ def build(fixture: Path, out: Path, label: str, private_dir: Path | None = None)
         ("bucket_margin", raw.get("bucket_margin")),
     ):
         facts.append(f"| {key} | {val} |")
-    (out / "facts_card.md").write_text("\n".join(facts) + "\n", encoding="utf-8")
+    (out / "facts_card.md").write_text(_mask("\n".join(facts)) + "\n", encoding="utf-8")
 
+    x_side, y_side = order[0], order[1]
+    x_lines = sides[x_side].strip().splitlines()
+    y_lines = sides[y_side].strip().splitlines()
     rows = [
         f"# 评分表（{label}）",
         "",
-        "> 机械列由脚本生成，**人评列留空**（替代解释质量、结论是否过强）。",
+        "> 统一 X / Y 栏：不写来源名。机械列由脚本生成，**人评列留空**。",
         "",
-        "| 问题 | 影子状态 | 证据 | 时点 | 替代解释 | 缺口 | 基线回答 | 一致性 |",
+        "| 问题 | X 回答 | Y 回答 | 证据 | 时点 | 替代解释 | 缺口 | 一致性 |",
         "|---|---|---|---|---|---|---|---|",
     ]
-    for row in comparison.rows:
+    for idx, row in enumerate(comparison.rows):
         q = row.question
-        shadow = snapshot.questions[
-            {"Q1": "world_change", "Q2": "transmission", "Q3": "expectation",
-             "Q4": "pricing", "Q5": "regime_break"}[q.split()[0]]
-        ]
-        evidence = "有支持" if getattr(shadow, "claims", []) or hasattr(shadow, "market_reaction") else "无"
-        on_time = "≤ cutoff" if shadow.status != "insufficient" else "—"
+        x_text = x_lines[idx].split(":", 1)[-1].strip() if idx < len(x_lines) else "—"
+        y_text = y_lines[idx].split(":", 1)[-1].strip() if idx < len(y_lines) else "—"
+        x_text, y_text = _mask(x_text), _mask(y_text)
+        evidence = "有支持" if row.shadow_claims else "无"
+        on_time = "≤ cutoff" if row.shadow_status != "insufficient" else "—"
         rows.append(
-            f"| {q} | {row.shadow_status} | {evidence} | {on_time} | 待评 | "
-            f"{'；'.join(row.shadow_missing) or '—'} | {row.existing[:40]}… | {row.consistency} |"
+            f"| {q} | {x_text[:80]} | {y_text[:80]} | {evidence} | {on_time} | 待评 | "
+            f"{_mask('；'.join(row.shadow_missing)) or '—'} | "
+            f"{CONSISTENCY_TEXT.get(row.consistency, row.consistency)} |"
         )
     rows += [
         "",
@@ -200,7 +210,7 @@ def build(fixture: Path, out: Path, label: str, private_dir: Path | None = None)
         f"- **G-Q4 不过度声称**：反应 {snapshot.questions['pricing'].market_reaction.status}"
         f" / 隐含 {snapshot.questions['pricing'].implied_conditions.status}",
     ]
-    (out / "scoring.md").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    (out / "scoring.md").write_text(_mask("\n".join(rows)) + "\n", encoding="utf-8")
 
     mapping = {
         "sample_id": sample_id,
@@ -233,7 +243,38 @@ def build(fixture: Path, out: Path, label: str, private_dir: Path | None = None)
         + "\n",
         encoding="utf-8",
     )
-    return {"manifest": manifest, "mapping": mapping, "mode": run.mode}
+    return {"manifest": manifest, "mapping": mapping, "mode": run.mode, "order_mode": order_mode}
+
+
+FORBIDDEN_TOKENS = (
+    "v1_shadow", "baseline", "影子", "shadow", "现有洞见",
+    "artifact_id", "m2_", "wm.v1", "reconstructed_post_hoc",
+)
+
+CONSISTENCY_TEXT = {
+    "consistent": "一致",
+    "partial": "部分对应",
+    "shadow_stricter": "更保守",
+    "not_comparable": "不可比",
+}
+
+
+def _mask(text: str) -> str:
+    """交付包里的措辞清洗：把能指向来源的词换成中性说法。"""
+    return text.replace("影子只做日链投影", "本管线只做日链投影").replace("影子", "本管线")
+
+
+def check_leaks(out: Path) -> list[str]:
+    """交付包内不得出现能指向来源的字符串（映射与答案只在私有目录）。"""
+    hits: list[str] = []
+    for path in sorted(out.rglob("*")):
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for token in FORBIDDEN_TOKENS:
+            if token in text:
+                hits.append(f"{path.relative_to(out)}: {token}")
+    return hits
 
 
 def main() -> int:
@@ -245,7 +286,7 @@ def main() -> int:
     args = parser.parse_args()
     result = build(args.fixture, args.out, args.label, args.private_dir)
     print(json.dumps(result["mapping"], ensure_ascii=False))
-    print("mode:", result["mode"])
+    print("order:", result["order_mode"], "| mode:", result["mode"])
     return 0
 
 

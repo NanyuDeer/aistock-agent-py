@@ -1,13 +1,13 @@
 # 匿名 A/B 对照（开发回归）
 
-- 样本：2026-12-09:m2_20261209_wm.v1.0_reconstructed_post_hoc_cut20261209T190000.000000+0800_rv20261209T182532.931009+0800_v1
-- 顺序种子：a8437188（揭盲前不公开映射）
+- 样本代号：S-a8437188
+- 说明：X / Y 顺序由抽签决定，映射单独保管，揭盲前不公开
 
 ## 输出 X
 
 - world_change: **confirmed**（缺口：缺少「该行版本在 cutoff 前可读」的证据，本次回放按事后重建处理）
 - transmission: **insufficient**（缺口：缺少板块/行业传导证据，传导问不可判）
-- expectation: **insufficient**（缺口：本批不接入宏观预期台账（影子只做日链投影）；官方首发证据来源尚未接入，本批不投影预期证据）
+- expectation: **insufficient**（缺口：本批不接入宏观预期台账（本管线只做日链投影）；官方首发证据来源尚未接入，本批不投影预期证据）
 - pricing: **hypothesis**（反应 confirmed / 隐含 insufficient）
 - regime_break: **insufficient**（缺口：缺少可验证的破局条件（需要前一交易日同口径状态行））
 
