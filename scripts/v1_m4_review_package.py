@@ -146,7 +146,7 @@ def build(fixture: Path, out: Path, label: str, private_dir: Path | None = None)
         f"# 共用事实与证据卡（{label}）",
         "",
         f"- 交易日：{meta['trade_date']}",
-        f"- 名义 cutoff：19:00；行情窗口终点：15:00",
+        "- 名义 cutoff：19:00；行情窗口终点：15:00",
         f"- computed_at：{meta['computed_at']}",
         f"- exported_at：{meta['exported_at']}",
         f"- 行版本：`{run.replay.snapshot.provenance.row_version}`",
