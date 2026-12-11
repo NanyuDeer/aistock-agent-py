@@ -46,7 +46,23 @@ def _load(fixture: Path, name: str) -> dict[str, Any]:
 
 def freeze_manifest(fixture: Path, label: str) -> dict[str, Any]:
     meta = _load(fixture, "fixture_meta.json")
+    extra = {
+        key: meta[key]
+        for key in (
+            "read_at",
+            "state_computed_at",
+            "payload_computed_at",
+            "state_row_version",
+            "baseline_referenced_row_version",
+            "cutoff_readable_proof",
+            "qualification",
+            "rejection_reason",
+            "file_sha256",
+        )
+        if key in meta
+    }
     return {
+        **extra,
         "label": label,
         "trade_date": meta["trade_date"],
         "nominal_cutoff": "19:00",
