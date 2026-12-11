@@ -86,3 +86,4 @@ data/reports/
 
 # 人工校准数据（标注模板/回填/生成报告，仅存本地人工维护）
 data/calibration/
+docs/planning/.m4-private/
