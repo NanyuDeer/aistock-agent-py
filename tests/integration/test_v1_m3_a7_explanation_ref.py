@@ -243,7 +243,7 @@ MAINLINES = {
     "none": {"state": "none", "name": None, "strength": None, "excess": 0.8},
     "unavailable": {"state": "unavailable", "name": None, "strength": None},
 }
-EVENTS = {"no_event": (None, None), "d1_beat": (1, "beat"), "d0_unlanded": (0, None)}
+EVENTS = {"no_event": (None, None), "d0_published": (0, "超预期"), "d0_unlanded": (0, None)}
 
 
 @pytest.mark.parametrize("closes", [BULL, OSC, BEAR], ids=["bull", "osc", "bear"])
@@ -502,7 +502,9 @@ async def test_live_source_with_frozen_responses_gets_no_ref(
     temp_sentiment: Path, mock_api: AsyncMock, mock_llm: None
 ) -> None:
     """同时传冻结响应与注入的 Live 源：实际选中的是 Live → 保存内容不得有 explanation_ref。"""
-    live = mock_api  # 注入的源（非 ReplayRhythmSource）
+    from aistock_agent.agents.workers.rhythm_source import LiveRhythmSource
+
+    live = LiveRhythmSource(client=mock_api)  # 注入的 Live 源（非 ReplayRhythmSource）
     out = await run(
         {
             "trigger_source": "scheduler",
@@ -553,3 +555,62 @@ async def test_morning_omits_ref_for_non_morning_slot(
     )
     assert "explanation_ref" not in _card(out)
     assert out["judgment_ref"]["reason"] == "not_morning_slot"
+
+
+# ---------------- 反转启动 / 试探仓结算 / 已公布事件分支 ----------------
+
+
+def test_reversal_start_branch_actually_changes_position() -> None:
+    """反转启动：step2.5 解封 0 档（分支必须真的命中）。"""
+    from aistock_agent.schemas.rhythm_master import ProbeState, ReversalFacts
+
+    # 用震荡段（无硬闸门）+ 无主线：无主线强制 0 档，反转确认后解封
+    base_idx, _ = engine.derive_position_index(
+        index_closes=OSC, mainline=MAINLINES["none"], event_d=None, event_result=None
+    )
+    rev_idx, rev_ledger = engine.derive_position_index(
+        index_closes=OSC, mainline=MAINLINES["none"], event_d=None, event_result=None,
+        reversal=ReversalFacts(confirmed=True), probe_before=ProbeState(),
+    )
+    assert rev_idx != base_idx, "反转启动分支未命中"
+    again_idx, again_ledger = engine.derive_position_index(
+        index_closes=OSC, mainline=MAINLINES["none"], event_d=None, event_result=None,
+        reversal=ReversalFacts(confirmed=True), probe_before=ProbeState(),
+    )
+    assert (rev_idx, rev_ledger.model_dump()) == (again_idx, again_ledger.model_dump())
+
+
+def test_existing_probe_settlement_branch_keeps_active() -> None:
+    """已有试探仓结算：active 仓在 ma20 上方继续持有（分支命中，档位不被压回 0）。"""
+    from aistock_agent.schemas.rhythm_master import ProbeState, ReversalFacts
+
+    active = ProbeState(state="active", entered_date="2026-11-27", break_days=0)
+    idx_active, ledger_active = engine.derive_position_index(
+        index_closes=BULL, mainline=MAINLINES["none"], event_d=None, event_result=None,
+        reversal=ReversalFacts(confirmed=False), probe_before=active,
+    )
+    base_idx, _ = engine.derive_position_index(
+        index_closes=BULL, mainline=MAINLINES["none"], event_d=None, event_result=None
+    )
+    assert idx_active != base_idx, "试探仓结算分支未命中"
+    again_idx, again_ledger = engine.derive_position_index(
+        index_closes=BULL, mainline=MAINLINES["none"], event_d=None, event_result=None,
+        reversal=ReversalFacts(confirmed=False), probe_before=active,
+    )
+    assert (idx_active, ledger_active.model_dump()) == (again_idx, again_ledger.model_dump())
+
+
+def test_published_event_branch_is_hit_by_d0_surprise() -> None:
+    """d=0 且结果「超预期」：至少一个适用样本上，已公布事件分支确实改变了档位。"""
+    hits = []
+    for closes in (BULL, OSC, BEAR):
+        for name, ml in MAINLINES.items():
+            base, _ = engine.derive_position_index(
+                index_closes=closes, mainline=ml, event_d=None, event_result=None
+            )
+            hit, _ = engine.derive_position_index(
+                index_closes=closes, mainline=ml, event_d=0, event_result="超预期"
+            )
+            if hit != base:
+                hits.append((name, base, hit))
+    assert hits, "已公布事件分支在所有样本上都未命中"
