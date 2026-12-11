@@ -17,12 +17,16 @@ import argparse
 import hashlib
 import json
 import random
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from aistock_agent.domain.top_level.market_insight_shadow import (
+    ReadabilityProof,
+    StateFacts,
     compare_with_market_insight,
+    row_version,
     run_shadow,
 )
 from aistock_agent.schemas.top_level_contract import CaseEnvelope, SlotEnvelope
@@ -72,6 +76,61 @@ def freeze_manifest(fixture: Path, label: str) -> dict[str, Any]:
         "source": meta["source"],
         "files": {name: _sha256(fixture / name) for name in INPUT_FILES},
     }
+
+
+@dataclass(frozen=True)
+class Admission:
+    """正式打包准入结论（凭证链核验）。"""
+
+    ok: bool
+    reasons: tuple[str, ...]
+    proof: ReadabilityProof | None
+    state_row_version: str
+    baseline_row_version: str
+
+
+def _dt(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def assess_admission(fixture: Path, slot: SlotEnvelope) -> Admission:
+    """写文件前核验凭证链：行版本一致 + 基线引用同一行版本 + cutoff 前可读。
+
+    任一不满足即拒绝正式打包（不降级成"勉强能跑"）。
+    """
+    meta = _load(fixture, "fixture_meta.json")
+    facts = StateFacts.from_payload(_load(fixture, "state_daily.json"))
+    if facts is None:
+        return Admission(False, ("state_row_unparsable",), None, "", "")
+    actual = row_version(facts)
+    declared = str(meta.get("state_row_version") or "")
+    baseline = str(meta.get("baseline_referenced_row_version") or "")
+
+    reasons: list[str] = []
+    if declared != actual:
+        reasons.append("state_row_version_mismatch")
+    if baseline != actual:
+        reasons.append("baseline_row_version_mismatch")
+
+    readable_at = _dt(meta.get("cutoff_readable_proof"))
+    if readable_at is None:
+        reasons.append("missing_readability_proof")
+    elif not (facts.computed_at <= readable_at <= slot.data_cutoff):
+        reasons.append("proof_time_out_of_range")
+
+    proof = (
+        ReadabilityProof(
+            row_version_id=actual, readable_at=readable_at, source=str(meta.get("source") or "")
+        )
+        if readable_at is not None
+        else None
+    )
+    return Admission(not reasons, tuple(reasons), proof, actual, baseline)
 
 
 def _ab_order(sample_id: str, private: Path) -> tuple[tuple[str, str], str]:
@@ -126,18 +185,42 @@ def _baseline_side(payload: dict[str, Any]) -> str:
     )
 
 
-def build(fixture: Path, out: Path, label: str, private_dir: Path | None = None) -> dict[str, Any]:
+def build(
+    fixture: Path,
+    out: Path,
+    label: str,
+    private_dir: Path | None = None,
+    *,
+    mode: str = "reference",
+) -> dict[str, Any]:
     raw = _load(fixture, "state_daily.json")
     payload = _load(fixture, "market_insight_daily.json")
     meta = _load(fixture, "fixture_meta.json")
     case = CaseEnvelope.model_validate(_load(fixture, "case.json"))
     slot = SlotEnvelope.model_validate(_load(fixture, "slot.json"))
-    run = run_shadow(
-        raw,
-        case=case,
-        slot=slot,
-        exported_at=datetime.fromisoformat(meta["exported_at"]),
-    )
+    admission = assess_admission(fixture, slot)
+    if mode == "formal":
+        if not admission.ok:
+            # 正式打包：凭证链不过就**不写任何文件**
+            raise SystemExit(
+                "拒绝正式打包：" + ", ".join(admission.reasons) + f"（label={label} 仅作文案）"
+            )
+        run = run_shadow(
+            raw,
+            case=case,
+            slot=slot,
+            exported_at=datetime.fromisoformat(meta["exported_at"]),
+            readability_proof=admission.proof,
+        )
+        if run.mode != "strict" or not run.admitted:
+            raise SystemExit(f"拒绝正式打包：run_shadow 未进入严格准入（mode={run.mode}）")
+    else:
+        run = run_shadow(
+            raw,
+            case=case,
+            slot=slot,
+            exported_at=datetime.fromisoformat(meta["exported_at"]),
+        )
     snapshot = run.replay.snapshot
     comparison = compare_with_market_insight(run, payload)
     sample_id = f"{meta['trade_date']}:{run.artifact_id}"
@@ -299,8 +382,14 @@ def main() -> int:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--label", default="开发回归")
     parser.add_argument("--private-dir", type=Path, default=None)
+    parser.add_argument(
+        "--mode",
+        choices=("formal", "reference", "dev"),
+        default="reference",
+        help="formal 才走凭证链准入；label 只控制展示文案",
+    )
     args = parser.parse_args()
-    result = build(args.fixture, args.out, args.label, args.private_dir)
+    result = build(args.fixture, args.out, args.label, args.private_dir, mode=args.mode)
     print(json.dumps(result["mapping"], ensure_ascii=False))
     print("order:", result["order_mode"], "| mode:", result["mode"])
     return 0
