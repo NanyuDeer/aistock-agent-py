@@ -15,7 +15,6 @@ group="prediction_chain"（大盘溯源后接预测独立拆分，PR-A/T2）；S
 """
 
 import asyncio
-import json
 import time
 from abc import ABC, abstractmethod
 from typing import cast
@@ -23,7 +22,6 @@ from typing import cast
 from structlog import get_logger
 
 from aistock_agent.agents.workers import broadcast as broadcast_agent
-from aistock_agent.agents.workers import iterate as iterate_agent
 from aistock_agent.agents.workers.review import run_review
 from aistock_agent.agents.workers.sector_trace import (
     SOURCE_CANDIDATE_CLAIM,
@@ -55,10 +53,7 @@ from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.projection.briefing import build_and_persist_brief
 from aistock_agent.schemas.lineage import ConfidenceLevel
 from aistock_agent.tools.data.data_client import NodeApiClient, node_api
-from aistock_agent.utils.brief_contract import (
-    build_iterate_brief_summary,
-    build_market_snapshot_brief_summary,
-)
+from aistock_agent.utils.brief_contract import build_market_snapshot_brief_summary
 
 logger = get_logger()
 
@@ -436,7 +431,11 @@ class SnapshotConsumer(BaseConsumer):
 
 
 class IterateConsumer(BaseConsumer):
-    """迭代分析消费者。完成后触发 broadcast。"""
+    """迭代分析消费者。
+
+    auto：跑 A 链路写 iterate 报告；manual：跳过 LLM/写库/邮件。
+    两种模式都必须发布 broadcast，否则晚报会因 A 链路跳过而断链。
+    """
 
     @property
     def channel(self) -> str:
@@ -445,46 +444,32 @@ class IterateConsumer(BaseConsumer):
     async def handle(self, event: Event) -> None:
         payload = cast(ReportPayload, event.payload)
         report_date = payload["report_date"]
-        state = _make_consumer_state(report_date, intent=None)
-        result = await iterate_agent.run(state)
 
-        iterate_text = str(result.get("final_response") or "")
-        iterate_payload = json.loads(iterate_text)
-        if not isinstance(iterate_payload, dict):
-            raise ValueError("iterate result is not valid JSON dict")
+        try:
+            if settings.iterate_report_mode == "auto":
+                # lazy import：避免 domain.jobs 与 event_consumers 的循环依赖
+                from aistock_agent.domain.jobs import run_iterate_report
 
-        # 原始 LLM payload 仅用于链路诊断；brief 事实由受控构造函数生成
-        # （复用 scheduler 旧链路逻辑）。briefing.py 对 iterate 强制要求
-        # content.brief_summary，缺失会导致 brief_evening 降级。
-        content = {
-            "brief_summary": build_iterate_brief_summary(iterate_payload),
-            "iterate_payload": iterate_payload,
-        }
-        await self.ctx.node_api.save_analysis_report(
-            report_type="iterate",
-            report_date=report_date,
-            data_source="iterate_analyzer",
-            content=content,
-        )
-
-        # 每次 iterate 完成后推送通知邮件（2026-09-02；静默失败不阻断链路）
-        from aistock_agent.common.iterate_mail import maybe_notify_iterate_mail
-
-        await maybe_notify_iterate_mail(
-            report_date=report_date,
-            summary=content["brief_summary"],
-            payload=iterate_payload,
-        )
-
-        broadcast_payload: ReportPayload = {
-            "report_date": report_date,
-            "snapshot_kind": "full",
-            "review_status": "ok",
-        }
-        await self.ctx.event_bus.publish(
-            CHANNEL_BROADCAST,
-            payload=broadcast_payload,
-        )
+                result = await run_iterate_report(report_date, force=True)
+                logger.info(
+                    "iterate_report_done",
+                    report_date=report_date,
+                    status=str(result.get("status")),
+                )
+            else:
+                # manual：服务器不自动调 LLM、不写库、不发邮件，等本地脚本触发。
+                logger.info("iterate_auto_report_skipped", report_date=report_date)
+        finally:
+            # 无论 iterate 跑/跳过/失败，都要发广播，避免晚报断链。
+            broadcast_payload: ReportPayload = {
+                "report_date": report_date,
+                "snapshot_kind": "full",
+                "review_status": "ok",
+            }
+            await self.ctx.event_bus.publish(
+                CHANNEL_BROADCAST,
+                payload=broadcast_payload,
+            )
         logger.info("iterate_done", report_date=report_date)
 
 

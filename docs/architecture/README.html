@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>aistock 项目总纲（README）</title><style>
+:root{--bg:#f5f7fb;--card:#fff;--ink:#1f2937;--muted:#6b7280;--line:#e5e7eb;--brand:#4d7cfe}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:20px}
+.nav{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:12px;font-size:13px;color:var(--muted)}
+.nav a{color:var(--brand);text-decoration:none}
+.doc{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:26px 32px}
+.doc h1,.doc h2,.doc h3,.doc h4{line-height:1.4;margin:20px 0 8px}
+.doc h1{font-size:26px;border-bottom:2px solid var(--line);padding-bottom:8px}
+.doc h2{font-size:21px;border-bottom:1px solid var(--line);padding-bottom:6px}
+.doc h3{font-size:17px}
+.doc p{margin:9px 0}
+.doc ul,.doc ol{padding-left:26px}
+.doc li{margin:4px 0}
+.doc code{background:#f3f4f6;padding:1px 5px;border-radius:4px;font-family:Consolas,monospace;font-size:13px}
+.doc pre{background:#f6f8fa;border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow:auto}
+.doc pre code{background:none;padding:0}
+.doc blockquote{margin:10px 0;padding:6px 14px;border-left:3px solid var(--brand);background:#f8faff;color:var(--muted)}
+.doc table{border-collapse:collapse;width:100%;font-size:13.5px;margin:12px 0}
+.doc th,.doc td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+.doc th{background:#f9fafb}
+.doc a{color:var(--brand)}
+</style></head><body><div class="wrap">
+<div class="nav"><a href="../项目工作台.html">← 项目工作台</a><span>源文件：docs/architecture/README.md</span></div>
+<article class="doc"><h1>aistock 项目总纲（README）</h1>
+<blockquote>
+<p>更新日期：2026-12-10<br />
+定位：项目级总纲 / 阅读入口，不是规范全文，也不是逐行代码审计。<br />
+当前代码基线：<code>main @ 7ceed6dd</code>（2026-12-10）。</p>
+</blockquote>
+<h2>1. 一句话定位</h2>
+<p>aistock 是一个 AI 股票分析系统，目标不是“多写几份报告”，而是让系统像资深分析师一样：<strong>先有证据，再形成判断，判断可追溯、可联动、可回放、可灰度上线</strong>。</p>
+<p>产品最高判据见 <a href="../brain-v4/north-star.md"><code>docs/brain-v4/north-star.md</code></a>。</p>
+<h2>2. 当前架构路线</h2>
+<p><strong>不重建 brain_v4 新架构。</strong> 当前路线是「原代码升级版」：旧链保生产，新链按 worker 逐个接入，接稳一个开一个。</p>
+<ul>
+<li><code>brain_v4/</code> 文档只作历史参考；新架构路线已放弃。</li>
+<li>研究内核、契约、血缘、回放、<code>flag_gate</code> 是平台公共能力，worker 不自己另起一套。</li>
+<li>分档接入：0 档只登记 manifest；1 档对齐平台层（契约/影子/血缘/回放/3 案例/开关）；2/3 档才接研究内核。</li>
+</ul>
+<h2>3. 六层结构</h2>
+<table>
+<thead>
+<tr>
+<th>层</th>
+<th>职责</th>
+<th>当前重点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>L1 交互与运行时</td>
+<td>API、SSE、调度运行时、任务管理</td>
+<td>入口稳定，影子不冒充生产</td>
+</tr>
+<tr>
+<td>L2 编排</td>
+<td>supervisor、worker、事件链、批处理</td>
+<td>16 worker 的 D1/D2 接入</td>
+</tr>
+<tr>
+<td>L3 工具与集成</td>
+<td>行情、新闻、搜索、数据客户端</td>
+<td>工具权限与证据源</td>
+</tr>
+<tr>
+<td>L4 记忆与知识</td>
+<td>状态、缓存、FACT、会话</td>
+<td>长期记忆的读写闭环</td>
+</tr>
+<tr>
+<td>L5 模型</td>
+<td>LLM 客户端、token 计量</td>
+<td>Langfuse / 成本归因</td>
+</tr>
+<tr>
+<td>L6 离线调优</td>
+<td>iterate、回放、评测、方法学习</td>
+<td>冻结案例、<code>flag_gate</code>、D2 验证</td>
+</tr>
+<tr>
+<td>app-api 跨仓</td>
+<td>Node/TS 接口与消费侧</td>
+<td>只消费新链工件，不让影子进正式页面</td>
+</tr>
+</tbody>
+</table>
+<p>可点击结构图：<a href="../智慧大脑-完整架构图.html"><code>docs/智慧大脑-完整架构图.html</code></a>。</p>
+<h2>4. 当前状态（2026-12-10）</h2>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>状态</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1 接入</td>
+<td><strong>15/16 worker 完成</strong>；<code>iterate</code> 为 0 档，只登记 manifest</td>
+</tr>
+<tr>
+<td>进入阶段</td>
+<td><strong>D2</strong></td>
+</tr>
+<tr>
+<td>生产影子</td>
+<td><code>review</code>、<code>morning</code>（合同影子）有生产证据；其余多为 D1 本地影子，开关默认 off</td>
+</tr>
+<tr>
+<td>D2 证据</td>
+<td><code>rhythm_master</code> 案例/GT/门控最全，待生产影子满 3 日复核；其余仍缺 3 案例 + GT 签核 + <code>flag_gate</code></td>
+</tr>
+<tr>
+<td>本地数据</td>
+<td><code>data/cases</code> 目前只有 <code>review</code> 2 个案例、2 份 GT，且 GT 无签核字段；D2 不能据此宣称通过</td>
+</tr>
+<tr>
+<td>未接线项</td>
+<td>架构图 2026-12-10 已增量刷新（D1 新增 worker 文件与契约入库）；图内 <code>unwired</code> 合计 98 项；「未接线处理方案」去重口径为 83 项，两者不是同一统计</td>
+</tr>
+</tbody>
+</table>
+<p>逐 worker 状态以 <a href="integration-status.html"><code>integration-status.md</code></a> 为准；工作台入口：<a href="../项目工作台.html"><code>docs/项目工作台.html</code></a>。</p>
+<h2>5. 权威文档顺序</h2>
+<ol>
+<li>产品目标与 AI 纪律：<a href="../brain-v4/north-star.md"><code>north-star.md</code></a></li>
+<li>现行规范：<a href="2026-11-30-team-integration-spec.html"><code>2026-11-30-team-integration-spec.md</code></a></li>
+<li>Worker 接入入口：<a href="worker-integration-entry.html"><code>worker-integration-entry.md</code></a></li>
+<li>当前状态：<a href="integration-status.html"><code>integration-status.md</code></a></li>
+<li>本 README（项目总纲）</li>
+</ol>
+<p>历史审计、旧设计、已完成的执行包都不进这个顺序；历史材料在 <code>docs/archive/</code>，执行 spec/plan 在根目录 <code>docs/superpowers/</code>，不进仓库。</p>
+<h2>6. 维护规则</h2>
+<ul>
+<li>改契约、接线、状态、flag 时，必须同步 <code>integration-status.md</code> 和工作台；不能以“用户没让我改文档”为由跳过。</li>
+<li>改先读 MD 后运行：
+  <code>bash
+  uv run --with markdown python scripts/render_docs.py
+  python scripts/check_docs.py</code></li>
+<li>改架构结构时只改 <code>docs/架构清单/L*.json</code> / <code>app-api.json</code>，再运行：
+  <code>bash
+  python docs/架构清单/normalize.py
+  python docs/架构清单/gen_html.py</code></li>
+<li>组长专属文件（<code>AGENTS.md</code>、team spec、integration-status、工作台、架构清单、渲染脚本、<code>research/</code>、<code>graph/</code>）由平台统一改；worker 只改自己的绿区，共享文档在 PR 里写证据由平台合并。</li>
+</ul>
+<h2>7. 非目标（当前不做）</h2>
+<ul>
+<li>不重建 brain_v4 新架构，不为了“统一”让所有 worker 跑 full research kernel。</li>
+<li>不用本地静态页冒充生产工作台；生产证据以服务器 8899 为准。</li>
+<li>不把 D1 的“代码已接”写成 D2 的“生产跑通”；D2 必须有 3 个冻结案例、GT 签核、影子 ≥3 日、<code>flag_gate</code> exit 0。</li>
+</ul></article></div></body></html>

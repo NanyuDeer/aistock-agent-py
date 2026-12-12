@@ -257,6 +257,10 @@ class Settings(BaseSettings):
     # ===== 迭代 Agent 自动闭环（iterate）=====
     # 默认关闭；服务器沙盒 .env 设 ITERATE_ENABLED=true 开启
     iterate_enabled: bool = False
+    # A 链路（晚间 iterate 分析报告）触发模式：
+    # auto=full 快照后自动跑（默认，零回归）；manual=只允许 scripts/trigger_iterate.py 手动触发。
+    # 注意与 iterate_enabled 区分：后者只控制 B 链路（产片/跑案例/日报）。
+    iterate_report_mode: Literal["auto", "manual"] = "auto"
     # 数据目录（切片/标准答案/实验/报告，均 gitignore）
     iterate_data_dir: str = "data"
     # 每日消费/报告：工作日 17:00（产片 16:30 之后；错开 16:00 prediction_validate）
@@ -371,6 +375,10 @@ class Settings(BaseSettings):
     rhythm_delta_enabled: bool = False
     # 节奏大师主线/仓位节奏开关（spec §9.2）：False=回退旧主档文案（RHYTHM_MAINLINE_ENABLED）
     rhythm_mainline_enabled: bool = True
+    # 主线候选清单路径（v35 活动配置灰度）：留空 = 默认 v5 冻结基线。
+    # 生产用 pydantic 读 `.env.production`，不会回写 os.environ；mainline_engine 的
+    # CANDIDATES_PATH 优先取进程 env（运维临时覆盖），再回退本项（2026-12-10 修）。
+    mainline_candidates_path: str | None = None
     # ===== 新链 D1（T11）：节奏大师契约化 + 影子归档（默认关，零行为变化）=====
     # shadow=True 时：卡照常落库、用户可见输出逐字不变，只额外把「候选卡 + 本次录制的
     # 冻结响应（rhythm_responses）」写入 RunArchive，供回放产片与双栏对比。

@@ -29,8 +29,8 @@ FIRST_READ = (
         "docs/architecture/integration-status.html",
     ),
     (
-        "docs/architecture/audit/2026-11-30-architecture-audit.md",
-        "docs/architecture/audit/2026-11-30-architecture-audit.html",
+        "docs/architecture/README.md",
+        "docs/architecture/README.html",
     ),
 )
 

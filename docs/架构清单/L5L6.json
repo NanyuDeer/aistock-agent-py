@@ -649,6 +649,84 @@
               "wired": false
             }
           ]
+        },
+        {
+          "path": "src/aistock_agent/iterate/alert_scorer.py",
+          "symbols": [
+            {
+              "kind": "class",
+              "name": "AlertEvaluation",
+              "line": 26,
+              "responsibility": "异动提醒评分结果（命中/遗漏/误报）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "prepare_alert_evaluation",
+              "line": 68,
+              "responsibility": "预置 alert 评分输入（flag_gate.py:373 调用）",
+              "wired": true
+            }
+          ]
+        },
+        {
+          "path": "src/aistock_agent/iterate/artifact_scorers.py",
+          "symbols": [
+            {
+              "kind": "function",
+              "name": "evaluate_ranking",
+              "line": 47,
+              "responsibility": "排序工件评分（热门股/趋势/风口）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "evaluate_briefing",
+              "line": 64,
+              "responsibility": "简报工件评分",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "evaluate_report",
+              "line": 88,
+              "responsibility": "报告工件评分",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "evaluate_dual_layer",
+              "line": 124,
+              "responsibility": "双层播报工件评分",
+              "wired": true
+            }
+          ]
+        },
+        {
+          "path": "src/aistock_agent/iterate/gt_signoff.py",
+          "symbols": [
+            {
+              "kind": "function",
+              "name": "validate_signoff",
+              "line": 45,
+              "responsibility": "校验 GT 人工签核字段",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "d2_ground_truth_blockers",
+              "line": 75,
+              "responsibility": "列出 D2 GT 签核阻塞项（flag_gate.py:46 调用）",
+              "wired": true
+            },
+            {
+              "kind": "function",
+              "name": "sign_ground_truth",
+              "line": 86,
+              "responsibility": "写入人工签核（CLI）",
+              "wired": true
+            }
+          ]
         }
       ]
     },

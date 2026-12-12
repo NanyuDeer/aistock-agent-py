@@ -49,6 +49,11 @@ _midday_llm_semaphore = asyncio.Semaphore(1)
 
 _PERSISTABLE_ITERATE_STATUSES = frozenset({"normal", "alert"})
 
+# A 链路手动触发的进程内并发保护：同一日期只允许跑一次。
+# 单进程（uvicorn）足够；未来多 worker 时换 Redis 锁。
+_iterate_inflight: set[str] = set()
+_iterate_inflight_lock = asyncio.Lock()
+
 
 def _use_task_runner(job_id: str) -> bool:
     """该 job 是否走统一执行外壳（灰度判定）。
@@ -632,6 +637,144 @@ def _extract_iterate_summary(iterate_payload: object) -> str:
     return value if isinstance(value, str) else ""
 
 
+def _persisted_brief_summary_text(report: object) -> str:
+    """从已落库报告读取受控 brief_summary.summary（缺失时返回空串）。"""
+    if not isinstance(report, dict):
+        return ""
+    content = report.get("content")
+    if not isinstance(content, dict):
+        return ""
+    brief_summary = content.get("brief_summary")
+    if not isinstance(brief_summary, dict):
+        return ""
+    summary = brief_summary.get("summary")
+    return summary if isinstance(summary, str) else ""
+
+
+def _failed_iterate_result(report_date: str) -> dict[str, object]:
+    return {
+        "status": "failed",
+        "report_date": report_date,
+        "llm_called": False,
+        "summary": "",
+    }
+
+
+async def run_iterate_report(
+    report_date: str,
+    *,
+    force: bool = False,
+) -> dict[str, object]:
+    """跑一次 A 链路：只写 iterate 报告，不发邮件、不发广播。
+
+    - ``force=False`` 且已有可追溯报告：返回 ``already_exists``，不重复调 LLM；
+    - 同日期正在跑：返回 ``in_progress``；
+    - 当天没有快照（payload status=skip）：返回 ``not_ready``，不写库；
+    - payload 非法 / 状态不可持久化 / 写库失败 / 异常：返回 ``failed``。
+
+    广播只由 ``IterateConsumer`` 负责，手动触发不得重复播报。
+    """
+    if not force:
+        try:
+            existing = await node_api.get_analysis_report("iterate", report_date)
+        except Exception as exc:  # noqa: BLE001
+            logger.error(
+                "iterate_report_existing_check_failed",
+                report_date=report_date,
+                error=str(exc),
+                exc_info=True,
+            )
+            return _failed_iterate_result(report_date)
+        if _is_traceable_completed_report(existing, "iterate"):
+            logger.info("iterate_report_already_exists", report_date=report_date)
+            return {
+                "status": "already_exists",
+                "report_date": report_date,
+                "llm_called": False,
+                "summary": _persisted_brief_summary_text(existing),
+            }
+
+    async with _iterate_inflight_lock:
+        if report_date in _iterate_inflight:
+            logger.info("iterate_report_in_progress", report_date=report_date)
+            return {
+                "status": "in_progress",
+                "report_date": report_date,
+                "llm_called": False,
+                "summary": "",
+            }
+        _iterate_inflight.add(report_date)
+
+    try:
+        from aistock_agent.agents.workers import iterate as iterate_agent
+
+        result = await iterate_agent.run(_make_scheduled_state(report_date))
+        raw = result.get("final_response") if isinstance(result, dict) else None
+        try:
+            payload = json.loads(str(raw or ""))
+        except json.JSONDecodeError:
+            payload = None
+        if not isinstance(payload, dict):
+            logger.error("iterate_report_payload_invalid", report_date=report_date)
+            return _failed_iterate_result(report_date)
+
+        payload_status = payload.get("status")
+        if payload_status == "skip":
+            logger.info("iterate_report_not_ready", report_date=report_date)
+            return {
+                "status": "not_ready",
+                "report_date": report_date,
+                "llm_called": False,
+                "summary": _extract_iterate_summary(payload),
+            }
+        if payload_status not in _PERSISTABLE_ITERATE_STATUSES:
+            logger.error(
+                "iterate_report_payload_not_persistable",
+                report_date=report_date,
+                status=str(payload_status),
+            )
+            return _failed_iterate_result(report_date)
+
+        brief_summary = build_iterate_brief_summary(payload)
+        content: dict[str, object] = {
+            "brief_summary": brief_summary,
+            "iterate_payload": payload,
+        }
+        if not await _save_and_verify_report(
+            report_type="iterate",
+            report_date=report_date,
+            data_source="iterate_analyzer",
+            content=content,
+        ):
+            logger.error("iterate_report_not_traceable", report_date=report_date)
+            return _failed_iterate_result(report_date)
+
+        summary = brief_summary.get("summary") if isinstance(brief_summary, dict) else ""
+        llm_called = payload_status == "alert"
+        logger.info(
+            "iterate_report_done",
+            report_date=report_date,
+            llm_called=llm_called,
+        )
+        return {
+            "status": "ok",
+            "report_date": report_date,
+            "llm_called": llm_called,
+            "summary": summary if isinstance(summary, str) else "",
+        }
+    except Exception as exc:  # noqa: BLE001
+        logger.error(
+            "iterate_report_failed",
+            report_date=report_date,
+            error=str(exc),
+            exc_info=True,
+        )
+        return _failed_iterate_result(report_date)
+    finally:
+        async with _iterate_inflight_lock:
+            _iterate_inflight.discard(report_date)
+
+
 async def _run_evening_chain_task(report_date: str | None = None) -> dict[str, object]:
     """串行生成 review、market_snapshot、iterate、Brief 与晚间播报。
 
@@ -647,7 +790,6 @@ async def _run_evening_chain_task(report_date: str | None = None) -> dict[str, o
         report_date = report_day.isoformat()
 
     from aistock_agent.agents.workers import broadcast as broadcast_agent
-    from aistock_agent.agents.workers import iterate as iterate_agent
     from aistock_agent.agents.workers import review as review_agent
     from aistock_agent.domain.attribution.snapshot_builder import build_snapshot
 
@@ -703,50 +845,33 @@ async def _run_evening_chain_task(report_date: str | None = None) -> dict[str, o
         logger.error("scheduler_evening_snapshot_failed", error=str(exc), exc_info=True)
         return {"status": "failed", "stage": "market_snapshot", "error": str(exc)}
 
-    try:
-        iterate_result = await iterate_agent.run(_make_scheduled_state(report_date))
-        iterate_text = str(iterate_result.get("final_response") or "")
-        iterate_payload = json.loads(iterate_text)
-        if (
-            not isinstance(iterate_payload, dict)
-            or iterate_payload.get("status") not in _PERSISTABLE_ITERATE_STATUSES
-        ):
-            logger.error("scheduler_evening_iterate_invalid", report_date=report_date)
-            return {
-                "status": "failed",
-                "stage": "iterate",
-                "error": "iterate payload invalid or not persistable",
-            }
-
-        # 原始 LLM payload 仅用于本次调度诊断；Brief 事实由代码受控构造。
-        iterate_summary = build_iterate_brief_summary(iterate_payload)
-        iterate_content: dict[str, object] = {
-            "brief_summary": iterate_summary,
-            "iterate_payload": iterate_payload,
-        }
-        if not await _save_and_verify_report(
-            report_type="iterate",
+    if settings.iterate_report_mode == "manual":
+        # 手动模式下服务器不自动调 LLM、不写 iterate 报告、不发邮件；
+        # 晚报/播报仍要继续，否则会因 A 链路跳过而断链。
+        iterate_stage = "skipped_manual"
+        logger.info(
+            "iterate_auto_report_skipped",
             report_date=report_date,
-            data_source="iterate_analyzer",
-            content=iterate_content,
-        ):
-            logger.error(
-                "scheduler_evening_iterate_not_traceable",
-                report_date=report_date,
-            )
-            return {"status": "failed", "stage": "iterate", "error": "iterate not traceable"}
-
-        # 每次 iterate 完成后推送通知邮件（2026-09-02；静默失败不阻断链路）
-        from aistock_agent.common.iterate_mail import maybe_notify_iterate_mail
-
-        await maybe_notify_iterate_mail(
-            report_date=report_date,
-            summary=iterate_summary,
-            payload=iterate_payload,
+            chain="evening_chain",
         )
-    except Exception as exc:
-        logger.error("scheduler_evening_iterate_failed", error=str(exc), exc_info=True)
-        return {"status": "failed", "stage": "iterate", "error": str(exc)}
+    else:
+        try:
+            iterate_result = await run_iterate_report(report_date, force=True)
+            if iterate_result.get("status") != "ok":
+                logger.error(
+                    "scheduler_evening_iterate_failed",
+                    report_date=report_date,
+                    status=str(iterate_result.get("status")),
+                )
+                return {
+                    "status": "failed",
+                    "stage": "iterate",
+                    "error": f"iterate {iterate_result.get('status')}",
+                }
+            iterate_stage = "ok"
+        except Exception as exc:
+            logger.error("scheduler_evening_iterate_failed", error=str(exc), exc_info=True)
+            return {"status": "failed", "stage": "iterate", "error": str(exc)}
 
     brief_saved = False
     try:
@@ -768,7 +893,7 @@ async def _run_evening_chain_task(report_date: str | None = None) -> dict[str, o
         "stages": {
             "review": "ok",
             "market_snapshot": "ok",
-            "iterate": "ok",
+            "iterate": iterate_stage,
             "brief": "ok" if brief_saved else "failed",
             "broadcast": "ok" if broadcast_ok else ("skipped" if not brief_saved else "failed"),
         },

@@ -1,5 +1,65 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [fix/iterate-trigger-pool-init] 2026-12-10 — 修复手动触发脚本连接池未初始化
+
+**开发者**: Aria
+
+### 修复
+
+- `scripts/trigger_iterate.py`：独立 CLI 没有 FastAPI lifespan，运行前初始化 `HttpClientPool`、结束后关闭；否则 `node_api` 读写报告全部失败（服务器实测返回 failed，且白跑一次 LLM）。
+- 运行期间把 structlog 默认写 stdout 的日志临时改道 stderr，保证 stdout 只有一行可解析 JSON。
+- `tests/unit/test_iterate_manual_trigger.py` 新增连接池初始化/关闭用例（22 例）。
+
+---
+
+## [iterate/2026-12-10-manual-trigger] 2026-12-10 — iterate A 链路改手动触发（服务器不发邮件）
+
+**开发者**: Aria
+
+### 改进
+
+- `config.py` 新增 `iterate_report_mode: Literal["auto", "manual"] = "auto"`；auto 保持 full 快照后自动跑（零回归），生产后续设 `ITERATE_REPORT_MODE=manual`。
+- `domain/jobs.py` 新增 `run_iterate_report(report_date, *, force=False)`：支持 already_exists / in_progress / not_ready / failed / ok 五态；模块级 `_iterate_inflight` + `asyncio.Lock` 防同日期并发；只写 `agent_analysis_reports.iterate`，不发邮件、不发广播。
+- `domain/event/event_consumers.py::IterateConsumer.handle`：auto 调统一入口；manual 跳过 LLM/写库/邮件；两种模式都在 finally 发布 `CHANNEL_BROADCAST`，避免晚报断链；删除 `maybe_notify_iterate_mail` 调用。
+- `domain/jobs.py::_run_evening_chain_task`：manual 时 `stages["iterate"]="skipped_manual"` 并继续 brief/broadcast；auto 走统一入口；移除邮件。
+- 新增 `scripts/trigger_iterate.py`（`--date`/`--force`，stdout JSON，退出码 ok/already_exists=0、failed=1、in_progress=2、not_ready=3）。
+- 新增 `common/local_change_notify.py`：`LocalChangeNotification` 类型与 `notify_local_changes` 占位（未接 SMTP，不发真实邮件）。
+
+### 测试
+
+- 新增 `tests/unit/test_iterate_manual_trigger.py`（21 例，先红后绿）。
+- 回归：`test_iterate_manual_trigger.py test_event_consumers.py test_scheduler.py test_iterate_config.py test_config.py test_brief_contract.py test_evening_manifest.py tests/test_admin_trigger.py` → 197 passed；ruff 通过；mypy 改动模块零错误。
+
+---
+
+## [main] 2026-12-10 — AGENTS 补充板块日 K 当日补全说明
+
+**开发者**: Aria
+
+### 文档
+
+- `AGENTS.md`：`GET /internal/ths/:code/daily` 说明 2026-12-10 起 Node 在收盘后追加当日实时 bar（交易日 15:05 后、`end >= 今日`、Tushare 末根恰为前一交易日）；rhythm 17:30 收盘卡因此能拿到当日板块 pct；缺口/失败/15:05 前不追加，`THS_DAILY_APPEND_TODAY=0` 回滚。
+
+---
+
+## [main] 2026-12-10 — 节奏大师主线数据不可用修复（日期对齐 + 候选池配置化）
+
+**开发者**: Aria
+
+### 修复
+
+- 根因：`after_close`（17:30）取 Tushare `ths_daily` 时当天板块日线未更新（官方 19:20/21:00 才更新），而指数 K 线已含当日；旧逻辑要求 winner 的 `last_trade_date == evidence_date`，把本可成立的主线强制降级 `unavailable`，morning/midday/tail 再继承该账本，导致「数据不可用」传播一整天。另：超额窗口未按日期对齐，实测 12-10 归档 +0.15、按日期复算为 -3.12。
+- `domain/market/mainline_engine.py`：新增 `align_candidates_by_common_date`（按候选与指数共同最大交易日截断 `pct_chgs`/`trade_dates`/`last_trade_date`，无交集返回空）；新增 `resolve_candidates_path`（进程 env > `settings.mainline_candidates_path` > v5 默认基线）。
+- `agents/workers/rhythm_master.py`：主线取数后先按日期对齐再 `judge_mainline`；`after_close` 的 winner 闸门改为对比对齐后的 `as_of_ymd`；对齐后不足 20 根的候选计入 `thin_skipped`；note 留痕「板块日线只到 X，主线按 Y 判定」。
+- `config.py` 新增 `mainline_candidates_path: str | None = None`；`.env.example` 新增 `MAINLINE_CANDIDATES_PATH=` 说明。生产 `.env.production` 指向 `src/aistock_agent/data/mainline_candidates.v35.json`（35 条候选；原生产只加载 5 条冻结基线）。
+
+### 测试
+
+- 新增 `tests/unit/test_rhythm_mainline_alignment.py`（5 例纯函数）；`test_rhythm_mainline_candidates.py` 增 `resolve_candidates_path` 优先级用例；`test_rhythm_master_compose_card.py` 增「板块日线滞后时按共同日判定」用例。
+- 验证：`pytest tests/unit -k "rhythm or mainline"` 1188 passed；mypy 3 个改动文件零错误。
+
+---
+
 ## [fix/review-p0-r02-r18] 2026-12-05 — review 现象发现 P0：广度普涨 + 混合源地域重算
 
 **开发者**: Aria

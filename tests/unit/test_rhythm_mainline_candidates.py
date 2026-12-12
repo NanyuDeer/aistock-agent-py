@@ -3,10 +3,12 @@ import json
 from pathlib import Path
 
 from aistock_agent.domain.market.mainline_engine import (
+    DEFAULT_CANDIDATES_PATH,
     build_mainline_notes,
     candidate_name_matches,
     load_mainline_candidates,
     normalize_board_name,
+    resolve_candidates_path,
 )
 
 # 守门对象 = 活动配置（v35 灰度档）；v5 基线（mainline_candidates.json）另作回滚守卫。
@@ -255,6 +257,22 @@ def test_loader_drops_duplicates_keeping_first(
     assert ok is True
     assert [c["name"] for c in cands] == ["A"]
     assert cands[0]["tag_code"] == "111111.TI"
+
+
+def test_resolve_candidates_path_prefers_env_then_settings(tmp_path: Path) -> None:
+    """路径优先级：显式 env > settings（.env.production）> 默认 v5 基线。
+
+    生产用 pydantic 读 `.env.production`，不会回写 os.environ；若只认 os.environ，
+    运维把 MAINLINE_CANDIDATES_PATH 写进 env 文件也不生效（2026-12-10 实测）。
+    """
+    env_path = tmp_path / "env.json"
+    settings_path = tmp_path / "settings.json"
+
+    assert resolve_candidates_path(
+        env_value=str(env_path), settings_value=str(settings_path)
+    ) == env_path
+    assert resolve_candidates_path(settings_value=str(settings_path)) == settings_path
+    assert resolve_candidates_path() == DEFAULT_CANDIDATES_PATH
 
 
 def test_build_mainline_notes_reports_unscorable_without_mainline_word() -> None:

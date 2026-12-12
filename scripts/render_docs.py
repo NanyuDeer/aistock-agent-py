@@ -38,6 +38,11 @@ JOBS: tuple[tuple[str, str, str], ...] = (
         "../项目工作台.html",
     ),
     (
+        "docs/architecture/README.md",
+        "docs/architecture/README.html",
+        "../项目工作台.html",
+    ),
+    (
         "docs/architecture/audit/2026-11-30-architecture-audit.md",
         "docs/architecture/audit/2026-11-30-architecture-audit.html",
         "../../项目工作台.html",

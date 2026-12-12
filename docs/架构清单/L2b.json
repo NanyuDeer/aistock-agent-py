@@ -712,6 +712,66 @@
      "k": "import",
      "e": "research/review_sufficiency.py:27; research/local_revision.py:37; research/controller/sufficiency.py:19",
      "note": "研究假设/缺口/轮次账本"
+    },
+    {
+     "p": "research/contracts/alert.py",
+     "n": 52,
+     "s": [
+      "AlertCard(12)"
+     ],
+     "w": true,
+     "k": "import",
+     "e": "agents/workers/alert.py; iterate/alert_scorer.py:9",
+     "note": "异动提醒卡片契约（D1）"
+    },
+    {
+     "p": "research/contracts/artifact.py",
+     "n": 68,
+     "s": [
+      "ArtifactEnvelope(22)",
+      "ReportSection(42)",
+      "ReportArtifact(50)",
+      "AttributionArtifact(58)"
+     ],
+     "w": true,
+     "k": "import",
+     "e": "agents/workers/stock_report_artifact.py; agents/workers/sector_report_artifact.py; agents/workers/sector_trace_artifact.py",
+     "note": "报告/归因工件统一信封（D1）"
+    },
+    {
+     "p": "research/contracts/dual_layer.py",
+     "n": 13,
+     "s": [
+      "DualLayerScript(8)"
+     ],
+     "w": true,
+     "k": "import",
+     "e": "agents/workers/broadcast.py; agents/workers/midday_broadcast_dual_layer.py",
+     "note": "双层播报脚本契约（D1）"
+    },
+    {
+     "p": "research/contracts/ranking.py",
+     "n": 30,
+     "s": [
+      "RankingItem(12)",
+      "RankingArtifact(25)"
+     ],
+     "w": true,
+     "k": "import",
+     "e": "agents/workers/hot_burst_ranking.py; agents/workers/trend_score_ranking.py",
+     "note": "排序类工件契约（D1）"
+    },
+    {
+     "p": "research/contracts/shadow.py",
+     "n": 50,
+     "s": [
+      "ShadowSide(27)",
+      "ShadowComparisonEnvelope(36)"
+     ],
+     "w": true,
+     "k": "import",
+     "e": "agents/workers/alert_shadow.py; agents/workers/stock_trace_shadow.py; agents/workers/morning.py",
+     "note": "影子对比统一信封（D1）"
     }
    ]
   },
@@ -1890,6 +1950,83 @@
      "k": "call",
      "e": "agents/workers/stock_trace.py:19",
      "note": "个股溯源校验"
+    }
+   ]
+  },
+  {
+   "id": "domain.top_level",
+   "name": "领域业务·顶层研判（top_level P0）",
+   "files": [
+    {
+     "path": "domain/top_level/derive.py",
+     "symbols": [
+      {"kind": "function", "name": "aggregate_status", "line": 60, "responsibility": "聚合子节点状态（any/blocked/insufficient 优先级）", "wired": false},
+      {"kind": "function", "name": "check_evidence_admission", "line": 96, "responsibility": "证据准入判定（时点/来源/强度）", "wired": false},
+      {"kind": "function", "name": "resolve_judgment_reads", "line": 180, "responsibility": "按 case 解析应读取的父判断与状态", "wired": false},
+      {"kind": "function", "name": "bind_rhythm_case_slot", "line": 253, "responsibility": "把 rhythm case 绑定到 slot 读取上下文", "wired": false},
+      {"kind": "function", "name": "assert_single_active_version", "line": 276, "responsibility": "校验同一判断只有一个 active 版本", "wired": false}
+     ]
+    },
+    {
+     "path": "domain/top_level/evidence_projection.py",
+     "symbols": [
+      {"kind": "function", "name": "project_evidence", "line": 161, "responsibility": "原始证据 → EvidenceEnvelope 投影", "wired": false},
+      {"kind": "function", "name": "project_claim", "line": 237, "responsibility": "claim 草稿 → ClaimEnvelope 投影", "wired": false},
+      {"kind": "function", "name": "project_claims", "line": 318, "responsibility": "批量 claim 投影", "wired": false},
+      {"kind": "function", "name": "slots_with_purpose", "line": 343, "responsibility": "按 purpose 过滤 slot", "wired": false}
+     ]
+    },
+    {
+     "path": "domain/top_level/expectation.py",
+     "symbols": [
+      {"kind": "function", "name": "select_consensus", "line": 135, "responsibility": "从预期快照选择共识值", "wired": false},
+      {"kind": "function", "name": "compare_expectation", "line": 160, "responsibility": "预期 vs 实际 → 超预期结果", "wired": false},
+      {"kind": "function", "name": "first_published_actual", "line": 231, "responsibility": "取首次发布的实际值（防修订污染）", "wired": false}
+     ]
+    },
+    {
+     "path": "domain/top_level/expectation_source.py",
+     "symbols": [
+      {"kind": "class", "name": "MacroPitLedger", "line": 168, "responsibility": "宏观 PIT 预期台账（M1 CPI 等）", "wired": false},
+      {"kind": "function", "name": "parse_pit_ledger", "line": 312, "responsibility": "解析 PIT 台账 payload", "wired": false},
+      {"kind": "function", "name": "build_q3_expectation", "line": 349, "responsibility": "构造 Q3 预期（缺失时显式 unavailable）", "wired": false}
+     ]
+    },
+    {
+     "path": "domain/top_level/judgment_projection.py",
+     "symbols": [
+      {"kind": "function", "name": "build_judgment_id", "line": 56, "responsibility": "由 case 生成确定性 judgment_id", "wired": false},
+      {"kind": "function", "name": "project_judgment", "line": 192, "responsibility": "JudgmentInput → JudgmentEnvelope 投影", "wired": false}
+     ]
+    },
+    {
+     "path": "domain/top_level/m0_audit.py",
+     "symbols": [
+      {"kind": "function", "name": "audit_evidence_schema", "line": 67, "responsibility": "证据 schema 审计", "wired": false},
+      {"kind": "function", "name": "build_m0_report", "line": 201, "responsibility": "M0 审计报告汇总", "wired": false},
+      {"kind": "function", "name": "audit_macro_pipeline", "line": 239, "responsibility": "宏观数据链路审计", "wired": false}
+     ]
+    },
+    {
+     "path": "domain/top_level/replay.py",
+     "symbols": [
+      {"kind": "class", "name": "ReplaySnapshot", "line": 105, "responsibility": "冻结回放快照（provenance/exclusion/world refs）", "wired": false},
+      {"kind": "function", "name": "replay_frozen_case", "line": 249, "responsibility": "冻结案例回放（纯函数，不读实时源）", "wired": false}
+     ]
+    },
+    {
+     "path": "domain/top_level/section_view.py",
+     "symbols": [
+      {"kind": "function", "name": "judgment_sections_view", "line": 59, "responsibility": "判断分段视图（缺口显式化）", "wired": false},
+      {"kind": "function", "name": "pricing_view", "line": 64, "responsibility": "定价问题视图", "wired": false}
+     ]
+    },
+    {
+     "path": "domain/top_level/world_state_view.py",
+     "symbols": [
+      {"kind": "class", "name": "WorldStateView", "line": 33, "responsibility": "世界状态视图契约", "wired": false},
+      {"kind": "function", "name": "project_world_state_view", "line": 72, "responsibility": "世界状态 → 视图投影", "wired": false}
+     ]
     }
    ]
   },
@@ -3316,6 +3453,12 @@
    "path": "prompts/workers/prediction_validation.py",
    "symbol": "PREDICTION_VALIDATION_PROMPT",
    "reason": "src 无任何 import（grep 仅定义处）",
+   "flag": null
+  },
+  {
+   "path": "domain/top_level/",
+   "symbol": "顶层研判 P0 契约库（derive/evidence_projection/expectation/judgment_projection/m0_audit/replay/section_view/world_state_view）",
+   "reason": "2026-12-10 复核：生产零消费，仅 tests/unit/test_s13_* 与契约样本使用；#257 P0 落地后尚未接任何 worker/API",
    "flag": null
   }
  ],

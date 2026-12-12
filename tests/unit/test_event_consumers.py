@@ -208,7 +208,20 @@ async def test_iterate_consumer_publishes_broadcast(mock_event_bus, mock_node_ap
         group="evening_chain",
     )
 
-    with patch("aistock_agent.agents.workers.iterate.run", new_callable=AsyncMock) as mock_iter:
+    # 2026-12-10：iterate 写库统一走 domain.jobs.run_iterate_report（含可追溯校验），
+    # 因此持久化 mock 必须挂在 jobs.node_api 上，而不是 consumer ctx。
+    mock_node_api.save_analysis_report.return_value = {
+        "id": 11,
+        "report_type": "iterate",
+        "status": "completed",
+        "data_source": "iterate_analyzer",
+        "created_at": "2026-07-30T17:00:00+08:00",
+        "content": {"brief_summary": {}, "iterate_payload": {}},
+    }
+    with (
+        patch("aistock_agent.agents.workers.iterate.run", new_callable=AsyncMock) as mock_iter,
+        patch("aistock_agent.domain.jobs.node_api", mock_node_api),
+    ):
         mock_iter.return_value = {"final_response": '{"status":"normal","triggered_dimensions":[]}'}
         await consumer.handle(event)
 

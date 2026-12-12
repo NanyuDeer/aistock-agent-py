@@ -99,10 +99,10 @@
         {
           "path": "src/aistock_agent/agents/workers/morning.py",
           "symbols": [
-            {"kind": "function", "name": "run", "line": 882, "responsibility": "晨报主入口：缓存→ReAct 生成→双层输出→落库/归档/事件推送", "wired": true},
-            {"kind": "function", "name": "_attach_persist_ids", "line": 869, "responsibility": "落库副本写 morning judgment/artifact ID（不污染内存报告）", "wired": true},
-            {"kind": "function", "name": "_resolve_morning_parents", "line": 503, "responsibility": "morning 父解析：review resolver + prediction ID 校验", "wired": true},
-            {"kind": "function", "name": "_maybe_archive_morning_shadow", "line": 550, "responsibility": "morning 契约影子归档（briefing_v1/slot=pre）", "wired": true}
+            {"kind": "function", "name": "run", "line": 907, "responsibility": "晨报主入口：缓存→ReAct 生成→双层输出→落库/归档/事件推送", "wired": true},
+            {"kind": "function", "name": "_attach_persist_ids", "line": 894, "responsibility": "落库副本写 morning judgment/artifact ID（不污染内存报告）", "wired": true},
+            {"kind": "function", "name": "_resolve_morning_parents", "line": 501, "responsibility": "morning 父解析：review resolver + prediction ID 校验", "wired": true},
+            {"kind": "function", "name": "_maybe_archive_morning_shadow", "line": 551, "responsibility": "morning 契约影子归档（briefing_v1/slot=pre）", "wired": true}
           ]
         },
         {
@@ -139,7 +139,20 @@
         {
           "path": "src/aistock_agent/agents/workers/midday_broadcast.py",
           "symbols": [
-            {"kind": "function", "name": "run", "line": 110, "responsibility": "午报播报：读 midday 报告→双人对话→音频回填 content.audio_path", "wired": true}
+            {"kind": "function", "name": "run", "line": 222, "responsibility": "午报播报：读 midday 报告→双人对话→音频回填 content.audio_path", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/midday_briefing.py",
+          "symbols": [
+            {"kind": "function", "name": "build_midday_envelope", "line": 86, "responsibility": "盘中报 dict→BriefingEnvelope(MiddayBody) 确定性映射（midday.py:100 调用）", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/midday_broadcast_dual_layer.py",
+          "symbols": [
+            {"kind": "function", "name": "build_midday_dual_layer", "line": 87, "responsibility": "盘中报 + 播报 → DualLayerScript 契约投影", "wired": true},
+            {"kind": "function", "name": "_parent", "line": 71, "responsibility": "midday_broadcast 父判断只引用 midday 落库 judgment_id", "wired": true}
           ]
         },
         {
@@ -167,14 +180,14 @@
           "path": "src/aistock_agent/agents/workers/review.py",
           "symbols": [
             {"kind": "class", "name": "ReviewRunResult", "line": 114, "responsibility": "run_review 返回契约（status/metadata/report_date/trace_id）", "wired": true},
-            {"kind": "function", "name": "run", "line": 2883, "responsibility": "复盘 LangGraph 节点入口：缓存→冻结快照→LLM→校验→渲染→归档/落库", "wired": true},
-            {"kind": "function", "name": "run_review", "line": 3164, "responsibility": "定额直接入口（quick/full 快照），供 EventBus 消费者与 trigger 端点使用", "wired": true},
+            {"kind": "function", "name": "run", "line": 2943, "responsibility": "复盘 LangGraph 节点入口：缓存→冻结快照→LLM→校验→渲染→归档/落库", "wired": true},
+            {"kind": "function", "name": "run_review", "line": 3224, "responsibility": "定额直接入口（quick/full 快照），供 EventBus 消费者与 trigger 端点使用", "wired": true},
             {"kind": "function", "name": "attach_confirmations_to_trace", "line": 248, "responsibility": "把场景确认挂到 trace 候选", "wired": true},
-            {"kind": "function", "name": "render_market_trace_markdown", "line": 2537, "responsibility": "MarketTraceResult→展示层 markdown/trace_summary/sectors", "wired": true},
-            {"kind": "function", "name": "validate_selected_chain_ids", "line": 2033, "responsibility": "校验主链/备链 id 一致性", "wired": true},
-            {"kind": "function", "name": "validate_chain_stages", "line": 2078, "responsibility": "校验归因链六阶段完整性", "wired": true},
-            {"kind": "function", "name": "validate_snapshot_discovery", "line": 2142, "responsibility": "校验现象发现与快照一致性", "wired": true},
-            {"kind": "function", "name": "validate_trace_against_snapshot", "line": 2236, "responsibility": "trace 与冻结快照的跨对象校验（防旧缓存/污染）", "wired": true},
+            {"kind": "function", "name": "render_market_trace_markdown", "line": 2597, "responsibility": "MarketTraceResult→展示层 markdown/trace_summary/sectors", "wired": true},
+            {"kind": "function", "name": "validate_selected_chain_ids", "line": 2086, "responsibility": "校验主链/备链 id 一致性", "wired": true},
+            {"kind": "function", "name": "validate_chain_stages", "line": 2131, "responsibility": "校验归因链六阶段完整性", "wired": true},
+            {"kind": "function", "name": "validate_snapshot_discovery", "line": 2195, "responsibility": "校验现象发现与快照一致性", "wired": true},
+            {"kind": "function", "name": "validate_trace_against_snapshot", "line": 2289, "responsibility": "trace 与冻结快照的跨对象校验（防旧缓存/污染）", "wired": true},
             {"kind": "function", "name": "attach_review_lineage", "line": 164, "responsibility": "review 写 JudgmentLineage（父/status/relation）", "wired": true},
             {"kind": "function", "name": "_resolve_review_parents", "line": 220, "responsibility": "review 父解析（morning/midday resolver）", "wired": true},
             {"kind": "function", "name": "_ensure_review_lineage", "line": 228, "responsibility": "落缓存/落库前补 lineage 与 artifact_id", "wired": true}
@@ -183,39 +196,96 @@
         {
           "path": "src/aistock_agent/agents/workers/event.py",
           "symbols": [
-            {"kind": "function", "name": "run", "line": 803, "responsibility": "事件传导主入口：理解→传导→历史→反面→投资判断→播报摘要→落库", "wired": true}
+            {"kind": "function", "name": "run", "line": 941, "responsibility": "事件传导主入口：理解→传导→历史→反面→投资判断→播报摘要→落库", "wired": true}
           ]
         },
         {
           "path": "src/aistock_agent/agents/workers/sector_trace.py",
           "symbols": [
-            {"kind": "class", "name": "SectorTraceRunResult", "line": 26, "responsibility": "单板块溯源返回契约", "wired": true},
-            {"kind": "class", "name": "SectorHit", "line": 83, "responsibility": "主因板块命中（板块名/驱动关系）", "wired": true},
-            {"kind": "function", "name": "extract_primary_sectors", "line": 159, "responsibility": "从大盘 trace 提取主因板块候选（最多 3）", "wired": true},
-            {"kind": "function", "name": "judge_sector_driver_relation", "line": 205, "responsibility": "判定板块涨跌相对指数的驱动关系", "wired": true},
-            {"kind": "function", "name": "extract_primary_sector", "line": 222, "responsibility": "提取单个主因板块名", "wired": true},
-            {"kind": "function", "name": "run_sector_trace", "line": 285, "responsibility": "单板块溯源：建快照→受限 LLM→校验→按需落库", "wired": true},
-            {"kind": "function", "name": "build_sector_trace_report_content", "line": 338, "responsibility": "多板块聚合报告 content 构造", "wired": true},
-            {"kind": "function", "name": "save_sector_trace_report", "line": 396, "responsibility": "多板块 gather 后一次性写当天 sector_trace 报告", "wired": true},
-            {"kind": "function", "name": "run", "line": 422, "responsibility": "iterate/事件链 run(state) 入口：从 state 取 report_date/sector", "wired": true},
-            {"kind": "function", "name": "_attach_sector_trace_lineage", "line": 406, "responsibility": "sector_trace 落库写板块 judgment_ids + review 父", "wired": true}
+            {"kind": "class", "name": "SectorTraceRunResult", "line": 50, "responsibility": "单板块溯源返回契约", "wired": true},
+            {"kind": "class", "name": "SectorHit", "line": 107, "responsibility": "主因板块命中（板块名/驱动关系）", "wired": true},
+            {"kind": "function", "name": "extract_primary_sectors", "line": 183, "responsibility": "从大盘 trace 提取主因板块候选（最多 3）", "wired": true},
+            {"kind": "function", "name": "judge_sector_driver_relation", "line": 229, "responsibility": "判定板块涨跌相对指数的驱动关系", "wired": true},
+            {"kind": "function", "name": "extract_primary_sector", "line": 246, "responsibility": "提取单个主因板块名", "wired": true},
+            {"kind": "function", "name": "run_sector_trace", "line": 423, "responsibility": "单板块溯源：建快照→受限 LLM→校验→按需落库", "wired": true},
+            {"kind": "function", "name": "build_sector_trace_report_content", "line": 489, "responsibility": "多板块聚合报告 content 构造", "wired": true},
+            {"kind": "function", "name": "save_sector_trace_report", "line": 588, "responsibility": "多板块 gather 后一次性写当天 sector_trace 报告", "wired": true},
+            {"kind": "function", "name": "run", "line": 626, "responsibility": "iterate/事件链 run(state) 入口：从 state 取 report_date/sector", "wired": true},
+            {"kind": "function", "name": "_attach_sector_trace_lineage", "line": 547, "responsibility": "sector_trace 落库写板块 judgment_ids + review 父", "wired": true}
           ]
         },
         {
           "path": "src/aistock_agent/agents/workers/stock_trace.py",
           "symbols": [
-            {"kind": "class", "name": "StockTraceLlm", "line": 38, "responsibility": "受限 LLM 最小协议（with_structured_output）", "wired": true},
-            {"kind": "class", "name": "StructuredStockTraceLlm", "line": 48, "responsibility": "结构化输出协议（ainvoke）", "wired": true},
-            {"kind": "class", "name": "StockTraceWorkerOutcome", "line": 55, "responsibility": "analyze 返回契约（status/result/error_code/error_detail）", "wired": true},
-            {"kind": "class", "name": "StockTraceWorker", "line": 228, "responsibility": "个股溯源 Worker（Redis Stream 消费方实例化）", "wired": true},
-            {"kind": "method", "name": "analyze", "line": 237, "responsibility": "按 event_id+revision 拉冻结上下文，单次受限 LLM+校验+纠错一次", "wired": true}
+            {"kind": "class", "name": "StockTraceLlm", "line": 39, "responsibility": "受限 LLM 最小协议（with_structured_output）", "wired": true},
+            {"kind": "class", "name": "StructuredStockTraceLlm", "line": 49, "responsibility": "结构化输出协议（ainvoke）", "wired": true},
+            {"kind": "class", "name": "StockTraceWorkerOutcome", "line": 56, "responsibility": "analyze 返回契约（status/result/error_code/error_detail）", "wired": true},
+            {"kind": "class", "name": "StockTraceWorker", "line": 229, "responsibility": "个股溯源 Worker（Redis Stream 消费方实例化）", "wired": true},
+            {"kind": "method", "name": "analyze", "line": 238, "responsibility": "按 event_id+revision 拉冻结上下文，单次受限 LLM+校验+纠错一次", "wired": true}
           ]
         },
         {
           "path": "src/aistock_agent/agents/workers/alert.py",
           "symbols": [
-            {"kind": "function", "name": "run", "line": 496, "responsibility": "异动提醒非流式入口：3 子 Agent 并行 + Master 汇聚", "wired": true},
-            {"kind": "function", "name": "stream", "line": 314, "responsibility": "异动提醒流式入口（SSE，routes.py:1468 调用）", "wired": true}
+            {"kind": "function", "name": "run", "line": 531, "responsibility": "异动提醒非流式入口：3 子 Agent 并行 + Master 汇聚", "wired": true},
+            {"kind": "function", "name": "stream", "line": 338, "responsibility": "异动提醒流式入口（SSE，routes.py:1468 调用）", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/alert_input.py",
+          "symbols": [
+            {"kind": "class", "name": "AlertEvidence", "line": 18, "responsibility": "异动证据条目契约（来源/时点/强度）", "wired": true},
+            {"kind": "class", "name": "AlertInput", "line": 33, "responsibility": "异动提醒输入信封（标的/快照/三路证据）", "wired": true},
+            {"kind": "class", "name": "AlertReplayCase", "line": 164, "responsibility": "异动提醒冻结回放案例", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/alert_deadline.py",
+          "symbols": [
+            {"kind": "class", "name": "AlertCandidateDeadline", "line": 20, "responsibility": "三路并行候选的 deadline 汇总（单支路超时不拖死整次提醒）", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/alert_selection.py",
+          "symbols": [
+            {"kind": "function", "name": "capture_selection", "line": 43, "responsibility": "影子选择性捕获：按 AlertShadowSelection 归档本次输入/选择", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/alert_shadow.py",
+          "symbols": [
+            {"kind": "function", "name": "start_alert_shadow", "line": 29, "responsibility": "按 flag 启动 alert 影子执行（fail-closed）", "wired": true},
+            {"kind": "class", "name": "AlertShadow", "line": 41, "responsibility": "alert 影子执行器：新版非流式跑 + ShadowComparisonEnvelope 归档", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/alert_replay.py",
+          "symbols": [
+            {"kind": "function", "name": "replay", "line": 6, "responsibility": "alert 回放入口（iterate/replay_layer 调用）", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/stock_trace_attribution.py",
+          "symbols": [
+            {"kind": "class", "name": "StockTraceReplayCase", "line": 45, "responsibility": "个股溯源冻结回放案例（按 cutoff 只取当时可见证据）", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/stock_trace_shadow.py",
+          "symbols": [
+            {"kind": "function", "name": "start_shadow", "line": 23, "responsibility": "个股溯源影子执行入口", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/stock_trace_replay.py",
+          "symbols": [
+            {"kind": "function", "name": "replay", "line": 6, "responsibility": "个股溯源回放入口（iterate/replay_layer 调用）", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/sector_trace_artifact.py",
+          "symbols": [
+            {"kind": "function", "name": "build_sector_trace_artifact", "line": 82, "responsibility": "板块溯源结果 → ReportArtifact 契约（sector_trace.py:312 调用）", "wired": true}
           ]
         }
       ]
@@ -227,19 +297,19 @@
         {
           "path": "src/aistock_agent/agents/workers/stock.py",
           "symbols": [
-            {"kind": "function", "name": "run", "line": 23, "responsibility": "个股综合分析：ReAct + quote/fundamental/news 工具", "wired": true}
+            {"kind": "function", "name": "run", "line": 133, "responsibility": "个股综合分析：ReAct + quote/fundamental/news 工具", "wired": true}
           ]
         },
         {
           "path": "src/aistock_agent/agents/workers/sector.py",
           "symbols": [
-            {"kind": "function", "name": "run", "line": 23, "responsibility": "板块分析：龙头筛选+资金动向，tag_code 注入 prompt", "wired": true}
+            {"kind": "function", "name": "run", "line": 132, "responsibility": "板块分析：龙头筛选+资金动向，tag_code 注入 prompt", "wired": true}
           ]
         },
         {
           "path": "src/aistock_agent/agents/workers/trend_score.py",
           "symbols": [
-            {"kind": "function", "name": "run", "line": 39, "responsibility": "趋势股评分：4 维度评分+K 线趋势解读+落库/归档", "wired": true}
+            {"kind": "function", "name": "run", "line": 230, "responsibility": "趋势股评分：4 维度评分+K 线趋势解读+落库/归档", "wired": true}
           ]
         },
         {
@@ -259,7 +329,36 @@
         {
           "path": "src/aistock_agent/agents/workers/hot_burst.py",
           "symbols": [
-            {"kind": "function", "name": "run", "line": 132, "responsibility": "机构调研热门股 AI 解读（双层输出+落库）", "wired": true}
+            {"kind": "function", "name": "run", "line": 264, "responsibility": "机构调研热门股 AI 解读（双层输出+落库）", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/hot_burst_ranking.py",
+          "symbols": [
+            {"kind": "function", "name": "freeze_hot_burst_snapshot", "line": 49, "responsibility": "冻结热门股数据快照（时间窗/完整性校验）", "wired": true},
+            {"kind": "function", "name": "build_hot_burst_ranking", "line": 80, "responsibility": "热门股 payload → RankingArtifact 契约", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/trend_score_ranking.py",
+          "symbols": [
+            {"kind": "function", "name": "freeze_trend_snapshot", "line": 124, "responsibility": "冻结趋势评分输入快照", "wired": true},
+            {"kind": "function", "name": "snapshot_is_valid", "line": 139, "responsibility": "校验趋势快照完整性（缺字段 fail-closed）", "wired": true},
+            {"kind": "function", "name": "build_trend_score_ranking_artifact", "line": 153, "responsibility": "趋势评分 payload → RankingArtifact 契约", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/stock_report_artifact.py",
+          "symbols": [
+            {"kind": "function", "name": "build_stock_report_artifact", "line": 93, "responsibility": "个股分析输出 → ReportArtifact 契约（stock.py:65 调用）", "wired": true},
+            {"kind": "function", "name": "render_stock_report_markdown", "line": 148, "responsibility": "ReportArtifact → 展示层 markdown", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/sector_report_artifact.py",
+          "symbols": [
+            {"kind": "function", "name": "build_sector_report_artifact", "line": 84, "responsibility": "板块分析输出 → ReportArtifact 契约（sector.py:122 调用）", "wired": true},
+            {"kind": "function", "name": "render_sector_report_markdown", "line": 140, "responsibility": "ReportArtifact → 展示层 markdown", "wired": true}
           ]
         }
       ]
@@ -272,7 +371,15 @@
           "path": "src/aistock_agent/agents/workers/rhythm_master.py",
           "symbols": [
             {"kind": "constant", "name": "REFRESH_SLOTS", "line": 90, "responsibility": "after_close/morning/midday/tail 四时点", "wired": true},
-            {"kind": "function", "name": "run", "line": 1745, "responsibility": "节奏大师主入口：按 refresh_slot 走三层证据流水线与档位继承", "wired": true}
+            {"kind": "function", "name": "run", "line": 2117, "responsibility": "节奏大师主入口：按 refresh_slot 走三层证据流水线与档位继承", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/workers/rhythm_source.py",
+          "symbols": [
+            {"kind": "class", "name": "LiveRhythmSource", "line": 114, "responsibility": "生产取数接缝：包装 node_api 实时取数", "wired": true},
+            {"kind": "class", "name": "ReplayRhythmSource", "line": 193, "responsibility": "回放取数接缝：从冻结快照按 response_key 重放", "wired": true},
+            {"kind": "function", "name": "source_from_state", "line": 269, "responsibility": "按 state/record 选择实时或回放取数（rhythm_master.py:2135 调用）", "wired": true}
           ]
         }
       ]
@@ -302,6 +409,20 @@
             {"kind": "function", "name": "get_agent", "line": 147, "responsibility": "按注册名取 spec，未知名 KeyError", "wired": true},
             {"kind": "function", "name": "agent_for_intent", "line": 152, "responsibility": "意图→spec，未知返回 None", "wired": true},
             {"kind": "function", "name": "routable_intents", "line": 160, "responsibility": "全部可路由意图集合", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/manifest.py",
+          "symbols": [
+            {"kind": "class", "name": "WorkerManifest", "line": 63, "responsibility": "worker manifest 声明（trigger/contracts/rollout/legacy/degradation）", "wired": true},
+            {"kind": "function", "name": "load_manifest", "line": 96, "responsibility": "按 worker 名加载并校验 manifest（alert/broadcast/event/hot_burst/midday 等调用）", "wired": true}
+          ]
+        },
+        {
+          "path": "src/aistock_agent/agents/rollout.py",
+          "symbols": [
+            {"kind": "function", "name": "resolve_capability", "line": 76, "responsibility": "manifest + 环境开关 → 当前 capability（平台 P0）", "wired": true},
+            {"kind": "function", "name": "resolve_worker_modes", "line": 107, "responsibility": "解析 worker 各能力开关模式（影子/关闭等）", "wired": true}
           ]
         },
         {
@@ -395,8 +516,8 @@
     {"from": "agents/workers/morning.py", "to": "model/llm.py", "kind": "call", "evidence": "morning.py:41,103"},
     {"from": "agents/workers/morning.py", "to": "tools/registry.py", "kind": "call", "evidence": "morning.py:55"},
     {"from": "agents/workers/morning.py", "to": "memory/cache/cache.py", "kind": "call", "evidence": "morning.py:34-39"},
-    {"from": "agents/workers/morning.py", "to": "agents/workers/morning_briefing.py", "kind": "call", "evidence": "morning.py:487"},
-    {"from": "agents/workers/morning.py", "to": "agents/workers/morning_t1.py", "kind": "call", "evidence": "morning.py:27,773"},
+    {"from": "agents/workers/morning.py", "to": "agents/workers/morning_briefing.py", "kind": "call", "evidence": "morning.py:574"},
+    {"from": "agents/workers/morning.py", "to": "agents/workers/morning_t1.py", "kind": "call", "evidence": "morning.py:27,789"},
     {"from": "agents/workers/morning.py", "to": "research/kernel.py", "kind": "call", "evidence": "morning_t1.py:32,920"},
     {"from": "agents/workers/morning.py", "to": "research/lineage.py", "kind": "call", "evidence": "morning.py:66,512"},
     {"from": "agents/workers/morning.py", "to": "domain/briefing/morning_persister.py", "kind": "call", "evidence": "morning.py:29"},
@@ -473,7 +594,19 @@
     {"from": "iterate/adapters.py", "to": "agents/workers/review.py", "kind": "call", "evidence": "adapters.py:50-64；replay_runner.py:37-38 按 run_entry=run 动态取"},
     {"from": "iterate/adapters.py", "to": "agents/workers/sector_trace.py", "kind": "call", "evidence": "adapters.py:108-119；replay_runner.py:37-38"},
     {"from": "iterate/adapters.py", "to": "agents/workers/event.py", "kind": "call", "evidence": "adapters.py:65-81"},
-    {"from": "api/ws.py", "to": "graph/nodes/_reasoning.py", "kind": "call", "evidence": "ws.py:18,161"}
+    {"from": "api/ws.py", "to": "graph/nodes/_reasoning.py", "kind": "call", "evidence": "ws.py:18,161"},
+    {"from": "agents/workers/alert.py", "to": "agents/workers/alert_shadow.py", "kind": "call", "evidence": "alert.py:27,346,540"},
+    {"from": "agents/workers/stock_trace.py", "to": "agents/workers/stock_trace_shadow.py", "kind": "call", "evidence": "stock_trace.py:17,338"},
+    {"from": "agents/workers/sector_trace.py", "to": "agents/workers/sector_trace_artifact.py", "kind": "call", "evidence": "sector_trace.py:19,312"},
+    {"from": "agents/workers/midday_broadcast.py", "to": "agents/workers/midday_broadcast_dual_layer.py", "kind": "call", "evidence": "midday_broadcast.py:24,140"},
+    {"from": "agents/workers/midday.py", "to": "agents/workers/midday_briefing.py", "kind": "call", "evidence": "midday.py:22,100"},
+    {"from": "agents/workers/stock.py", "to": "agents/workers/stock_report_artifact.py", "kind": "call", "evidence": "stock.py:65"},
+    {"from": "agents/workers/sector.py", "to": "agents/workers/sector_report_artifact.py", "kind": "call", "evidence": "sector.py:122"},
+    {"from": "agents/workers/hot_burst.py", "to": "agents/workers/hot_burst_ranking.py", "kind": "call", "evidence": "hot_burst.py:19-20,186,209"},
+    {"from": "agents/workers/trend_score.py", "to": "agents/workers/trend_score_ranking.py", "kind": "call", "evidence": "trend_score.py:23,107"},
+    {"from": "agents/workers/rhythm_master.py", "to": "agents/workers/rhythm_source.py", "kind": "call", "evidence": "rhythm_master.py:26-29,2135"},
+    {"from": "agents/workers/alert_shadow.py", "to": "agents/manifest.py", "kind": "import", "evidence": "alert_shadow.py:11"},
+    {"from": "agents/workers/alert_shadow.py", "to": "agents/rollout.py", "kind": "import", "evidence": "alert_shadow.py:12"}
   ],
   "unwired": [
     {
@@ -549,6 +682,10 @@
     {
       "item": "新发现2：alert 注册为 schedulable 但无调度 job",
       "conclusion": "registry.py:113 alert.schedulable=True，但 jobs.py 全量 job 表（1109-1440）无 alert；alert 的全部生产入口是 HTTP 触发（routes.py:1389、SSE :1468）。schedulable 标志目前只在 task_runner/文档语义中存在，未产生行为。"
+    },
+    {
+      "item": "2026-12-10 D1 后增量复核：worker 侧新增文件与行号",
+      "conclusion": "补入 alert_input/alert_deadline/alert_selection/alert_shadow/alert_replay、stock_trace_attribution/stock_trace_shadow/stock_trace_replay、hot_burst_ranking/trend_score_ranking、stock/sector_report_artifact、sector_trace_artifact、midday_briefing、midday_broadcast_dual_layer、rhythm_source、agents/manifest、agents/rollout；同时刷新 review/event/sector_trace/stock/sector/trend_score/hot_burst/midday_broadcast/rhythm_master 的入口行号。未接线三项（stock_trace 无 run(state)、alert 无 scheduler job、EventSink 零调用）复核后仍有效。"
     }
   ]
 }
