@@ -98,36 +98,74 @@ def _dt(value: object) -> datetime | None:
         return None
 
 
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _payload_row_version_id(payload: dict[str, Any]) -> str:
+    """基线 payload 自己声明的状态行版本（app-api 写入的 provenance.state.row_version_id）。"""
+    provenance = payload.get("provenance") or {}
+    state = provenance.get("state") or {}
+    return str(state.get("row_version_id") or state.get("row_version") or "")
+
+
 def assess_admission(fixture: Path, slot: SlotEnvelope) -> Admission:
-    """写文件前核验凭证链：行版本一致 + 基线引用同一行版本 + cutoff 前可读。
+    """写文件前核验凭证链。
+
+    1. 基线 payload **自己声明**的 `row_version_id` 必须等于原始状态行现算版本；
+    2. 两份原始文件的 SHA-256 必须等于采集时记录值（内容变了就是另一份输入）；
+    3. 状态行与基线**各自**有 cutoff 前的可读凭证。
 
     任一不满足即拒绝正式打包（不降级成"勉强能跑"）。
     """
     meta = _load(fixture, "fixture_meta.json")
-    facts = StateFacts.from_payload(_load(fixture, "state_daily.json"))
+    raw_state = _load(fixture, "state_daily.json")
+    payload = _load(fixture, "market_insight_daily.json")
+    facts = StateFacts.from_payload(raw_state)
     if facts is None:
         return Admission(False, ("state_row_unparsable",), None, "", "")
     actual = row_version(facts)
-    declared = str(meta.get("state_row_version") or "")
-    baseline = str(meta.get("baseline_referenced_row_version") or "")
+    baseline = _payload_row_version_id(payload)
 
     reasons: list[str] = []
-    if declared != actual:
-        reasons.append("state_row_version_mismatch")
-    if baseline != actual:
+    if not baseline:
+        reasons.append("baseline_row_version_missing")
+    elif baseline != actual:
         reasons.append("baseline_row_version_mismatch")
 
-    readable_at = _dt(meta.get("cutoff_readable_proof"))
-    if readable_at is None:
+    recorded = meta.get("files") or {}
+    for name, code in (
+        ("state_daily.json", "state_file_hash_mismatch"),
+        ("market_insight_daily.json", "baseline_file_hash_mismatch"),
+    ):
+        expected = str(recorded.get(name) or "")
+        if not expected:
+            reasons.append(f"{code}_missing")
+        elif _sha256(fixture / name) != expected:
+            reasons.append(code)
+
+    # 状态行凭证
+    state_at = _dt(meta.get("cutoff_readable_proof"))
+    if state_at is None:
         reasons.append("missing_readability_proof")
-    elif not (facts.computed_at <= readable_at <= slot.data_cutoff):
+    elif not (facts.computed_at <= state_at <= slot.data_cutoff):
         reasons.append("proof_time_out_of_range")
+
+    # 基线凭证（与状态行分开核验：基线可能晚于状态行生成）
+    baseline_at = _dt(meta.get("baseline_readable_proof"))
+    payload_at = _dt(str(payload.get("computed_at") or ""))
+    if baseline_at is None:
+        reasons.append("baseline_readability_missing")
+    elif baseline_at > slot.data_cutoff:
+        reasons.append("baseline_proof_after_cutoff")
+    elif payload_at is not None and baseline_at < payload_at:
+        reasons.append("baseline_proof_before_generation")
 
     proof = (
         ReadabilityProof(
-            row_version_id=actual, readable_at=readable_at, source=str(meta.get("source") or "")
+            row_version_id=actual, readable_at=state_at, source=str(meta.get("source") or "")
         )
-        if readable_at is not None
+        if state_at is not None
         else None
     )
     return Admission(not reasons, tuple(reasons), proof, actual, baseline)

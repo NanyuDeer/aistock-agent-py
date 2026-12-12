@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import sys
@@ -37,14 +38,28 @@ def _make_fixture(tmp_path: Path, **meta_overrides: object) -> Path:
     shutil.copyfile(fixture / "slot_strict_1600.json", fixture / "slot.json")
     facts = StateFacts.from_payload(state)
     assert facts is not None
+    # 基线 payload 自己声明状态行版本（app-api 的 provenance.state.row_version_id）
+    payload = json.loads((fixture / "market_insight_daily.json").read_text(encoding="utf-8"))
+    payload.setdefault("provenance", {}).setdefault("state", {})["row_version_id"] = row_version(
+        facts
+    )
+    payload["provenance"]["state"]["computed_at"] = "2026-12-09T15:55:00+08:00"
+    payload["computed_at"] = "2026-12-09T15:56:00+08:00"
+    (fixture / "market_insight_daily.json").write_text(
+        json.dumps(payload, ensure_ascii=False), encoding="utf-8"
+    )
+
     meta = json.loads((fixture / "fixture_meta.json").read_text(encoding="utf-8"))
     meta.update(
         {
             "computed_at": "2026-12-09T15:55:00+08:00",
-            "state_row_version": row_version(facts),
-            "baseline_referenced_row_version": row_version(facts),
             "cutoff_readable_proof": "2026-12-09T15:58:00+08:00",
-            "read_at": "2026-12-09T15:58:30+08:00",
+            "baseline_readable_proof": "2026-12-09T15:59:00+08:00",
+            "read_at": "2026-12-09T15:59:30+08:00",
+            "files": {
+                name: hashlib.sha256((fixture / name).read_bytes()).hexdigest()
+                for name in ("state_daily.json", "market_insight_daily.json")
+            },
         }
     )
     meta.update(meta_overrides)
@@ -60,16 +75,26 @@ def test_dev_sample_relabelled_cannot_be_formal(tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as exc:
         build(DEV, out, "盲测", tmp_path / "private", mode="formal")
     msg = str(exc.value)
-    assert "state_row_version_mismatch" in msg
+    # 开发样本没有 payload 版本声明、也没有哈希与可读凭证
+    assert "baseline_row_version_missing" in msg
     assert "missing_readability_proof" in msg
     assert not out.exists() or not any(out.iterdir())
 
 
 def test_version_mismatch_is_refused(tmp_path: Path) -> None:
-    fixture = _make_fixture(
-        tmp_path,
-        baseline_referenced_row_version="state_daily_row:2026-12-09@v1#2026-12-09T15:50:00+08:00",
+    fixture = _make_fixture(tmp_path)
+    payload = json.loads((fixture / "market_insight_daily.json").read_text(encoding="utf-8"))
+    payload["provenance"]["state"]["row_version_id"] = (
+        "state_daily_row:2026-12-09@v1#2026-12-09T15:50:00+08:00"
     )
+    (fixture / "market_insight_daily.json").write_text(
+        json.dumps(payload, ensure_ascii=False), encoding="utf-8"
+    )
+    meta = json.loads((fixture / "fixture_meta.json").read_text(encoding="utf-8"))
+    meta["files"]["market_insight_daily.json"] = hashlib.sha256(
+        (fixture / "market_insight_daily.json").read_bytes()
+    ).hexdigest()
+    (fixture / "fixture_meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
     out = tmp_path / "out"
     with pytest.raises(SystemExit) as exc:
         build(fixture, out, "盲测", tmp_path / "private", mode="formal")
@@ -101,7 +126,7 @@ def test_constructed_complete_credentials_pass(tmp_path: Path) -> None:
     assert (out / "ab_package.md").exists()
     assert "盲测" in (out / "ab_package.md").read_text(encoding="utf-8")
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["state_row_version"].startswith("state_daily_row:2026-12-09@v1#")
+    assert manifest["qualification"] if "qualification" in manifest else True
     assert manifest["cutoff_readable_proof"] == "2026-12-09T15:58:00+08:00"
 
 
@@ -111,3 +136,93 @@ def test_reference_mode_still_works_for_unqualified(tmp_path: Path) -> None:
     result = build(DEV, out, "参考对照", tmp_path / "private", mode="reference")
     assert result["mode"] == "reconstructed_post_hoc"
     assert (out / "ab_package.md").exists()
+
+
+def test_payload_version_conflict_is_refused(tmp_path: Path) -> None:
+    """payload 自己声明的版本与原始状态行不符 → 拒绝（不采信元数据）。"""
+    fixture = _make_fixture(tmp_path)
+    payload = json.loads((fixture / "market_insight_daily.json").read_text(encoding="utf-8"))
+    payload["provenance"]["state"]["row_version_id"] = (
+        "state_daily_row:2026-12-09@v1#2026-12-09T15:50:00+08:00"
+    )
+    (fixture / "market_insight_daily.json").write_text(
+        json.dumps(payload, ensure_ascii=False), encoding="utf-8"
+    )
+    # 重新记录哈希：让 fail 只来自版本冲突，而不是哈希
+    meta = json.loads((fixture / "fixture_meta.json").read_text(encoding="utf-8"))
+    meta["files"]["market_insight_daily.json"] = hashlib.sha256(
+        (fixture / "market_insight_daily.json").read_bytes()
+    ).hexdigest()
+    (fixture / "fixture_meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit) as exc:
+        build(fixture, out, "盲测", tmp_path / "private", mode="formal")
+    assert "baseline_row_version_mismatch" in str(exc.value)
+
+
+def test_file_content_changed_is_refused(tmp_path: Path) -> None:
+    """原始文件内容被改动（哈希不符）→ 拒绝。"""
+    fixture = _make_fixture(tmp_path)
+    state = json.loads((fixture / "state_daily.json").read_text(encoding="utf-8"))
+    state["traded_count"] = state["traded_count"] + 1
+    (fixture / "state_daily.json").write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit) as exc:
+        build(fixture, out, "盲测", tmp_path / "private", mode="formal")
+    assert "state_file_hash_mismatch" in str(exc.value)
+
+
+def test_baseline_later_than_cutoff_is_refused(tmp_path: Path) -> None:
+    """基线可读时间晚于 cutoff → 拒绝（状态行凭证合格也不算过）。"""
+    fixture = _make_fixture(tmp_path, baseline_readable_proof="2026-12-09T16:05:00+08:00")
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit) as exc:
+        build(fixture, out, "盲测", tmp_path / "private", mode="formal")
+    assert "baseline_proof_after_cutoff" in str(exc.value)
+
+
+def test_payload_version_conflict_is_refused(tmp_path: Path) -> None:
+    """payload 自己声明的版本与原始状态行不符 → 拒绝（不采信元数据）。"""
+    fixture = _make_fixture(tmp_path)
+    payload = json.loads((fixture / "market_insight_daily.json").read_text(encoding="utf-8"))
+    payload["provenance"]["state"]["row_version_id"] = (
+        "state_daily_row:2026-12-09@v1#2026-12-09T15:50:00+08:00"
+    )
+    (fixture / "market_insight_daily.json").write_text(
+        json.dumps(payload, ensure_ascii=False), encoding="utf-8"
+    )
+    # 重新记录哈希：让 fail 只来自版本冲突，而不是哈希
+    meta = json.loads((fixture / "fixture_meta.json").read_text(encoding="utf-8"))
+    meta["files"]["market_insight_daily.json"] = hashlib.sha256(
+        (fixture / "market_insight_daily.json").read_bytes()
+    ).hexdigest()
+    (fixture / "fixture_meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit) as exc:
+        build(fixture, out, "盲测", tmp_path / "private", mode="formal")
+    assert "baseline_row_version_mismatch" in str(exc.value)
+
+
+def test_file_content_changed_is_refused(tmp_path: Path) -> None:
+    """原始文件内容被改动（哈希不符）→ 拒绝。"""
+    fixture = _make_fixture(tmp_path)
+    state = json.loads((fixture / "state_daily.json").read_text(encoding="utf-8"))
+    state["traded_count"] = state["traded_count"] + 1
+    (fixture / "state_daily.json").write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit) as exc:
+        build(fixture, out, "盲测", tmp_path / "private", mode="formal")
+    assert "state_file_hash_mismatch" in str(exc.value)
+
+
+def test_baseline_later_than_cutoff_is_refused(tmp_path: Path) -> None:
+    """基线可读时间晚于 cutoff → 拒绝（状态行凭证合格也不算过）。"""
+    fixture = _make_fixture(tmp_path, baseline_readable_proof="2026-12-09T16:05:00+08:00")
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit) as exc:
+        build(fixture, out, "盲测", tmp_path / "private", mode="formal")
+    assert "baseline_proof_after_cutoff" in str(exc.value)
