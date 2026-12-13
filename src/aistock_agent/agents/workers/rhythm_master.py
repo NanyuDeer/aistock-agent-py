@@ -25,6 +25,7 @@ from pydantic import ValidationError
 
 from aistock_agent.agents.workers.rhythm_source import (
     LiveRhythmSource,
+    ReplayRhythmSource,
     RhythmSource,
     source_from_state,
 )
@@ -55,6 +56,10 @@ from aistock_agent.domain.rhythm import rhythm_delta as delta_svc
 from aistock_agent.domain.rhythm import rhythm_delta_narrative as delta_narrative
 from aistock_agent.domain.rhythm import rhythm_engine as engine
 from aistock_agent.domain.rhythm import rhythm_rebuilt_evidence as ev
+from aistock_agent.domain.rhythm.judgment_ref import (
+    build_explanation_ref,
+    summarize_for_log,
+)
 from aistock_agent.domain.rhythm.rhythm_dense_band import dense_band
 from aistock_agent.domain.rhythm.rhythm_force import ForceFacts, derive_force
 from aistock_agent.domain.rhythm.rhythm_intraday import (
@@ -2214,6 +2219,25 @@ async def run(state: AgentState) -> dict[str, object]:
                 thermal_limit_down=cast("int | None", extra.get("thermal_limit_down")),
             ),
         }
+        # V1-M3：次日 morning 的解释性引用。只读：不参与 derive_position_index，
+        # 也不改 position_text；快照必须由调用方显式注入（本地冻结输入）。
+        ctx = state.get("judgment_context")
+        # 按实际选中的数据源判定：只有回放源（ReplayRhythmSource）才挂引用。
+        # 同时传冻结响应与 LiveRhythmSource 时，source_from_state 取注入的 Live —— 不挂。
+        if isinstance(src, ReplayRhythmSource) and isinstance(ctx, Mapping):
+            ref_payload, ref_audit = build_explanation_ref(
+                state.get("judgment_snapshot"),
+                morning_case=ctx.get("case"),
+                morning_slot=ctx.get("slot"),
+                slot=slot,
+            )
+        else:
+            ref_payload = None
+            ref_audit = {"status": "skipped", "reason": "not_replay", "detail": "非本地回放运行"}
+        if ref_payload is not None:
+            content["rhythm_card"]["explanation_ref"] = ref_payload  # type: ignore[index]
+        logger.info("rhythm_master.judgment_ref %s", summarize_for_log(ref_audit))
+
         await src.save_analysis_report(
             report_type="rhythm_master", report_date=card.target_date,
             user_id=slot, content=content, data_source="rhythm_master_agent",
@@ -2225,7 +2249,9 @@ async def run(state: AgentState) -> dict[str, object]:
                 target_date=card.target_date, basis_date=card.basis_date,
             )
         return {"final_response": json.dumps(content, ensure_ascii=False),
-                "analysis_reports": {"rhythm_master": content}}
+                "analysis_reports": {"rhythm_master": content},
+                # 回放记录：引用是否挂上、没挂上具体因为什么
+                "judgment_ref": ref_audit}
     except Exception:
         logger.exception("rhythm_master.run_failed")
         return {"final_response": DEGRADED_TEXT}

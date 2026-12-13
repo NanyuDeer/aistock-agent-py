@@ -77,21 +77,30 @@ def project_world_state_view(
     parent_judgment_id: str | None = None,
     change_summary: str = "",
     source_revision_id: str | None = None,
+    state_claim_ids: Sequence[str] | None = None,
 ) -> WorldStateView:
     """按 question 自动挑状态 / 共识 claim，生成最小 WorldStateView。
 
     为什么要 ``claims`` 入参：``JudgmentEnvelope`` 只存 claim id，不带 question，
     所以「state_claim_ids 只引用 world_change」这条必须对着 claim 对象校验，
     不能让调用方自己填。
+
+    ``state_claim_ids`` 显式传入时以调用方为准（仍受「必须落在 judgment.claims 内」校验）：
+    V1-M2 影子要把「状态归类」与「行情事实」区分开，两者都是 world_change，
+    自动挑选会把事实 claim 也算成状态。
     """
     by_id = {claim.claim_id: claim for claim in claims}
     missing = [cid for cid in judgment.claims if cid not in by_id]
     if missing:
         raise ValueError(f"WorldStateView 投影缺少 claim 对象：{missing}")
 
-    state_claim_ids = [
-        cid for cid in judgment.claims if by_id[cid].question == "world_change"
-    ]
+    if state_claim_ids is None:
+        chosen_state = [
+            cid for cid in judgment.claims if by_id[cid].question == "world_change"
+        ]
+    else:
+        chosen_state = list(state_claim_ids)
+
     consensus_claim_ids = [
         cid for cid in judgment.claims if by_id[cid].question == "expectation"
     ]
@@ -100,7 +109,7 @@ def project_world_state_view(
         method_version=method_version,
         parent_judgment_id=parent_judgment_id,
         change_summary=change_summary,
-        state_claim_ids=state_claim_ids,
+        state_claim_ids=chosen_state,
         consensus_claim_ids=consensus_claim_ids,
         source_revision_id=source_revision_id,
     )

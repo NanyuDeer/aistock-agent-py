@@ -1,0 +1,16 @@
+{
+  "label": "开发回归",
+  "trade_date": "2026-12-09",
+  "nominal_cutoff": "19:00",
+  "market_window_end": "15:00",
+  "computed_at": "2026-12-09T18:25:32.931009+08:00",
+  "exported_at": "2026-12-10T16:47:00+08:00",
+  "source": "生产 aistock PostgreSQL，只读导出（docker exec pg psql）",
+  "files": {
+    "state_daily.json": "1ee9335d48cb62679878efa3c58d972f83dfd78da46097c8c770a94aac4c2ef9",
+    "market_insight_daily.json": "efb595c7670205dc7a0cae15436887ac2ca02ceac325f0547f11a6664b078d74",
+    "case.json": "2cc01cf3dd34cb90dbeef76317d0c63017ad1531bf44e0c8fc42cdcc420bf799",
+    "slot.json": "d3fc8f4d4aa2f8061cea7cd8aa5c37676d080582d326f382a8e717fdc19c742f",
+    "fixture_meta.json": "4ee3970d09ed476799405c60985196201daccb6e3e0d5ad6cb424cee19ea34d4"
+  }
+}

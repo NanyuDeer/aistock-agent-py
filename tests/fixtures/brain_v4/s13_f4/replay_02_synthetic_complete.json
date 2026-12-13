@@ -504,8 +504,15 @@
     "verify_at": "2026-12-09"
   },
   "provenance": {
+    "admitted": null,
+    "artifact_id": null,
+    "available_at": null,
+    "computed_at": null,
+    "exported_at": null,
     "fixture_group": "02_synthetic_complete",
     "fixture_kind": "synthetic",
+    "replay_mode": null,
+    "row_version": null,
     "source_note": "构造样本：行情与事件时点、PIT 共识/首发/修订数值均为构造值，只用于验证规则，不代表任何真实观测或生产数据能力"
   },
   "world_state": {

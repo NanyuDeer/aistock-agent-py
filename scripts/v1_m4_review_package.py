@@ -1,0 +1,437 @@
+"""V1-M4 评审包生成器（开发回归 / 正式盲测共用）。
+
+只做三件事：冻结哈希 → 生成匿名 A/B 与共用事实卡 → 生成评分表骨架。
+**A/B 映射与答案写到 ``_private/``，不进交付包**。
+
+用法::
+
+    ./.venv/Scripts/python.exe scripts/v1_m4_review_package.py \
+        --fixture tests/fixtures/brain_v4/v1_m2/2026-12-09 \
+        --out docs/planning/m4-dev-2026-12-09 \
+        --label 开发回归
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import random
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from aistock_agent.domain.top_level.market_insight_shadow import (
+    ReadabilityProof,
+    StateFacts,
+    compare_with_market_insight,
+    row_version,
+    run_shadow,
+)
+from aistock_agent.schemas.top_level_contract import CaseEnvelope, SlotEnvelope
+
+INPUT_FILES = (
+    "state_daily.json",
+    "market_insight_daily.json",
+    "case.json",
+    "slot.json",
+    "fixture_meta.json",
+)
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _load(fixture: Path, name: str) -> dict[str, Any]:
+    return json.loads((fixture / name).read_text(encoding="utf-8"))
+
+
+def freeze_manifest(fixture: Path, label: str) -> dict[str, Any]:
+    meta = _load(fixture, "fixture_meta.json")
+    extra = {
+        key: meta[key]
+        for key in (
+            "read_at",
+            "state_computed_at",
+            "payload_computed_at",
+            "state_row_version",
+            "baseline_referenced_row_version",
+            "cutoff_readable_proof",
+            "qualification",
+            "rejection_reason",
+            "file_sha256",
+        )
+        if key in meta
+    }
+    return {
+        **extra,
+        "label": label,
+        "trade_date": meta["trade_date"],
+        "nominal_cutoff": "19:00",
+        "market_window_end": "15:00",
+        "computed_at": meta["computed_at"],
+        "exported_at": meta["exported_at"],
+        "source": meta["source"],
+        "files": {name: _sha256(fixture / name) for name in INPUT_FILES},
+    }
+
+
+@dataclass(frozen=True)
+class Admission:
+    """正式打包准入结论（凭证链核验）。"""
+
+    ok: bool
+    reasons: tuple[str, ...]
+    proof: ReadabilityProof | None
+    state_row_version: str
+    baseline_row_version: str
+
+
+def _dt(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _payload_row_version_id(payload: dict[str, Any]) -> str:
+    """基线 payload 自己声明的状态行版本（app-api 写入的 provenance.state.row_version_id）。"""
+    provenance = payload.get("provenance") or {}
+    state = provenance.get("state") or {}
+    return str(state.get("row_version_id") or state.get("row_version") or "")
+
+
+def assess_admission(fixture: Path, slot: SlotEnvelope) -> Admission:
+    """写文件前核验凭证链。
+
+    1. 基线 payload **自己声明**的 `row_version_id` 必须等于原始状态行现算版本；
+    2. 两份原始文件的 SHA-256 必须等于采集时记录值（内容变了就是另一份输入）；
+    3. 状态行与基线**各自**有 cutoff 前的可读凭证。
+
+    任一不满足即拒绝正式打包（不降级成"勉强能跑"）。
+    """
+    meta = _load(fixture, "fixture_meta.json")
+    raw_state = _load(fixture, "state_daily.json")
+    payload = _load(fixture, "market_insight_daily.json")
+    facts = StateFacts.from_payload(raw_state)
+    if facts is None:
+        return Admission(False, ("state_row_unparsable",), None, "", "")
+    actual = row_version(facts)
+    baseline = _payload_row_version_id(payload)
+
+    reasons: list[str] = []
+    if not baseline:
+        reasons.append("baseline_row_version_missing")
+    elif baseline != actual:
+        reasons.append("baseline_row_version_mismatch")
+
+    recorded = meta.get("files") or {}
+    for name, code in (
+        ("state_daily.json", "state_file_hash_mismatch"),
+        ("market_insight_daily.json", "baseline_file_hash_mismatch"),
+    ):
+        expected = str(recorded.get(name) or "")
+        if not expected:
+            reasons.append(f"{code}_missing")
+        elif _sha256(fixture / name) != expected:
+            reasons.append(code)
+
+    # 状态行凭证
+    state_at = _dt(meta.get("cutoff_readable_proof"))
+    if state_at is None:
+        reasons.append("missing_readability_proof")
+    elif not (facts.computed_at <= state_at <= slot.data_cutoff):
+        reasons.append("proof_time_out_of_range")
+
+    # 基线凭证（与状态行分开核验：基线可能晚于状态行生成）
+    baseline_at = _dt(meta.get("baseline_readable_proof"))
+    payload_at = _dt(str(payload.get("computed_at") or ""))
+    if baseline_at is None:
+        reasons.append("baseline_readability_missing")
+    elif baseline_at > slot.data_cutoff:
+        reasons.append("baseline_proof_after_cutoff")
+    elif payload_at is not None and baseline_at < payload_at:
+        reasons.append("baseline_proof_before_generation")
+
+    proof = (
+        ReadabilityProof(
+            row_version_id=actual, readable_at=state_at, source=str(meta.get("source") or "")
+        )
+        if state_at is not None
+        else None
+    )
+    return Admission(not reasons, tuple(reasons), proof, actual, baseline)
+
+
+def _ab_order(sample_id: str, private: Path) -> tuple[tuple[str, str], str]:
+    """每案**一次**随机分配；映射落私有文件，重跑一律沿用（不重新洗牌）。
+
+    返回 ((X 来源, Y 来源), 分配方式)。
+    """
+    mapping_file = private / "ab_mapping.json"
+    if mapping_file.exists():
+        saved = json.loads(mapping_file.read_text(encoding="utf-8"))
+        if saved.get("sample_id") == sample_id and len(saved.get("order", [])) == 2:
+            return tuple(saved["order"]), "reused"  # type: ignore[return-value]
+    sides = ["v1_shadow", "baseline"]
+    random.SystemRandom().shuffle(sides)
+    return (sides[0], sides[1]), "assigned"
+
+
+def _shadow_side(snapshot: Any) -> str:
+    lines = []
+    for key in ("world_change", "transmission", "expectation", "pricing", "regime_break"):
+        state = snapshot.questions[key]
+        if hasattr(state, "market_reaction"):
+            lines.append(
+                f"- {key}: **{state.status}**（反应 {state.market_reaction.status}"
+                f" / 隐含 {state.implied_conditions.status}）"
+            )
+        else:
+            note = "；".join(state.missing) if state.missing else "—"
+            lines.append(f"- {key}: **{state.status}**（缺口：{note}）")
+    return "\n".join(lines)
+
+
+def _baseline_side(payload: dict[str, Any]) -> str:
+    regime = payload.get("regime") or {}
+    return "\n".join(
+        [
+            f"- 现象：{payload.get('phenomenon') or '未覆盖'}",
+            f"- 位置：{(payload.get('position') or {}).get('summary') or '未覆盖'}",
+            f"- 局面：{regime.get('label') or '未覆盖'}（{regime.get('id')}，第 {regime.get('days')} 天）",
+            "- 基线：" + (
+                "；".join(
+                    f"{item.get('cell')}（P(涨)={item.get('prob_up')}，n_eff={item.get('n_eff')}）"
+                    for item in payload.get("baseline") or []
+                    if isinstance(item, dict)
+                )
+                or "未覆盖"
+            ),
+            f"- 约束：{payload.get('constraint') or '未覆盖'}",
+            f"- 失效：{payload.get('invalidation') or '未覆盖'}",
+            f"- 降级：{payload.get('degraded') or []}",
+        ]
+    )
+
+
+def build(
+    fixture: Path,
+    out: Path,
+    label: str,
+    private_dir: Path | None = None,
+    *,
+    mode: str = "reference",
+) -> dict[str, Any]:
+    raw = _load(fixture, "state_daily.json")
+    payload = _load(fixture, "market_insight_daily.json")
+    meta = _load(fixture, "fixture_meta.json")
+    case = CaseEnvelope.model_validate(_load(fixture, "case.json"))
+    slot = SlotEnvelope.model_validate(_load(fixture, "slot.json"))
+    admission = assess_admission(fixture, slot)
+    if mode == "formal":
+        if not admission.ok:
+            # 正式打包：凭证链不过就**不写任何文件**
+            raise SystemExit(
+                "拒绝正式打包：" + ", ".join(admission.reasons) + f"（label={label} 仅作文案）"
+            )
+        run = run_shadow(
+            raw,
+            case=case,
+            slot=slot,
+            exported_at=datetime.fromisoformat(meta["exported_at"]),
+            readability_proof=admission.proof,
+        )
+        if run.mode != "strict" or not run.admitted:
+            raise SystemExit(f"拒绝正式打包：run_shadow 未进入严格准入（mode={run.mode}）")
+    else:
+        run = run_shadow(
+            raw,
+            case=case,
+            slot=slot,
+            exported_at=datetime.fromisoformat(meta["exported_at"]),
+        )
+    snapshot = run.replay.snapshot
+    comparison = compare_with_market_insight(run, payload)
+    sample_id = f"{meta['trade_date']}:{run.artifact_id}"
+
+    out.mkdir(parents=True, exist_ok=True)
+    # 映射与答案另存：默认放到交付目录之外，避免随评审包一起外发
+    private = private_dir if private_dir is not None else out.parent / ".m4-private" / out.name
+    private.mkdir(parents=True, exist_ok=True)
+    order, order_mode = _ab_order(sample_id, private)
+
+    manifest = freeze_manifest(fixture, label)
+    (out / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+    sides = {"v1_shadow": _shadow_side(snapshot), "baseline": _baseline_side(payload)}
+    ab = [
+        f"# 匿名 A/B 对照（{label}）",
+        "",
+        f"- 样本代号：S-{hashlib.sha1(sample_id.encode()).hexdigest()[:8]}",
+        "- 说明：X / Y 顺序由抽签决定，映射单独保管，揭盲前不公开",
+        "",
+    ]
+    for idx, side in enumerate(order, start=1):
+        tag = "X" if idx == 1 else "Y"
+        ab += [f"## 输出 {tag}", "", _mask(sides[side]), ""]
+    (out / "ab_package.md").write_text(_mask("\n".join(ab)), encoding="utf-8")
+
+    facts = [
+        f"# 共用事实与证据卡（{label}）",
+        "",
+        f"- 交易日：{meta['trade_date']}",
+        "- 名义 cutoff：19:00；行情窗口终点：15:00",
+        f"- computed_at：{meta['computed_at']}",
+        f"- exported_at：{meta['exported_at']}",
+        # 行版本/回放模式/claim 列表只进私有答案：它们能指向具体管线
+        f"- 证据条数：{len(snapshot.evidence)}",
+        f"- claim 条数：{len(snapshot.claim_ids)}",
+        "",
+        "## 关键事实",
+        "",
+        "| 指标 | 值 |",
+        "|---|---|",
+    ]
+    for key, val in (
+        ("traded_count", raw.get("traded_count")),
+        ("breadth_up_ratio", raw.get("breadth_up_ratio")),
+        ("limit_up_count", raw.get("limit_up_count")),
+        ("limit_down_count", raw.get("limit_down_count")),
+        ("ew_ret", raw.get("ew_ret")),
+        ("bucket_breadth", raw.get("bucket_breadth")),
+        ("bucket_margin", raw.get("bucket_margin")),
+    ):
+        facts.append(f"| {key} | {val} |")
+    (out / "facts_card.md").write_text(_mask("\n".join(facts)) + "\n", encoding="utf-8")
+
+    x_side, y_side = order[0], order[1]
+    x_lines = sides[x_side].strip().splitlines()
+    y_lines = sides[y_side].strip().splitlines()
+    rows = [
+        f"# 评分表（{label}）",
+        "",
+        "> 统一 X / Y 栏：不写来源名。机械列由脚本生成，**人评列留空**。",
+        "",
+        "| 问题 | X 回答 | Y 回答 | 证据 | 时点 | 替代解释 | 缺口 | 一致性 |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for idx, row in enumerate(comparison.rows):
+        q = row.question
+        x_text = x_lines[idx].split(":", 1)[-1].strip() if idx < len(x_lines) else "—"
+        y_text = y_lines[idx].split(":", 1)[-1].strip() if idx < len(y_lines) else "—"
+        x_text, y_text = _mask(x_text), _mask(y_text)
+        evidence = "有支持" if row.shadow_claims else "无"
+        on_time = "≤ cutoff" if row.shadow_status != "insufficient" else "—"
+        rows.append(
+            f"| {q} | {x_text[:80]} | {y_text[:80]} | {evidence} | {on_time} | 待评 | "
+            f"{_mask('；'.join(row.shadow_missing)) or '—'} | "
+            f"{CONSISTENCY_TEXT.get(row.consistency, row.consistency)} |"
+        )
+    rows += [
+        "",
+        "## 两项独立门禁",
+        "",
+        f"- **G-Q3 PIT 可用性**：{snapshot.questions['expectation'].status}"
+        f"（缺口：{'；'.join(snapshot.questions['expectation'].missing)}）",
+        f"- **G-Q4 不过度声称**：反应 {snapshot.questions['pricing'].market_reaction.status}"
+        f" / 隐含 {snapshot.questions['pricing'].implied_conditions.status}",
+    ]
+    (out / "scoring.md").write_text(_mask("\n".join(rows)) + "\n", encoding="utf-8")
+
+    mapping = {
+        "sample_id": sample_id,
+        "order": list(order),
+        "X": order[0],
+        "Y": order[1],
+        "artifact_id": run.artifact_id,
+        "mode": run.mode,
+        "label": label,
+    }
+    (private / "ab_mapping.json").write_text(
+        json.dumps(mapping, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    (private / "answers.json").write_text(
+        json.dumps(
+            {
+                "sample_id": sample_id,
+                "gates": {
+                    "G-Q3": snapshot.questions["expectation"].status,
+                    "G-Q4": {
+                        "reaction": snapshot.questions["pricing"].market_reaction.status,
+                        "implied": snapshot.questions["pricing"].implied_conditions.status,
+                    },
+                },
+                "判定规则": "五问 × 四列；两项门禁独立，不与其它问题等权",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    return {"manifest": manifest, "mapping": mapping, "mode": run.mode, "order_mode": order_mode}
+
+
+FORBIDDEN_TOKENS = (
+    "v1_shadow", "baseline", "影子", "shadow", "现有洞见",
+    "artifact_id", "m2_", "wm.v1", "reconstructed_post_hoc",
+)
+
+CONSISTENCY_TEXT = {
+    "consistent": "一致",
+    "partial": "部分对应",
+    "shadow_stricter": "更保守",
+    "not_comparable": "不可比",
+}
+
+
+def _mask(text: str) -> str:
+    """交付包里的措辞清洗：把能指向来源的词换成中性说法。"""
+    return text.replace("影子只做日链投影", "本管线只做日链投影").replace("影子", "本管线")
+
+
+def check_leaks(out: Path) -> list[str]:
+    """交付包内不得出现能指向来源的字符串（映射与答案只在私有目录）。"""
+    hits: list[str] = []
+    for path in sorted(out.rglob("*")):
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for token in FORBIDDEN_TOKENS:
+            if token in text:
+                hits.append(f"{path.relative_to(out)}: {token}")
+    return hits
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--fixture", required=True, type=Path)
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--label", default="开发回归")
+    parser.add_argument("--private-dir", type=Path, default=None)
+    parser.add_argument(
+        "--mode",
+        choices=("formal", "reference", "dev"),
+        default="reference",
+        help="formal 才走凭证链准入；label 只控制展示文案",
+    )
+    args = parser.parse_args()
+    result = build(args.fixture, args.out, args.label, args.private_dir, mode=args.mode)
+    print(json.dumps(result["mapping"], ensure_ascii=False))
+    print("order:", result["order_mode"], "| mode:", result["mode"])
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

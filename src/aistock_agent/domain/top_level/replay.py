@@ -70,6 +70,16 @@ class ReplayProvenance(BaseModel):
     fixture_group: str = Field(min_length=1)
     fixture_kind: ReplayKind
     source_note: str = ""
+    # V1-M2：把回放模式与三段时间做成**结构化**溯源（旧调用方不传，行为不变）。
+    # replay_mode 即准入结论：只有 strict 才能被下游（节奏）消费。
+    replay_mode: Literal["strict", "reconstructed_post_hoc", "blocked"] | None = None
+    artifact_id: str | None = None
+    # 输入的行版本（具体到一次计算），与「日期 + 规则版本」分开记
+    row_version: str | None = None
+    admitted: bool | None = None
+    computed_at: datetime | None = None
+    available_at: datetime | None = None
+    exported_at: datetime | None = None
 
     @model_validator(mode="after")
     def _synthetic_must_say_so(self) -> ReplayProvenance:
@@ -235,6 +245,16 @@ class ReplayInputs:
     method_version: str = WORLD_MODEL_METHOD_VERSION
     implied_conditions_missing: Sequence[str] = DEFAULT_IMPLIED_CONDITIONS_MISSING
     change_summary: str = ""
+    # 一条 claim 都没有时（例如冻结输入里该段证据在 cutoff 前不可得），
+    # verify_at 无法从 claim.invalid_if 推出，必须由调用方显式给；二者至少一个非空。
+    invalidation_conditions: Sequence[InvalidIf] = ()
+    verify_at: date | None = None
+    # 显式指定「哪些 world_change claim 算状态」；None = 沿用自动挑选（旧行为）。
+    state_claim_ids: Sequence[str] | None = None
+    # 输入事实版本（如 state_daily:D@spec_version）；None = 旧行为（不记录）
+    source_revision_id: str | None = None
+    # 显式 judgment_id（用于让不同冻结版本可唯一定位）；None = 沿用 P0 默认命名
+    judgment_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -275,6 +295,9 @@ def replay_frozen_case(inputs: ReplayInputs) -> ReplayResult:
             counter_evidence=inputs.counter_evidence,
             market_move=inputs.market_move,
             implied_conditions_missing=inputs.implied_conditions_missing,
+            invalidation_conditions=inputs.invalidation_conditions,
+            verify_at=inputs.verify_at,
+            judgment_id=inputs.judgment_id,
         )
     )
     world_state = project_world_state_view(
@@ -283,6 +306,8 @@ def replay_frozen_case(inputs: ReplayInputs) -> ReplayResult:
         method_version=inputs.method_version,
         parent_judgment_id=inputs.parent_judgment_id,
         change_summary=inputs.change_summary,
+        source_revision_id=inputs.source_revision_id,
+        state_claim_ids=inputs.state_claim_ids,
     )
 
     # 排序只为让回放产物可逐字节对比：顺序不是语义，id 集合才是。
