@@ -229,6 +229,128 @@ def test_reference_reconstructed_and_explicit_synthetic_markers(tmp_path: Path) 
     assert "构造样本" in syn_env["candidate"]["content"]
 
 
+def _run_single_archive_case(tmp_path: Path, case_name: str) -> tuple[Path, Path, dict[str, object]]:
+    base = tmp_path / case_name
+    m4_root = base / "m4"
+    archive_dir = _make_m4_archive(m4_root)
+    runs_root = base / "runs"
+    private_root = base / "private"
+    result = eval_runs.generate_all(
+        m4_archive_root=m4_root,
+        runs_root=runs_root,
+        private_dir=private_root,
+        mode="reference",
+    )
+    return archive_dir, runs_root, result
+
+
+def test_case_file_tamper_is_skipped(tmp_path: Path) -> None:
+    _, _, result = _run_single_archive_case(tmp_path, "case-tamper")
+    assert len(result["generated"]) == 1  # sanity: untouched archive would generate
+
+    # 重新构造并篡改 case.json 内容（不更新 manifest aux_sha256）
+    base = tmp_path / "case-tamper-bad"
+    m4_root = base / "m4"
+    archive_dir = _make_m4_archive(m4_root)
+    case_path = archive_dir / "case.json"
+    case = json.loads(case_path.read_text(encoding="utf-8"))
+    case["baseline"] = "被篡改的基线"
+    case_path.write_text(json.dumps(case, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    res = eval_runs.generate_all(
+        m4_archive_root=m4_root,
+        runs_root=base / "runs",
+        private_dir=base / "private",
+        mode="reference",
+    )
+    assert res["generated"] == []
+    assert any("case_file_hash_mismatch" in s["reason"] for s in res["skipped"])
+    assert not list((base / "runs").rglob("world_market_insight*.json"))
+
+
+def test_slot_file_tamper_is_skipped(tmp_path: Path) -> None:
+    base = tmp_path / "slot-tamper"
+    m4_root = base / "m4"
+    archive_dir = _make_m4_archive(m4_root)
+    slot_path = archive_dir / "slot.json"
+    slot = json.loads(slot_path.read_text(encoding="utf-8"))
+    slot["data_cutoff"] = "2026-12-09T16:00:00+08:00"
+    slot_path.write_text(json.dumps(slot, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    res = eval_runs.generate_all(
+        m4_archive_root=m4_root,
+        runs_root=base / "runs",
+        private_dir=base / "private",
+        mode="reference",
+    )
+    assert res["generated"] == []
+    assert any("slot_file_hash_mismatch" in s["reason"] for s in res["skipped"])
+
+
+@pytest.mark.parametrize(
+    ("filename", "expected_reason"),
+    [
+        ("case.json", "case_file_missing"),
+        ("slot.json", "slot_file_missing"),
+    ],
+)
+def test_missing_aux_file_is_skipped_without_rebuild(
+    tmp_path: Path, filename: str, expected_reason: str
+) -> None:
+    base = tmp_path / f"missing-{filename}"
+    m4_root = base / "m4"
+    archive_dir = _make_m4_archive(m4_root)
+    (archive_dir / filename).unlink()
+    res = eval_runs.generate_all(
+        m4_archive_root=m4_root,
+        runs_root=base / "runs",
+        private_dir=base / "private",
+        mode="reference",
+    )
+    assert res["generated"] == []
+    assert any(expected_reason in s["reason"] for s in res["skipped"])
+    # 不允许自动重建缺失的辅助文件
+    assert not (archive_dir / filename).exists()
+    assert not list((base / "runs").rglob("*.json"))
+
+
+def test_missing_aux_sha256_entry_is_skipped(tmp_path: Path) -> None:
+    base = tmp_path / "aux-hash-missing"
+    m4_root = base / "m4"
+    archive_dir = _make_m4_archive(m4_root)
+    manifest_path = archive_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["aux_sha256"].pop("case.json")
+    manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    res = eval_runs.generate_all(
+        m4_archive_root=m4_root,
+        runs_root=base / "runs",
+        private_dir=base / "private",
+        mode="reference",
+    )
+    assert res["generated"] == []
+    assert any("case_file_hash_missing" in s["reason"] for s in res["skipped"])
+
+    # 整个 aux_sha256 缺失同样拒绝
+    base2 = tmp_path / "aux-map-missing"
+    m4_root2 = base2 / "m4"
+    archive_dir2 = _make_m4_archive(m4_root2)
+    manifest_path2 = archive_dir2 / "manifest.json"
+    manifest2 = json.loads(manifest_path2.read_text(encoding="utf-8"))
+    manifest2.pop("aux_sha256", None)
+    manifest_path2.write_text(
+        json.dumps(manifest2, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    res2 = eval_runs.generate_all(
+        m4_archive_root=m4_root2,
+        runs_root=base2 / "runs",
+        private_dir=base2 / "private",
+        mode="reference",
+    )
+    assert res2["generated"] == []
+    assert any("case_file_hash_missing" in s["reason"] for s in res2["skipped"])
+
+
 def test_formal_mode_requires_external_private_dir(tmp_path: Path) -> None:
     m4_root = tmp_path / "m4"
     _make_m4_archive(m4_root)

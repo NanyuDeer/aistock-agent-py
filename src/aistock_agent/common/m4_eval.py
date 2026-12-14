@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any
 
 M4_ARCHIVE_ROOT_ENV = "AISTOCK_M4_ARCHIVE_ROOT"
 M4_FORMAL_ROOT_ENV = "AISTOCK_M4_FORMAL_ROOT"

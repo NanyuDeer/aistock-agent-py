@@ -16,12 +16,10 @@ from __future__ import annotations
 
 import html
 import json
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
-from typing import Sequence
-
-from aistock_agent.common.markdown_lite import render_markdown
 from aistock_agent.common.m4_eval import (
     compute_m4_stats,
     resolve_m4_archive_root,
@@ -29,6 +27,7 @@ from aistock_agent.common.m4_eval import (
     scan_formal_packages,
     scan_m4_manifests,
 )
+from aistock_agent.common.markdown_lite import render_markdown
 from aistock_agent.utils.paths import project_root
 
 # 默认归档根（相对仓库根）

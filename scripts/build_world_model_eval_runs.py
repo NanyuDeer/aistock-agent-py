@@ -27,7 +27,7 @@ import asyncio
 import hashlib
 import json
 import random
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -100,41 +100,6 @@ def validate_private_dir(private_dir: Path | None, *, mode: str) -> Path:
     return (REPO_ROOT / "_tmp" / "m4-private").resolve()
 
 
-def _default_case_slot(trade_date: str) -> tuple[CaseEnvelope, SlotEnvelope]:
-    day = datetime.fromisoformat(trade_date).date()
-    case = CaseEnvelope.model_validate(
-        {
-            "case_id": f"case_{day:%Y%m%d}_market_insight_market_ALL_1d",
-            "profile": "market_insight",
-            "subject": {"type": "market", "code": "ALL", "name": "A股市场"},
-            "anchor_date": day.isoformat(),
-            "horizon": "1d",
-            "baseline": "前一交易日收盘与近20日状态",
-            "trigger": "scheduled_review",
-            "created_at": f"{day.isoformat()}T19:00:00+08:00",
-        }
-    )
-    slot = SlotEnvelope.model_validate(
-        {
-            "case_id": case.case_id,
-            "slot": "daily_chain",
-            "run_date": day.isoformat(),
-            "target_date": (day + timedelta(days=1)).isoformat(),
-            "as_of": f"{day.isoformat()}T19:00:00+08:00",
-            "started_at": f"{day.isoformat()}T19:00:30+08:00",
-            "backfilled": True,
-            "data_cutoff": f"{day.isoformat()}T19:00:00+08:00",
-            "purpose": "explain_market_window",
-            "market_window_end": f"{day.isoformat()}T15:00:00+08:00",
-            "expected_judgment_refs": [],
-            "available_judgments": [],
-            "judgment_reads": [],
-            "rerun_count": 0,
-        }
-    )
-    return case, slot
-
-
 def load_verified_m4_sample(manifest_path: Path) -> dict[str, Any]:
     """读取并复核合格 M4 归档（哈希、版本、时点全部重算，不轻信 manifest）。"""
     manifest_path = Path(manifest_path)
@@ -184,13 +149,25 @@ def load_verified_m4_sample(manifest_path: Path) -> dict[str, Any]:
     if cutoff is None or read_at > cutoff:
         raise ValueError("read_after_cutoff")
 
+    # 辅助文件（case/slot）必须存在且与 manifest.aux_sha256 复算一致；
+    # 缺失或哈希不一致直接跳过该样本，禁止自动重建。
     case_path = archive_dir / "case.json"
     slot_path = archive_dir / "slot.json"
-    if case_path.is_file() and slot_path.is_file():
-        case = CaseEnvelope.model_validate(_load_json(case_path))
-        slot = SlotEnvelope.model_validate(_load_json(slot_path))
-    else:
-        case, slot = _default_case_slot(trade_date)
+    aux_sha = manifest.get("aux_sha256")
+    aux_map = aux_sha if isinstance(aux_sha, dict) else {}
+    for stem, path, fname in (
+        ("case", case_path, "case.json"),
+        ("slot", slot_path, "slot.json"),
+    ):
+        if not path.is_file():
+            raise ValueError(f"{stem}_file_missing")
+        expected = aux_map.get(fname)
+        if not isinstance(expected, str) or not expected:
+            raise ValueError(f"{stem}_file_hash_missing")
+        if _sha256_file(path) != expected:
+            raise ValueError(f"{stem}_file_hash_mismatch")
+    case = CaseEnvelope.model_validate(_load_json(case_path))
+    slot = SlotEnvelope.model_validate(_load_json(slot_path))
 
     return {
         "manifest": manifest,
@@ -597,24 +574,10 @@ def build_rhythm_morning_envelope(
         return False
 
     if orig_run_synthesis is not None:
-        rhythm_master.run_synthesis = _no_synthesis  # type: ignore[assignment]
+        setattr(rhythm_master, "run_synthesis", _no_synthesis)
     if orig_validate_synthesis is not None:
-        rhythm_master.validate_synthesis = _no_validate  # type: ignore[assignment]
-    # 离线评测生成：禁用 LLM 综合（只用冻结输入回放，不触网、不烧钱、结果可复现）
-    orig_run_synthesis = getattr(rhythm_master, "run_synthesis", None)
-    orig_validate_synthesis = getattr(rhythm_master, "validate_synthesis", None)
-
-    async def _no_synthesis(*args: Any, **kwargs: Any) -> None:
-        return None
-
-    async def _no_validate(*args: Any, **kwargs: Any) -> bool:
-        return False
-
-    if orig_run_synthesis is not None:
-        rhythm_master.run_synthesis = _no_synthesis  # type: ignore[assignment]
-    if orig_validate_synthesis is not None:
-        rhythm_master.validate_synthesis = _no_validate  # type: ignore[assignment]
-    engine_mod.derive_position_index = _counted  # type: ignore[assignment]
+        setattr(rhythm_master, "validate_synthesis", _no_validate)
+    setattr(engine_mod, "derive_position_index", _counted)
     try:
         before_base = len(calls)
         base_out = asyncio.run(rhythm_master.run(dict(base_state)))
@@ -623,15 +586,11 @@ def build_rhythm_morning_envelope(
         ref_out = asyncio.run(rhythm_master.run(dict(with_ref_state)))
         ref_calls = len(calls) - before_ref
     finally:
-        engine_mod.derive_position_index = original  # type: ignore[assignment]
+        setattr(engine_mod, "derive_position_index", original)
         if orig_run_synthesis is not None:
-            rhythm_master.run_synthesis = orig_run_synthesis  # type: ignore[assignment]
+            setattr(rhythm_master, "run_synthesis", orig_run_synthesis)
         if orig_validate_synthesis is not None:
-            rhythm_master.validate_synthesis = orig_validate_synthesis  # type: ignore[assignment]
-        if orig_run_synthesis is not None:
-            rhythm_master.run_synthesis = orig_run_synthesis  # type: ignore[assignment]
-        if orig_validate_synthesis is not None:
-            rhythm_master.validate_synthesis = orig_validate_synthesis  # type: ignore[assignment]
+            setattr(rhythm_master, "validate_synthesis", orig_validate_synthesis)
 
     base_card = _rhythm_card(base_out)
     ref_card = _rhythm_card(ref_out)
@@ -671,7 +630,7 @@ def build_rhythm_morning_envelope(
         "source_archive": source_archive.name,
     }
     digest = hashlib.sha1(
-        f"{source_archive}|{target_date}|{kind}|{explanation_ref}".encode("utf-8")
+        f"{source_archive}|{target_date}|{kind}|{explanation_ref}".encode()
     ).hexdigest()[:10]
     envelope = ShadowComparisonEnvelope(
         feature_id="world_rhythm_morning",
