@@ -120,12 +120,20 @@ def main() -> int:
         "baseline_row_version_id": declared,
         "source": "生产只读导出（单次 SELECT，两表同行）",
         "files": {"state_daily.json": sha_state, "market_insight_daily.json": sha_insight},
+        # 同一次读取即两份产物的可读时刻：早于 cutoff 才算数
+        "cutoff_readable_proof": read_at,
+        "baseline_readable_proof": read_at,
+        "readability_note": "两份产物由同一次 SELECT 读出，read_at 即二者共同的可读时刻",
     }
     (out / "fixture_meta.json").write_text(
         json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
 
     slot = _slot(date_str)
+    (out / "slot.json").write_text(
+        json.dumps(slot.model_dump(mode="json"), ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
     case = CaseEnvelope.model_validate(
         {
             "case_id": f"case_{datetime.fromisoformat(date_str):%Y%m%d}_market_insight_market_ALL_1d",
@@ -137,6 +145,10 @@ def main() -> int:
             "trigger": "scheduled_review",
             "created_at": f"{date_str}T19:00:00+08:00",
         }
+    )
+    (out / "case.json").write_text(
+        json.dumps(case.model_dump(mode="json"), ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
     )
     run = run_shadow(
         state, case=case, slot=slot,
