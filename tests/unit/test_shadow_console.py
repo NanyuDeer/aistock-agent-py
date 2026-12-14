@@ -418,3 +418,201 @@ def test_cli_main_writes_html(tmp_path: Path) -> None:
     assert code == 0
     assert out.exists()
     assert "统一报告对比评测台" in out.read_text(encoding="utf-8")
+
+# ---------- M4 manifest 扫描 / 统计 / 口径徽标 ----------
+
+
+def _write_m4_manifest(
+    root: Path,
+    *,
+    date: str = "2026-12-14",
+    state_rv: str = "state_daily_row:2026-12-14@v1#2026-12-14T18:24:46.600990+08:00",
+    payload_at: str = "2026-12-14T18:25:19.235463+08:00",
+    read_at: str = "2026-12-14T18:30:12.123456+08:00",
+    capture_status: str = "captured",
+    admission_status: str = "qualified",
+    reasons: list[str] | None = None,
+    tag: str = "v1",
+) -> Path:
+    d = root / date / "state" / tag
+    d.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        "schema_version": "m4.archive.manifest.v1",
+        "trade_date": date,
+        "state_row_version": state_rv,
+        "payload_row_version": state_rv,
+        "state_computed_at": "2026-12-14T18:24:46.600990+08:00",
+        "payload_computed_at": payload_at,
+        "read_at": read_at,
+        "write_succeeded_at": payload_at,
+        "sha256": {"state_daily.json": "a" * 64, "market_insight_daily.json": "b" * 64},
+        "capture_status": capture_status,
+        "admission_status": admission_status,
+        "failure_reason": (reasons or [None])[0] if capture_status == "failed" or admission_status == "rejected" else None,
+        "reasons": reasons or [],
+    }
+    (d / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    return d / "manifest.json"
+
+
+def _write_formal_success(root: Path, *, date: str = "2026-12-14", state_rv: str = "rv1", payload_at: str = "2026-12-14T18:25:19.235463+08:00", status: str = "succeeded", mode: str = "formal") -> None:
+    d = root / date / "pkg"
+    d.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        "label": "盲测",
+        "trade_date": date,
+        "state_row_version": state_rv,
+        "payload_computed_at": payload_at,
+        "packaging": {"mode": mode, "status": status},
+    }
+    (d / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+
+
+def _extract_json_const(html: str, name: str) -> object:
+    import re
+
+    m = re.search(rf"const {name} = (.*?);\r?\n", html, re.S)
+    assert m is not None, f"missing {name}"
+    return json.loads(m.group(1))
+
+
+def test_refresh_scans_m4_manifest_and_counts(tmp_path: Path) -> None:
+    m4_root = tmp_path / "m4"
+    _write_m4_manifest(m4_root, tag="qualified")
+    _write_m4_manifest(
+        m4_root,
+        read_at="2026-12-14T19:00:01.000000+08:00",
+        admission_status="rejected",
+        reasons=["read_after_cutoff"],
+        tag="rejected",
+    )
+    _write_m4_manifest(
+        m4_root,
+        date="2026-12-13",
+        capture_status="failed",
+        admission_status="rejected",
+        reasons=["archive_write_failed"],
+        tag="failed",
+    )
+    bad = m4_root / "2026-12-12" / "bad"
+    bad.mkdir(parents=True, exist_ok=True)
+    (bad / "manifest.json").write_text("{not json", encoding="utf-8")
+
+    formal_root = tmp_path / "formal"
+    _write_formal_success(
+        formal_root,
+        state_rv="state_daily_row:2026-12-14@v1#2026-12-14T18:24:46.600990+08:00",
+    )
+    # 不计入正式样本：非 formal / 非 succeeded
+    _write_formal_success(
+        formal_root,
+        date="2026-12-13",
+        state_rv="rv-other",
+        payload_at="x",
+        status="failed",
+    )
+    _write_formal_success(
+        formal_root,
+        date="2026-12-12",
+        state_rv="rv-ref",
+        payload_at="y",
+        mode="reference",
+    )
+
+    out = tmp_path / "console.html"
+    shadow_console.refresh_shadow_console(
+        runs_dir=tmp_path / "runs",
+        out_path=out,
+        m4_archive_root=m4_root,
+        formal_results_dirs=[formal_root],
+    )
+    html = out.read_text(encoding="utf-8")
+    stats = _extract_json_const(html, "M4_STATS")
+    assert isinstance(stats, dict)
+    assert stats["admissible_count"] == 1
+    assert stats["formal_count"] == 1
+    assert stats["manifest_count"] == 4
+    assert stats["parse_error_count"] == 1
+    assert stats["failed_count"] == 1
+    assert stats["rejected_count"] == 2
+    # 页面展示采集/准入状态、读取时刻、版本、computed_at、哈希、失败原因
+    assert "可准入样本数" in html
+    assert "正式样本数" in html
+    assert "2026-12-14T18:30:12.123456+08:00" in html
+    assert "state_daily_row:2026-12-14@v1" in html
+    assert "2026-12-14T18:25:19.235463+08:00" in html
+    assert "a" * 64 in html
+    assert "read_after_cutoff" in html
+    assert "archive_write_failed" in html
+    assert "解析错误" in html
+    assert "formal 打包成功结果" in html
+
+
+def test_formal_count_requires_formal_packaging_success(tmp_path: Path) -> None:
+    """qualified 只计可准入；未 formal 成功时正式样本数必须为 0。"""
+    m4_root = tmp_path / "m4"
+    _write_m4_manifest(m4_root, tag="qualified")
+    out = tmp_path / "console.html"
+    shadow_console.refresh_shadow_console(
+        runs_dir=tmp_path / "runs", out_path=out, m4_archive_root=m4_root, formal_results_dirs=[]
+    )
+    stats = _extract_json_const(out.read_text(encoding="utf-8"), "M4_STATS")
+    assert isinstance(stats, dict)
+    assert stats["admissible_count"] == 1
+    assert stats["formal_count"] == 0
+
+
+def test_sample_kind_badges_and_rhythm_highlights(tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    for idx, kind in enumerate(("strict", "reconstructed_post_hoc", "synthetic"), start=1):
+        _write(
+            runs,
+            f"2026-12-0{idx}",
+            "world_market_insight",
+            f"wm-{kind}",
+            {
+                "feature_id": "world_market_insight",
+                "profile": "world_market_insight",
+                "report_date": f"2026-12-0{idx}",
+                "slot": None,
+                "run_id": f"wm-{kind}",
+                "baseline": {"variant": "匿名输出 A", "content_type": "markdown", "content": "A"},
+                "candidate": {"variant": "匿名输出 B", "content_type": "markdown", "content": "B"},
+                "comparison": {"sample_kind": kind, "rows": [{"question": "Q1", "shadow_status": "confirmed", "consistency": "consistent", "shadow_missing": []}]},
+            },
+        )
+    _write(
+        runs,
+        "2026-08-31",
+        "world_rhythm_morning",
+        "rhythm-ref",
+        {
+            "feature_id": "world_rhythm_morning",
+            "profile": "world_rhythm_morning",
+            "report_date": "2026-08-31",
+            "slot": "pre",
+            "run_id": "rhythm-ref",
+            "baseline": {"variant": "匿名输出 A", "content_type": "markdown", "content": "无引用"},
+            "candidate": {"variant": "匿名输出 B", "content_type": "markdown", "content": "带引用"},
+            "comparison": {
+                "sample_kind": "synthetic",
+                "explanation_ref": {"schema": "rhythm.explanation_ref.v1", "judgment_id": "j1"},
+                "reference_status": {"status": "attached", "reason": "", "detail": ""},
+                "gaps": ["缺口甲"],
+            },
+        },
+    )
+    out = tmp_path / "console.html"
+    shadow_console.refresh_shadow_console(runs_dir=runs, out_path=out, m4_archive_root=None)
+    html = out.read_text(encoding="utf-8")
+    data = _extract_json_const(html, "DATA")
+    assert isinstance(data, list)
+    kinds = {d["comparison"]["sample_kind"] for d in data if d.get("comparison")}
+    assert {"strict", "reconstructed_post_hoc", "synthetic"} <= kinds
+    # 页面包含三类口径标签映射
+    assert "严格 PIT" in html and "事后重建" in html and "构造样本" in html
+    assert "rhythm.explanation_ref.v1" in html
+    assert "缺口甲" in html
+    assert "reference_status" in html
+    assert "解释性引用对照" in html
+

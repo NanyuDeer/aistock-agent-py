@@ -81,14 +81,16 @@ def _slot(date_str: str) -> SlotEnvelope:
     )
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--date", required=True)
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     date_str = args.date
 
-    read_at = datetime.now(SH).isoformat(timespec="microseconds")
     data = _query(date_str)
+    # read_at 代表读取成功并解析完成的时刻：必须在查询返回之后生成，
+    # 不能在 SSH 查询前预先生成（否则会把连接失败/耗时空转伪装成截止前读取）。
+    read_at = datetime.now(SH).isoformat(timespec="microseconds")
     state = data.get("state_daily")
     insight = data.get("market_insight_daily")
     if not state or not insight:

@@ -19,7 +19,16 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+from typing import Sequence
+
 from aistock_agent.common.markdown_lite import render_markdown
+from aistock_agent.common.m4_eval import (
+    compute_m4_stats,
+    resolve_m4_archive_root,
+    resolve_m4_formal_roots,
+    scan_formal_packages,
+    scan_m4_manifests,
+)
 from aistock_agent.utils.paths import project_root
 
 # 默认归档根（相对仓库根）
@@ -66,6 +75,12 @@ header .sub{color:var(--muted);font-size:13px}
 .b-valid{background:#e9f9ef;color:var(--ok)}.b-invalid{background:#fdeaea;color:var(--bad)}
 .b-insufficient{background:#f1f5f9;color:var(--neutral)}.b-unknown{background:#fdf3e4;color:var(--warn)}
 .b-pre{background:#eef3ff;color:var(--brand)}.b-mid{background:#e6f7fd;color:#0ea5e9}.b-post{background:#fdf3e4;color:var(--warn)}
+.b-strict{background:#e9f9ef;color:var(--ok)}.b-recon{background:#fdf3e4;color:var(--warn)}.b-synth{background:#eef2ff;color:#4f46e5}
+.m4-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.m4-table th,.m4-table td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top;word-break:break-all}
+.m4-table th{background:#f3f4f6}
+.m4-section{margin-bottom:16px}
+.m4-section h2{font-size:15px;margin:0 0 8px}
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line)}
 .col{background:var(--card);padding:14px 16px;min-width:0}
 .col h3{font-size:12px;margin:0 0 8px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted)}
@@ -108,15 +123,106 @@ pre{white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,SFMono-R
 </div>
 <div class="wrap">
   <div class="stats" id="stats"></div>
+  <div class="card m4-section">
+    <div class="card-head" style="cursor:default">
+      <span class="name">M4 归档（采集 / 准入 / 正式打包）</span>
+      <span class="meta">formal 打包成功结果才计入正式样本；qualified 仅表示可进入正式打包</span>
+    </div>
+    <div style="padding:12px 16px" id="m4"></div>
+  </div>
   <div id="list"></div>
 </div>
 <script>
 const DATA = /*__DATA__*/[];
 const CONTENT_LABEL = /*__LABEL__*/{};
+const M4_DATA = /*__M4_DATA__*/[];
+const M4_STATS = /*__M4_STATS__*/{};
+const FORMAL_DATA = /*__FORMAL_DATA__*/[];
 
 function esc(s){return (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
 function statusBadge(s){if(!s)return '<span class="badge b-unknown">未知</span>';const m={'valid':'b-valid','invalid':'b-invalid','insufficient':'b-insufficient'};return '<span class="badge '+(m[s]||'b-unknown')+'">'+esc(s)+'</span>';}
 function slotBadge(s){if(!s)return '';const m={'pre':'b-pre','mid':'b-mid','post':'b-post'};return '<span class="badge '+(m[s]||'')+'">'+esc(s)+'</span>';}
+function sampleKindBadge(d){
+  const sk = d && d.comparison && d.comparison.sample_kind;
+  if(!sk) return '';
+  const m = {strict:['严格 PIT','b-strict'], strict_pit:['严格 PIT','b-strict'], reconstructed_post_hoc:['事后重建','b-recon'], synthetic:['构造样本','b-synth']};
+  const hit = m[sk];
+  if(!hit) return '<span class="badge b-unknown">'+esc(sk)+'</span>';
+  return '<span class="badge '+hit[1]+'">'+hit[0]+'</span>';
+}
+function m4Badge(v){
+  if(!v) return '<span class="badge b-unknown">未知</span>';
+  const cls = (v==='captured'||v==='qualified') ? 'b-strict' : (v==='failed'||v==='rejected') ? 'b-invalid' : 'b-unknown';
+  return '<span class="badge '+cls+'">'+esc(v)+'</span>';
+}
+function renderM4(){
+  const el = document.getElementById('m4');
+  if(!el) return;
+  let h = '';
+  if(M4_DATA.length){
+    h += '<table class="m4-table"><thead><tr>'
+      + '<th>交易日</th><th>采集状态</th><th>准入状态</th><th>读取时刻</th>'
+      + '<th>state_row_version</th><th>payload_row_version</th>'
+      + '<th>state computed_at</th><th>payload computed_at</th>'
+      + '<th>SHA-256</th><th>失败 / 拒绝原因</th><th>manifest</th>'
+      + '</tr></thead><tbody>';
+    for(const m of M4_DATA){
+      const sha = m.sha256 || {};
+      const shaText = Object.keys(sha).map(k=>esc(k)+': '+esc(sha[k])).join('\n') || '—';
+      const why = [m.failure_reason].concat(m.reasons||[]).filter(Boolean);
+      h += '<tr>'
+        + '<td>'+esc(m.trade_date||'—')+'</td>'
+        + '<td>'+m4Badge(m.capture_status)+'</td>'
+        + '<td>'+m4Badge(m.admission_status)+'</td>'
+        + '<td>'+esc(m.read_at||'—')+'</td>'
+        + '<td>'+esc(m.state_row_version||'—')+'</td>'
+        + '<td>'+esc(m.payload_row_version||'—')+'</td>'
+        + '<td>'+esc(m.state_computed_at||'—')+'</td>'
+        + '<td>'+esc(m.payload_computed_at||'—')+'</td>'
+        + '<td><pre style="max-height:120px">'+shaText+'</pre></td>'
+        + '<td>'+esc(why.join('；')||'—')+(m.parse_error?'<br>解析错误：'+esc(m.parse_error):'')+'</td>'
+        + '<td>'+esc(m.manifest_path||'')+'</td>'
+        + '</tr>';
+    }
+    h += '</tbody></table>';
+  } else {
+    h += '<div class="empty">尚未扫描到 M4 manifest（检查 --m4-archive-root / AISTOCK_M4_ARCHIVE_ROOT）</div>';
+  }
+  if(FORMAL_DATA.length){
+    h += '<h3 style="font-size:13px;margin:14px 0 6px">formal 打包成功结果</h3><ul>';
+    for(const f of FORMAL_DATA){
+      h += '<li>'+esc(f.trade_date||'—')+' · '+esc(f.state_row_version||'—')+' · '+esc(f.payload_computed_at||'—')+' · '+esc(f.label||'')+' · '+esc(f.manifest_path||'')+'</li>';
+    }
+    h += '</ul>';
+  }
+  el.innerHTML = h;
+}
+function renderWorldHighlights(d){
+  const c = d.comparison;
+  if(!c) return '';
+  let h = '';
+  if(d.feature_id === 'world_rhythm_morning' || c.explanation_ref !== undefined || c.reference_status !== undefined){
+    const rs = c.reference_status || {};
+    const st = rs.status || (c.explanation_ref ? 'attached' : 'skipped');
+    const gaps = Array.isArray(c.gaps) ? c.gaps : [];
+    h += '<div class="diff"><h4>解释性引用对照（rhythm morning）</h4>'
+      + '<div>引用状态：<span class="badge '+(st==='attached'?'b-strict':'b-recon')+'">'+esc(st)+'</span>'
+      + (rs.reason ? ' <span class="meta">原因：'+esc(rs.reason)+'</span>' : '')+'</div>'
+      + '<pre style="margin-top:6px">explanation_ref：'+esc(c.explanation_ref ? JSON.stringify(c.explanation_ref, null, 2) : '（无）')+'</pre>'
+      + '<pre style="margin-top:6px">缺口：'+esc(gaps.length ? gaps.join('；') : '—')+'</pre>'
+      + '</div>';
+  }
+  if(Array.isArray(c.rows) && c.rows.length){
+    h += '<div class="diff"><h4>五问对照（market_insight）</h4><table class="m4-table"><thead><tr>'
+      + '<th>问题</th><th>状态</th><th>一致性</th><th>缺失 / 缺口</th></tr></thead><tbody>';
+    for(const r of c.rows){
+      h += '<tr><td>'+esc(r.question||'')+'</td><td>'+esc(r.shadow_status||'')+'</td>'
+        + '<td>'+esc(r.consistency||'')+'</td><td>'+esc((r.shadow_missing||[]).join('；')||'—')+'</td></tr>';
+    }
+    h += '</tbody></table></div>';
+  }
+  return h;
+}
 
 function renderSide(side){
   const ct = side.content_type || 'json';
@@ -137,6 +243,7 @@ function renderCard(d){
     +   '<span class="name">'+esc(d.feature_id)+'</span>'
     +   '<span class="meta">'+esc(d.report_date)+'</span>'
     +   slotBadge(d.slot)
+    +   sampleKindBadge(d)
     +   '<span class="meta">'+esc(d.profile)+'</span>'
     +   '<span class="meta" style="margin-left:auto">'+esc(d.run_id)+'</span>'
     + '</div>'
@@ -144,6 +251,7 @@ function renderCard(d){
     +   '<div class="col"><h3>旧链 Baseline</h3>'+renderSide(d.baseline)+'</div>'
     +   '<div class="col"><h3>新链 Candidate</h3>'+renderSide(d.candidate)+'</div>'
     + '</div>'
+    + renderWorldHighlights(d)
     + '<div class="diff"><h4>指标 / 差异</h4><pre>'+esc(JSON.stringify({token:d.token,timings:d.timings,evidence_count:d.evidence_count,comparison:d.comparison}, null, 2))+'</pre></div>'
     + '</div>';
 }
@@ -157,7 +265,10 @@ function render(){
     return mq && mf;
   });
   document.getElementById('stats').innerHTML =
-    '<div class="stat"><div class="k">对比总数</div><div class="v">'+DATA.length+'</div></div>'
+    '<div class="stat"><div class="k">可准入样本数</div><div class="v">'+(M4_STATS.admissible_count||0)+'</div></div>'
+    +'<div class="stat"><div class="k">正式样本数（formal 打包成功）</div><div class="v">'+(M4_STATS.formal_count||0)+'</div></div>'
+    +'<div class="stat"><div class="k">M4 归档记录</div><div class="v">'+(M4_STATS.manifest_count||0)+'</div></div>'
+    +'<div class="stat"><div class="k">对比总数</div><div class="v">'+DATA.length+'</div></div>'
     +'<div class="stat"><div class="k">当前显示</div><div class="v">'+list.length+'</div></div>'
     +'<div class="stat"><div class="k">feature 数</div><div class="v">'+new Set(DATA.map(d=>d.feature_id)).size+'</div></div>';
   document.getElementById('list').innerHTML = list.length ? list.map(renderCard).join('') : '<div class="empty">无匹配（可能 runs 目录尚无影子归档）</div>';
@@ -167,6 +278,7 @@ document.getElementById('q').addEventListener('input', render);
 const feats = [...new Set(DATA.map(d=>d.feature_id))].sort();
 document.getElementById('sel').innerHTML = '<option value="">全部类型</option>' + feats.map(f=>'<option value="'+esc(f)+'">'+esc(f)+'</option>').join('');
 document.getElementById('sel').addEventListener('change', render);
+renderM4();
 render();
 </script>
 </body>
@@ -362,14 +474,18 @@ def refresh_shadow_console(
     *,
     runs_dir: Path | None = None,
     out_path: Path | None = None,
+    m4_archive_root: Path | None = None,
+    formal_results_dirs: Sequence[Path] | None = None,
 ) -> Path:
-    """扫描 RunArchive 目录并重生成评测台 HTML，返回输出路径。
+    """扫描 RunArchive 目录与 M4 manifest 并重生成评测台 HTML，返回输出路径。
 
     Args:
         runs_dir: 归档根；None 时用仓库根 ``docs/agent-outputs/runs``。
         out_path: 输出文件；None 时输出到仓库根 ``docs/统一报告对比评测台.html``。
+        m4_archive_root: M4 共享归档根；None 时读 ``AISTOCK_M4_ARCHIVE_ROOT``。
+        formal_results_dirs: formal 打包结果目录；None 时读 ``AISTOCK_M4_FORMAL_ROOT``。
 
-    幂等；扫描到空目录时也生成一个空列表页面（不报错）。
+    幂等；扫描到空目录或坏 manifest 时也生成页面（坏记录展示解析错误，不报错）。
     """
     root = runs_dir if runs_dir is not None else project_root() / DEFAULT_RUNS_DIR
     out = out_path if out_path is not None else project_root() / "docs" / CONSOLE_FILENAME
@@ -378,9 +494,24 @@ def refresh_shadow_console(
     data_json = json.dumps(data, ensure_ascii=False)
     label_json = json.dumps(CONTENT_LABEL, ensure_ascii=False)
 
+    m4_root = resolve_m4_archive_root(m4_archive_root)
+    formal_roots = resolve_m4_formal_roots(formal_results_dirs)
+    try:
+        m4_data = scan_m4_manifests(m4_root)
+    except OSError as exc:
+        m4_data = [{"parse_error": f"scan_failed: {exc}", "trade_date": ""}]
+    try:
+        formal_data = scan_formal_packages(formal_roots)
+    except OSError:
+        formal_data = []
+    m4_stats = compute_m4_stats(m4_data, formal_data)
+
     html = (
         _HTML_TEMPLATE.replace("/*__DATA__*/[]", data_json)
         .replace("/*__LABEL__*/{}", label_json)
+        .replace("/*__M4_DATA__*/[]", json.dumps(m4_data, ensure_ascii=False))
+        .replace("/*__M4_STATS__*/{}", json.dumps(m4_stats, ensure_ascii=False))
+        .replace("/*__FORMAL_DATA__*/[]", json.dumps(formal_data, ensure_ascii=False))
     )
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(html, encoding="utf-8")

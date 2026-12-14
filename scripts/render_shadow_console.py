@@ -15,6 +15,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from aistock_agent.common.m4_eval import check_public_leaks
 from aistock_agent.common.shadow_console import refresh_shadow_console
 
 
@@ -34,17 +35,61 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="输出 HTML 路径（默认 <repo>/docs/统一报告对比评测台.html）",
     )
+    parser.add_argument(
+        "--m4-archive-root",
+        type=Path,
+        default=None,
+        help="M4 共享归档根（默认读 AISTOCK_M4_ARCHIVE_ROOT）",
+    )
+    parser.add_argument(
+        "--formal-results-dir",
+        type=Path,
+        action="append",
+        default=None,
+        help="formal 打包成功结果目录，可多次指定（默认读 AISTOCK_M4_FORMAL_ROOT）",
+    )
+    parser.add_argument(
+        "--leak-check-private-dir",
+        type=Path,
+        action="append",
+        default=None,
+        help="公开产物泄漏检查：传入私有目录（可多次），命中则返回 2",
+    )
+    parser.add_argument(
+        "--workbench",
+        type=Path,
+        default=None,
+        help="泄漏检查覆盖的工作台 HTML（可选）",
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
-        out = refresh_shadow_console(runs_dir=args.runs_dir, out_path=args.out)
+        out = refresh_shadow_console(
+            runs_dir=args.runs_dir,
+            out_path=args.out,
+            m4_archive_root=args.m4_archive_root,
+            formal_results_dirs=args.formal_results_dir,
+        )
     except OSError as exc:
         print(f"[render-shadow-console] 生成失败：{exc}", file=sys.stderr)
         return 1
+    leaks: list[str] = []
+    if args.leak_check_private_dir:
+        leaks = check_public_leaks(
+            html_path=out,
+            runs_dir=args.runs_dir,
+            workbench_path=args.workbench,
+            private_dirs=args.leak_check_private_dir,
+        )
     print(out)
+    if leaks:
+        print("公开产物泄漏检查命中：", file=sys.stderr)
+        for hit in leaks:
+            print(f"  - {hit}", file=sys.stderr)
+        return 2
     return 0
 
 

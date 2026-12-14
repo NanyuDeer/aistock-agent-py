@@ -48,8 +48,43 @@ def _load(fixture: Path, name: str) -> dict[str, Any]:
     return json.loads((fixture / name).read_text(encoding="utf-8"))
 
 
+def _load_market_insight(fixture: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    """读取 market_insight_daily.json，返回 (payload, row_meta)。
+
+    兼容两种真实结构：
+    - 采集脚本写出的数据库行包装 ``{trade_date, payload, spec_version, computed_at}``；
+    - 早期开发夹具直接存 payload 本身。
+    """
+    raw = _load(fixture, "market_insight_daily.json")
+    if isinstance(raw, dict) and isinstance(raw.get("payload"), dict):
+        row_meta = {
+            "wrapped": True,
+            "computed_at": raw.get("computed_at"),
+            "spec_version": raw.get("spec_version"),
+            "trade_date": raw.get("trade_date"),
+        }
+        return raw["payload"], row_meta
+    return (raw if isinstance(raw, dict) else {}), {"wrapped": False}
+
+
+def _state_computed_at(meta: dict[str, Any], raw_state: dict[str, Any]) -> str:
+    return str(meta.get("state_computed_at") or raw_state.get("computed_at") or "")
+
+
+def _payload_computed_at(
+    meta: dict[str, Any], payload: dict[str, Any], row_meta: dict[str, Any]
+) -> str:
+    return str(
+        meta.get("payload_computed_at")
+        or row_meta.get("computed_at")
+        or payload.get("computed_at")
+        or ""
+    )
+
+
 def freeze_manifest(fixture: Path, label: str) -> dict[str, Any]:
     meta = _load(fixture, "fixture_meta.json")
+    payload, row_meta = _load_market_insight(fixture)
     extra = {
         key: meta[key]
         for key in (
@@ -58,23 +93,33 @@ def freeze_manifest(fixture: Path, label: str) -> dict[str, Any]:
             "payload_computed_at",
             "state_row_version",
             "baseline_referenced_row_version",
+            "baseline_row_version_id",
             "cutoff_readable_proof",
+            "baseline_readable_proof",
             "qualification",
             "rejection_reason",
             "file_sha256",
         )
         if key in meta
     }
+    computed_at = (
+        meta.get("computed_at")
+        or meta.get("payload_computed_at")
+        or row_meta.get("computed_at")
+        or payload.get("computed_at")
+        or ""
+    )
+    exported_at = meta.get("exported_at") or meta.get("read_at") or computed_at
     return {
         **extra,
         "label": label,
-        "trade_date": meta["trade_date"],
+        "trade_date": meta.get("trade_date") or row_meta.get("trade_date") or "",
         "nominal_cutoff": "19:00",
         "market_window_end": "15:00",
-        "computed_at": meta["computed_at"],
-        "exported_at": meta["exported_at"],
-        "source": meta["source"],
-        "files": {name: _sha256(fixture / name) for name in INPUT_FILES},
+        "computed_at": computed_at,
+        "exported_at": exported_at,
+        "source": meta.get("source") or "生产只读导出",
+        "files": {name: _sha256(fixture / name) for name in INPUT_FILES if (fixture / name).exists()},
     }
 
 
@@ -98,10 +143,6 @@ def _dt(value: object) -> datetime | None:
         return None
 
 
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def _payload_row_version_id(payload: dict[str, Any]) -> str:
     """基线 payload 自己声明的状态行版本（app-api 写入的 provenance.state.row_version_id）。"""
     provenance = payload.get("provenance") or {}
@@ -120,7 +161,7 @@ def assess_admission(fixture: Path, slot: SlotEnvelope) -> Admission:
     """
     meta = _load(fixture, "fixture_meta.json")
     raw_state = _load(fixture, "state_daily.json")
-    payload = _load(fixture, "market_insight_daily.json")
+    payload, row_meta = _load_market_insight(fixture)
     facts = StateFacts.from_payload(raw_state)
     if facts is None:
         return Admission(False, ("state_row_unparsable",), None, "", "")
@@ -134,38 +175,60 @@ def assess_admission(fixture: Path, slot: SlotEnvelope) -> Admission:
         reasons.append("baseline_row_version_mismatch")
 
     recorded = meta.get("files") or {}
-    for name, code in (
-        ("state_daily.json", "state_file_hash_mismatch"),
-        ("market_insight_daily.json", "baseline_file_hash_mismatch"),
+    raw_state_for_hash = fixture / "state_daily.json"
+    insight_for_hash = fixture / "market_insight_daily.json"
+    for path, name, code in (
+        (raw_state_for_hash, "state_daily.json", "state_file_hash_mismatch"),
+        (insight_for_hash, "market_insight_daily.json", "baseline_file_hash_mismatch"),
     ):
         expected = str(recorded.get(name) or "")
         if not expected:
             reasons.append(f"{code}_missing")
-        elif _sha256(fixture / name) != expected:
+        elif not path.exists() or _sha256(path) != expected:
             reasons.append(code)
 
-    # 状态行凭证
-    state_at = _dt(meta.get("cutoff_readable_proof"))
-    if state_at is None:
+    # 正式准入四项时点约束（全部同时检查）：
+    # state_computed_at <= read_at、payload_computed_at <= read_at、read_at <= 19:00
+    read_at = _dt(meta.get("read_at"))
+    state_computed_raw = _state_computed_at(meta, raw_state)
+    payload_computed_raw = _payload_computed_at(meta, payload, row_meta)
+    state_at_dt = _dt(state_computed_raw) or facts.computed_at
+    payload_at_dt = _dt(payload_computed_raw)
+    cutoff_proof = _dt(meta.get("cutoff_readable_proof"))
+    baseline_proof = _dt(meta.get("baseline_readable_proof"))
+
+    if read_at is None:
         reasons.append("missing_readability_proof")
-    elif not (facts.computed_at <= state_at <= slot.data_cutoff):
-        reasons.append("proof_time_out_of_range")
+    else:
+        if read_at > slot.data_cutoff:
+            reasons.append("proof_time_out_of_range")
+        if state_at_dt is None:
+            reasons.append("state_computed_at_missing")
+        elif state_at_dt > read_at:
+            reasons.append("state_computed_after_read")
+        if payload_at_dt is None:
+            reasons.append("payload_computed_at_missing")
+        elif payload_at_dt > read_at:
+            reasons.append("payload_computed_after_read")
 
-    # 基线凭证（与状态行分开核验：基线可能晚于状态行生成）
-    baseline_at = _dt(meta.get("baseline_readable_proof"))
-    payload_at = _dt(str(payload.get("computed_at") or ""))
-    if baseline_at is None:
-        reasons.append("baseline_readability_missing")
-    elif baseline_at > slot.data_cutoff:
-        reasons.append("baseline_proof_after_cutoff")
-    elif payload_at is not None and baseline_at < payload_at:
-        reasons.append("baseline_proof_before_generation")
+    # 兼容旧凭证字段（存在时同样纳入区间检查）
+    if cutoff_proof is not None and not (facts.computed_at <= cutoff_proof <= slot.data_cutoff):
+        if "proof_time_out_of_range" not in reasons:
+            reasons.append("proof_time_out_of_range")
+    if baseline_proof is not None:
+        if baseline_proof > slot.data_cutoff:
+            reasons.append("baseline_proof_after_cutoff")
+        elif payload_at_dt is not None and baseline_proof < payload_at_dt:
+            reasons.append("baseline_proof_before_generation")
 
+    readable_at = read_at or cutoff_proof or baseline_proof
     proof = (
         ReadabilityProof(
-            row_version_id=actual, readable_at=state_at, source=str(meta.get("source") or "")
+            row_version_id=actual,
+            readable_at=readable_at,
+            source=str(meta.get("source") or ""),
         )
-        if state_at is not None
+        if readable_at is not None
         else None
     )
     return Admission(not reasons, tuple(reasons), proof, actual, baseline)
@@ -232,32 +295,50 @@ def build(
     mode: str = "reference",
 ) -> dict[str, Any]:
     raw = _load(fixture, "state_daily.json")
-    payload = _load(fixture, "market_insight_daily.json")
+    payload, _row_meta = _load_market_insight(fixture)
     meta = _load(fixture, "fixture_meta.json")
     case = CaseEnvelope.model_validate(_load(fixture, "case.json"))
     slot = SlotEnvelope.model_validate(_load(fixture, "slot.json"))
     admission = assess_admission(fixture, slot)
+    # 私有目录：formal 模式必须显式传入且不得位于仓库 docs/ 内
+    private = private_dir if private_dir is not None else out.parent / ".m4-private" / out.name
     if mode == "formal":
+        if private_dir is None:
+            raise SystemExit("拒绝正式打包：必须显式传入 docs 目录之外的 --private-dir")
+        repo_docs = (Path(__file__).resolve().parents[1] / "docs").resolve()
+        resolved_private = private.resolve()
+        if resolved_private == repo_docs or repo_docs in resolved_private.parents:
+            raise SystemExit("拒绝正式打包：--private-dir 不得位于仓库 docs/ 目录内")
         if not admission.ok:
             # 正式打包：凭证链不过就**不写任何文件**
             raise SystemExit(
                 "拒绝正式打包：" + ", ".join(admission.reasons) + f"（label={label} 仅作文案）"
             )
+        exported_raw = meta.get("exported_at") or meta.get("read_at") or ""
+        if not exported_raw:
+            raise SystemExit("拒绝正式打包：缺少 exported_at / read_at，无法确定导出时刻")
+        exported_at = datetime.fromisoformat(str(exported_raw).replace("Z", "+00:00"))
         run = run_shadow(
             raw,
             case=case,
             slot=slot,
-            exported_at=datetime.fromisoformat(meta["exported_at"]),
+            exported_at=exported_at,
             readability_proof=admission.proof,
         )
         if run.mode != "strict" or not run.admitted:
             raise SystemExit(f"拒绝正式打包：run_shadow 未进入严格准入（mode={run.mode}）")
     else:
+        exported_raw = meta.get("exported_at") or meta.get("read_at") or ""
+        exported_at = (
+            datetime.fromisoformat(str(exported_raw).replace("Z", "+00:00"))
+            if exported_raw
+            else datetime.now().astimezone()
+        )
         run = run_shadow(
             raw,
             case=case,
             slot=slot,
-            exported_at=datetime.fromisoformat(meta["exported_at"]),
+            exported_at=exported_at,
         )
     snapshot = run.replay.snapshot
     comparison = compare_with_market_insight(run, payload)
@@ -265,11 +346,14 @@ def build(
 
     out.mkdir(parents=True, exist_ok=True)
     # 映射与答案另存：默认放到交付目录之外，避免随评审包一起外发
-    private = private_dir if private_dir is not None else out.parent / ".m4-private" / out.name
     private.mkdir(parents=True, exist_ok=True)
     order, order_mode = _ab_order(sample_id, private)
 
     manifest = freeze_manifest(fixture, label)
+    manifest["packaging"] = {
+        "mode": mode,
+        "status": "succeeded" if mode == "formal" else mode,
+    }
     (out / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
@@ -292,8 +376,8 @@ def build(
         "",
         f"- 交易日：{meta['trade_date']}",
         "- 名义 cutoff：19:00；行情窗口终点：15:00",
-        f"- computed_at：{meta['computed_at']}",
-        f"- exported_at：{meta['exported_at']}",
+        f"- computed_at：{manifest['computed_at']}",
+        f"- exported_at：{manifest['exported_at']}",
         # 行版本/回放模式/claim 列表只进私有答案：它们能指向具体管线
         f"- 证据条数：{len(snapshot.evidence)}",
         f"- claim 条数：{len(snapshot.claim_ids)}",
