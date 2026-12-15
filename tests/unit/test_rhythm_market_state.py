@@ -888,8 +888,14 @@ async def test_inherited_range_without_signals_downgrades_but_keeps_inherited_li
     assert payload["raw_position_index"] == 2
     assert payload["final_position_index"] == 2  # 继承限制保留，不因待判抬升
     assert payload["break_signals_gap"]
-    # 继承账本里的旧状态上限行已清除，不冒充当前态
-    assert all(i["key"] != "market_state" for i in payload["position_ledger"]["items"])
+    # 待判但保留上游上限：state_cap_index=2，账本显示待判并注明沿用上游上限
+    assert payload["state_cap_index"] == 2
+    assert payload["capped_by_state"] is False
+    ms_item = next(
+        i for i in payload["position_ledger"]["items"] if i["key"] == "market_state"
+    )
+    assert "待判" in ms_item["value_text"]
+    assert "沿用上游上限" in ms_item["value_text"]
 
 
 # ============ 破局条件排除已命中 + 账本文案按 cap 档位 ============
@@ -955,6 +961,92 @@ def test_zero_upgrade_branch_action_is_hold_maintain() -> None:
     gate = engine.position_band_to_action(
         {"text": "x"}, "bullish", from_index=1, gate_blocked=True,
     )
-    assert gate["direction"] == "hold"
-    assert gate["change"] == "维持"
+    # 旧硬闸门（开关关闭/无四态上限）保持旧说明与原方向
+    assert gate["direction"] == "add"
+    assert gate["change"] == "闸门未解除，暂不加"
     assert gate["blocked_by_gate"] is True
+
+
+@pytest.mark.asyncio
+async def test_pending_downgrade_keeps_inherited_cap_for_event_and_next_slot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """上游 range/final=2/cap=2 + 信号缺失 + 盘前事件超预期：
+    本槽待判记缺口、raw=3、final=2；事件分支与下一时槽仍受 2 档限制。
+    """
+    _force_state(monkeypatch, "range")
+    basis = _published_report(2, state="range", cap_index=2, signals=[], gap=None)
+    event = {
+        "date": TARGET, "title": "隔夜利好", "importance": "high", "result": "超预期",
+    }
+    card, payload = await _compose(
+        "morning", monkeypatch, reports={"after_close": basis}, events=[event],
+    )
+    assert payload["market_state"] is None
+    assert payload["market_state_evidence"]["status"] == "pending"
+    assert payload["break_signals"] == []
+    assert payload["break_signals_gap"]
+    assert any("缺口" in m for m in payload["data_missing"])
+    assert payload["raw_position_index"] == 3
+    assert payload["final_position_index"] == 2
+    assert payload["position_index"] == 2
+    assert payload["state_cap_index"] == 2
+    assert payload["capped_by_state"] is True
+    assert payload["cap_note"] and "沿用上游上限" in payload["cap_note"]
+    assert payload["position_band"]["text"] == "建议仓位：" + engine.POSITION_LADDER[2]
+    # 事件分支仍受 2 档上限：超预期（bullish）从 final 2 起算，实际升档 0 → hold/维持
+    branches = payload["branches"]
+    bullish = next(b for b in branches if b["conclusion"]["direction"] == "bullish")
+    act = bullish["position_action"]
+    assert act["from_index"] == 2
+    assert act["to_index"] == 2
+    assert act["direction"] == "hold"
+    assert act["change"] == "维持"
+    assert all(
+        (b["position_action"]["to_index"] or 0) <= 2 for b in branches
+    )
+    # 下一时槽（midday）继承本槽已发布 pending+cap=2，仍受 2 档限制
+    next_report = _as_report(payload, card, slot="morning")
+    snap = _snapshot()
+    midday_card, midday_payload = await _compose(
+        "midday", monkeypatch, reports={"morning": next_report}, snapshot=snap,
+    )
+    assert midday_payload["market_state"] is None
+    assert midday_payload["market_state_evidence"]["status"] == "pending"
+    assert midday_payload["final_position_index"] <= 2
+    assert midday_payload["position_index"] <= 2
+    assert midday_payload["state_cap_index"] == 2
+    assert midday_payload["raw_position_index"] <= 2
+    assert midday_payload["position_band"]["text"] != "建议仓位：" + engine.POSITION_LADDER[3]
+
+
+@pytest.mark.asyncio
+async def test_flag_off_gate_branch_legacy_copy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """开关关闭：旧硬闸门命中分支保持旧说明「闸门未解除，暂不加」与原方向。"""
+    from aistock_agent.schemas.rhythm_master import PositionBand
+
+    monkeypatch.setattr(wm.settings, "rhythm_market_state_enabled", False)
+    card = wm.MasterRhythmCard(
+        basis_date="2026-09-16", target_date="2026-09-17", refresh_slot="after_close",
+        evidence=RhythmEvidence(
+            stage="ebb",
+            position=PositionBand(
+                text=engine.POSITION_LADDER[0], action="hold", direction="neutral", index=0,
+            ),
+            position_ledger=_ledger(0),
+        ),
+    )
+    # 用 worker 的分支构造路径：旧硬闸门命中 + 开关关闭（cap_index=None）
+    branches = engine.build_event_branch(
+        {"date": "2026-09-18", "title": "议息", "importance": "high"},
+        "2026-09-17",
+        from_index=0,
+        gate_blocked=True,
+        cap_index=None,
+    )
+    assert branches
+    bulls = [b for b in branches if b["conclusion"]["direction"] == "bullish"]
+    assert bulls and bulls[0]["position_action"]["direction"] == "add"
+    assert bulls[0]["position_action"]["change"] == "闸门未解除，暂不加"
+    assert bulls[0]["position_action"]["blocked_by_gate"] is True
+    assert card.evidence.position.index == 0

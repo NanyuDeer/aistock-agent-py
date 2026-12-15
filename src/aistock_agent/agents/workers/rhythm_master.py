@@ -1671,8 +1671,8 @@ async def _compose_card(
     capped_by_state = False
     cap_note: str | None = None
     feature_on = settings.rhythm_market_state_enabled
+    cap_override: int | None = None
     if feature_on:
-        cap_override: int | None = None
         if inherited_market is not None:
             # 正常继承/滞后沿用：复用上游已发布状态、证据、上限与破局条件，不重判本槽行情
             market_state, market_assessment, cap_override, break_signals, break_signals_gap = (
@@ -1691,22 +1691,32 @@ async def _compose_card(
         )
     if position_index is not None and market_assessment is not None:
         raw_position_index = position_index
-        if market_state is not None:
+        if market_state is not None or cap_override is not None:
             resolved_cap = (
                 cap_override
                 if cap_override is not None
-                else ms.STATE_CAP_INDEX[market_state]
+                else ms.STATE_CAP_INDEX[market_state]  # type: ignore[index]
             )
             final_index, state_cap_index, capped_by_state = ms.apply_state_cap(
                 raw_position_index, market_state, cap_index=resolved_cap
             )
-            cap_note = ms.build_cap_note(
-                raw_index=raw_position_index,
-                final_index=final_index,
-                state=market_state,
-                raw_text=engine.POSITION_LADDER[raw_position_index],
-                final_text=engine.POSITION_LADDER[final_index],
-            )
+            if market_state is not None:
+                cap_note = ms.build_cap_note(
+                    raw_index=raw_position_index,
+                    final_index=final_index,
+                    state=market_state,
+                    raw_text=engine.POSITION_LADDER[raw_position_index],
+                    final_text=engine.POSITION_LADDER[final_index],
+                )
+            else:
+                assert state_cap_index is not None
+                cap_note = ms.build_inherited_cap_note(
+                    raw_index=raw_position_index,
+                    final_index=final_index,
+                    raw_text=engine.POSITION_LADDER[raw_position_index],
+                    final_text=engine.POSITION_LADDER[final_index],
+                    cap_text=engine.POSITION_LADDER[state_cap_index],
+                )
             position_index = final_index
             if position_ledger is not None:
                 position_ledger = engine.apply_state_cap_to_ledger(
@@ -1722,8 +1732,7 @@ async def _compose_card(
                     )
                 })
         elif position_ledger is not None:
-            # 待判（证据不足或横盘/转换无合格信号）：不加新上限、清掉继承账本里的旧状态行；
-            # raw 继承自已生效的上游 final（已有继承限制继续有效），不反向抬升。
+            # 待判且无继承上限（本地证据不足或本地无合格信号）：不加新上限、清旧状态行
             items = [i for i in position_ledger.items if i.key != "market_state"]
             position_ledger = position_ledger.model_copy(update={
                 "items": items,

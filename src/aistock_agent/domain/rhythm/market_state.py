@@ -241,13 +241,29 @@ def apply_state_cap(
 
     返回 `(final_index, state_cap_index, capped_by_state)`；state=None 时不加上限。
     """
-    if state is None:
+    if state is None and cap_index is None:
         return raw_index, None, False
-    resolved_cap = STATE_CAP_INDEX[state] if cap_index is None else max(
-        0, min(4, int(cap_index))
-    )
+    if cap_index is None:
+        assert state is not None
+        resolved_cap = STATE_CAP_INDEX[state]
+    else:
+        resolved_cap = max(0, min(4, int(cap_index)))
     final_index = min(raw_index, resolved_cap)
     return final_index, resolved_cap, final_index < raw_index
+
+
+def build_inherited_cap_note(
+    *,
+    raw_index: int,
+    final_index: int,
+    raw_text: str,
+    final_text: str,
+    cap_text: str,
+) -> str | None:
+    """待判但沿用上游上限时的压档说明。"""
+    if final_index >= raw_index:
+        return None
+    return f"原有判断可到「{raw_text}」，沿用上游上限「{cap_text}」"
 
 
 def finalize_market_state(
@@ -268,7 +284,8 @@ def finalize_market_state(
             "state": None,
             "missing": missing,
         })
-        return None, downgraded, None, [], gap_text
+        # 保留上游已发布上限：待判只改显示状态，继承限制仍有效（事件/下一时槽继续封顶）
+        return None, downgraded, cap_index, [], gap_text
     return state, evidence, cap_index, signals, gap
 
 
@@ -382,6 +399,7 @@ __all__ = [
     "assess_market_state",
     "build_cap_note",
     "build_indicator_break_signals",
+    "build_inherited_cap_note",
     "classify_market_state",
     "finalize_market_state",
     "ma_alignment",

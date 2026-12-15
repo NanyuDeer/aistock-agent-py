@@ -187,3 +187,83 @@ async def test_four_slot_chain_replay_groups_independent() -> None:
     assert all(r["final_position_index"] <= r["state_cap_index"] for r in on_slots)
     off_slots = result["groups"]["off"]["slots"]
     assert all(r["market_state"] is None for r in off_slots)
+
+
+@pytest.mark.asyncio
+async def test_strict_replay_lagged_after_close_uses_actual_run_date(tmp_path: Path) -> None:
+    """滞后收盘卡：运行日取 run_id 时间戳（2026-11-30），不得用 basis_date(11-27) 冒充。"""
+    from aistock_agent.agents.workers.rhythm_source import response_key
+    from scripts.rhythm_market_state_backtest import (
+        _build_rep_base_responses,
+        strict_replay_dir,
+    )
+
+    rows = _business_rows_until("2026-11-27", 200)
+    responses = _build_rep_base_responses(
+        rows, target_date="2026-12-01", basis_date="2026-11-27", slot="after_close"
+    )
+    # 实际运行日 2026-11-30 → 取 K 线键 end_date=20261130；K 线仍只到 11-27（滞后）
+    kline_old = response_key("get_index_kline", ("000001",), {"days": 200, "end_date": "20261127"})
+    kline_rows = responses.pop(kline_old)
+    responses[response_key("get_index_kline", ("000001",), {"days": 200, "end_date": "20261130"})] = kline_rows
+    responses.pop(
+        response_key("get_rhythm_report", ("2026-11-26", "after_close"), {}), None
+    )
+    responses[response_key(
+        "get_rhythm_report", ("2026-11-27", "after_close"), {}
+    )] = {"content": {
+        "target_date": "2026-11-27", "basis_date": "2026-11-26",
+        "refresh_slot": "after_close",
+        "evidence": {"stage": "ebb", "stage_reason": "收盘基准：退潮"},
+        "rhythm_card": {
+            "position_index": 2,
+            "position_band": {"text": "建议仓位：五成~六成"},
+        },
+    }}
+    for probe in ("2026-12-01", "2026-11-30", "2026-11-27", "2026-11-26"):
+        responses[response_key("get_analysis_report_quiet", ("event_scrape", probe), {})] = None
+    archive = {
+        "run_id": "rhythm_master:2026-12-01:after_close:20261130T173000",
+        "profile": "rhythm_master", "role": "shadow",
+        "slot": "after_close", "target_date": "2026-12-01",
+        "basis_date": "2026-11-27", "data_cutoff": "2026-11-27",
+        "as_of": "2026-11-27",
+        "rhythm_responses": responses,
+    }
+    bundles = tmp_path / "bundles"
+    bundles.mkdir()
+    (bundles / "lagged_after_close.json").write_text(
+        json.dumps(archive, ensure_ascii=False), encoding="utf-8"
+    )
+    report = await strict_replay_dir(bundles)
+    row = report["results"][0]
+    assert row["date"] == "2026-11-30"  # 实际运行日（非 basis_date）
+    assert row["status"] == "ok"
+    assert row["candidate_payload"] is not None
+    assert row["candidate_payload"]["basis_data_date"] == "20261127"
+    assert row["candidate_payload"]["position_index"] == 2
+    assert any(
+        "当日 K 线未到位" in m for m in row["candidate_payload"]["data_missing"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_strict_replay_unresolved_run_date_registered_as_gap(tmp_path: Path) -> None:
+    """无法确认实际运行日（无 run_date / run_id 时间戳）→ 显式登记缺口，不猜 basis_date。"""
+    from scripts.rhythm_market_state_backtest import strict_replay_dir
+
+    archive = {
+        "run_id": "rhythm_master:2026-12-01:after_close:old_no_timestamp",
+        "profile": "rhythm_master", "role": "shadow",
+        "slot": "after_close", "target_date": "2026-12-01",
+        "basis_date": "2026-11-27", "data_cutoff": "2026-11-27",
+        "rhythm_responses": {"some_key": {"x": 1}},
+    }
+    bundles = tmp_path / "bundles"
+    bundles.mkdir()
+    (bundles / "unresolved.json").write_text(json.dumps(archive), encoding="utf-8")
+    report = await strict_replay_dir(bundles)
+    row = report["results"][0]
+    assert row["status"] == "missing_inputs"
+    assert "run_date" in row["missing_inputs"]
+    assert "实际运行日" in (row["reason"] or "")

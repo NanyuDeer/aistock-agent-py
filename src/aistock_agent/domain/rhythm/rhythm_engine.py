@@ -16,6 +16,7 @@ from aistock_agent.domain.rhythm.market_state import (
     STATE_LABEL,
     apply_state_cap,
     build_cap_note,
+    build_inherited_cap_note,
 )
 from aistock_agent.domain.rhythm.rhythm_reversal import settle_probe
 from aistock_agent.schemas.rhythm_master import (
@@ -211,10 +212,9 @@ def position_band_to_action(
     else:
         blocked_by_gate = bool(gate_blocked and direction == "bullish")
         if blocked_by_gate:
-            # 实际升档为零：结构化动作与文案均为「维持」（blocked_by_gate 保留用于审计色）
+            # 开关关闭/旧硬闸门行为保持原样：不承诺加仓、保留原方向字段与旧文案
             to_index = from_index
-            d = "hold"
-            change = "维持"
+            change = "闸门未解除，暂不加"
         else:
             upper = LADDER_MAX
             if cap_index is not None:
@@ -222,9 +222,10 @@ def position_band_to_action(
             to_index = max(LADDER_MIN, min(upper, from_index + delta))
             step = to_index - from_index
             if step == 0:
-                # 实际升档/变动为零：结构化动作与文案均为「维持」（方向统一回到 hold）
-                d = "hold"
                 change = "维持"
+                if cap_index is not None:
+                    # 四态上限截住升档：结构化动作与文案均为「维持」
+                    d = "hold"
             else:
                 change = f"+{step} 档" if step > 0 else f"{step} 档"
         # 文案服从实际档位（spec §11-3）：band 是静态表值，闸门/钳制后可能与 to_index 打架
@@ -421,27 +422,44 @@ def apply_state_cap_to_ledger(
 ) -> PositionLedger:
     """统一出口写账本：raw 为现行规则档位，final = min(raw, cap)；同步账本条目。"""
     raw = max(LADDER_MIN, min(LADDER_MAX, int(raw_index)))
-    if state is None:
+    if state is None and cap_index is None:
         return ledger.model_copy(update={"raw_index": raw})
     final, resolved_cap, capped = apply_state_cap(raw, state, cap_index=cap_index)
     assert resolved_cap is not None
     raw_text = POSITION_LADDER[raw]
     final_text = POSITION_LADDER[final]
     cap_text = POSITION_LADDER[resolved_cap]
-    cap_note = build_cap_note(
-        raw_index=raw,
-        final_index=final,
-        state=state,
-        raw_text=raw_text,
-        final_text=final_text,
-    )
-    item = LedgerItem(
-        key="market_state",
-        value_text=f"市场状态：{STATE_LABEL[state]}（上限{cap_text}）",
-        judgement=STATE_LABEL[state],
-        effect=cap_note if (capped and cap_note) else "未触发上限",
-        status="blocking" if capped else "neutral",
-    )
+    if state is None:
+        # 待判但沿用上游上限：显示待判/缺口，上限仍生效并落账本
+        cap_note = build_inherited_cap_note(
+            raw_index=raw,
+            final_index=final,
+            raw_text=raw_text,
+            final_text=final_text,
+            cap_text=cap_text,
+        )
+        item = LedgerItem(
+            key="market_state",
+            value_text=f"市场状态：待判（沿用上游上限{cap_text}）",
+            judgement="待判",
+            effect=cap_note if (capped and cap_note) else "沿用上游上限",
+            status="blocking" if capped else "neutral",
+        )
+    else:
+        cap_note = build_cap_note(
+            raw_index=raw,
+            final_index=final,
+            state=state,
+            raw_text=raw_text,
+            final_text=final_text,
+        )
+        item = LedgerItem(
+            key="market_state",
+            value_text=f"市场状态：{STATE_LABEL[state]}（上限{cap_text}）",
+            judgement=STATE_LABEL[state],
+            effect=cap_note if (capped and cap_note) else "未触发上限",
+            status="blocking" if capped else "neutral",
+        )
     items = [i for i in ledger.items if i.key != "market_state"]
     items.append(item)
     return ledger.model_copy(update={

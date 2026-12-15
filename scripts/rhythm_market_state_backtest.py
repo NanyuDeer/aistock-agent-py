@@ -19,6 +19,7 @@ import argparse
 import asyncio
 import hashlib
 import json
+import re
 import tempfile
 import time
 from collections import Counter, defaultdict
@@ -289,11 +290,26 @@ def reconstruct(
             ],
         })
     # 附：案例生产卡按 basis_date 对齐（不是按报告日期/目标日对齐）
+    daily_idx = {ds.date: i for i, ds in enumerate(daily_states)}
     for case in range_to_trend:
         d = case["to_date"]
         prev_d = case["previous_day"]
         case["production_cards"] = [r for r in card_rows if r["basis_date"] == d]
         case["previous_day_cards"] = [r for r in card_rows if r["basis_date"] == prev_d]
+        post_idx = daily_idx.get(d)
+        post = daily_states[post_idx + 1: post_idx + 3] if post_idx is not None else []
+        case["post_transition"] = [
+            {
+                "date": w.date,
+                "state": w.state,
+                "close": w.close,
+                "trend_anchor": w.trend_anchor,
+                "ma_alignment": w.ma_alignment,
+                "realized_volatility": w.realized_volatility,
+                "volatility_percentile": w.volatility_percentile,
+            }
+            for w in post
+        ]
 
     # 5) 放宽阈值仅作对照（不进入生产判定）
     relaxed_dist: Counter[str] = Counter()
@@ -391,8 +407,42 @@ def isolated_local_archives(
             settings.thermal_output_dir = old_thermal
 
 
+_RUN_TS_RE = re.compile(r"(\d{8})T\d{6}")
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _valid_iso_date(value: object) -> str | None:
+    if not isinstance(value, str) or not _ISO_DATE_RE.match(value.strip()):
+        return None
+    try:
+        return date_cls.fromisoformat(value.strip()).isoformat()
+    except ValueError:
+        return None
+
+
+def _run_date_from_run_id(run_id: object) -> str | None:
+    if not isinstance(run_id, str):
+        return None
+    matches = _RUN_TS_RE.findall(run_id)
+    if not matches:
+        return None
+    raw = matches[-1]
+    try:
+        return date_cls(int(raw[:4]), int(raw[4:6]), int(raw[6:])).isoformat()
+    except ValueError:
+        return None
+
+
 def normalize_run_archive(obj: object) -> tuple[dict[str, Any] | None, str | None]:
-    """把真实 RunArchive JSON 规范成回放 bundle（也兼容旧 bundles 的 responses 字段）。"""
+    """把真实 RunArchive JSON 规范成回放 bundle（也兼容旧 bundles 的 responses 字段）。
+
+    运行日解析（滞后收盘卡关键）：
+    1) 显式 `run_date`（必须为合法 ISO 日期）；
+    2) 否则从 `run_id` 末尾时间戳（YYYYMMDDTHHMMSS，上海运行时刻）取实际运行日；
+    3) 盘中槽（morning/midday/tail）运行日 == target_date，可确认时使用；
+    4) 仍无法确认（尤其滞后的 after_close 不能用 basis_date 冒充运行日）→ 返回
+       `unresolved_run_date`，由调用方显式登记缺口，不臆测。
+    """
     if not isinstance(obj, dict):
         return None, "invalid_json_not_object"
     responses = obj.get("rhythm_responses")
@@ -416,16 +466,17 @@ def normalize_run_archive(obj: object) -> tuple[dict[str, Any] | None, str | Non
     if not slot:
         return None, "missing_slot"
     slot_str = str(slot)
-    run_date = obj.get("run_date")
-    if not run_date:
-        if slot_str == "after_close":
-            run_date = basis_date or target_date
-        else:
-            run_date = target_date or basis_date
-    if not run_date:
-        return None, "missing_run_date"
+    run_date = _valid_iso_date(obj.get("run_date"))
+    if obj.get("run_date") is not None and run_date is None:
+        return None, "invalid_run_date"
+    if run_date is None:
+        run_date = _run_date_from_run_id(obj.get("run_id"))
+    if run_date is None and slot_str in ("morning", "midday", "tail"):
+        run_date = _valid_iso_date(target_date)
+    if run_date is None:
+        return None, "unresolved_run_date"
     return {
-        "run_date": str(run_date),
+        "run_date": run_date,
         "slot": slot_str,
         "target_date": str(target_date) if target_date else None,
         "basis_date": str(basis_date) if basis_date else None,
@@ -497,11 +548,14 @@ async def _compose_from_bundle(
         settings.rhythm_market_state_enabled = old_flag
 
 
-async def strict_replay_dir(bundles_dir: Path) -> dict[str, Any]:
+async def strict_replay_dir(
+    bundles_dir: Path, *, format_adaptation: bool = False
+) -> dict[str, Any]:
     """严格时点回放目录：读取真实 RunArchive JSON（rhythm_responses）。
 
-    空包 / 关键输入缺失 / 非归档 JSON 均显式登记状态，不静默通过；
-    回放使用 ReplayRhythmSource 并隔离盘中本地归档读写，不写正式报告。
+    空包 / 关键输入缺失 / 运行日无法确认（unresolved_run_date）/ 非归档 JSON 均显式
+    登记缺口，不静默通过；回放使用 ReplayRhythmSource 并隔离盘中本地归档读写，不写正式报告。
+    `format_adaptation=True` 用于把样本结果明确标为「归档格式适配用例」，不等同 60 日严格证据。
     """
     files = sorted(p for p in bundles_dir.rglob("*.json") if p.is_file()) if bundles_dir.exists() else []
     results: list[dict[str, Any]] = []
@@ -515,6 +569,7 @@ async def strict_replay_dir(bundles_dir: Path) -> dict[str, Any]:
             "results": [],
             "wrote_formal_reports": False,
             "local_archive_leaks": [],
+            "sample_kind": "archive_format_adaptation" if format_adaptation else "run_archive_replay",
             "note": "严格时点回放只使用 ReplayRhythmSource 冻结响应；空包/缺输入显式登记。",
         }
     for p in files:
@@ -527,6 +582,18 @@ async def strict_replay_dir(bundles_dir: Path) -> dict[str, Any]:
             })
             continue
         bundle, err = normalize_run_archive(raw_obj)
+        if err == "unresolved_run_date":
+            results.append({
+                "file": str(p),
+                "date": None,
+                "slot": raw_obj.get("slot") if isinstance(raw_obj, dict) else None,
+                "status": "missing_inputs",
+                "reason": "无法确认实际运行日（run_date/run_id 时间戳缺失，拒绝用 basis_date 猜测）",
+                "writes": 0,
+                "misses": 0,
+                "missing_inputs": ["run_date"],
+            })
+            continue
         if err is not None or bundle is None:
             results.append({
                 "file": str(p), "status": "invalid_bundle", "reason": err,
@@ -585,8 +652,14 @@ async def strict_replay_dir(bundles_dir: Path) -> dict[str, Any]:
         "local_archive_leaks": sorted({
             leak for r in results for leak in (r.get("local_archive_leaks") or [])
         }),
-        "note": "严格时点回放只使用 ReplayRhythmSource 冻结响应，save_analysis_report 为 no-op；"
-                "盘中本地归档（sentiment/intraday/thermal）隔离至临时目录。",
+        "sample_kind": "archive_format_adaptation" if format_adaptation else "run_archive_replay",
+        "note": (
+            "【归档格式适配用例，非 60 日严格时点证据】验证 RunArchive 字段接入、"
+            "空包/缺输入登记与本地归档隔离。"
+            if format_adaptation else
+            "严格时点回放只使用 ReplayRhythmSource 冻结响应，save_analysis_report 为 no-op；"
+            "盘中本地归档（sentiment/intraday/thermal）隔离至临时目录。"
+        ),
     }
 
 
@@ -988,6 +1061,25 @@ def render_markdown(
                 f"- 前一日 basis_date={case['previous_day']} 对齐生产卡："
                 + "；".join(f"{r['date']} {r['slot']} raw{r['raw_position_index']}" for r in prev_cards)
             )
+        post = case.get("post_transition") or []
+        if post:
+            def _post_label(ev: dict[str, Any], base_state: str | None) -> str:
+                st = ev.get("state")
+                if st == "range":
+                    return "回横盘整理"
+                if st == "trend_up" and base_state == "trend_up":
+                    return "再转上"
+                if st == "trend_down" and base_state == "trend_down":
+                    return "再转下"
+                state_cn = {"trend_up": "上升趋势", "trend_down": "下降趋势",
+                            "transition": "转换中", "range": "横盘整理"}.get(str(st), "待判")
+                return f"转{state_cn}"
+            facts = "；".join(
+                f"{ev['date']} {_post_label(ev, case['to_state'])}（trend_anchor "
+                f"{_fmt_float(ev['trend_anchor'], 1)}、ma_alignment {_fmt_float(ev['ma_alignment'])}）"
+                for ev in post
+            )
+            lines.append(f"- 后续事实：{facts}")
         lines.append("")
     lines += [
         "人工复核方法：逐日核对上表三项特征与判定顺序（transition→trend_up→trend_down→range），"
@@ -1063,6 +1155,8 @@ def render_markdown(
             "盘中本地归档（sentiment/intraday/thermal）读写隔离至临时目录，不写正式报告。",
             "- 单日接缝验证：前端验收夹具 `transition_replay.json` 由 `ReplayRhythmSource` 在 2026-02-24 "
             "真实冻结指数日线生成（replay_misses=0、replay_writes=0）；代表性交易日四时槽串联见 §5。",
+            "- 现有 strict 样本 `strict_replay_sample_report.md` 已明确标为**归档格式适配用例**"
+            "（验证 RunArchive 字段接入、空包/缺输入与运行日解析缺口、本地归档隔离），不是 60 日严格时点证据。",
             "",
         ]
     if manifest is not None:
@@ -1091,8 +1185,18 @@ def render_markdown(
 
 
 def render_strict_markdown(strict_report: dict[str, Any]) -> str:
+    adaptation = strict_report.get("sample_kind") == "archive_format_adaptation"
+    title = (
+        "# 任务 5 · 节奏大师改造 — 严格时点回放报告（RunArchive 归档格式适配用例）"
+        if adaptation else
+        "# 任务 5 · 节奏大师改造 — 严格时点回放报告"
+    )
     lines = [
-        "# 任务 5 · 节奏大师改造 — 严格时点回放报告",
+        title,
+        "",
+        *(["", "> 说明：本文件是**归档格式适配用例**（验证真实 RunArchive 字段、空包/缺输入登记、"
+           "运行日解析与本地归档隔离），**不是 60 日严格时点证据**；60 日严格证据缺失继续如实登记。"]
+          if adaptation else []),
         "",
         f"- 冻结响应包：{strict_report['count']} 份；状态分布：{strict_report['status_counts']}",
         f"- 是否写入正式报告：**{strict_report['wrote_formal_reports']}**（应为 False）",
@@ -1128,6 +1232,7 @@ def main() -> None:
     p_strict.add_argument("--bundles-dir", required=True, type=Path)
     p_strict.add_argument("--output", type=Path)
     p_strict.add_argument("--json-output", type=Path)
+    p_strict.add_argument("--format-adaptation", action="store_true")
 
     p_manifest = sub.add_parser("manifest", help="生成冻结文件清单 + SHA-256")
     p_manifest.add_argument("--history-dir", required=True, type=Path)
@@ -1164,7 +1269,9 @@ def main() -> None:
             )
         print(md)
     elif args.cmd == "strict-replay":
-        strict = asyncio.run(strict_replay_dir(args.bundles_dir))
+        strict = asyncio.run(
+            strict_replay_dir(args.bundles_dir, format_adaptation=args.format_adaptation)
+        )
         if args.json_output:
             args.json_output.parent.mkdir(parents=True, exist_ok=True)
             args.json_output.write_text(
