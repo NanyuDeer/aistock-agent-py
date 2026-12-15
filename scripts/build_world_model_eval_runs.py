@@ -26,14 +26,13 @@ import argparse
 import asyncio
 import hashlib
 import json
-import os
 import random
 from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 from zoneinfo import ZoneInfo
 
-from aistock_agent.common.m4_eval import check_public_leaks
+from aistock_agent.common.m4_eval import check_public_leaks, env_flag_enabled
 from aistock_agent.common.run_archive import write_run_archive
 from aistock_agent.domain.rhythm.judgment_ref import REFUSAL_TEXT
 from aistock_agent.domain.top_level.m4_admission import verify_archive_dir
@@ -635,36 +634,42 @@ def generate_all(
     reference_fixtures: list[Path] | None = None,
     rhythm_sources: list[Path] | None = None,
     workbench_path: Path | None = None,
-    scoring_unlocked: bool | None = None,
+    scoring_locked: bool | None = None,
+    unblind_confirmed: bool | None = None,
     formal_results_dirs: list[Path] | None = None,
 ) -> dict[str, Any]:
     from aistock_agent.common.m4_eval import (
         resolve_m4_formal_roots,
         scan_formal_packages,
         scan_m4_manifests,
-        select_formal_packages_per_day,
+        scoring_state,
     )
 
     private_root = validate_private_dir(private_dir, mode=mode)
     private_root.mkdir(parents=True, exist_ok=True)
     runs_root.mkdir(parents=True, exist_ok=True)
 
-    requested_unlocked = scoring_unlocked
-    if requested_unlocked is None:
-        requested_unlocked = os.environ.get("AISTOCK_M4_SCORING_UNLOCKED", "").strip().lower() in (
-            "1",
-            "true",
-            "yes",
-            "on",
-        )
+    requested_locked = (
+        scoring_locked
+        if scoring_locked is not None
+        else env_flag_enabled("AISTOCK_M4_SCORING_LOCKED")
+    )
+    requested_unblind = (
+        unblind_confirmed
+        if unblind_confirmed is not None
+        else env_flag_enabled("AISTOCK_M4_UNBLIND_CONFIRMED")
+    )
     formal_roots = resolve_m4_formal_roots(formal_results_dirs)
-    formal_days = len(
-        select_formal_packages_per_day(scan_formal_packages(formal_roots))
-    ) if formal_roots else 0
-    # 满六个独立合格交易日（按 formal 成功独立交易日计）后才允许解锁公开对照
-    effective_unlocked = bool(requested_unlocked and formal_days >= 6)
-    # 锁分前：可识别来源的对照留在私有区；解锁后才写公开 RunArchive 根
-    comparison_root = runs_root if effective_unlocked else (private_root / "comparisons")
+    formal_packages = scan_formal_packages(formal_roots) if formal_roots else []
+    stage = scoring_state(
+        formal_packages,
+        scoring_locked=requested_locked,
+        unblind_confirmed=requested_unblind,
+    )
+    named_visible = bool(stage["named_comparison_visible"])
+    # 满 6 个独立合格交易日 + 评分锁定 + 组长确认揭盲后才写公开 RunArchive 根；
+    # 否则可识别来源的对照留在私有区。
+    comparison_root = runs_root if named_visible else (private_root / "comparisons")
     comparison_root.mkdir(parents=True, exist_ok=True)
 
     generated: list[dict[str, Any]] = []
@@ -751,9 +756,9 @@ def generate_all(
     return {
         "run_archive_root": str(runs_root),
         "comparison_root": str(comparison_root),
-        "comparison_visibility": "public" if effective_unlocked else "private",
-        "scoring_unlocked": effective_unlocked,
-        "formal_day_count": formal_days,
+        "comparison_visibility": "public" if named_visible else "private",
+        "named_comparison_visible": named_visible,
+        **stage,
         "private_root": str(private_root),
         "generated": generated,
         "skipped": skipped,
@@ -790,9 +795,14 @@ def main(argv: list[str] | None = None) -> int:
         help="formal 打包成功结果根（用于判断是否满 6 个独立交易日才解锁公开对照）",
     )
     ap.add_argument(
-        "--scoring-unlocked",
+        "--scoring-locked",
         action="store_true",
-        help="申请解锁公开对照（仍需 formal 独立交易日 >= 6，否则保持私有区）",
+        help="评分已锁定（仍需 formal 独立交易日 >= 6 且组长确认揭盲才写公开对照）",
+    )
+    ap.add_argument(
+        "--unblind-confirmed",
+        action="store_true",
+        help="组长已确认揭盲",
     )
     args = ap.parse_args(argv)
     try:
@@ -804,7 +814,8 @@ def main(argv: list[str] | None = None) -> int:
             reference_fixtures=args.reference_fixture,
             rhythm_sources=args.rhythm_source,
             workbench_path=args.workbench,
-            scoring_unlocked=args.scoring_unlocked or None,
+            scoring_locked=True if args.scoring_locked else None,
+            unblind_confirmed=True if args.unblind_confirmed else None,
             formal_results_dirs=args.formal_results_dir,
         )
     except (OSError, ValueError) as exc:

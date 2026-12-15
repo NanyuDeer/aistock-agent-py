@@ -62,9 +62,14 @@ def _build_parser() -> argparse.ArgumentParser:
         help="泄漏检查覆盖的工作台 HTML（可选）",
     )
     parser.add_argument(
-        "--scoring-unlocked",
+        "--scoring-locked",
         action="store_true",
-        help="申请解锁正式评分后的完整对照（仍需 formal 独立交易日 >= 6）",
+        help="评分已锁定（仍需 formal 独立交易日 >= 6 且组长确认揭盲后才发布具名对照）",
+    )
+    parser.add_argument(
+        "--unblind-confirmed",
+        action="store_true",
+        help="组长已确认揭盲（需与 --scoring-locked 且满 6 个独立交易日同时满足）",
     )
     return parser
 
@@ -77,7 +82,8 @@ def main(argv: list[str] | None = None) -> int:
             out_path=args.out,
             m4_archive_root=args.m4_archive_root,
             formal_results_dirs=args.formal_results_dir,
-            scoring_unlocked=args.scoring_unlocked or None,
+            scoring_locked=True if args.scoring_locked else None,
+            unblind_confirmed=True if args.unblind_confirmed else None,
         )
     except OSError as exc:
         print(f"[render-shadow-console] 生成失败：{exc}", file=sys.stderr)

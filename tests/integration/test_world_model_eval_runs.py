@@ -153,8 +153,9 @@ def test_market_insight_from_qualified_m4_archive_is_strict(tmp_path: Path) -> N
     assert "严格 PIT" in (env.candidate.content or "")
 
     # 锁分前：可识别来源的对照写在私有区，公开 runs 根不落对照
-    assert result["scoring_unlocked"] is False
+    assert result["named_comparison_visible"] is False
     assert result["comparison_visibility"] == "private"
+    assert result["anonymous_package_ready"] is False
     assert Path(result["comparison_root"]) == private_root / "comparisons"
     assert run_path.is_relative_to(private_root)
     assert not list(runs_root.rglob("*.json"))

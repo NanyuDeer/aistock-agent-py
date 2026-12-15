@@ -162,6 +162,51 @@ def test_formal_consumes_archive_with_shared_admission(tmp_path: Path) -> None:
     assert pkg.check_leaks(out) == []
 
 
+def test_anonymous_scoring_table_missing_answers_and_q34_judgments_private(tmp_path: Path) -> None:
+    archive_dir = _make_archive(tmp_path / "archive")
+    out = tmp_path / "formal" / "2026-12-15"
+    private = tmp_path / "private"
+    result = pkg.build_from_archive(archive_dir, out, "盲测", private, mode="formal")
+    assert result["mode"] == "strict"
+
+    scoring = (out / "scoring.md").read_text(encoding="utf-8")
+    # 按问项生成五行匿名评分表
+    for q in (
+        "Q1 世界发生什么",
+        "Q2 如何传导",
+        "Q3 预期差",
+        "Q4 价格反应 / 隐含条件",
+        "Q5 局面是否破",
+    ):
+        assert q in scoring
+    # 缺答统一标「未覆盖」
+    assert "未覆盖" in scoring
+    lines = [line for line in scoring.splitlines() if line.startswith("| Q")]
+    assert len(lines) == 5
+    assert any("未覆盖" in line for line in lines)
+    # Q3/Q4 预填判定只在私有答案里，公开评分表不得出现门禁/预填状态
+    q3_line = next(line for line in lines if line.startswith("| Q3"))
+    q4_line = next(line for line in lines if line.startswith("| Q4"))
+    for line in (q3_line, q4_line):
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        assert cells[3:8] == ["待评", "待评", "待评", "待评", "待评"]
+    public_text = scoring + (out / "ab_package.md").read_text(encoding="utf-8") + (
+        out / "facts_card.md"
+    ).read_text(encoding="utf-8")
+    assert "G-Q3" not in public_text and "G-Q4" not in public_text
+    assert "prefilled_judgments" not in public_text
+    assert pkg.check_leaks(out) == []
+
+    answers = json.loads((private / "answers.json").read_text(encoding="utf-8"))
+    assert "G-Q3" in answers["gates"] and "G-Q4" in answers["gates"]
+    prefilled = answers["prefilled_judgments"]
+    assert prefilled["G-Q3"] == "insufficient"
+    assert prefilled["G-Q4"]["reaction"] in {"hypothesis", "confirmed", "insufficient"}
+    assert len(prefilled["rows"]) == 5
+    assert any(row["question"].startswith("Q3") for row in prefilled["rows"])
+    assert any(row["question"].startswith("Q4") for row in prefilled["rows"])
+
+
 def test_formal_archive_rejects_aux_tamper_and_missing(tmp_path: Path) -> None:
     archive_dir = _make_archive(tmp_path / "archive")
     case_path = archive_dir / "case.json"

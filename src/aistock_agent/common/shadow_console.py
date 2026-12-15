@@ -16,17 +16,18 @@ from __future__ import annotations
 
 import html
 import json
-import os
 from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
 from aistock_agent.common.m4_eval import (
     compute_m4_stats,
+    env_flag_enabled,
     resolve_m4_archive_root,
     resolve_m4_formal_roots,
     scan_formal_packages,
     scan_m4_manifests,
+    scoring_state,
     select_formal_packages_per_day,
 )
 from aistock_agent.common.markdown_lite import render_markdown
@@ -499,7 +500,8 @@ def refresh_shadow_console(
     out_path: Path | None = None,
     m4_archive_root: Path | None = None,
     formal_results_dirs: Sequence[Path] | None = None,
-    scoring_unlocked: bool | None = None,
+    scoring_locked: bool | None = None,
+    unblind_confirmed: bool | None = None,
 ) -> Path:
     """扫描 RunArchive 目录与 M4 manifest 并重生成评测台 HTML，返回输出路径。
 
@@ -530,17 +532,23 @@ def refresh_shadow_console(
     selected_formal = select_formal_packages_per_day(formal_data)
     m4_stats = compute_m4_stats(m4_data, formal_data)
 
-    requested_unlocked = scoring_unlocked
-    if requested_unlocked is None:
-        requested_unlocked = os.environ.get("AISTOCK_M4_SCORING_UNLOCKED", "").strip().lower() in (
-            "1",
-            "true",
-            "yes",
-            "on",
-        )
-    # 满六个独立合格交易日（formal 成功独立交易天数）后才允许解锁正式评分/公开对照
-    effective_unlocked = bool(requested_unlocked and m4_stats["formal_count"] >= 6)
-    locked = not effective_unlocked
+    requested_locked = (
+        scoring_locked
+        if scoring_locked is not None
+        else env_flag_enabled("AISTOCK_M4_SCORING_LOCKED")
+    )
+    requested_unblind = (
+        unblind_confirmed
+        if unblind_confirmed is not None
+        else env_flag_enabled("AISTOCK_M4_UNBLIND_CONFIRMED")
+    )
+    stage = scoring_state(
+        formal_data,
+        scoring_locked=requested_locked,
+        unblind_confirmed=requested_unblind,
+    )
+    named_visible = bool(stage["named_comparison_visible"])
+    locked = not named_visible
 
     if locked:
         # 锁分前共享页：仅显示正式样本的采集与准入状态；映射/答案/可识别来源对照不公开
@@ -589,12 +597,13 @@ def refresh_shadow_console(
             "locked": True,
             "formal_count": m4_stats["formal_count"],
             "formal_day_count": m4_stats["formal_count"],
+            **stage,
         }
         display_formal_data: list[dict[str, object]] = []
     else:
         display_m4_data = m4_data
         public_data = data
-        display_stats = {**m4_stats, "locked": False}
+        display_stats = {**m4_stats, "locked": False, **stage}
         display_formal_data = selected_formal
 
     html = (

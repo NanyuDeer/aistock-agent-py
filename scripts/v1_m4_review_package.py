@@ -309,6 +309,62 @@ def _validate_formal_private_dir(private_dir: Path | None) -> Path:
     return resolved
 
 
+def _question_answers(
+    snapshot: Any, payload: dict[str, Any], questions: list[str]
+) -> dict[str, list[str]]:
+    """按问项生成两路匿名回答；缺答统一标「未覆盖」。"""
+    question_keys = ("world_change", "transmission", "expectation", "pricing", "regime_break")
+    shadow_answers: list[str] = []
+    for key in question_keys:
+        state = snapshot.questions.get(key)
+        if state is None:
+            shadow_answers.append("未覆盖")
+            continue
+        if key == "pricing" and hasattr(state, "market_reaction"):
+            reaction = state.market_reaction
+            claims = list(getattr(reaction, "claims", []) or [])
+            status = str(getattr(reaction, "status", ""))
+            if not claims or status == "insufficient":
+                shadow_answers.append("未覆盖")
+            else:
+                shadow_answers.append(f"{status}：{'、'.join(claims)}")
+            continue
+        claims = list(getattr(state, "claims", []) or [])
+        status = str(getattr(state, "status", ""))
+        if not claims or status == "insufficient":
+            shadow_answers.append("未覆盖")
+        else:
+            shadow_answers.append(f"{status}：{'、'.join(claims)}")
+
+    phenomenon = str(payload.get("phenomenon") or "").strip()
+    position = payload.get("position")
+    position_summary = str(position.get("summary") or "").strip() if isinstance(position, dict) else ""
+    baseline_first = ""
+    baseline = payload.get("baseline")
+    if isinstance(baseline, list) and baseline and isinstance(baseline[0], dict):
+        first = baseline[0]
+        baseline_first = f"基线 {first.get('cell')}：P(涨)={first.get('prob_up')}，n_eff={first.get('n_eff')}"
+    invalidation = payload.get("invalidation")
+    invalidation_text = (
+        "；".join(str(x) for x in invalidation if str(x).strip())
+        if isinstance(invalidation, list)
+        else str(invalidation or "").strip()
+    )
+    baseline_raw = [
+        "；".join(x for x in (phenomenon, position_summary) if x),
+        "未覆盖",
+        "未覆盖",
+        "；".join(x for x in (position_summary, baseline_first) if x),
+        invalidation_text,
+    ]
+    baseline_answers = [text.strip() or "未覆盖" for text in baseline_raw]
+    assert len(questions) >= len(question_keys)
+    return {
+        "v1_shadow": shadow_answers + ["未覆盖"] * (len(questions) - len(shadow_answers)),
+        "baseline": baseline_answers + ["未覆盖"] * (len(questions) - len(baseline_answers)),
+    }
+
+
 def _emit_package(
     *,
     out: Path,
@@ -372,37 +428,38 @@ def _emit_package(
     (out / "facts_card.md").write_text(_mask("\n".join(facts)) + "\n", encoding="utf-8")
 
     x_side, y_side = order[0], order[1]
-    x_lines = sides[x_side].strip().splitlines()
-    y_lines = sides[y_side].strip().splitlines()
+    answer_maps = _question_answers(
+        snapshot, payload, [row.question for row in comparison.rows]
+    )
     rows = [
         f"# 评分表（{label}）",
         "",
-        "> 统一 X / Y 栏：不写来源名。机械列由脚本生成，**人评列留空**。",
+        "> 统一 X / Y 栏：不写来源名。机械列由脚本生成，**人评列留空**；缺答标「未覆盖」。",
         "",
         "| 问题 | X 回答 | Y 回答 | 证据 | 时点 | 替代解释 | 缺口 | 一致性 |",
         "|---|---|---|---|---|---|---|---|",
     ]
     for idx, row in enumerate(comparison.rows):
         q = row.question
-        x_text = x_lines[idx].split(":", 1)[-1].strip() if idx < len(x_lines) else "—"
-        y_text = y_lines[idx].split(":", 1)[-1].strip() if idx < len(y_lines) else "—"
-        x_text, y_text = _mask(x_text), _mask(y_text)
-        evidence = "有支持" if row.shadow_claims else "无"
-        on_time = "≤ cutoff" if row.shadow_status != "insufficient" else "—"
+        x_text = _mask(str(answer_maps[x_side][idx])) or "未覆盖"
+        y_text = _mask(str(answer_maps[y_side][idx])) or "未覆盖"
+        if x_text.strip() in ("—", "-", ""):
+            x_text = "未覆盖"
+        if y_text.strip() in ("—", "-", ""):
+            y_text = "未覆盖"
+        is_q34 = q.startswith("Q3") or q.startswith("Q4")
+        if is_q34:
+            # Q3/Q4 预填判定只保存在私有 answers.json，公开评分表留待人评
+            evidence = on_time = gap = consistency = "待评"
+        else:
+            evidence = "有支持" if row.shadow_claims else "无"
+            on_time = "≤ cutoff" if row.shadow_status != "insufficient" else "待评"
+            gap = _mask("；".join(row.shadow_missing)) or "未覆盖"
+            consistency = CONSISTENCY_TEXT.get(row.consistency, row.consistency)
         rows.append(
             f"| {q} | {x_text[:80]} | {y_text[:80]} | {evidence} | {on_time} | 待评 | "
-            f"{_mask('；'.join(row.shadow_missing)) or '—'} | "
-            f"{CONSISTENCY_TEXT.get(row.consistency, row.consistency)} |"
+            f"{gap} | {consistency} |"
         )
-    rows += [
-        "",
-        "## 两项独立门禁",
-        "",
-        f"- **G-Q3 PIT 可用性**：{snapshot.questions['expectation'].status}"
-        f"（缺口：{'；'.join(snapshot.questions['expectation'].missing)}）",
-        f"- **G-Q4 不过度声称**：反应 {snapshot.questions['pricing'].market_reaction.status}"
-        f" / 隐含 {snapshot.questions['pricing'].implied_conditions.status}",
-    ]
     (out / "scoring.md").write_text(_mask("\n".join(rows)) + "\n", encoding="utf-8")
 
     mapping = {
@@ -427,6 +484,24 @@ def _emit_package(
                         "reaction": snapshot.questions["pricing"].market_reaction.status,
                         "implied": snapshot.questions["pricing"].implied_conditions.status,
                     },
+                },
+                "prefilled_judgments": {
+                    "G-Q3": snapshot.questions["expectation"].status,
+                    "G-Q4": {
+                        "reaction": snapshot.questions["pricing"].market_reaction.status,
+                        "implied": snapshot.questions["pricing"].implied_conditions.status,
+                    },
+                    "rows": [
+                        {
+                            "question": row.question,
+                            "shadow_status": row.shadow_status,
+                            "shadow_claims": list(row.shadow_claims),
+                            "shadow_missing": list(row.shadow_missing),
+                            "consistency": row.consistency,
+                            "note": row.note,
+                        }
+                        for row in comparison.rows
+                    ],
                 },
                 "判定规则": "五问 × 四列；两项门禁独立，不与其它问题等权",
             },

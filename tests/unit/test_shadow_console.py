@@ -655,11 +655,11 @@ def _write_world_model_runs(runs: Path) -> None:
     )
 
 
-def test_locked_hides_world_comparisons_and_unlocked_needs_six_days(tmp_path: Path) -> None:
+def test_named_comparison_requires_six_days_scoring_locked_and_unblind(tmp_path: Path) -> None:
     runs = tmp_path / "runs"
     _write_world_model_runs(runs)
     formal_root = tmp_path / "formal"
-    # 仅 5 个交易日：即使申请解锁也保持锁分，世界模型对照不上公开页
+    # 仅 5 个交易日：即使锁分+揭盲确认也无具名对照
     for i in range(1, 6):
         date = f"2026-12-0{i}"
         _write_formal_success(
@@ -673,7 +673,8 @@ def test_locked_hides_world_comparisons_and_unlocked_needs_six_days(tmp_path: Pa
         runs_dir=runs,
         out_path=out_locked,
         formal_results_dirs=[formal_root],
-        scoring_unlocked=True,
+        scoring_locked=True,
+        unblind_confirmed=True,
     )
     html_locked = out_locked.read_text(encoding="utf-8")
     data_locked = _extract_json_const(html_locked, "DATA")
@@ -684,26 +685,55 @@ def test_locked_hides_world_comparisons_and_unlocked_needs_six_days(tmp_path: Pa
     assert isinstance(stats_locked, dict)
     assert stats_locked["locked"] is True
     assert stats_locked["formal_count"] == 5
+    assert stats_locked["anonymous_package_ready"] is False
+    assert stats_locked["named_comparison_visible"] is False
 
-    # 补足第 6 个独立交易日并申请解锁 → 显示完整对照与口径徽标
+    # 补足第 6 个独立交易日：满六日可发匿名包，但未标锁分 / 未确认揭盲仍无具名对照
     _write_formal_success(
         formal_root,
         date="2026-12-06",
         state_rv="state_daily_row:2026-12-06@v1#2026-12-06T18:24:46+08:00",
         payload_at="2026-12-06T18:25:19.235463+08:00",
     )
+    for label, locked_flag, unblind_flag in (
+        ("not-locked", False, True),
+        ("not-unblinded", True, False),
+        ("default", False, False),
+    ):
+        out_phase = tmp_path / f"console-{label}.html"
+        shadow_console.refresh_shadow_console(
+            runs_dir=runs,
+            out_path=out_phase,
+            formal_results_dirs=[formal_root],
+            scoring_locked=locked_flag,
+            unblind_confirmed=unblind_flag,
+        )
+        html_phase = out_phase.read_text(encoding="utf-8")
+        data_phase = _extract_json_const(html_phase, "DATA")
+        assert isinstance(data_phase, list) and data_phase == []
+        assert "缺口甲" not in html_phase
+        stats_phase = _extract_json_const(html_phase, "M4_STATS")
+        assert isinstance(stats_phase, dict)
+        assert stats_phase["anonymous_package_ready"] is True
+        assert stats_phase["locked"] is True
+        assert stats_phase["named_comparison_visible"] is False
+
+    # 满六日 + 评分锁定 + 组长确认揭盲 → 才发布具名对照
     out_unlocked = tmp_path / "console-unlocked.html"
     shadow_console.refresh_shadow_console(
         runs_dir=runs,
         out_path=out_unlocked,
         formal_results_dirs=[formal_root],
-        scoring_unlocked=True,
+        scoring_locked=True,
+        unblind_confirmed=True,
     )
     html = out_unlocked.read_text(encoding="utf-8")
     stats = _extract_json_const(html, "M4_STATS")
     assert isinstance(stats, dict)
     assert stats["locked"] is False
     assert stats["formal_count"] == 6
+    assert stats["anonymous_package_ready"] is True
+    assert stats["named_comparison_visible"] is True
     data = _extract_json_const(html, "DATA")
     assert isinstance(data, list)
     kinds = {d["comparison"]["sample_kind"] for d in data if d.get("comparison")}

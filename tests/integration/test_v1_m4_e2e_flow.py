@@ -36,6 +36,7 @@ def _scenario(
     state_computed_at: str,
     payload_computed_at: str,
     read_at: str,
+    query_started_at: str | None = None,
 ) -> dict[str, Any]:
     state = json.loads((DEV / "state_daily.json").read_text(encoding="utf-8"))
     state["trade_date"] = trade_date
@@ -63,8 +64,10 @@ def _scenario(
             "market_insight_daily": insight_row,
             "state_computed_at": state_computed_at,
             "payload_computed_at": payload_computed_at,
-            "read_at": read_at,
+            # 数据库 statement 时间（查询发起时刻）；正式 read_at 由 app-api 解析后现场记录
+            "read_at": query_started_at or read_at,
         },
+        "read_at_clock": read_at,
         "payload_for_upsert": payload,
     }
 
@@ -126,12 +129,13 @@ def test_e2e_archive_to_formal_to_progress(tmp_path: Path) -> None:
             payload_computed_at="2026-12-15T18:25:19.235463+08:00",
             read_at="2026-12-15T19:05:00.123456+08:00",
         ),
-        # 跨 19:00 读取 → rejected，不可进入 formal
+        # 查询 19:00 前发起（statement 时间 18:59:59）、19:00 后完成解析 → rejected
         _scenario(
             trade_date="2026-12-16",
             state_computed_at="2026-12-16T18:24:46.600990+08:00",
             payload_computed_at="2026-12-16T18:25:19.235463+08:00",
             read_at="2026-12-16T19:00:00.000001+08:00",
+            query_started_at="2026-12-16T18:59:59.000000+08:00",
         ),
         # 第三个交易日用于中途打包失败后重试
         _scenario(

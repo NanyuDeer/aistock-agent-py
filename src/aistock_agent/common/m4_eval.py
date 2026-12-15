@@ -25,6 +25,11 @@ PUBLIC_LEAK_TOKENS: tuple[str, ...] = (
 )
 
 
+def env_flag_enabled(name: str, env: Mapping[str, str] | None = None) -> bool:
+    source = os.environ if env is None else env
+    return source.get(name, "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def resolve_m4_archive_root(explicit: Path | None = None) -> Path | None:
     if explicit is not None:
         return explicit
@@ -199,6 +204,34 @@ def select_formal_packages_per_day(
             continue
         selected[date] = dict(pkg)
     return [selected[date] for date in sorted(selected)]
+
+
+SCORING_MIN_DAYS = 6
+
+
+def scoring_state(
+    formal_packages: Sequence[Mapping[str, Any]],
+    *,
+    scoring_locked: bool,
+    unblind_confirmed: bool,
+) -> dict[str, object]:
+    """评分阶段可见性状态机。
+
+    - 满 6 个独立合格交易日（formal 成功独立交易日）后才可发匿名包；
+    - 评分锁定（scoring_locked）并由组长确认揭盲（unblind_confirmed）后，
+      共享 8899 才允许发布具名对照；
+    - 满 6 日但未锁分（或未揭盲确认）时仍无具名对照。
+    """
+    days = len(select_formal_packages_per_day(formal_packages))
+    anonymous_ready = days >= SCORING_MIN_DAYS
+    named_visible = bool(anonymous_ready and scoring_locked and unblind_confirmed)
+    return {
+        "formal_day_count": days,
+        "anonymous_package_ready": anonymous_ready,
+        "scoring_locked": bool(scoring_locked),
+        "unblind_confirmed": bool(unblind_confirmed),
+        "named_comparison_visible": named_visible,
+    }
 
 
 def compute_m4_stats(
