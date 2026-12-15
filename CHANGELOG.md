@@ -1,5 +1,19 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [main] 2026-12-15 — review 北极星现状图、世界模型 V2 改进清单与只读 MCP 调研（文档）
+
+**开发者**: Aria
+
+### 文档
+
+- 新增 `docs/planning/2026-12-10-review-north-star-status.svg`：按北极星 §2.1/§3 重画 review 主链，标出 LIVE / 影子 / 未开 / V1 地基 / 未实现；仍未实现或未转正的重点为独立反证、回改确定性、协作与单写者转正、状态生命周期、跨期溯源、判断验证闭环、Token 硬上限、方法论系统、三层验收。
+- 新增 `docs/planning/2026-12-10-世界模型V2-review改进清单.md`：校正版本口径（同事落地的是 V1 融合定稿，V2 合并稿尚未落地），给出 review 方向性修改与 P0/P1/P2 施工清单。
+- 新增 `docs/planning/2026-12-10-迭代报告只读MCP接入调研-Trae版.md`：把原 WorkBuddy 版改写为 Trae IDE / SOLO / CLI 接入口径（`.trae/mcp.json` 或设置中心配 HTTP `url` + Bearer `headers`；首期不列 OAuth；真实令牌不入仓）。
+- 同步 `docs/00-文档地图.md` 的 planning 行登记以上三份文档。
+- 纯文档，无代码改动，未动生产。
+
+---
+
 ## [fix/iterate-trigger-pool-init] 2026-12-10 — 修复手动触发脚本连接池未初始化
 
 **开发者**: Aria
