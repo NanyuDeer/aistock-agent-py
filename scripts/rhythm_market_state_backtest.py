@@ -48,11 +48,29 @@ SLOTS = ("after_close", "morning", "midday", "tail")
 
 
 def load_index_rows(path: Path) -> list[dict[str, Any]]:
-    """读取 Tushare index_daily 冻结 JSON → 升序标准行（amount 保留千元原值）。"""
+    """读取冻结指数 K 线 → 升序标准行。
+
+    兼容：① 既有冻结文件（Tushare data.fields/items）；② Node 指数区间接口冻结封装
+    （`rows` 行数组）；③ 裸 rows 列表。amount 保留千元原值。
+    """
     raw = json.loads(path.read_text(encoding="utf-8"))
-    fields = raw["data"]["fields"]
-    rows = [dict(zip(fields, item, strict=False)) for item in raw["data"]["items"]]
-    rows = [r for r in rows if r.get("trade_date") and r.get("close") is not None]
+    if isinstance(raw, list):
+        raw_rows: list[object] = raw
+    elif isinstance(raw, dict) and isinstance(raw.get("rows"), list):
+        raw_rows = list(raw["rows"])
+    elif isinstance(raw, dict) and isinstance(raw.get("data"), dict):
+        data = raw["data"]
+        fields = data.get("fields")
+        items = data.get("items")
+        if not isinstance(fields, list) or not isinstance(items, list):
+            raise ValueError(f"unrecognized frozen index K-line schema: {path}")
+        raw_rows = [dict(zip(fields, item, strict=False)) for item in items]
+    else:
+        raise ValueError(f"unrecognized frozen index K-line schema: {path}")
+    rows = [
+        r for r in raw_rows
+        if isinstance(r, dict) and r.get("trade_date") and r.get("close") is not None
+    ]
     rows.sort(key=lambda r: str(r["trade_date"]))
     return rows
 
@@ -1172,8 +1190,12 @@ def render_markdown(
         "## 8. 复现方式",
         "",
         "```bash",
-        "TUSHARE_TOKEN=... python -m scripts.freeze_rhythm_market_state_history \\",
+        "python -m scripts.freeze_rhythm_market_state_history \\",
         "    --out-dir docs/agent-outputs/rhythm-history-YYYYMMDD --days 60",
+        "# 指数 K 线消费负责人导出冻结文件（或未提供时走 Node /internal 指数区间接口）：",
+        "python -m scripts.freeze_rhythm_market_state_history \\",
+        "    --out-dir docs/agent-outputs/rhythm-history-YYYYMMDD \\",
+        "    --index-file <负责人导出的冻结指数K线.json>",
         "python -m scripts.rhythm_market_state_backtest reconstruct \\",
         "    --history-dir docs/agent-outputs/rhythm-history-YYYYMMDD \\",
         "    --output docs/planning/2026-12-15-任务5-节奏大师改造-回测报告.md",
