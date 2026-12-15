@@ -482,6 +482,21 @@ async def test_morning_with_ref_keeps_position_outputs_identical(
     assert ref_card["position_index"] == base_card["position_index"]
     assert ref_card["position_band"]["text"] == base_card["position_band"]["text"]
     assert ref_card["position_ledger"] == base_card["position_ledger"]
+    # 任务 5：四态/上限字段同样不受解释引用开关影响（逐字段）
+    for key in (
+        "market_state",
+        "market_state_evidence",
+        "raw_position_index",
+        "raw_position_text",
+        "final_position_index",
+        "final_position_text",
+        "state_cap_index",
+        "capped_by_state",
+        "cap_note",
+        "break_signals",
+        "break_signals_gap",
+    ):
+        assert ref_card.get(key) == base_card.get(key)
     # 引擎调用行为一致（次数相同、入参不含研判）
     assert with_ref_calls == baseline_calls
     assert with_ref_calls == baseline_calls
@@ -614,3 +629,40 @@ def test_published_event_branch_is_hit_by_d0_surprise() -> None:
             if hit != base:
                 hits.append((name, base, hit))
     assert hits, "已公布事件分支在所有样本上都未命中"
+
+
+@pytest.mark.asyncio
+async def test_a7_market_state_enabled_with_ref_keeps_position_and_ledger_identical(
+    temp_sentiment: Path,
+    mock_api: AsyncMock,
+    mock_llm: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """任务 5 开关打开且上限生效时，A7 双跑仍逐字段一致（含新字段与完整账本）。"""
+    monkeypatch.setattr(worker_mod.settings, "rhythm_market_state_enabled", True)
+    # 170 根温和震荡完成 K 线 → 四态判为 range（上限 2 档）；基准卡 3 档 → 压档生效
+    long_rows = []
+    for i in range(170):
+        c = float(3000 + (i % 7))
+        long_rows.append({
+            "trade_date": "20260828",
+            "open": c, "high": c + 10, "low": c - 10, "close": c,
+            "pct_chg": 0.0, "vol": 100, "amount": 120.0,
+        })
+    mock_api.get_index_kline = AsyncMock(return_value=long_rows)
+    responses = await _frozen_responses_with_basis(mock_api)
+
+    baseline = await _run_morning({}, responses)
+    with_ref = await _run_morning({"judgment_snapshot": _snapshot_for_20260831()}, responses)
+    base_card, ref_card = _card(baseline), _card(with_ref)
+    assert ref_card["market_state"] == base_card["market_state"] == "range"
+    assert ref_card["raw_position_index"] == base_card["raw_position_index"] == 3
+    assert ref_card["final_position_index"] == base_card["final_position_index"] == 2
+    assert ref_card["capped_by_state"] is True and base_card["capped_by_state"] is True
+    assert ref_card["position_index"] == base_card["position_index"] == 2
+    assert ref_card["position_band"]["text"] == base_card["position_band"]["text"]
+    assert ref_card["position_ledger"] == base_card["position_ledger"]
+    assert ref_card["break_signals"] == base_card["break_signals"]
+    ref = ref_card["explanation_ref"]
+    assert ref["replay_mode"] == "strict" and ref["verify_at"] == "2026-08-31"
+    assert "explanation_ref" not in base_card

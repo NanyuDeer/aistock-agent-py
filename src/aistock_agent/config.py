@@ -385,6 +385,10 @@ class Settings(BaseSettings):
     # 与 morning/review 的区别：本批不属于行为切换，enabled 打开也不改判定逻辑。
     rhythm_master_judgment_shadow: bool = False
     rhythm_master_judgment_enabled: bool = False
+    # 任务 5 · 节奏大师四态上限（2026-12-15 组长裁决）：正式验收完成前生产沿用
+    # 现行仓位逻辑 → 默认 False（不判定四态、不压档、不改变现有输出）。
+    # 验收通过后由部署清单显式置 true 开启；回放/验收脚本可显式打开。
+    rhythm_market_state_enabled: bool = False
     # 重大事件时间线（Event Entity）物化开关（spec §5A.3/§10.2）：app-api /internal/event-entities
     # 端点已落地（app-api 2026-09-15 起），默认开启：News 通道的重大事件物化为 Event Entity，
     # 供重大事件时间线展示。物化失败只 warning，不阻断抓取/传导主链路（EVENT_ENTITY_ENABLED）。

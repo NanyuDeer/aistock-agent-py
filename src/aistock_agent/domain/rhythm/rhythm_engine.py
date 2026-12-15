@@ -12,10 +12,16 @@ from datetime import date
 from typing import Any, Literal, cast
 
 from aistock_agent.config import settings
+from aistock_agent.domain.rhythm.market_state import (
+    STATE_LABEL,
+    apply_state_cap,
+    build_cap_note,
+)
 from aistock_agent.domain.rhythm.rhythm_reversal import settle_probe
 from aistock_agent.schemas.rhythm_master import (
     Direction,
     LedgerItem,
+    MarketState,
     PolicyCatalyst,
     PositionAction,
     PositionLedger,
@@ -167,6 +173,7 @@ def position_band_to_action(
     *,
     from_index: int | None = None,
     gate_blocked: bool = False,
+    cap_index: int | None = None,
 ) -> dict[str, Any]:
     """按 direction 生成结构化仓位动作，并接到当前档位（因果输出 spec §7）。
 
@@ -207,7 +214,10 @@ def position_band_to_action(
             to_index = from_index
             change = "闸门未解除，暂不加"
         else:
-            to_index = max(LADDER_MIN, min(LADDER_MAX, from_index + delta))
+            upper = LADDER_MAX
+            if cap_index is not None:
+                upper = max(LADDER_MIN, min(LADDER_MAX, cap_index))
+            to_index = max(LADDER_MIN, min(upper, from_index + delta))
             step = to_index - from_index
             if step == 0:
                 change = "维持"
@@ -398,6 +408,45 @@ def _reversal_value_text(facts: ReversalFacts) -> str:
     return "，".join(parts)
 
 
+def apply_state_cap_to_ledger(
+    ledger: PositionLedger,
+    *,
+    raw_index: int,
+    state: MarketState | None,
+) -> PositionLedger:
+    """统一出口写账本：raw 为现行规则档位，final = min(raw, cap)；同步账本条目。"""
+    raw = max(LADDER_MIN, min(LADDER_MAX, int(raw_index)))
+    if state is None:
+        return ledger.model_copy(update={"raw_index": raw})
+    final, cap_index, capped = apply_state_cap(raw, state)
+    raw_text = POSITION_LADDER[raw]
+    final_text = POSITION_LADDER[final]
+    cap_note = build_cap_note(
+        raw_index=raw,
+        final_index=final,
+        state=state,
+        raw_text=raw_text,
+        final_text=final_text,
+    )
+    item = LedgerItem(
+        key="market_state",
+        value_text=f"市场状态：{STATE_LABEL[state]}（上限{final_text}）",
+        judgement=STATE_LABEL[state],
+        effect=cap_note if (capped and cap_note) else "未触发上限",
+        status="blocking" if capped else "neutral",
+    )
+    items = [i for i in ledger.items if i.key != "market_state"]
+    items.append(item)
+    return ledger.model_copy(update={
+        "items": items,
+        "raw_index": raw,
+        "final_index": final,
+        "state_cap_index": cap_index,
+        "market_state": state,
+        "capped_by_state": capped,
+    })
+
+
 def derive_position_index(
     *,
     index_closes: list[float],
@@ -410,6 +459,7 @@ def derive_position_index(
     policy_catalyst: PolicyCatalyst | None = None,
     probe_before: ProbeState | None = None,
     target_date: str | None = None,
+    market_state: MarketState | None = None,
 ) -> tuple[int, PositionLedger]:
     """仓位档位序号 0-4 + 推导账本（因果输出 spec §4.1，H1 绝对锚定）。
 
@@ -519,6 +569,12 @@ def derive_position_index(
     retreat_cap, retreat_reason = _retreat_cap(limit_indicators)
     if retreat_cap is not None:
         final = min(final, retreat_cap)
+    # 四态上限（任务 5）：可选参数，默认 None = 旧调用行为零变化；worker 在统一出口另接。
+    raw_final = final
+    state_cap_index: int | None = None
+    capped_by_state = False
+    if market_state is not None:
+        final, state_cap_index, capped_by_state = apply_state_cap(raw_final, market_state)
     # 事件前档位（step2 结束、step3 之前）：盘前撤销「临近 +1」的唯一无歧义基线
     event_off_index = max(LADDER_MIN, min(LADDER_MAX, base_after_mainline))
     # 幂等闸门（职责重定义 spec §4.1）：事件调整「已计入」的类型（approaching / result）
@@ -555,6 +611,10 @@ def derive_position_index(
     # 试探仓状态与反转项挂在账本上（spec §5.2 / §5.5）。
     # 不改 _build_position_ledger 签名：它拿不到 reversal_activated 这类定档局部结论。
     ledger = ledger.model_copy(update={"probe": probe_new})
+    if market_state is not None:
+        ledger = apply_state_cap_to_ledger(
+            ledger, raw_index=raw_final, state=market_state
+        )
     if reversal is not None:
         # 显示类型收窄到 LedgerItem.status 的 Literal（值域即这三档，见 schemas）
         reversal_status: Literal["supporting", "neutral", "missing"]
@@ -1028,6 +1088,7 @@ def build_technical_branches(
     data_missing: list[str] | None = None,
     from_index: int | None = None,
     gate_blocked: bool = False,
+    cap_index: int | None = None,
 ) -> list[dict[str, Any]]:
     """确定性技术点位节点（§19.2，G19：点位由 engine 按当日行情计算）。
 
@@ -1083,7 +1144,7 @@ def build_technical_branches(
                 },
                 "position_action": position_band_to_action(
                     POSITION_BANDS["active"], "bullish",
-                    from_index=from_index, gate_blocked=gate_blocked,
+                    from_index=from_index, gate_blocked=gate_blocked, cap_index=cap_index,
                 ),
                 "anchor": {
                     "metric": "index_close",
@@ -1109,7 +1170,7 @@ def build_technical_branches(
                 },
                 "position_action": position_band_to_action(
                     POSITION_BANDS["ice"], "bearish",
-                    from_index=from_index, gate_blocked=gate_blocked,
+                    from_index=from_index, gate_blocked=gate_blocked, cap_index=cap_index,
                 ),
                 "anchor": {
                     "metric": "index_close",
@@ -1135,7 +1196,7 @@ def build_technical_branches(
                 },
                 "position_action": position_band_to_action(
                     POSITION_BANDS["normal"], "neutral",
-                    from_index=from_index, gate_blocked=gate_blocked,
+                    from_index=from_index, gate_blocked=gate_blocked, cap_index=cap_index,
                 ),
                 "anchor": {
                     "metric": "index_close",
@@ -1162,7 +1223,7 @@ def build_technical_branches(
             },
             "position_action": position_band_to_action(
                 POSITION_BANDS["active"], "bullish",
-                from_index=from_index, gate_blocked=gate_blocked,
+                from_index=from_index, gate_blocked=gate_blocked, cap_index=cap_index,
             ),
             "anchor": {
                 "metric": "index_close",
@@ -1187,7 +1248,7 @@ def build_technical_branches(
             },
             "position_action": position_band_to_action(
                 POSITION_BANDS["ice"], "bearish",
-                from_index=from_index, gate_blocked=gate_blocked,
+                from_index=from_index, gate_blocked=gate_blocked, cap_index=cap_index,
             ),
             "anchor": {
                 "metric": "index_close",
@@ -1212,7 +1273,7 @@ def build_technical_branches(
             },
             "position_action": position_band_to_action(
                 POSITION_BANDS["normal"], "neutral",
-                from_index=from_index, gate_blocked=gate_blocked,
+                from_index=from_index, gate_blocked=gate_blocked, cap_index=cap_index,
             ),
             "anchor": {
                 "metric": "index_close",
@@ -1251,6 +1312,7 @@ def build_event_branch(
     *,
     from_index: int | None = None,
     gate_blocked: bool = False,
+    cap_index: int | None = None,
 ) -> list[dict[str, Any]]:
     """事件节点（spec §19.2/D10/D15 + 本 spec §5.4/G12）：枚举分档（预期差）。
 
@@ -1292,7 +1354,7 @@ def build_event_branch(
                 },
                 "position_action": position_band_to_action(
                     POSITION_BANDS[band_key], direction,
-                    from_index=from_index, gate_blocked=gate_blocked,
+                    from_index=from_index, gate_blocked=gate_blocked, cap_index=cap_index,
                 ),
                 "anchor": {
                     "metric": "index_close",
