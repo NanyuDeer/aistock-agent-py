@@ -418,3 +418,329 @@ def test_cli_main_writes_html(tmp_path: Path) -> None:
     assert code == 0
     assert out.exists()
     assert "统一报告对比评测台" in out.read_text(encoding="utf-8")
+
+# ---------- M4 manifest 扫描 / 统计 / 口径徽标 ----------
+
+
+def _write_m4_manifest(
+    root: Path,
+    *,
+    date: str = "2026-12-14",
+    state_rv: str = "state_daily_row:2026-12-14@v1#2026-12-14T18:24:46.600990+08:00",
+    payload_at: str = "2026-12-14T18:25:19.235463+08:00",
+    read_at: str = "2026-12-14T18:30:12.123456+08:00",
+    capture_status: str = "captured",
+    admission_status: str = "qualified",
+    reasons: list[str] | None = None,
+    tag: str = "v1",
+) -> Path:
+    d = root / date / "state" / tag
+    d.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        "schema_version": "m4.archive.manifest.v1",
+        "trade_date": date,
+        "state_row_version": state_rv,
+        "payload_row_version": state_rv,
+        "state_computed_at": "2026-12-14T18:24:46.600990+08:00",
+        "payload_computed_at": payload_at,
+        "read_at": read_at,
+        "write_succeeded_at": payload_at,
+        "sha256": {"state_daily.json": "a" * 64, "market_insight_daily.json": "b" * 64},
+        "capture_status": capture_status,
+        "admission_status": admission_status,
+        "failure_reason": (reasons or [None])[0] if capture_status == "failed" or admission_status == "rejected" else None,
+        "reasons": reasons or [],
+    }
+    (d / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    return d / "manifest.json"
+
+
+def _write_formal_success(root: Path, *, date: str = "2026-12-14", state_rv: str = "rv1", payload_at: str = "2026-12-14T18:25:19.235463+08:00", status: str = "succeeded", mode: str = "formal") -> None:
+    d = root / date / "pkg"
+    d.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        "label": "盲测",
+        "trade_date": date,
+        "state_row_version": state_rv,
+        "payload_computed_at": payload_at,
+        "packaging": {"mode": mode, "status": status},
+    }
+    (d / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+
+
+def _extract_json_const(html: str, name: str) -> object:
+    import re
+
+    m = re.search(rf"const {name} = (.*?);\r?\n", html, re.S)
+    assert m is not None, f"missing {name}"
+    return json.loads(m.group(1))
+
+
+def test_refresh_locked_shows_only_formal_status(tmp_path: Path) -> None:
+    """锁分前共享页只显示正式样本的采集/准入状态，不暴露 rejected/哈希/路径等细节。"""
+    m4_root = tmp_path / "m4"
+    _write_m4_manifest(m4_root, tag="qualified")
+    _write_m4_manifest(
+        m4_root,
+        read_at="2026-12-14T19:00:01.000000+08:00",
+        admission_status="rejected",
+        reasons=["read_after_cutoff"],
+        tag="rejected",
+    )
+    _write_m4_manifest(
+        m4_root,
+        date="2026-12-13",
+        capture_status="failed",
+        admission_status="rejected",
+        reasons=["archive_write_failed"],
+        tag="failed",
+    )
+    bad = m4_root / "2026-12-12" / "bad"
+    bad.mkdir(parents=True, exist_ok=True)
+    (bad / "manifest.json").write_text("{not json", encoding="utf-8")
+
+    formal_root = tmp_path / "formal"
+    _write_formal_success(
+        formal_root,
+        state_rv="state_daily_row:2026-12-14@v1#2026-12-14T18:24:46.600990+08:00",
+    )
+    _write_formal_success(
+        formal_root,
+        date="2026-12-13",
+        state_rv="rv-other",
+        payload_at="x",
+        status="failed",
+    )
+    _write_formal_success(
+        formal_root,
+        date="2026-12-12",
+        state_rv="rv-ref",
+        payload_at="y",
+        mode="reference",
+    )
+
+    out = tmp_path / "console.html"
+    shadow_console.refresh_shadow_console(
+        runs_dir=tmp_path / "runs",
+        out_path=out,
+        m4_archive_root=m4_root,
+        formal_results_dirs=[formal_root],
+    )
+    html = out.read_text(encoding="utf-8")
+    stats = _extract_json_const(html, "M4_STATS")
+    assert isinstance(stats, dict)
+    assert stats["locked"] is True
+    assert stats["formal_count"] == 1
+    assert "formal_day_count" in stats
+    display = _extract_json_const(html, "M4_DATA")
+    assert isinstance(display, list)
+    assert display == [
+        {
+            "trade_date": "2026-12-14",
+            "capture_status": "captured",
+            "admission_status": "qualified",
+            "read_at": "2026-12-14T18:30:12.123456+08:00",
+        }
+    ]
+    assert "锁分前" in html
+    # 非正式样本细节/哈希/拒绝原因不进入公开 HTML
+    assert "2026-12-14T19:00:01.000000+08:00" not in html
+    assert "read_after_cutoff" not in html
+    assert "archive_write_failed" not in html
+    assert "a" * 64 not in html
+    assert "state_daily_row:2026-12-14@v1" not in html
+
+
+def test_formal_count_by_independent_trading_day(tmp_path: Path) -> None:
+    """qualified 不计正式；formal 进度按独立交易日计数，同日多份 formal 只算 1 天并只取首对。"""
+    m4_root = tmp_path / "m4"
+    _write_m4_manifest(m4_root, tag="qualified")
+    formal_root = tmp_path / "formal"
+    _write_formal_success(
+        formal_root,
+        state_rv="state_daily_row:2026-12-14@v1#2026-12-14T18:24:46.600990+08:00",
+    )
+    # 同日第二份 formal 成功：不计第二天
+    _write_formal_success(
+        formal_root,
+        date="2026-12-14",
+        state_rv="rv-later",
+        payload_at="2026-12-14T18:40:00.000000+08:00",
+    )
+    out = tmp_path / "console.html"
+    shadow_console.refresh_shadow_console(
+        runs_dir=tmp_path / "runs",
+        out_path=out,
+        m4_archive_root=m4_root,
+        formal_results_dirs=[formal_root],
+    )
+    stats = _extract_json_const(out.read_text(encoding="utf-8"), "M4_STATS")
+    assert isinstance(stats, dict)
+    assert stats["formal_count"] == 1
+    display = _extract_json_const(out.read_text(encoding="utf-8"), "M4_DATA")
+    assert isinstance(display, list) and len(display) == 1
+
+    # 未 formal 成功时正式样本为 0；qualified 只作可准入
+    out2 = tmp_path / "console2.html"
+    shadow_console.refresh_shadow_console(
+        runs_dir=tmp_path / "runs",
+        out_path=out2,
+        m4_archive_root=m4_root,
+        formal_results_dirs=[],
+    )
+    stats2 = _extract_json_const(out2.read_text(encoding="utf-8"), "M4_STATS")
+    assert isinstance(stats2, dict)
+    assert stats2["formal_count"] == 0
+
+
+def _write_six_formal_days(formal_root: Path) -> None:
+    for i in range(1, 7):
+        date = f"2026-12-0{i}"
+        _write_formal_success(
+            formal_root,
+            date=date,
+            state_rv=f"state_daily_row:{date}@v1#{date}T18:24:46+08:00",
+            payload_at=f"{date}T18:25:19.235463+08:00",
+        )
+
+
+def _write_world_model_runs(runs: Path) -> None:
+    for idx, kind in enumerate(("strict", "reconstructed_post_hoc", "synthetic"), start=1):
+        _write(
+            runs,
+            f"2026-12-0{idx}",
+            "world_market_insight",
+            f"wm-{kind}",
+            {
+                "feature_id": "world_market_insight",
+                "profile": "world_market_insight",
+                "report_date": f"2026-12-0{idx}",
+                "slot": None,
+                "run_id": f"wm-{kind}",
+                "baseline": {"variant": "匿名输出 A", "content_type": "markdown", "content": "A"},
+                "candidate": {"variant": "匿名输出 B", "content_type": "markdown", "content": "B"},
+                "comparison": {
+                    "sample_kind": kind,
+                    "rows": [
+                        {
+                            "question": "Q1",
+                            "shadow_status": "confirmed",
+                            "consistency": "consistent",
+                            "shadow_missing": [],
+                        }
+                    ],
+                },
+            },
+        )
+    _write(
+        runs,
+        "2026-08-31",
+        "world_rhythm_morning",
+        "rhythm-ref",
+        {
+            "feature_id": "world_rhythm_morning",
+            "profile": "world_rhythm_morning",
+            "report_date": "2026-08-31",
+            "slot": "pre",
+            "run_id": "rhythm-ref",
+            "baseline": {"variant": "匿名输出 A", "content_type": "markdown", "content": "无引用"},
+            "candidate": {"variant": "匿名输出 B", "content_type": "markdown", "content": "带引用"},
+            "comparison": {
+                "sample_kind": "synthetic",
+                "explanation_ref": {"schema": "rhythm.explanation_ref.v1", "judgment_id": "j1"},
+                "reference_status": {"status": "attached", "reason": "", "detail": ""},
+                "gaps": ["缺口甲"],
+            },
+        },
+    )
+
+
+def test_named_comparison_requires_six_days_scoring_locked_and_unblind(tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    _write_world_model_runs(runs)
+    formal_root = tmp_path / "formal"
+    # 仅 5 个交易日：即使锁分+揭盲确认也无具名对照
+    for i in range(1, 6):
+        date = f"2026-12-0{i}"
+        _write_formal_success(
+            formal_root,
+            date=date,
+            state_rv=f"state_daily_row:{date}@v1#{date}T18:24:46+08:00",
+            payload_at=f"{date}T18:25:19.235463+08:00",
+        )
+    out_locked = tmp_path / "console-locked.html"
+    shadow_console.refresh_shadow_console(
+        runs_dir=runs,
+        out_path=out_locked,
+        formal_results_dirs=[formal_root],
+        scoring_locked=True,
+        unblind_confirmed=True,
+    )
+    html_locked = out_locked.read_text(encoding="utf-8")
+    data_locked = _extract_json_const(html_locked, "DATA")
+    assert isinstance(data_locked, list) and data_locked == []
+    assert "缺口甲" not in html_locked
+    assert "rhythm-ref" not in html_locked
+    stats_locked = _extract_json_const(html_locked, "M4_STATS")
+    assert isinstance(stats_locked, dict)
+    assert stats_locked["locked"] is True
+    assert stats_locked["formal_count"] == 5
+    assert stats_locked["anonymous_package_ready"] is False
+    assert stats_locked["named_comparison_visible"] is False
+
+    # 补足第 6 个独立交易日：满六日可发匿名包，但未标锁分 / 未确认揭盲仍无具名对照
+    _write_formal_success(
+        formal_root,
+        date="2026-12-06",
+        state_rv="state_daily_row:2026-12-06@v1#2026-12-06T18:24:46+08:00",
+        payload_at="2026-12-06T18:25:19.235463+08:00",
+    )
+    for label, locked_flag, unblind_flag in (
+        ("not-locked", False, True),
+        ("not-unblinded", True, False),
+        ("default", False, False),
+    ):
+        out_phase = tmp_path / f"console-{label}.html"
+        shadow_console.refresh_shadow_console(
+            runs_dir=runs,
+            out_path=out_phase,
+            formal_results_dirs=[formal_root],
+            scoring_locked=locked_flag,
+            unblind_confirmed=unblind_flag,
+        )
+        html_phase = out_phase.read_text(encoding="utf-8")
+        data_phase = _extract_json_const(html_phase, "DATA")
+        assert isinstance(data_phase, list) and data_phase == []
+        assert "缺口甲" not in html_phase
+        stats_phase = _extract_json_const(html_phase, "M4_STATS")
+        assert isinstance(stats_phase, dict)
+        assert stats_phase["anonymous_package_ready"] is True
+        assert stats_phase["locked"] is True
+        assert stats_phase["named_comparison_visible"] is False
+
+    # 满六日 + 评分锁定 + 组长确认揭盲 → 才发布具名对照
+    out_unlocked = tmp_path / "console-unlocked.html"
+    shadow_console.refresh_shadow_console(
+        runs_dir=runs,
+        out_path=out_unlocked,
+        formal_results_dirs=[formal_root],
+        scoring_locked=True,
+        unblind_confirmed=True,
+    )
+    html = out_unlocked.read_text(encoding="utf-8")
+    stats = _extract_json_const(html, "M4_STATS")
+    assert isinstance(stats, dict)
+    assert stats["locked"] is False
+    assert stats["formal_count"] == 6
+    assert stats["anonymous_package_ready"] is True
+    assert stats["named_comparison_visible"] is True
+    data = _extract_json_const(html, "DATA")
+    assert isinstance(data, list)
+    kinds = {d["comparison"]["sample_kind"] for d in data if d.get("comparison")}
+    assert {"strict", "reconstructed_post_hoc", "synthetic"} <= kinds
+    assert "严格 PIT" in html and "事后重建" in html and "构造样本" in html
+    assert "rhythm.explanation_ref.v1" in html
+    assert "缺口甲" in html
+    assert "reference_status" in html
+    assert "解释性引用对照" in html
+    assert "可准入样本数" in html
