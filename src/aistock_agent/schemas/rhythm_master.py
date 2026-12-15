@@ -1,14 +1,68 @@
 # src/aistock_agent/schemas/rhythm_master.py
 from __future__ import annotations
 
+import re
+from datetime import date  # noqa: F401  # 契约字段类型（expected_at）
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 Stage = Literal["ice", "launch", "rally", "overheat", "ebb"]
 Certainty = Literal["high", "medium", "low"]
 Direction = Literal["bullish", "bearish", "neutral"]
 PositionAction = Literal["add", "hold", "reduce"]
+
+# 市场四态（任务 5 · 节奏大师改造）
+MarketState = Literal["trend_up", "range", "trend_down", "transition"]
+MarketStateStatus = Literal["ok", "pending"]
+
+
+class BreakSignal(BaseModel):
+    """破局条件（range/transition 必填块）：方向、观察对象、可核验阈值、来源与证据日。"""
+
+    direction: Literal["up", "down"]
+    watch: str
+    threshold: str
+    source: Literal["calendar", "indicator", "event"]
+    expected_at: date | None = None
+    evidence_date: str
+
+    @field_validator("watch", "threshold")
+    @classmethod
+    def _validate_copy(cls, value: str, info: Any) -> str:
+        text = str(value or "").strip()
+        if not text:
+            raise ValueError("破局条件文案不能为空")
+        banned = ("关注", "留意", "注意", "密切跟踪", "政策变化")
+        if any(word in text for word in banned):
+            raise ValueError("破局条件必须是可验证信号，不能写空话/关注类表述")
+        if info.field_name == "watch" and len(text) < 4:
+            raise ValueError("破局条件观察对象过短")
+        if info.field_name == "threshold" and not re.search(r"\d", text):
+            raise ValueError("破局条件阈值必须包含可核验数字")
+        return text
+
+    @field_validator("evidence_date")
+    @classmethod
+    def _validate_evidence_date(cls, value: str) -> str:
+        text = str(value or "").strip()
+        if not text:
+            raise ValueError("破局条件必须带证据日")
+        return text
+
+
+class MarketStateEvidence(BaseModel):
+    """四态判定证据：三特征 + 阈值版本 + 缺失说明（证据不足 → pending，不冒充任一状态）。"""
+
+    status: MarketStateStatus = "pending"
+    state: MarketState | None = None
+    threshold_version: str = "ms-v1-20261215"
+    trend_anchor: float | None = None
+    ma_alignment: float | None = None
+    realized_volatility: float | None = None
+    volatility_percentile: float | None = None
+    evidence_date: str | None = None
+    missing: list[str] = Field(default_factory=list)
 
 # 阶段判定路径（2026-11-03）：区分「有独立证据算出」与「沿用别处结论」，
 # 避免把中性兜底的沿用当成强判定展示（问题 1）。
@@ -96,7 +150,9 @@ class LedgerItem(BaseModel):
     supporting=在抬高档位 / missing=数据不可用（**不得**当作 neutral）。
     """
 
-    key: Literal["trend", "mainline", "event", "breadth", "retreat", "reversal"]
+    key: Literal[
+        "trend", "mainline", "event", "breadth", "retreat", "reversal", "market_state"
+    ]
     value_text: str
     judgement: str
     effect: str
@@ -169,6 +225,12 @@ class PositionLedger(BaseModel):
     # 反转试探仓跨日状态（2026-11-30 spec §5.3）。
     # morning / midday / tail 原样继承上游值，不重算（避免同日多次翻转）。
     probe: ProbeState = Field(default_factory=ProbeState)
+    # 市场四态上限（任务 5）：raw_index = 本槽走完现行规则后的 0–4 档位；
+    # final_index = min(raw_index, state_cap_index)，旧报告缺省 None/False。
+    raw_index: int | None = None
+    state_cap_index: int | None = None
+    market_state: MarketState | None = None
+    capped_by_state: bool = False
     ledger_version: str = "1.0"
 
 
@@ -203,6 +265,39 @@ class RhythmEvidence(BaseModel):
     position_ledger: PositionLedger | None = None
     event_anchors: list[EventAnchor] = Field(default_factory=list)
     data_missing: list[str] = Field(default_factory=list)
+    # 市场四态（任务 5）：缺省 None 保证旧报告/旧测试兼容
+    market_state: MarketState | None = None
+    market_state_evidence: MarketStateEvidence | None = None
+    break_signals: list[BreakSignal] = Field(default_factory=list)
+    break_signals_gap: str | None = None
+    raw_position_index: int | None = None
+    final_position_index: int | None = None
+    state_cap_index: int | None = None
+    capped_by_state: bool = False
+    cap_note: str | None = None
+
+    @model_validator(mode="after")
+    def _validate_market_state_contract(self) -> RhythmEvidence:
+        if len(self.break_signals) > 3:
+            raise ValueError("break_signals 最多 3 条")
+        if self.market_state in ("range", "transition"):
+            if not self.break_signals and not (self.break_signals_gap or "").strip():
+                raise ValueError("横盘/转换态必须给出 1–3 条破局条件或显式缺口说明")
+        if (
+            self.raw_position_index is not None
+            and self.final_position_index is not None
+            and self.state_cap_index is not None
+            and self.final_position_index > self.state_cap_index
+        ):
+            raise ValueError("final_position_index 不得超过状态上限")
+        if (
+            self.raw_position_index is not None
+            and self.final_position_index is not None
+            and self.state_cap_index is not None
+            and self.final_position_index > self.raw_position_index
+        ):
+            raise ValueError("final_position_index 不得超过 raw_position_index")
+        return self
 
 
 class LaunchOutlook(BaseModel):

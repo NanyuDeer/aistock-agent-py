@@ -401,6 +401,7 @@ def test_worker_passes_position_index_and_gate_to_branches() -> None:
     assert actions
     bulls = [a for a in actions if a["direction"] == "add"]
     assert bulls and all(a["blocked_by_gate"] is True for a in bulls)
+    assert all(a["change"] == "闸门未解除，暂不加" for a in bulls)
     assert all(a["from_index"] == 0 for a in actions)
     assert all("成" not in a["change"] for a in actions)
 

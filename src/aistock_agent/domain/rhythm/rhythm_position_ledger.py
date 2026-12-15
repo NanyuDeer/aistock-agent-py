@@ -291,6 +291,8 @@ def _blocking_line(item: LedgerItem, ledger: PositionLedger) -> str:
         return _mainline_line(item, ledger)
     if item.key == "event":
         return _event_line(item)
+    if item.key == "market_state":
+        return item.effect or f"{item.judgement}，仓位上限生效"
     return f"{item.judgement}（{item.value_text}）"
 
 
@@ -324,10 +326,18 @@ def render_causality(ledger: PositionLedger) -> CausalityText:
     不可能单独 +1。
     """
     blocking = sorted(
-        (i for i in ledger.items if i.status == "blocking"),
+        (
+            i for i in ledger.items
+            if i.status == "blocking" and i.key != "market_state"
+        ),
         key=lambda i: _LEDGER_ORDER.get(i.key, len(_LEDGER_ORDER)),
     )[:2]
     lines = [_blocking_line(item, ledger) for item in blocking]
+    state_blocking = [
+        i for i in ledger.items
+        if i.key == "market_state" and i.status == "blocking"
+    ]
+    lines.extend(_blocking_line(item, ledger) for item in state_blocking)
     if len(blocking) >= 2:
         lead = "两个条件同时卡着，只解决一个也还不能加仓"
     elif len(blocking) == 1:

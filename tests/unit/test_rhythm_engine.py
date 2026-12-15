@@ -421,6 +421,7 @@ def test_technical_branches_gate_suppresses_bullish_both_paths() -> None:
         assert set(by_dir) == {"bullish", "bearish", "neutral"}, amounts
         assert by_dir["bullish"]["blocked_by_gate"] is True
         assert by_dir["bullish"]["to_index"] == 0
+        assert by_dir["bullish"]["direction"] == "add"
         assert by_dir["bullish"]["change"] == "闸门未解除，暂不加"
         assert by_dir["bearish"]["blocked_by_gate"] is False
         assert by_dir["neutral"]["blocked_by_gate"] is False
@@ -446,6 +447,7 @@ def test_event_branch_gate_suppresses_bullish() -> None:
     }
     assert by_value["超预期"]["blocked_by_gate"] is True
     assert by_value["超预期"]["to_index"] == 0
+    assert by_value["超预期"]["direction"] == "add"
     assert by_value["超预期"]["change"] == "闸门未解除，暂不加"
     assert by_value["符合"]["blocked_by_gate"] is False
     assert by_value["不及预期"]["blocked_by_gate"] is False

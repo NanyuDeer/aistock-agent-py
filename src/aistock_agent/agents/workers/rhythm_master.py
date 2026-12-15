@@ -52,6 +52,7 @@ from aistock_agent.domain.market.mainline_engine import (
     rank_candidates,
 )
 from aistock_agent.domain.market.trend_reversal import detect_trend_reversal
+from aistock_agent.domain.rhythm import market_state as ms
 from aistock_agent.domain.rhythm import rhythm_delta as delta_svc
 from aistock_agent.domain.rhythm import rhythm_delta_narrative as delta_narrative
 from aistock_agent.domain.rhythm import rhythm_engine as engine
@@ -80,10 +81,13 @@ from aistock_agent.domain.rhythm.rhythm_reversal import detect_reversal_confirma
 from aistock_agent.domain.rhythm.rhythm_thermal import Band, ThermalFacts, derive_thermal
 from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.schemas.rhythm_master import (
+    BreakSignal,
     CandidateOutlook,
     DeltaReview,
     EventAnchor,
     LedgerItem,
+    MarketState,
+    MarketStateEvidence,
     MasterRhythmCard,
     PolicyCatalyst,
     PositionBand,
@@ -404,6 +408,99 @@ async def _load_policy_catalyst(
         if candidate.active:
             return candidate
     return PolicyCatalyst(active=False)
+
+
+def _published_market_state(report: object) -> tuple[
+    MarketState | None,
+    MarketStateEvidence,
+    int | None,
+    list[BreakSignal],
+    str | None,
+] | None:
+    """读取上游已发布卡的四态状态/证据/上限/破局条件（旧卡缺字段 → None）。
+
+    正常继承路径必须复用这份已发布结果，不能拿本槽本地行情重新判态；
+    旧卡/畸形字段返回 None，由调用方走本地完成行情回退。
+    """
+    if not isinstance(report, dict):
+        return None
+    content = report.get("content")
+    if not isinstance(content, dict):
+        return None
+    card_obj = content.get("rhythm_card")
+    ev_obj = content.get("evidence")
+    card = card_obj if isinstance(card_obj, dict) else {}
+    ev_container = ev_obj if isinstance(ev_obj, dict) else {}
+    raw_evidence = card.get("market_state_evidence")
+    if not isinstance(raw_evidence, dict):
+        raw_evidence = ev_container.get("market_state_evidence")
+    if not isinstance(raw_evidence, dict):
+        return None
+    try:
+        evidence = MarketStateEvidence.model_validate(raw_evidence)
+    except ValidationError:
+        return None
+    state = evidence.state
+    raw_cap = card.get("state_cap_index", ev_container.get("state_cap_index"))
+    cap_index: int | None = None
+    if (
+        isinstance(raw_cap, int)
+        and not isinstance(raw_cap, bool)
+        and engine.LADDER_MIN <= raw_cap <= engine.LADDER_MAX
+    ):
+        cap_index = raw_cap
+    if cap_index is None and state is not None:
+        cap_index = ms.STATE_CAP_INDEX[state]
+    raw_signals = card.get("break_signals")
+    if not isinstance(raw_signals, list):
+        raw_signals = ev_container.get("break_signals")
+    signals: list[BreakSignal] = []
+    if isinstance(raw_signals, list):
+        for item in raw_signals:
+            try:
+                signals.append(BreakSignal.model_validate(item))
+            except ValidationError:
+                continue
+    raw_gap = card.get("break_signals_gap", ev_container.get("break_signals_gap"))
+    gap = raw_gap if isinstance(raw_gap, str) and raw_gap.strip() else None
+    return state, evidence, cap_index, signals, gap
+
+
+def _compute_local_market_state(
+    rows: list[dict[str, object]], evidence_date: str
+) -> tuple[MarketState | None, MarketStateEvidence, list[BreakSignal], str | None]:
+    """用本槽当时已完成的行情判定四态（after_close / 旧卡 / 缺基准回退路径）。"""
+    closes: list[float] = []
+    amounts_yi: list[float] = []
+    highs: list[float | None] = []
+    lows: list[float | None] = []
+    for r in rows:
+        raw_close = r.get("close")
+        if raw_close is None:
+            continue
+        closes.append(float(cast("float", raw_close)))
+        raw_amt = r.get("amount")
+        amounts_yi.append(
+            _amount_yi(float(cast("float", raw_amt)) if raw_amt is not None else None)
+        )
+        raw_high = r.get("high")
+        highs.append(float(cast("float", raw_high)) if raw_high is not None else None)
+        raw_low = r.get("low")
+        lows.append(float(cast("float", raw_low)) if raw_low is not None else None)
+    evidence = ms.assess_market_state(closes, amounts_yi, evidence_date=evidence_date)
+    state = evidence.state
+    signals: list[BreakSignal] = []
+    gap: str | None = None
+    if state in ("range", "transition"):
+        signals, gap = ms.build_indicator_break_signals(
+            state=state,
+            closes=closes,
+            highs=highs,
+            lows=lows,
+            amounts_yi=amounts_yi,
+            evidence_date=evidence_date,
+        )
+    return state, evidence, signals, gap
 
 
 def _is_basis_lagged(slot: str, run_date: str, rows: list[dict[str, object]]) -> bool:
@@ -957,6 +1054,7 @@ async def _compose_card(
     """
     if src is None:
         src = LiveRhythmSource(client=node_api)
+    replay_mode = isinstance(src, ReplayRhythmSource)
     target_date = target_date or (
         add_trading_days(date_cls.fromisoformat(run_date), 1).isoformat()
         if slot == "after_close"
@@ -982,6 +1080,18 @@ async def _compose_card(
         if last_trade_date
         else run_date
     )
+    # 市场四态（任务 5）在继承关系确定后的统一出口解析（正常继承复用上游已发布状态/证据/上限）。
+    inherited_market: tuple[
+        MarketState | None,
+        MarketStateEvidence,
+        int | None,
+        list[BreakSignal],
+        str | None,
+    ] | None = None
+    market_assessment: MarketStateEvidence | None = None
+    market_state: MarketState | None = None
+    break_signals: list[BreakSignal] = []
+    break_signals_gap: str | None = None
     # P0-2/G4 分槽门禁：after_close 的 basis 必须是"当日 K 线到位"的交易日；
     # morning/midday 的 basis 是运行日（盘中当日 bar 天然未出），不设该门禁。
     basis_gate = _is_basis_lagged(slot, run_date, rows)
@@ -1279,6 +1389,7 @@ async def _compose_card(
             ) = inherited
             stage_source = "inherited_basis"
             inherited_basis = True
+            inherited_market = _published_market_state(basis_resp)
         elif basis_resp is None:
             basis_inherit_note = "上一交易日的收盘仓位没取到，这次没有沿用"
 
@@ -1302,6 +1413,7 @@ async def _compose_card(
         if prev_index is not None:
             inherited_position_index = prev_index
             inherited_position_ledger = _ledger_from_report(prev_close_report)
+            inherited_market = _published_market_state(prev_close_report)
             position_source_hint = "inherited_prev_day"
             basis_inherit_note = (
                 "当日 K 线未到位，档位沿用上一交易日；硬闸门不参与判定"
@@ -1368,11 +1480,16 @@ async def _compose_card(
             breadth_raw = raw.get("breadth")
             breadth_raw = breadth_raw if isinstance(breadth_raw, dict) else {}
             current_amount = _num_or_none(breadth_raw.get("total_amount_yuan"))
-            avg_amount = intraday_archive.load_same_slot_amount_avg(
-                target_date,
-                intraday_archive.SNAPSHOT_SUFFIX_TAIL
-                if slot == "tail"
-                else intraday_archive.SNAPSHOT_SUFFIX_MIDDAY,
+            # 回放期禁止读盘中本地归档（同时点量能均值），避免宿主文件串入
+            avg_amount = (
+                None
+                if replay_mode
+                else intraday_archive.load_same_slot_amount_avg(
+                    target_date,
+                    intraday_archive.SNAPSHOT_SUFFIX_TAIL
+                    if slot == "tail"
+                    else intraday_archive.SNAPSHOT_SUFFIX_MIDDAY,
+                )
             )
             # 量能比必须比「同时点」（11:30 的半日额不能除全日均值，spec §3.1）
             amount_ratio: float | None = None
@@ -1388,19 +1505,20 @@ async def _compose_card(
             thermal_limit_down = (
                 int(limit_down_raw) if limit_down_raw is not None else None
             )
-            try:
-                thermal_archive.persist_thermal(
-                    thermal_root, target_date, thermal_facts, scope=slot
-                )
-            except OSError:
-                # 影子落库失败不得拖垮整卡（更要紧的是：它在外力计算**之前**，
-                # 磁盘问题会把两条轴一起带走）。缺一天样本远好过卡生成失败。
-                logger.warning(
-                    "thermal_persist_failed date=%s slot=%s",
-                    target_date,
-                    slot,
-                    exc_info=True,
-                )
+            if not replay_mode:
+                try:
+                    thermal_archive.persist_thermal(
+                        thermal_root, target_date, thermal_facts, scope=slot
+                    )
+                except OSError:
+                    # 影子落库失败不得拖垮整卡（更要紧的是：它在外力计算**之前**，
+                    # 磁盘问题会把两条轴一起带走）。缺一天样本远好过卡生成失败。
+                    logger.warning(
+                        "thermal_persist_failed date=%s slot=%s",
+                        target_date,
+                        slot,
+                        exc_info=True,
+                    )
             main_force_payload = raw.get("main_force")
             main_force_payload = (
                 main_force_payload if isinstance(main_force_payload, dict) else {}
@@ -1408,8 +1526,12 @@ async def _compose_card(
             force_facts = _derive_force_from_payload(
                 main_force_payload,
                 thermal_now=thermal_facts.score,
-                thermal_prev=thermal_archive.load_previous_score(
-                    thermal_root, target_date, scope=slot
+                thermal_prev=(
+                    None
+                    if replay_mode
+                    else thermal_archive.load_previous_score(
+                        thermal_root, target_date, scope=slot
+                    )
                 ),
                 thermal_band=thermal_facts.band,
             )
@@ -1542,6 +1664,84 @@ async def _compose_card(
             })
         event_cap_note = "事件当天结果还没出来，仓位先往低里压，等结果出来再调整"
         position_index = capped_index
+    # 统一出口（任务 5 裁决）：本槽执行完现行规则与旧闸门后的 0–4 档位 = raw；
+    # 正常继承复用上游已发布状态/证据/上限；final = min(raw, cap)。
+    raw_position_index: int | None = None
+    state_cap_index: int | None = None
+    capped_by_state = False
+    cap_note: str | None = None
+    feature_on = settings.rhythm_market_state_enabled
+    cap_override: int | None = None
+    if feature_on:
+        if inherited_market is not None:
+            # 正常继承/滞后沿用：复用上游已发布状态、证据、上限与破局条件，不重判本槽行情
+            market_state, market_assessment, cap_override, break_signals, break_signals_gap = (
+                inherited_market
+            )
+        else:
+            # after_close 正常重算 / 旧卡 / 缺基准：用本槽已完成行情本地判定
+            market_state, market_assessment, break_signals, break_signals_gap = (
+                _compute_local_market_state(rows, evidence_date)
+            )
+        market_state, market_assessment, cap_override, break_signals, break_signals_gap = (
+            ms.finalize_market_state(
+                market_state, market_assessment, break_signals,
+                break_signals_gap, cap_index=cap_override,
+            )
+        )
+    if position_index is not None and market_assessment is not None:
+        raw_position_index = position_index
+        if market_state is not None or cap_override is not None:
+            resolved_cap = (
+                cap_override
+                if cap_override is not None
+                else ms.STATE_CAP_INDEX[market_state]  # type: ignore[index]
+            )
+            final_index, state_cap_index, capped_by_state = ms.apply_state_cap(
+                raw_position_index, market_state, cap_index=resolved_cap
+            )
+            if market_state is not None:
+                cap_note = ms.build_cap_note(
+                    raw_index=raw_position_index,
+                    final_index=final_index,
+                    state=market_state,
+                    raw_text=engine.POSITION_LADDER[raw_position_index],
+                    final_text=engine.POSITION_LADDER[final_index],
+                )
+            else:
+                assert state_cap_index is not None
+                cap_note = ms.build_inherited_cap_note(
+                    raw_index=raw_position_index,
+                    final_index=final_index,
+                    raw_text=engine.POSITION_LADDER[raw_position_index],
+                    final_text=engine.POSITION_LADDER[final_index],
+                    cap_text=engine.POSITION_LADDER[state_cap_index],
+                )
+            position_index = final_index
+            if position_ledger is not None:
+                position_ledger = engine.apply_state_cap_to_ledger(
+                    position_ledger,
+                    raw_index=raw_position_index,
+                    state=market_state,
+                    cap_index=state_cap_index,
+                )
+                position_ledger = position_ledger.model_copy(update={
+                    "watch_points": build_watch_points(
+                        position_ledger, mainline_facts=mainline, event_d=event_d,
+                        closes=closes, candidates=mainline_candidates,
+                    )
+                })
+        elif position_ledger is not None:
+            # 待判且无继承上限（本地证据不足或本地无合格信号）：不加新上限、清旧状态行
+            items = [i for i in position_ledger.items if i.key != "market_state"]
+            position_ledger = position_ledger.model_copy(update={
+                "items": items,
+                "raw_index": raw_position_index,
+                "final_index": raw_position_index,
+                "state_cap_index": None,
+                "market_state": None,
+                "capped_by_state": False,
+            })
     position: PositionBand | None = None
     if position_index is not None:
         action, direction = engine.position_action(position_index)
@@ -1567,11 +1767,26 @@ async def _compose_card(
         missing.append(midday_adjust_note)
     if event_cap_note:
         missing.append(event_cap_note)
+    if market_assessment is not None and market_assessment.status == "pending":
+        for reason in market_assessment.missing:
+            if reason not in missing:
+                missing.append(reason)
+    if break_signals_gap and break_signals_gap not in missing:
+        missing.append(break_signals_gap)
     evidence = RhythmEvidence(
         stage=stage, stage_reason=stage_reason, stage_source=stage_source,
         certainty=cert, certainty_reason=cert_reason,
         position=position, position_ledger=position_ledger,
         event_anchors=anchors, data_missing=missing,
+        market_state=market_state if feature_on else None,
+        market_state_evidence=market_assessment,
+        break_signals=break_signals,
+        break_signals_gap=break_signals_gap,
+        raw_position_index=raw_position_index if feature_on else None,
+        final_position_index=position_index if feature_on else None,
+        state_cap_index=state_cap_index if feature_on else None,
+        capped_by_state=capped_by_state if feature_on else False,
+        cap_note=cap_note if feature_on else None,
     )
     synthesis = await run_synthesis(evidence, mainline_facts=mainline)
     synthesis_ok = synthesis is not None and validate_synthesis(synthesis, evidence)
@@ -1835,6 +2050,7 @@ def _build_rhythm_card(
         if card.evidence.position_ledger
         else False
     )
+    branch_cap_index = card.evidence.state_cap_index
     # 稠密成交带接入支撑/压力（硬约束 #1）：flag 关闭时 dense_support/dense_pressure 恒为
     # None，build_technical_branches 回退旧极值法（零回归）。开启后按 index 剔除 high/low/close
     # 的 None 行，四列等长对齐后调 dense_band 统计历史密集触碰带；insufficient=True（数据不足）
@@ -1876,6 +2092,7 @@ def _build_rhythm_card(
                 engine.build_event_branch(
                     e, card.target_date,
                     from_index=branch_from_index, gate_blocked=branch_gate_blocked,
+                    cap_index=branch_cap_index,
                 )
             )
         branches = branches[:3]
@@ -1924,11 +2141,21 @@ def _build_rhythm_card(
     # derive_position_index（或继承的上游卡同源序号）。文案只由序号查表，禁止另行重算。
     position = card.evidence.position
     position_index = position.index if position is not None else None
+    raw_position_index = card.evidence.raw_position_index
+    final_position_index = card.evidence.final_position_index
     if position_index is not None:
         pos_text = "建议仓位：" + engine.POSITION_LADDER[position_index]
     else:
         # 仓位不可用（旧卡无 position_index / 无仓位）：只回放继承文案，不猜序号
         pos_text = card.inherited_position_text or ""
+
+    def _ladder_text(idx: int | None) -> str | None:
+        if idx is not None and engine.LADDER_MIN <= idx <= engine.LADDER_MAX:
+            return engine.POSITION_LADDER[idx]
+        return None
+
+    market_evidence = card.evidence.market_state_evidence
+    break_signals_out = [s.model_dump(mode="json") for s in card.evidence.break_signals]
     # 账本与序号同源：都从 evidence 取，禁止本处另算（双真相源红线）
     ledger = card.evidence.position_ledger
     position_ledger = ledger.model_dump() if ledger is not None else None
@@ -1991,6 +2218,20 @@ def _build_rhythm_card(
         # 仓位档位序号（0-4）与推导账本：日历上色 / 溯源区的唯一依据（因果输出 spec §4.3）
         "position_index": position_index,
         "position_ledger": position_ledger,
+        # 市场四态（任务 5）：缺省 null/[]/false 保证旧报告与未开启时兼容
+        "market_state": card.evidence.market_state,
+        "market_state_evidence": (
+            market_evidence.model_dump(mode="json") if market_evidence is not None else None
+        ),
+        "raw_position_index": raw_position_index,
+        "raw_position_text": _ladder_text(raw_position_index),
+        "final_position_index": final_position_index,
+        "final_position_text": _ladder_text(final_position_index),
+        "state_cap_index": card.evidence.state_cap_index,
+        "capped_by_state": card.evidence.capped_by_state,
+        "cap_note": card.evidence.cap_note,
+        "break_signals": break_signals_out,
+        "break_signals_gap": card.evidence.break_signals_gap,
         # 基准日是否等于目标日（2026-11-30 spec §3.1）。
         # lagged = 当日 K 线未到位，档位沿用上一交易日、闸门未参与判定。
         "basis_status": basis_status,
@@ -2200,7 +2441,7 @@ async def run(state: AgentState) -> dict[str, object]:
             "target_date": card.target_date,
             "basis_date": card.basis_date,
             "refresh_slot": card.refresh_slot,
-            "evidence": card.evidence.model_dump(),
+            "evidence": card.evidence.model_dump(mode="json"),
             "synthesis": card.synthesis.model_dump() if card.synthesis else None,
             "synthesis_available": card.synthesis_available,
             "rhythm_card": _build_rhythm_card(
