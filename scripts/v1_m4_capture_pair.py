@@ -18,7 +18,7 @@ import json
 import subprocess
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 from aistock_agent.domain.top_level.market_insight_shadow import (
@@ -51,7 +51,8 @@ def _query(date_str: str) -> dict[str, Any]:
     raw = out.stdout.strip()
     if not raw:
         return {}
-    return json.loads(raw)
+    parsed = json.loads(raw)
+    return cast(dict[str, Any], parsed) if isinstance(parsed, dict) else {}
 
 
 def _write(path: Path, payload: Any) -> str:

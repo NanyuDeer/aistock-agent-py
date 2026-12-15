@@ -188,6 +188,19 @@ def scan_formal_packages(dirs: Sequence[Path] | None) -> list[dict[str, Any]]:
     return records
 
 
+def select_formal_packages_per_day(
+    formal_packages: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """每日只冻结首对合格样本：同一交易日多条 formal 成功时只取排序后的第一条。"""
+    selected: dict[str, dict[str, Any]] = {}
+    for pkg in formal_packages:
+        date = str(pkg.get("trade_date") or "")
+        if not date or date in selected:
+            continue
+        selected[date] = dict(pkg)
+    return [selected[date] for date in sorted(selected)]
+
+
 def compute_m4_stats(
     manifests: Sequence[Mapping[str, Any]],
     formal_packages: Sequence[Mapping[str, Any]],
@@ -197,11 +210,14 @@ def compute_m4_stats(
         for m in manifests
         if m.get("capture_status") == "captured" and m.get("admission_status") == "qualified"
     }
-    formal = {_sample_key(p) for p in formal_packages}
+    formal_selected = select_formal_packages_per_day(formal_packages)
+    formal_days = {str(p.get("trade_date") or "") for p in formal_selected}
     return {
         "manifest_count": len(manifests),
         "admissible_count": len(admissible),
-        "formal_count": len(formal),
+        # 正式进度按独立交易日计数；同一天多份 formal 成功只算 1 天
+        "formal_count": len(formal_days),
+        "formal_package_count": len(formal_packages),
         "captured_count": sum(1 for m in manifests if m.get("capture_status") == "captured"),
         "failed_count": sum(1 for m in manifests if m.get("capture_status") == "failed"),
         "qualified_count": sum(

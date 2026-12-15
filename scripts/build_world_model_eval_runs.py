@@ -26,15 +26,17 @@ import argparse
 import asyncio
 import hashlib
 import json
+import os
 import random
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 from aistock_agent.common.m4_eval import check_public_leaks
 from aistock_agent.common.run_archive import write_run_archive
 from aistock_agent.domain.rhythm.judgment_ref import REFUSAL_TEXT
+from aistock_agent.domain.top_level.m4_admission import verify_archive_dir
 from aistock_agent.domain.top_level.market_insight_shadow import (
     ReadabilityProof,
     StateFacts,
@@ -42,8 +44,13 @@ from aistock_agent.domain.top_level.market_insight_shadow import (
     row_version,
     run_shadow,
 )
+from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.research.contracts import ShadowComparisonEnvelope, ShadowSide
-from aistock_agent.schemas.top_level_contract import CaseEnvelope, SlotEnvelope
+from aistock_agent.schemas.top_level_contract import (
+    CaseEnvelope,
+    PricingQuestionState,
+    SlotEnvelope,
+)
 
 SH = ZoneInfo("Asia/Shanghai")
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -101,86 +108,33 @@ def validate_private_dir(private_dir: Path | None, *, mode: str) -> Path:
 
 
 def load_verified_m4_sample(manifest_path: Path) -> dict[str, Any]:
-    """读取并复核合格 M4 归档（哈希、版本、时点全部重算，不轻信 manifest）。"""
+    """读取并复核合格 M4 归档（与正式打包共用 m4_admission 准入逻辑）。"""
     manifest_path = Path(manifest_path)
-    manifest = _load_json(manifest_path)
-    if manifest.get("capture_status") != "captured" or manifest.get("admission_status") != "qualified":
-        raise ValueError("not_qualified")
-    archive_dir = manifest_path.parent
-    state_path = archive_dir / "state_daily.json"
-    insight_path = archive_dir / "market_insight_daily.json"
-    for p in (state_path, insight_path):
-        if not p.is_file():
-            raise ValueError(f"missing_file:{p.name}")
-    recorded = manifest.get("sha256") or {}
-    if recorded.get("state_daily.json") != _sha256_file(state_path):
-        raise ValueError("state_file_hash_mismatch")
-    if recorded.get("market_insight_daily.json") != _sha256_file(insight_path):
-        raise ValueError("baseline_file_hash_mismatch")
-
-    state = _load_json(state_path)
-    insight_row = _load_json(insight_path)
-    payload = unwrap_market_insight(insight_row)
-    facts = StateFacts.from_payload(state)
-    if facts is None:
-        raise ValueError("state_row_unparsable")
-    state_rv = row_version(facts)
-    payload_prov = payload.get("provenance") or {}
-    payload_state = payload_prov.get("state") or {}
-    payload_rv = str(payload_state.get("row_version_id") or payload_state.get("row_version") or "")
-    if not payload_rv:
-        raise ValueError("baseline_row_version_missing")
-    if payload_rv != state_rv:
-        raise ValueError("baseline_row_version_mismatch")
-
-    trade_date = str(manifest.get("trade_date") or state.get("trade_date") or "")
-    state_computed = _dt(manifest.get("state_computed_at")) or facts.computed_at
-    payload_computed = _dt(manifest.get("payload_computed_at")) or _dt(
-        insight_row.get("computed_at")
-    )
-    read_at = _dt(manifest.get("read_at"))
-    cutoff = _dt(f"{trade_date}T19:00:00+08:00")
-    if read_at is None:
-        raise ValueError("missing_read_at")
-    if state_computed is None or state_computed > read_at:
-        raise ValueError("state_computed_after_read")
-    if payload_computed is None or payload_computed > read_at:
-        raise ValueError("payload_computed_after_read")
-    if cutoff is None or read_at > cutoff:
-        raise ValueError("read_after_cutoff")
-
-    # 辅助文件（case/slot）必须存在且与 manifest.aux_sha256 复算一致；
-    # 缺失或哈希不一致直接跳过该样本，禁止自动重建。
-    case_path = archive_dir / "case.json"
-    slot_path = archive_dir / "slot.json"
-    aux_sha = manifest.get("aux_sha256")
-    aux_map = aux_sha if isinstance(aux_sha, dict) else {}
-    for stem, path, fname in (
-        ("case", case_path, "case.json"),
-        ("slot", slot_path, "slot.json"),
+    admission = verify_archive_dir(manifest_path.parent)
+    if not admission.ok:
+        raise ValueError(admission.reasons[0] if admission.reasons else "archive_not_admitted")
+    if (
+        admission.state is None
+        or admission.payload is None
+        or admission.case is None
+        or admission.slot is None
+        or admission.read_at is None
     ):
-        if not path.is_file():
-            raise ValueError(f"{stem}_file_missing")
-        expected = aux_map.get(fname)
-        if not isinstance(expected, str) or not expected:
-            raise ValueError(f"{stem}_file_hash_missing")
-        if _sha256_file(path) != expected:
-            raise ValueError(f"{stem}_file_hash_mismatch")
-    case = CaseEnvelope.model_validate(_load_json(case_path))
-    slot = SlotEnvelope.model_validate(_load_json(slot_path))
-
+        raise ValueError("archive_incomplete")
+    trade_date = str(
+        admission.manifest.get("trade_date") or admission.state.get("trade_date") or ""
+    )
     return {
-        "manifest": manifest,
-        "manifest_path": manifest_path,
-        "archive_dir": archive_dir,
-        "state": state,
-        "insight_row": insight_row,
-        "payload": payload,
-        "case": case,
-        "slot": slot,
-        "state_row_version": state_rv,
-        "payload_row_version": payload_rv,
-        "read_at": read_at,
+        "manifest": admission.manifest,
+        "manifest_path": admission.manifest_path,
+        "archive_dir": admission.archive_dir,
+        "state": admission.state,
+        "payload": admission.payload,
+        "case": admission.case,
+        "slot": admission.slot,
+        "state_row_version": admission.state_row_version,
+        "payload_row_version": admission.payload_row_version,
+        "read_at": admission.read_at,
         "trade_date": trade_date,
     }
 
@@ -206,6 +160,16 @@ def _markdown_shadow(rows: list[dict[str, Any]], label: str) -> str:
             "",
         ]
     return "\n".join(lines).rstrip()
+
+
+def _q4_gate(run: Any) -> dict[str, str]:
+    pricing = run.replay.snapshot.questions["pricing"]
+    if isinstance(pricing, PricingQuestionState):
+        return {
+            "reaction": pricing.market_reaction.status,
+            "implied": pricing.implied_conditions.status,
+        }
+    return {"reaction": pricing.status, "implied": pricing.status}
 
 
 def build_market_insight_envelope(
@@ -279,10 +243,7 @@ def build_market_insight_envelope(
         "rows": rows,
         "gates": {
             "G-Q3": run.replay.snapshot.questions["expectation"].status,
-            "G-Q4": {
-                "reaction": run.replay.snapshot.questions["pricing"].market_reaction.status,
-                "implied": run.replay.snapshot.questions["pricing"].implied_conditions.status,
-            },
+            "G-Q4": _q4_gate(run),
         },
     }
     return envelope.model_dump(mode="json"), private_answers
@@ -371,10 +332,7 @@ def build_reference_market_insight_envelope(
         "rows": rows,
         "gates": {
             "G-Q3": run.replay.snapshot.questions["expectation"].status,
-            "G-Q4": {
-                "reaction": run.replay.snapshot.questions["pricing"].market_reaction.status,
-                "implied": run.replay.snapshot.questions["pricing"].implied_conditions.status,
-            },
+            "G-Q4": _q4_gate(run),
         },
     }
     return envelope.model_dump(mode="json"), private_answers
@@ -559,7 +517,7 @@ def build_rhythm_morning_envelope(
     calls: list[int] = []
     original = engine_mod.derive_position_index
 
-    def _counted(*args: Any, **kwargs: Any):
+    def _counted(*args: Any, **kwargs: Any) -> Any:
         calls.append(1)
         return original(*args, **kwargs)
 
@@ -580,10 +538,10 @@ def build_rhythm_morning_envelope(
     setattr(engine_mod, "derive_position_index", _counted)
     try:
         before_base = len(calls)
-        base_out = asyncio.run(rhythm_master.run(dict(base_state)))
+        base_out = asyncio.run(rhythm_master.run(cast(AgentState, dict(base_state))))
         base_calls = len(calls) - before_base
         before_ref = len(calls)
-        ref_out = asyncio.run(rhythm_master.run(dict(with_ref_state)))
+        ref_out = asyncio.run(rhythm_master.run(cast(AgentState, dict(with_ref_state))))
         ref_calls = len(calls) - before_ref
     finally:
         setattr(engine_mod, "derive_position_index", original)
@@ -677,12 +635,37 @@ def generate_all(
     reference_fixtures: list[Path] | None = None,
     rhythm_sources: list[Path] | None = None,
     workbench_path: Path | None = None,
+    scoring_unlocked: bool | None = None,
+    formal_results_dirs: list[Path] | None = None,
 ) -> dict[str, Any]:
-    from aistock_agent.common.m4_eval import scan_m4_manifests
+    from aistock_agent.common.m4_eval import (
+        resolve_m4_formal_roots,
+        scan_formal_packages,
+        scan_m4_manifests,
+        select_formal_packages_per_day,
+    )
 
     private_root = validate_private_dir(private_dir, mode=mode)
     private_root.mkdir(parents=True, exist_ok=True)
     runs_root.mkdir(parents=True, exist_ok=True)
+
+    requested_unlocked = scoring_unlocked
+    if requested_unlocked is None:
+        requested_unlocked = os.environ.get("AISTOCK_M4_SCORING_UNLOCKED", "").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+            "on",
+        )
+    formal_roots = resolve_m4_formal_roots(formal_results_dirs)
+    formal_days = len(
+        select_formal_packages_per_day(scan_formal_packages(formal_roots))
+    ) if formal_roots else 0
+    # 满六个独立合格交易日（按 formal 成功独立交易日计）后才允许解锁公开对照
+    effective_unlocked = bool(requested_unlocked and formal_days >= 6)
+    # 锁分前：可识别来源的对照留在私有区；解锁后才写公开 RunArchive 根
+    comparison_root = runs_root if effective_unlocked else (private_root / "comparisons")
+    comparison_root.mkdir(parents=True, exist_ok=True)
 
     generated: list[dict[str, Any]] = []
     skipped: list[dict[str, str]] = []
@@ -695,7 +678,7 @@ def generate_all(
         try:
             envelope, answers = build_market_insight_envelope(Path(str(m["manifest_path"])))
             path = _write_envelope(
-                runs_root=runs_root,
+                runs_root=comparison_root,
                 profile="world_market_insight",
                 report_date=str(envelope["report_date"]),
                 envelope=envelope,
@@ -717,7 +700,7 @@ def generate_all(
         try:
             envelope, answers = build_reference_market_insight_envelope(fixture)
             path = _write_envelope(
-                runs_root=runs_root,
+                runs_root=comparison_root,
                 profile="world_market_insight",
                 report_date=str(envelope["report_date"]),
                 envelope=envelope,
@@ -738,7 +721,7 @@ def generate_all(
         try:
             envelope, answers = build_rhythm_morning_envelope(source)
             path = _write_envelope(
-                runs_root=runs_root,
+                runs_root=comparison_root,
                 profile="world_rhythm_morning",
                 report_date=str(envelope["report_date"]),
                 envelope=envelope,
@@ -767,6 +750,10 @@ def generate_all(
     )
     return {
         "run_archive_root": str(runs_root),
+        "comparison_root": str(comparison_root),
+        "comparison_visibility": "public" if effective_unlocked else "private",
+        "scoring_unlocked": effective_unlocked,
+        "formal_day_count": formal_days,
         "private_root": str(private_root),
         "generated": generated,
         "skipped": skipped,
@@ -795,6 +782,18 @@ def main(argv: list[str] | None = None) -> int:
         help="M3 冻结输入 RunArchive（须含 rhythm_responses/judgment_snapshot/judgment_context）",
     )
     ap.add_argument("--workbench", type=Path, default=None, help="泄漏检查覆盖的工作台 HTML")
+    ap.add_argument(
+        "--formal-results-dir",
+        type=Path,
+        action="append",
+        default=[],
+        help="formal 打包成功结果根（用于判断是否满 6 个独立交易日才解锁公开对照）",
+    )
+    ap.add_argument(
+        "--scoring-unlocked",
+        action="store_true",
+        help="申请解锁公开对照（仍需 formal 独立交易日 >= 6，否则保持私有区）",
+    )
     args = ap.parse_args(argv)
     try:
         result = generate_all(
@@ -805,6 +804,8 @@ def main(argv: list[str] | None = None) -> int:
             reference_fixtures=args.reference_fixture,
             rhythm_sources=args.rhythm_source,
             workbench_path=args.workbench,
+            scoring_unlocked=args.scoring_unlocked or None,
+            formal_results_dirs=args.formal_results_dir,
         )
     except (OSError, ValueError) as exc:
         print(json.dumps({"error": str(exc)}, ensure_ascii=False))

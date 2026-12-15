@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
@@ -26,6 +27,7 @@ from aistock_agent.common.m4_eval import (
     resolve_m4_formal_roots,
     scan_formal_packages,
     scan_m4_manifests,
+    select_formal_packages_per_day,
 )
 from aistock_agent.common.markdown_lite import render_markdown
 from aistock_agent.utils.paths import project_root
@@ -137,6 +139,7 @@ const CONTENT_LABEL = /*__LABEL__*/{};
 const M4_DATA = /*__M4_DATA__*/[];
 const M4_STATS = /*__M4_STATS__*/{};
 const FORMAL_DATA = /*__FORMAL_DATA__*/[];
+const M4_LOCKED = /*__M4_LOCKED__*/false;
 
 function esc(s){return (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
 function statusBadge(s){if(!s)return '<span class="badge b-unknown">未知</span>';const m={'valid':'b-valid','invalid':'b-invalid','insufficient':'b-insufficient'};return '<span class="badge '+(m[s]||'b-unknown')+'">'+esc(s)+'</span>';}
@@ -158,6 +161,20 @@ function renderM4(){
   const el = document.getElementById('m4');
   if(!el) return;
   let h = '';
+  if(M4_LOCKED){
+    h += '<div class="meta" style="margin-bottom:8px">锁分前共享页仅展示正式样本的采集与准入状态；映射、答案与可识别来源对照保存在私有区。</div>';
+    if(M4_DATA.length){
+      h += '<table class="m4-table"><thead><tr><th>交易日</th><th>采集状态</th><th>准入状态</th><th>读取时刻</th></tr></thead><tbody>';
+      for(const m of M4_DATA){
+        h += '<tr><td>'+esc(m.trade_date||'—')+'</td><td>'+m4Badge(m.capture_status)+'</td><td>'+m4Badge(m.admission_status)+'</td><td>'+esc(m.read_at||'—')+'</td></tr>';
+      }
+      h += '</tbody></table>';
+    } else {
+      h += '<div class="empty">尚无 formal 打包成功样本</div>';
+    }
+    el.innerHTML = h;
+    return;
+  }
   if(M4_DATA.length){
     h += '<table class="m4-table"><thead><tr>'
       + '<th>交易日</th><th>采集状态</th><th>准入状态</th><th>读取时刻</th>'
@@ -263,13 +280,20 @@ function render(){
     const mf = !feat || d.feature_id === feat;
     return mq && mf;
   });
+  if(M4_LOCKED){
+    document.getElementById('stats').innerHTML =
+      '<div class="stat"><div class="k">正式样本数（独立交易日）</div><div class="v">'+(M4_STATS.formal_count||0)+'</div></div>'
+      +'<div class="stat"><div class="k">锁分状态</div><div class="v" style="font-size:14px">锁分前</div></div>'
+      +'<div class="stat"><div class="k">对比总数</div><div class="v">'+DATA.length+'</div></div>';
+  } else {
   document.getElementById('stats').innerHTML =
     '<div class="stat"><div class="k">可准入样本数</div><div class="v">'+(M4_STATS.admissible_count||0)+'</div></div>'
-    +'<div class="stat"><div class="k">正式样本数（formal 打包成功）</div><div class="v">'+(M4_STATS.formal_count||0)+'</div></div>'
+    +'<div class="stat"><div class="k">正式样本数（独立交易日）</div><div class="v">'+(M4_STATS.formal_count||0)+'</div></div>'
     +'<div class="stat"><div class="k">M4 归档记录</div><div class="v">'+(M4_STATS.manifest_count||0)+'</div></div>'
     +'<div class="stat"><div class="k">对比总数</div><div class="v">'+DATA.length+'</div></div>'
     +'<div class="stat"><div class="k">当前显示</div><div class="v">'+list.length+'</div></div>'
     +'<div class="stat"><div class="k">feature 数</div><div class="v">'+new Set(DATA.map(d=>d.feature_id)).size+'</div></div>';
+  }
   document.getElementById('list').innerHTML = list.length ? list.map(renderCard).join('') : '<div class="empty">无匹配（可能 runs 目录尚无影子归档）</div>';
 }
 
@@ -475,6 +499,7 @@ def refresh_shadow_console(
     out_path: Path | None = None,
     m4_archive_root: Path | None = None,
     formal_results_dirs: Sequence[Path] | None = None,
+    scoring_unlocked: bool | None = None,
 ) -> Path:
     """扫描 RunArchive 目录与 M4 manifest 并重生成评测台 HTML，返回输出路径。
 
@@ -490,7 +515,6 @@ def refresh_shadow_console(
     out = out_path if out_path is not None else project_root() / "docs" / CONSOLE_FILENAME
 
     data = _scan_runs(root)
-    data_json = json.dumps(data, ensure_ascii=False)
     label_json = json.dumps(CONTENT_LABEL, ensure_ascii=False)
 
     m4_root = resolve_m4_archive_root(m4_archive_root)
@@ -503,14 +527,83 @@ def refresh_shadow_console(
         formal_data = scan_formal_packages(formal_roots)
     except OSError:
         formal_data = []
+    selected_formal = select_formal_packages_per_day(formal_data)
     m4_stats = compute_m4_stats(m4_data, formal_data)
 
+    requested_unlocked = scoring_unlocked
+    if requested_unlocked is None:
+        requested_unlocked = os.environ.get("AISTOCK_M4_SCORING_UNLOCKED", "").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+            "on",
+        )
+    # 满六个独立合格交易日（formal 成功独立交易天数）后才允许解锁正式评分/公开对照
+    effective_unlocked = bool(requested_unlocked and m4_stats["formal_count"] >= 6)
+    locked = not effective_unlocked
+
+    if locked:
+        # 锁分前共享页：仅显示正式样本的采集与准入状态；映射/答案/可识别来源对照不公开
+        manifest_by_key: dict[tuple[str, str, str], dict[str, object]] = {}
+        for m in m4_data:
+            key = (
+                str(m.get("trade_date") or ""),
+                str(m.get("state_row_version") or ""),
+                str(m.get("payload_computed_at") or ""),
+            )
+            prev = manifest_by_key.get(key)
+            if prev is None or (
+                m.get("capture_status") == "captured"
+                and m.get("admission_status") == "qualified"
+                and not (
+                    prev.get("capture_status") == "captured"
+                    and prev.get("admission_status") == "qualified"
+                )
+            ):
+                manifest_by_key[key] = m
+        locked_rows: list[dict[str, object]] = []
+        for pkg in selected_formal:
+            key = (
+                str(pkg.get("trade_date") or ""),
+                str(pkg.get("state_row_version") or ""),
+                str(pkg.get("payload_computed_at") or ""),
+            )
+            matched = manifest_by_key.get(key)
+            locked_rows.append(
+                {
+                    "trade_date": key[0],
+                    "capture_status": (matched or {}).get("capture_status", "captured"),
+                    "admission_status": (matched or {}).get("admission_status", "qualified"),
+                    "read_at": (matched or {}).get("read_at", ""),
+                }
+            )
+        display_m4_data = locked_rows
+        public_data = [
+            item
+            for item in data
+            if str(item.get("feature_id") or "") not in
+            {"world_market_insight", "world_rhythm_morning"}
+            and not str(item.get("profile") or "").startswith("world_")
+        ]
+        display_stats: dict[str, object] = {
+            "locked": True,
+            "formal_count": m4_stats["formal_count"],
+            "formal_day_count": m4_stats["formal_count"],
+        }
+        display_formal_data: list[dict[str, object]] = []
+    else:
+        display_m4_data = m4_data
+        public_data = data
+        display_stats = {**m4_stats, "locked": False}
+        display_formal_data = selected_formal
+
     html = (
-        _HTML_TEMPLATE.replace("/*__DATA__*/[]", data_json)
+        _HTML_TEMPLATE.replace("/*__DATA__*/[]", json.dumps(public_data, ensure_ascii=False))
         .replace("/*__LABEL__*/{}", label_json)
-        .replace("/*__M4_DATA__*/[]", json.dumps(m4_data, ensure_ascii=False))
-        .replace("/*__M4_STATS__*/{}", json.dumps(m4_stats, ensure_ascii=False))
-        .replace("/*__FORMAL_DATA__*/[]", json.dumps(formal_data, ensure_ascii=False))
+        .replace("/*__M4_DATA__*/[]", json.dumps(display_m4_data, ensure_ascii=False))
+        .replace("/*__M4_STATS__*/{}", json.dumps(display_stats, ensure_ascii=False))
+        .replace("/*__FORMAL_DATA__*/[]", json.dumps(display_formal_data, ensure_ascii=False))
+        .replace("/*__M4_LOCKED__*/false", "true" if locked else "false")
     )
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(html, encoding="utf-8")

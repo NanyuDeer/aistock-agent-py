@@ -24,10 +24,10 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import structlog
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from aistock_agent.domain.top_level.replay import ReplaySnapshot
 from aistock_agent.schemas.top_level_contract import CaseEnvelope, SlotEnvelope, parse_case_id
@@ -147,9 +147,14 @@ def _p0_r3(snapshot: ReplaySnapshot, morning_slot: SlotEnvelope) -> str | None:
     return None
 
 
-def _coerce(obj: object, cls: type) -> Any:
+TModel = TypeVar("TModel", bound=BaseModel)
+
+
+def _coerce(obj: object, cls: type[TModel]) -> TModel | None:
     """接受模型或原始 dict（回放上下文直接来自 JSON），其余一律 None。"""
-    if obj is None or isinstance(obj, cls):
+    if obj is None:
+        return None
+    if isinstance(obj, cls):
         return obj
     if isinstance(obj, Mapping):
         try:

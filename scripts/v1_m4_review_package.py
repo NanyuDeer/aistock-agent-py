@@ -20,8 +20,13 @@ import random
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+from aistock_agent.common.m4_eval import (
+    scan_formal_packages,
+    select_formal_packages_per_day,
+)
+from aistock_agent.domain.top_level.m4_admission import verify_archive_dir
 from aistock_agent.domain.top_level.market_insight_shadow import (
     ReadabilityProof,
     StateFacts,
@@ -45,7 +50,8 @@ def _sha256(path: Path) -> str:
 
 
 def _load(fixture: Path, name: str) -> dict[str, Any]:
-    return json.loads((fixture / name).read_text(encoding="utf-8"))
+    raw = json.loads((fixture / name).read_text(encoding="utf-8"))
+    return cast(dict[str, Any], raw)
 
 
 def _load_market_insight(fixture: Path) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -242,8 +248,15 @@ def _ab_order(sample_id: str, private: Path) -> tuple[tuple[str, str], str]:
     mapping_file = private / "ab_mapping.json"
     if mapping_file.exists():
         saved = json.loads(mapping_file.read_text(encoding="utf-8"))
-        if saved.get("sample_id") == sample_id and len(saved.get("order", [])) == 2:
-            return tuple(saved["order"]), "reused"  # type: ignore[return-value]
+        if isinstance(saved, dict):
+            order = saved.get("order")
+            if (
+                saved.get("sample_id") == sample_id
+                and isinstance(order, list)
+                and len(order) == 2
+                and all(isinstance(item, str) for item in order)
+            ):
+                return (str(order[0]), str(order[1])), "reused"
     sides = ["v1_shadow", "baseline"]
     random.SystemRandom().shuffle(sides)
     return (sides[0], sides[1]), "assigned"
@@ -286,77 +299,37 @@ def _baseline_side(payload: dict[str, Any]) -> str:
     )
 
 
-def build(
-    fixture: Path,
-    out: Path,
-    label: str,
-    private_dir: Path | None = None,
+def _validate_formal_private_dir(private_dir: Path | None) -> Path:
+    if private_dir is None:
+        raise SystemExit("拒绝正式打包：必须显式传入 docs 目录之外的 --private-dir")
+    repo_docs = (Path(__file__).resolve().parents[1] / "docs").resolve()
+    resolved = private_dir.resolve()
+    if resolved == repo_docs or repo_docs in resolved.parents:
+        raise SystemExit("拒绝正式打包：--private-dir 不得位于仓库 docs 目录内")
+    return resolved
+
+
+def _emit_package(
     *,
-    mode: str = "reference",
+    out: Path,
+    private: Path,
+    manifest: dict[str, Any],
+    label: str,
+    raw: dict[str, Any],
+    payload: dict[str, Any],
+    snapshot: Any,
+    comparison: Any,
+    sample_id: str,
+    mode: str,
+    order_mode: str,
+    run: Any,
 ) -> dict[str, Any]:
-    raw = _load(fixture, "state_daily.json")
-    payload, _row_meta = _load_market_insight(fixture)
-    meta = _load(fixture, "fixture_meta.json")
-    case = CaseEnvelope.model_validate(_load(fixture, "case.json"))
-    slot = SlotEnvelope.model_validate(_load(fixture, "slot.json"))
-    admission = assess_admission(fixture, slot)
-    # 私有目录：formal 模式必须显式传入且不得位于仓库 docs/ 内
-    private = private_dir if private_dir is not None else out.parent / ".m4-private" / out.name
-    if mode == "formal":
-        if private_dir is None:
-            raise SystemExit("拒绝正式打包：必须显式传入 docs 目录之外的 --private-dir")
-        repo_docs = (Path(__file__).resolve().parents[1] / "docs").resolve()
-        resolved_private = private.resolve()
-        if resolved_private == repo_docs or repo_docs in resolved_private.parents:
-            raise SystemExit("拒绝正式打包：--private-dir 不得位于仓库 docs/ 目录内")
-        if not admission.ok:
-            # 正式打包：凭证链不过就**不写任何文件**
-            raise SystemExit(
-                "拒绝正式打包：" + ", ".join(admission.reasons) + f"（label={label} 仅作文案）"
-            )
-        exported_raw = meta.get("exported_at") or meta.get("read_at") or ""
-        if not exported_raw:
-            raise SystemExit("拒绝正式打包：缺少 exported_at / read_at，无法确定导出时刻")
-        exported_at = datetime.fromisoformat(str(exported_raw).replace("Z", "+00:00"))
-        run = run_shadow(
-            raw,
-            case=case,
-            slot=slot,
-            exported_at=exported_at,
-            readability_proof=admission.proof,
-        )
-        if run.mode != "strict" or not run.admitted:
-            raise SystemExit(f"拒绝正式打包：run_shadow 未进入严格准入（mode={run.mode}）")
-    else:
-        exported_raw = meta.get("exported_at") or meta.get("read_at") or ""
-        exported_at = (
-            datetime.fromisoformat(str(exported_raw).replace("Z", "+00:00"))
-            if exported_raw
-            else datetime.now().astimezone()
-        )
-        run = run_shadow(
-            raw,
-            case=case,
-            slot=slot,
-            exported_at=exported_at,
-        )
-    snapshot = run.replay.snapshot
-    comparison = compare_with_market_insight(run, payload)
-    sample_id = f"{meta['trade_date']}:{run.artifact_id}"
-
+    """写全部打包产物，**manifest 最后落盘**（成功后才发布 packaging.status=succeeded）。"""
     out.mkdir(parents=True, exist_ok=True)
-    # 映射与答案另存：默认放到交付目录之外，避免随评审包一起外发
     private.mkdir(parents=True, exist_ok=True)
-    order, order_mode = _ab_order(sample_id, private)
-
-    manifest = freeze_manifest(fixture, label)
-    manifest["packaging"] = {
-        "mode": mode,
-        "status": "succeeded" if mode == "formal" else mode,
-    }
-    (out / "manifest.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    if mode == "formal" and (out / "manifest.json").exists():
+        (out / "manifest.json").unlink()
+    order, _ = _ab_order(sample_id, private)
 
     sides = {"v1_shadow": _shadow_side(snapshot), "baseline": _baseline_side(payload)}
     ab = [
@@ -374,11 +347,10 @@ def build(
     facts = [
         f"# 共用事实与证据卡（{label}）",
         "",
-        f"- 交易日：{meta['trade_date']}",
+        f"- 交易日：{manifest['trade_date']}",
         "- 名义 cutoff：19:00；行情窗口终点：15:00",
-        f"- computed_at：{manifest['computed_at']}",
-        f"- exported_at：{manifest['exported_at']}",
-        # 行版本/回放模式/claim 列表只进私有答案：它们能指向具体管线
+        f"- computed_at：{manifest.get('computed_at', '')}",
+        f"- exported_at：{manifest.get('exported_at', '')}",
         f"- 证据条数：{len(snapshot.evidence)}",
         f"- claim 条数：{len(snapshot.claim_ids)}",
         "",
@@ -464,7 +436,250 @@ def build(
         + "\n",
         encoding="utf-8",
     )
+
+    # 全部产物写完后再发布 succeeded manifest（中途失败不会留下成功清单）
+    manifest = {**manifest}
+    manifest["packaging"] = {
+        "mode": mode,
+        "status": "succeeded" if mode == "formal" else mode,
+    }
+    (out / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
     return {"manifest": manifest, "mapping": mapping, "mode": run.mode, "order_mode": order_mode}
+
+
+def build(
+    fixture: Path,
+    out: Path,
+    label: str,
+    private_dir: Path | None = None,
+    *,
+    mode: str = "reference",
+) -> dict[str, Any]:
+    raw = _load(fixture, "state_daily.json")
+    payload, _row_meta = _load_market_insight(fixture)
+    meta = _load(fixture, "fixture_meta.json")
+    case = CaseEnvelope.model_validate(_load(fixture, "case.json"))
+    slot = SlotEnvelope.model_validate(_load(fixture, "slot.json"))
+    admission = assess_admission(fixture, slot)
+    private = (
+        _validate_formal_private_dir(private_dir)
+        if mode == "formal"
+        else (private_dir if private_dir is not None else out.parent / ".m4-private" / out.name)
+    )
+    exported_raw = meta.get("exported_at") or meta.get("read_at") or ""
+    if mode == "formal":
+        if not admission.ok:
+            raise SystemExit(
+                "拒绝正式打包：" + ", ".join(admission.reasons) + f"（label={label} 仅作文案）"
+            )
+        if not exported_raw:
+            raise SystemExit("拒绝正式打包：缺少 exported_at / read_at，无法确定导出时刻")
+        exported_at = datetime.fromisoformat(str(exported_raw).replace("Z", "+00:00"))
+        run = run_shadow(
+            raw,
+            case=case,
+            slot=slot,
+            exported_at=exported_at,
+            readability_proof=admission.proof,
+        )
+        if run.mode != "strict" or not run.admitted:
+            raise SystemExit(f"拒绝正式打包：run_shadow 未进入严格准入（mode={run.mode}）")
+    else:
+        exported_at = (
+            datetime.fromisoformat(str(exported_raw).replace("Z", "+00:00"))
+            if exported_raw
+            else datetime.now().astimezone()
+        )
+        run = run_shadow(raw, case=case, slot=slot, exported_at=exported_at)
+    snapshot = run.replay.snapshot
+    comparison = compare_with_market_insight(run, payload)
+    sample_id = f"{meta['trade_date']}:{run.artifact_id}"
+    manifest = freeze_manifest(fixture, label)
+    order_mode = "reused" if (private / "ab_mapping.json").exists() else "assigned"
+    return _emit_package(
+        out=out,
+        private=private,
+        manifest=manifest,
+        label=label,
+        raw=raw,
+        payload=payload,
+        snapshot=snapshot,
+        comparison=comparison,
+        sample_id=sample_id,
+        mode=mode,
+        order_mode=order_mode,
+        run=run,
+    )
+
+
+def build_from_archive(
+    archive_dir: Path,
+    out: Path,
+    label: str,
+    private_dir: Path | None,
+    *,
+    mode: str = "formal",
+) -> dict[str, Any]:
+    """直接消费 app-api 自动归档目录；formal 模式用共享 m4_admission 复核四份文件哈希/版本/19:00 凭证。"""
+    if mode != "formal":
+        raise SystemExit("archive 输入仅用于 --mode formal")
+    private = _validate_formal_private_dir(private_dir)
+    admission = verify_archive_dir(archive_dir)
+    if not admission.ok:
+        raise SystemExit("拒绝正式打包：" + ", ".join(admission.reasons) + f"（label={label} 仅作文案）")
+    if (
+        admission.state is None
+        or admission.payload is None
+        or admission.case is None
+        or admission.slot is None
+        or admission.read_at is None
+    ):
+        raise SystemExit("拒绝正式打包：归档内容不完整")
+    read_at = admission.read_at
+    run = run_shadow(
+        admission.state,
+        case=admission.case,
+        slot=admission.slot,
+        exported_at=read_at,
+        readability_proof=ReadabilityProof(
+            row_version_id=admission.state_row_version,
+            readable_at=read_at,
+            source=f"m4_archive:{archive_dir.name}",
+        ),
+    )
+    if run.mode != "strict" or not run.admitted:
+        raise SystemExit(f"拒绝正式打包：run_shadow 未进入严格准入（mode={run.mode}）")
+    trade_date = str(admission.manifest.get("trade_date") or admission.state.get("trade_date") or "")
+    manifest = {
+        "label": label,
+        "trade_date": trade_date,
+        "nominal_cutoff": "19:00",
+        "market_window_end": "15:00",
+        "read_at": admission.manifest.get("read_at"),
+        "state_computed_at": admission.manifest.get("state_computed_at"),
+        "payload_computed_at": admission.manifest.get("payload_computed_at"),
+        "computed_at": admission.manifest.get("payload_computed_at"),
+        "exported_at": admission.manifest.get("read_at"),
+        "state_row_version": admission.state_row_version,
+        "payload_row_version": admission.payload_row_version,
+        "source": admission.manifest.get("source") or "app-api 自动归档",
+        "archive_dir": str(archive_dir),
+        "files": dict(admission.sha256),
+    }
+    sample_id = f"{trade_date}:{run.artifact_id}"
+    order_mode = "reused" if (private / "ab_mapping.json").exists() else "assigned"
+    return _emit_package(
+        out=out,
+        private=private,
+        manifest=manifest,
+        label=label,
+        raw=admission.state,
+        payload=admission.payload,
+        snapshot=run.replay.snapshot,
+        comparison=compare_with_market_insight(run, admission.payload),
+        sample_id=sample_id,
+        mode="formal",
+        order_mode=order_mode,
+        run=run,
+    )
+
+
+def consume_m4_archive_root(
+    archive_root: Path,
+    formal_root: Path,
+    private_dir: Path | None,
+    *,
+    label: str = "盲测",
+) -> dict[str, Any]:
+    """按交易日消费 app-api 自动归档：每日只冻结首对合格样本，已有正式结果不覆盖。"""
+    private = _validate_formal_private_dir(private_dir)
+    archive_root = Path(archive_root)
+    formal_root = Path(formal_root)
+    formal_root.mkdir(parents=True, exist_ok=True)
+    existing_days = {
+        str(p.get("trade_date") or "")
+        for p in select_formal_packages_per_day(scan_formal_packages([formal_root]))
+    }
+    by_day: dict[str, list[Path]] = {}
+    for manifest_path in sorted(archive_root.rglob("manifest.json")):
+        if any(part.startswith(".tmp-") for part in manifest_path.relative_to(archive_root).parts):
+            continue
+        try:
+            raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(raw, dict):
+            continue
+        day = str(raw.get("trade_date") or manifest_path.parent.parent.name)
+        by_day.setdefault(day, []).append(manifest_path.parent)
+
+    frozen: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    for day in sorted(by_day):
+        if day in existing_days:
+            skipped.append({"trade_date": day, "reason": "already_frozen"})
+            continue
+        qualified = []
+        for archive_dir in by_day[day]:
+            admission = verify_archive_dir(archive_dir)
+            if admission.ok and admission.read_at is not None and admission.payload_computed_at is not None:
+                qualified.append((admission.read_at, admission.payload_computed_at, admission.state_row_version, archive_dir))
+            else:
+                skipped.append(
+                    {
+                        "trade_date": day,
+                        "archive_dir": str(archive_dir),
+                        "reason": ",".join(admission.reasons) or "not_qualified",
+                    }
+                )
+        if not qualified:
+            skipped.append({"trade_date": day, "reason": "no_qualified_sample"})
+            continue
+        qualified.sort(key=lambda item: (item[0], item[1], item[2], str(item[3])))
+        selected = qualified[0]
+        for _r, _p, _v, other in qualified[1:]:
+            skipped.append(
+                {
+                    "trade_date": day,
+                    "archive_dir": str(other),
+                    "reason": "not_first_qualified_of_day",
+                }
+            )
+        out_dir = formal_root / day
+        try:
+            result = build_from_archive(
+                selected[3],
+                out_dir,
+                label,
+                private,
+                mode="formal",
+            )
+            frozen.append(
+                {
+                    "trade_date": day,
+                    "archive_dir": str(selected[3]),
+                    "state_row_version": selected[2],
+                    "payload_computed_at": str(result["manifest"].get("payload_computed_at") or ""),
+                    "out_dir": str(out_dir),
+                    "run_mode": result["mode"],
+                }
+            )
+        except (Exception, SystemExit) as exc:  # 中途失败不发布 succeeded，不计数
+            skipped.append(
+                {
+                    "trade_date": day,
+                    "archive_dir": str(selected[3]),
+                    "reason": f"packaging_failed:{exc}",
+                }
+            )
+    return {
+        "formal_root": str(formal_root),
+        "private_root": str(private),
+        "frozen": frozen,
+        "skipped": skipped,
+    }
 
 
 FORBIDDEN_TOKENS = (
@@ -498,19 +713,48 @@ def check_leaks(out: Path) -> list[str]:
     return hits
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--fixture", required=True, type=Path)
-    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--fixture", type=Path, default=None)
+    parser.add_argument("--archive-dir", type=Path, default=None)
+    parser.add_argument("--m4-archive-root", type=Path, default=None)
+    parser.add_argument("--formal-root", type=Path, default=None)
+    parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--label", default="开发回归")
     parser.add_argument("--private-dir", type=Path, default=None)
     parser.add_argument(
         "--mode",
         choices=("formal", "reference", "dev"),
         default="reference",
-        help="formal 才走凭证链准入；label 只控制展示文案",
+        help="formal 直接消费 app-api 自动归档并走共享准入；label 只控制展示文案",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.mode == "formal" and args.m4_archive_root is not None:
+        if args.formal_root is None:
+            parser.error("--mode formal --m4-archive-root 需要 --formal-root")
+        result = consume_m4_archive_root(
+            args.m4_archive_root,
+            args.formal_root,
+            args.private_dir,
+            label=args.label,
+        )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    if args.mode == "formal" and args.archive_dir is not None:
+        if args.out is None:
+            parser.error("--mode formal --archive-dir 需要 --out")
+        result = build_from_archive(
+            args.archive_dir,
+            args.out,
+            args.label,
+            args.private_dir,
+            mode="formal",
+        )
+        print(json.dumps(result["mapping"], ensure_ascii=False))
+        print("order:", result["order_mode"], "| mode:", result["mode"])
+        return 0
+    if args.fixture is None or args.out is None:
+        parser.error("需要 --fixture 与 --out（或 formal 归档参数）")
     result = build(args.fixture, args.out, args.label, args.private_dir, mode=args.mode)
     print(json.dumps(result["mapping"], ensure_ascii=False))
     print("order:", result["order_mode"], "| mode:", result["mode"])

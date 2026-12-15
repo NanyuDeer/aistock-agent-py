@@ -152,8 +152,15 @@ def test_market_insight_from_qualified_m4_archive_is_strict(tmp_path: Path) -> N
     assert comp["row_version_id"].startswith("state_daily_row:2026-12-09@v1#")
     assert "严格 PIT" in (env.candidate.content or "")
 
-    # 私有目录有映射与答案；公开 RunArchive 没有
-    priv_dirs = [p for p in private_root.iterdir() if p.is_dir()]
+    # 锁分前：可识别来源的对照写在私有区，公开 runs 根不落对照
+    assert result["scoring_unlocked"] is False
+    assert result["comparison_visibility"] == "private"
+    assert Path(result["comparison_root"]) == private_root / "comparisons"
+    assert run_path.is_relative_to(private_root)
+    assert not list(runs_root.rglob("*.json"))
+    priv_dirs = [
+        p for p in private_root.iterdir() if p.is_dir() and (p / "ab_mapping.json").is_file()
+    ]
     assert len(priv_dirs) == 1
     assert (priv_dirs[0] / "ab_mapping.json").is_file()
     assert (priv_dirs[0] / "answers.json").is_file()
