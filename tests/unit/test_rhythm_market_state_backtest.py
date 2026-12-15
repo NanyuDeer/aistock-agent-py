@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 from aistock_agent.domain.rhythm.market_state import STATE_CAP_INDEX
 from scripts.rhythm_market_state_backtest import (
@@ -83,3 +86,104 @@ def test_reconstruct_reports_distribution_and_caps(tmp_path: Path) -> None:
     assert capped["break_signals"]
     assert report["break_signal_coverage"]["with_signals"] == 5
     assert "historical_reconstruction" == report["mode"]
+
+
+# ============ 严格时点回放（真实 RunArchive 接入 / 隔离 / 空包缺输入） ============
+
+
+def _business_rows_until(end_iso: str, n: int = 200) -> list[dict[str, Any]]:
+    from datetime import date as date_cls
+    from datetime import timedelta
+
+    end = date_cls.fromisoformat(end_iso)
+    days: list[date_cls] = []
+    cur = end
+    while len(days) < n:
+        if cur.weekday() < 5:
+            days.append(cur)
+        cur -= timedelta(days=1)
+    days.reverse()
+    rows: list[dict[str, Any]] = []
+    for i, d in enumerate(days):
+        close = float(3000 + (i % 7))
+        rows.append({
+            "ts_code": "000001.SH",
+            "trade_date": d.strftime("%Y%m%d"),
+            "open": close, "high": close + 5, "low": close - 5, "close": close,
+            "pre_close": close, "change": 0.0, "pct_chg": 0.0,
+            "vol": 100.0, "amount": 120000.0,
+        })
+    return rows
+
+
+@pytest.mark.asyncio
+async def test_strict_replay_reads_real_run_archive_and_isolates(tmp_path: Path) -> None:
+    from scripts.rhythm_market_state_backtest import (
+        _build_rep_base_responses,
+        strict_replay_dir,
+    )
+    rows = _business_rows_until("2026-11-30", 200)
+    responses = _build_rep_base_responses(
+        rows, target_date="2026-12-01", basis_date="2026-11-30", slot="after_close"
+    )
+    archive = {
+        "run_id": "rhythm_master:2026-12-01:after_close:20261130T093000",
+        "profile": "rhythm_master", "role": "shadow",
+        "slot": "after_close", "target_date": "2026-12-01",
+        "basis_date": "2026-11-30", "data_cutoff": "2026-11-30",
+        "as_of": "2026-11-30",
+        "rhythm_responses": responses,
+    }
+    bundles = tmp_path / "bundles"
+    bundles.mkdir()
+    (bundles / "archive_after_close.json").write_text(
+        json.dumps(archive, ensure_ascii=False), encoding="utf-8"
+    )
+    # 空包 + 关键输入缺失
+    empty_archive = {**archive, "rhythm_responses": {}}
+    (bundles / "empty.json").write_text(json.dumps(empty_archive), encoding="utf-8")
+    missing_responses = {
+        k: v for k, v in responses.items() if not k.startswith("get_index_kline|")
+    }
+    missing_archive = {**archive, "rhythm_responses": missing_responses}
+    (bundles / "missing_kline.json").write_text(
+        json.dumps(missing_archive), encoding="utf-8"
+    )
+    (bundles / "not_archive.json").write_text(json.dumps({"hello": "world"}), encoding="utf-8")
+
+    report = await strict_replay_dir(bundles)
+    by_name = {Path(r["file"]).name: r for r in report["results"]}
+    assert by_name["archive_after_close.json"]["status"] == "ok"
+    assert by_name["archive_after_close.json"]["misses"] == 0
+    assert by_name["archive_after_close.json"]["writes"] == 0
+    assert by_name["archive_after_close.json"]["local_archive_leaks"] == []
+    assert by_name["archive_after_close.json"]["candidate_payload"] is not None
+    assert by_name["empty.json"]["status"] == "empty_bundle"
+    assert by_name["missing_kline.json"]["status"] == "missing_inputs"
+    assert any("get_index_kline" in m for m in by_name["missing_kline.json"]["missing_inputs"])
+    assert by_name["not_archive.json"]["status"] == "invalid_bundle"
+    assert report["wrote_formal_reports"] is False
+    assert report["local_archive_leaks"] == []
+
+
+@pytest.mark.asyncio
+async def test_four_slot_chain_replay_groups_independent() -> None:
+    from scripts.rhythm_market_state_backtest import four_slot_chain_replay
+
+    # 用真实保全行情目录时跑（本仓库工作区存在忽略目录，CI 环境跳过）
+    hist = Path("docs/agent-outputs/rhythm-history-20261215")
+    if not (hist / "index_daily_000001.json").exists():
+        return
+    result = await four_slot_chain_replay(hist)
+    assert result["any_writes"] is False
+    assert result["any_misses"] is False
+    for group in ("off", "on"):
+        slots = result["groups"][group]["slots"]
+        assert [r["slot"] for r in slots] == ["after_close", "morning", "midday", "tail"]
+        assert all(r["misses"] == [] for r in slots)
+    # 开关开组：四时槽继承链保留 final<=cap 且状态一致
+    on_slots = result["groups"]["on"]["slots"]
+    assert all(r["market_state"] == "range" for r in on_slots)
+    assert all(r["final_position_index"] <= r["state_cap_index"] for r in on_slots)
+    off_slots = result["groups"]["off"]["slots"]
+    assert all(r["market_state"] is None for r in off_slots)

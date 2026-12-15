@@ -211,8 +211,10 @@ def position_band_to_action(
     else:
         blocked_by_gate = bool(gate_blocked and direction == "bullish")
         if blocked_by_gate:
+            # 实际升档为零：结构化动作与文案均为「维持」（blocked_by_gate 保留用于审计色）
             to_index = from_index
-            change = "闸门未解除，暂不加"
+            d = "hold"
+            change = "维持"
         else:
             upper = LADDER_MAX
             if cap_index is not None:
@@ -220,6 +222,8 @@ def position_band_to_action(
             to_index = max(LADDER_MIN, min(upper, from_index + delta))
             step = to_index - from_index
             if step == 0:
+                # 实际升档/变动为零：结构化动作与文案均为「维持」（方向统一回到 hold）
+                d = "hold"
                 change = "维持"
             else:
                 change = f"+{step} 档" if step > 0 else f"{step} 档"
@@ -413,14 +417,17 @@ def apply_state_cap_to_ledger(
     *,
     raw_index: int,
     state: MarketState | None,
+    cap_index: int | None = None,
 ) -> PositionLedger:
     """统一出口写账本：raw 为现行规则档位，final = min(raw, cap)；同步账本条目。"""
     raw = max(LADDER_MIN, min(LADDER_MAX, int(raw_index)))
     if state is None:
         return ledger.model_copy(update={"raw_index": raw})
-    final, cap_index, capped = apply_state_cap(raw, state)
+    final, resolved_cap, capped = apply_state_cap(raw, state, cap_index=cap_index)
+    assert resolved_cap is not None
     raw_text = POSITION_LADDER[raw]
     final_text = POSITION_LADDER[final]
+    cap_text = POSITION_LADDER[resolved_cap]
     cap_note = build_cap_note(
         raw_index=raw,
         final_index=final,
@@ -430,7 +437,7 @@ def apply_state_cap_to_ledger(
     )
     item = LedgerItem(
         key="market_state",
-        value_text=f"市场状态：{STATE_LABEL[state]}（上限{final_text}）",
+        value_text=f"市场状态：{STATE_LABEL[state]}（上限{cap_text}）",
         judgement=STATE_LABEL[state],
         effect=cap_note if (capped and cap_note) else "未触发上限",
         status="blocking" if capped else "neutral",
@@ -441,7 +448,7 @@ def apply_state_cap_to_ledger(
         "items": items,
         "raw_index": raw,
         "final_index": final,
-        "state_cap_index": cap_index,
+        "state_cap_index": resolved_cap,
         "market_state": state,
         "capped_by_state": capped,
     })

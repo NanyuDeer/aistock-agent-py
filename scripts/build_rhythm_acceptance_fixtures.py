@@ -80,6 +80,17 @@ def _apply_new_fields_to_version(
     ev = ms.assess_market_state(closes, amounts, evidence_date=basis_date)
     state = ev.state
     cap_index = ms.STATE_CAP_INDEX[state] if state is not None else None
+    sig: list[Any] = []
+    gap: str | None = None
+    if state in ("range", "transition"):
+        sig, gap = ms.build_indicator_break_signals(
+            state=state, closes=closes, highs=highs, lows=lows,
+            amounts_yi=amounts, evidence_date=basis_date,
+        )
+    state, ev, _, sig, gap = ms.finalize_market_state(
+        state, ev, sig, gap, cap_index=cap_index
+    )
+    cap_index = ms.STATE_CAP_INDEX[state] if state is not None else None
     final_idx = min(raw_idx, cap_index) if cap_index is not None else raw_idx
     capped = final_idx < raw_idx
     cap_note = (
@@ -90,14 +101,7 @@ def _apply_new_fields_to_version(
         if state is not None and capped
         else None
     )
-    signals: list[dict[str, Any]] = []
-    gap: str | None = None
-    if state in ("range", "transition"):
-        sig, gap = ms.build_indicator_break_signals(
-            state=state, closes=closes, highs=highs, lows=lows,
-            amounts_yi=amounts, evidence_date=basis_date,
-        )
-        signals = [s.model_dump(mode="json") for s in sig]
+    signals: list[dict[str, Any]] = [s.model_dump(mode="json") for s in sig]
 
     ledger_payload = rc.get("position_ledger")
     new_ledger_payload = ledger_payload
@@ -110,7 +114,14 @@ def _apply_new_fields_to_version(
                     ledger, raw_index=raw_idx, state=state
                 )
             else:
-                ledger = ledger.model_copy(update={"raw_index": raw_idx})
+                ledger = ledger.model_copy(update={
+                    "items": [i for i in ledger.items if i.key != "market_state"],
+                    "raw_index": raw_idx,
+                    "final_index": raw_idx,
+                    "state_cap_index": None,
+                    "market_state": None,
+                    "capped_by_state": False,
+                })
             new_ledger_payload = ledger.model_dump(mode="json")
             if causality:
                 rc["causality_text"] = render_causality(ledger).model_dump(mode="json")
@@ -165,7 +176,11 @@ def _apply_new_fields_to_version(
             act["from_index"] = final_idx
             act["to_index"] = to_idx
             step = to_idx - final_idx
-            act["change"] = "维持" if step == 0 else (f"+{step} 档" if step > 0 else f"{step} 档")
+            if step == 0:
+                act["direction"] = "hold"
+                act["change"] = "维持"
+            else:
+                act["change"] = f"+{step} 档" if step > 0 else f"{step} 档"
             act["band"] = {"text": POSITION_LADDER[to_idx]}
     content["rhythm_card"] = rc
     new_version = copy.deepcopy(version)

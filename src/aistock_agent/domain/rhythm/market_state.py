@@ -232,17 +232,44 @@ def assess_market_state(
 
 
 def apply_state_cap(
-    raw_index: int, state: MarketState | None
+    raw_index: int,
+    state: MarketState | None,
+    *,
+    cap_index: int | None = None,
 ) -> tuple[int, int | None, bool]:
-    """统一出口上限：final = min(raw, STATE_CAP_INDEX[state])。
+    """统一出口上限：final = min(raw, cap)（默认 STATE_CAP_INDEX[state]，可复用上游上限）。
 
     返回 `(final_index, state_cap_index, capped_by_state)`；state=None 时不加上限。
     """
     if state is None:
         return raw_index, None, False
-    cap_index = STATE_CAP_INDEX[state]
-    final_index = min(raw_index, cap_index)
-    return final_index, cap_index, final_index < raw_index
+    resolved_cap = STATE_CAP_INDEX[state] if cap_index is None else max(
+        0, min(4, int(cap_index))
+    )
+    final_index = min(raw_index, resolved_cap)
+    return final_index, resolved_cap, final_index < raw_index
+
+
+def finalize_market_state(
+    state: MarketState | None,
+    evidence: MarketStateEvidence,
+    signals: list[BreakSignal],
+    gap: str | None,
+    cap_index: int | None = None,
+) -> tuple[MarketState | None, MarketStateEvidence, int | None, list[BreakSignal], str | None]:
+    """横盘/转换无合格信号 → 按待判降级（保留正常报告，缺口留痕，不套新上限）。"""
+    if state in ("range", "transition") and not signals:
+        gap_text = gap or "横盘/转换暂无合格破局条件（缺口）"
+        missing = list(evidence.missing)
+        if gap_text not in missing:
+            missing.append(gap_text)
+        downgraded = evidence.model_copy(update={
+            "status": "pending",
+            "state": None,
+            "missing": missing,
+        })
+        return None, downgraded, None, [], gap_text
+    return state, evidence, cap_index, signals, gap
 
 
 def build_cap_note(
@@ -315,24 +342,30 @@ def build_indicator_break_signals(
         up_threshold += f"，且成交额 ≥ {avg20:.0f} 亿"
     down_threshold = f"收盘 ≤ {support:.2f} 点"
 
-    signals = [
-        BreakSignal(
+    basis_close = float(closes[-1])
+    signals: list[BreakSignal] = []
+    # 排除基准收盘已经命中的条件：收盘已站上压力位 → 向上突破不再是「待触发」；
+    # 收盘已跌破支撑位 → 向下破位不再是「待触发」。
+    if basis_close < pressure:
+        signals.append(BreakSignal(
             direction="up",
             watch=up_watch,
             threshold=up_threshold,
             source="indicator",
             expected_at=None,
             evidence_date=evidence_date,
-        ),
-        BreakSignal(
+        ))
+    if basis_close > support:
+        signals.append(BreakSignal(
             direction="down",
             watch=down_watch,
             threshold=down_threshold,
             source="indicator",
             expected_at=None,
             evidence_date=evidence_date,
-        ),
-    ]
+        ))
+    if not signals:
+        return [], "基准收盘已触及关键位，暂无可核验的待触发条件（缺口）"
     return signals[: max(0, min(max_signals, 3))], None
 
 
@@ -350,6 +383,7 @@ __all__ = [
     "build_cap_note",
     "build_indicator_break_signals",
     "classify_market_state",
+    "finalize_market_state",
     "ma_alignment",
     "realized_volatility",
     "volatility_percentile",

@@ -659,3 +659,302 @@ async def test_feature_flag_off_keeps_legacy_logic(monkeypatch: pytest.MonkeyPat
     ledger = payload["position_ledger"]
     assert ledger["raw_index"] is None
     assert ledger["final_index"] == payload["position_index"]
+
+
+# ============ 状态继承修正：复用上游已发布状态/证据/上限 ============
+
+
+def _published_report(
+    index: int,
+    *,
+    state: str | None = "range",
+    cap_index: int | None = 2,
+    evidence_date: str = "2026-12-10",
+    signals: list[BreakSignal] | None = None,
+    gap: str | None = None,
+    ledger: PositionLedger | None = None,
+    slot: str = "after_close",
+) -> dict[str, object]:
+    """构造带任务5发布字段的上游卡（模拟真实落库 rhythm_card / evidence）。"""
+    ev = MarketStateEvidence(
+        status="ok" if state is not None else "pending",
+        state=state,  # type: ignore[arg-type]
+        threshold_version="ms-v1-20261215",
+        evidence_date=evidence_date,
+    )
+    sig = signals or []
+    if state in ("range", "transition") and signals is None and gap is None:
+        sig = [BreakSignal(
+            direction="down", watch="上证指数收盘跌破短期支撑位",
+            threshold="收盘 ≤ 3500.00 点", source="indicator", evidence_date=evidence_date,
+        )]
+    payload_ledger = _ledger(index)
+    if ledger is not None:
+        payload_ledger = ledger
+    rc: dict[str, object] = {
+        "position_band": {"text": "建议仓位：" + engine.POSITION_LADDER[index]},
+        "position_index": index,
+        "position_ledger": payload_ledger.model_dump(),
+        "market_state": state,
+        "market_state_evidence": ev.model_dump(mode="json"),
+        "raw_position_index": index,
+        "final_position_index": index,
+        "state_cap_index": cap_index,
+        "capped_by_state": False,
+        "break_signals": [s.model_dump(mode="json") for s in sig],
+        "break_signals_gap": gap,
+    }
+    return {"content": {
+        "target_date": TARGET,
+        "basis_date": BASIS_DATE,
+        "refresh_slot": slot,
+        "evidence": {"stage": "ebb", "stage_reason": "收盘基准：退潮"},
+        "rhythm_card": rc,
+    }}
+
+
+@pytest.mark.asyncio
+async def test_normal_inheritance_reuses_published_state_evidence_and_signals(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """正常继承复用上游状态/证据/上限/信号；本槽本地行情即便变化也不重判。"""
+    _force_state(monkeypatch, "range")
+    # 上游发布：range / 证据日 2026-12-10 / 特定信号
+    upstream_sig = [BreakSignal(
+        direction="up", watch="上证指数收盘站上短期压力位",
+        threshold="收盘 ≥ 3600.00 点", source="indicator", evidence_date="2026-12-10",
+    )]
+    basis = _published_report(
+        2, state="range", cap_index=2, evidence_date="2026-12-10", signals=upstream_sig,
+    )
+    # 覆盖本地行情判定：本槽不得再调用本地 assess（否则属未复用）
+    monkeypatch.setattr(
+        wm.ms, "assess_market_state",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("inherited slot must not reassess")),
+    )
+    card, payload = await _compose(
+        "morning", monkeypatch, reports={"after_close": basis},
+    )
+    assert payload["market_state"] == "range"
+    assert payload["market_state_evidence"]["evidence_date"] == "2026-12-10"
+    assert payload["state_cap_index"] == 2
+    assert payload["break_signals"] == [s.model_dump(mode="json") for s in upstream_sig]
+    assert payload["raw_position_index"] == 2
+    assert payload["final_position_index"] == 2
+
+
+@pytest.mark.asyncio
+async def test_inherited_cap_index_is_reused_from_upstream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """继承上限取上游已发布 state_cap_index（而非本地映射重算）。"""
+    _force_state(monkeypatch, "range")
+    sig = [BreakSignal(
+        direction="down", watch="上证指数收盘跌破短期支撑位",
+        threshold="收盘 ≤ 3500.00 点", source="indicator", evidence_date="2026-12-10",
+    )]
+    # state=range 常规上限 2，这里上游发布 cap=1，验证确实复用上游上限
+    basis = _published_report(
+        2, state="range", cap_index=1, signals=sig,
+    )
+    card, payload = await _compose("morning", monkeypatch, reports={"after_close": basis})
+    assert payload["state_cap_index"] == 1
+    assert payload["raw_position_index"] == 2
+    assert payload["final_position_index"] == 1
+    assert payload["capped_by_state"] is True
+
+
+@pytest.mark.asyncio
+async def test_basis_lagged_reuses_previous_published_market_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """滞后（当日 K 线未到位）沿用上一交易日已发布状态/证据/上限，不拿旧 K 线重判。"""
+    _force_state(monkeypatch, "range")
+    prev_ev_sig = [BreakSignal(
+        direction="down", watch="上证指数收盘跌破短期支撑位",
+        threshold="收盘 ≤ 3400.00 点", source="indicator", evidence_date="2026-12-10",
+    )]
+    prev = _published_report(
+        1, state="trend_down", cap_index=1, evidence_date="2026-12-10", signals=[],
+    )
+    # 上一张可能是旧形态无信号（trend 态允许为空）；上游证据日保持
+    rows = _kline_rows(last="20261211")  # run_date=2026-12-15 → basis_lagged
+    card, payload = await _compose(
+        "after_close", monkeypatch, run_date=TARGET, reports={"after_close": prev}, rows=rows,
+    )
+    assert card.basis_date == "2026-12-11"
+    assert payload["market_state"] == "trend_down"
+    assert payload["market_state_evidence"]["evidence_date"] == "2026-12-10"
+    assert payload["raw_position_index"] == 1
+    assert payload["final_position_index"] == 1
+    assert payload["state_cap_index"] == 1
+    assert payload["break_signals"] == []
+    _ = prev_ev_sig
+
+
+@pytest.mark.asyncio
+async def test_old_upstream_card_falls_back_to_local_completed_market_data(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """旧上游卡无状态字段 → 回退用本槽完成行情判定；继承 final 作为 raw 再封顶。"""
+    sig = [BreakSignal(
+        direction="down", watch="上证指数收盘跌破短期支撑位",
+        threshold="收盘 ≤ 3500.00 点", source="indicator", evidence_date=BASIS_DATE,
+    )]
+    _force_state(monkeypatch, "range", signals=sig)
+    old_basis = _report(3, _ledger(3))  # 旧卡：无新字段
+    card, payload = await _compose("morning", monkeypatch, reports={"after_close": old_basis})
+    assert payload["market_state"] == "range"
+    assert payload["raw_position_index"] == 3
+    assert payload["final_position_index"] == 2
+    assert payload["capped_by_state"] is True
+
+
+@pytest.mark.asyncio
+async def test_missing_basis_falls_back_to_local_market_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """缺基准卡 → 本地完成行情重算档位与四态，统一出口封顶。"""
+    sig = [BreakSignal(
+        direction="down", watch="上证指数收盘跌破短期支撑位",
+        threshold="收盘 ≤ 3500.00 点", source="indicator", evidence_date=BASIS_DATE,
+    )]
+    _force_state(monkeypatch, "range", signals=sig)
+    card, payload = await _compose(
+        "morning", monkeypatch, reports={"after_close": None}, strong_mainline=True,
+        rows=_kline_rows(),
+    )
+    # 本地重算 raw=4（多头+强主线），range 上限 2 → final 2
+    assert payload["raw_position_index"] == 4
+    assert payload["final_position_index"] == 2
+    assert payload["market_state"] == "range"
+
+
+@pytest.mark.asyncio
+async def test_this_slot_market_change_does_not_override_inherited_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """本槽行情与上游不同（这里本地行是上行趋势）仍沿用上游发布状态。"""
+    sig = [BreakSignal(
+        direction="up", watch="上证指数收盘站上短期压力位",
+        threshold="收盘 ≥ 3600.00 点", source="indicator", evidence_date="2026-12-10",
+    )]
+    basis = _published_report(2, state="range", cap_index=2, signals=sig)
+    # 本地行情会判成 trend_up（若误重判将不封顶）；这里禁止本地判定被调用
+    monkeypatch.setattr(
+        wm.ms, "assess_market_state",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("must reuse upstream state")),
+    )
+    card, payload = await _compose(
+        "morning", monkeypatch, reports={"after_close": basis}, rows=_kline_rows(),
+    )
+    assert payload["market_state"] == "range"
+    assert payload["state_cap_index"] == 2
+    assert payload["final_position_index"] <= 2
+
+
+@pytest.mark.asyncio
+async def test_range_without_qualified_signals_downgrades_to_pending(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """横盘/转换无合格信号 → 按待判降级，保留正常报告、不套新上限且记缺口。"""
+    _force_state(monkeypatch, "range", signals=[], gap="基准收盘已触及关键位，暂无可核验的待触发条件（缺口）")
+    card, payload = await _compose(
+        "after_close", monkeypatch, run_date=BASIS_DATE, strong_mainline=True,
+    )
+    assert payload["market_state"] is None
+    assert payload["market_state_evidence"]["status"] == "pending"
+    assert payload["break_signals"] == []
+    assert payload["break_signals_gap"]
+    assert payload["raw_position_index"] == 4
+    assert payload["final_position_index"] == 4  # 不加新上限
+    assert payload["capped_by_state"] is False
+    assert any("缺口" in m for m in payload["data_missing"])
+    assert payload["position_ledger"]["market_state"] is None
+    assert payload["position_ledger"]["state_cap_index"] is None
+
+
+@pytest.mark.asyncio
+async def test_inherited_range_without_signals_downgrades_but_keeps_inherited_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """继承上游 range 但无合格信号 → 待判降级；上游已压好的 final 限制继续保留。"""
+    _force_state(monkeypatch, "range")
+    # 上游发布 range、cap=2、final=2，但信号异常为空、无 gap
+    basis = _published_report(2, state="range", cap_index=2, signals=[], gap=None)
+    card, payload = await _compose("morning", monkeypatch, reports={"after_close": basis})
+    assert payload["market_state"] is None
+    assert payload["market_state_evidence"]["status"] == "pending"
+    assert payload["raw_position_index"] == 2
+    assert payload["final_position_index"] == 2  # 继承限制保留，不因待判抬升
+    assert payload["break_signals_gap"]
+    # 继承账本里的旧状态上限行已清除，不冒充当前态
+    assert all(i["key"] != "market_state" for i in payload["position_ledger"]["items"])
+
+
+# ============ 破局条件排除已命中 + 账本文案按 cap 档位 ============
+
+
+def test_break_signals_exclude_up_already_hit_at_basis_close() -> None:
+    # 前 19 日 3000，末日跳到 3300：收盘已站上压力位（ma20*1.03≈3105），向上条件已命中
+    closes = [3000.0] * 19 + [3300.0]
+    highs = [3005.0] * 19 + [3310.0]
+    lows = [2995.0] * 19 + [3295.0]
+    amounts = [100.0] * 20
+    signals, gap = ms.build_indicator_break_signals(
+        state="range", closes=closes, highs=highs, lows=lows,
+        amounts_yi=amounts, evidence_date=BASIS_DATE,
+    )
+    assert gap is None
+    assert [s.direction for s in signals] == ["down"]
+
+
+def test_break_signals_exclude_down_already_hit_at_basis_close() -> None:
+    # 前 19 日 3000，末日跌到 2700：收盘已跌破支撑位（ma20*0.97≈2895），向下条件已命中
+    closes = [3000.0] * 19 + [2700.0]
+    highs = [3005.0] * 19 + [2705.0]
+    lows = [2995.0] * 19 + [2695.0]
+    amounts = [100.0] * 20
+    signals, gap = ms.build_indicator_break_signals(
+        state="range", closes=closes, highs=highs, lows=lows,
+        amounts_yi=amounts, evidence_date=BASIS_DATE,
+    )
+    assert gap is None
+    assert [s.direction for s in signals] == ["up"]
+
+
+def test_break_signals_none_left_returns_gap() -> None:
+    # 构造压力位<=收盘<=支撑位（用不合理但可复现的数据触发）→ 两边都已命中 → 缺口
+    closes = [3000.0] * 19 + [3000.0]
+    # 全部 high=low=close：pressure=support=3000，close 既不 <pressure 也不 >support
+    signals, gap = ms.build_indicator_break_signals(
+        state="range", closes=closes, highs=[3000.0] * 20, lows=[3000.0] * 20,
+        amounts_yi=[100.0] * 20, evidence_date=BASIS_DATE,
+    )
+    assert signals == []
+    assert gap
+
+
+def test_ledger_cap_text_uses_cap_band_not_final_band() -> None:
+    """账本上限文案按 cap 档位生成（如 range cap=2 写五成~六成，即使 final=1 档）。"""
+    ledger = _ledger(1)
+    updated = engine.apply_state_cap_to_ledger(ledger, raw_index=1, state="range")
+    item = next(i for i in updated.items if i.key == "market_state")
+    assert engine.POSITION_LADDER[2] in item.value_text
+    assert engine.POSITION_LADDER[1] not in item.value_text
+
+
+def test_zero_upgrade_branch_action_is_hold_maintain() -> None:
+    """实际升档为零（状态上限/闸门/边界）→ 结构化方向 hold + 文案「维持」。"""
+    action = engine.position_band_to_action(
+        {"text": "x"}, "bullish", from_index=2, cap_index=2,
+    )
+    assert action["to_index"] == 2
+    assert action["direction"] == "hold"
+    assert action["change"] == "维持"
+    gate = engine.position_band_to_action(
+        {"text": "x"}, "bullish", from_index=1, gate_blocked=True,
+    )
+    assert gate["direction"] == "hold"
+    assert gate["change"] == "维持"
+    assert gate["blocked_by_gate"] is True
