@@ -682,3 +682,107 @@ async def test_brief_rejects_json_event_conclusion() -> None:
         item["evidence"][0]["report_type"] != "event_conduction"
         for item in morning["items"]
     )
+
+
+# ── 任务 2：晨报「本周关注」（upcoming_events） ────────────────────────────
+
+
+def _upcoming_row(
+    *, event_key: str = "US_CPI", title: str = "CPI（12月）", importance: int = 5,
+    event_date: str = "2026-07-27", time_precision: str = "day",
+    event_time: str | None = None,
+) -> dict[str, object]:
+    return {
+        "event_key": event_key,
+        "title_raw": title,
+        "country": "US",
+        "importance": importance,
+        "event_date": event_date,
+        "time_precision": time_precision,
+        "event_time": event_time,
+        "timezone": "America/New_York",
+        "source": "jpm_2027",
+    }
+
+
+def _mock_morning_api(upcoming: list[dict[str, object]] | None) -> AsyncMock:
+    api = AsyncMock()
+    reports = {
+        "morning": _report("morning", 11, summary="晨报结论"),
+        "wind_leader": _report("wind_leader", 12),
+        "hot_burst": _report("hot_burst", 13),
+        "trend_score": _report("trend_score", 14),
+    }
+    api.get_analysis_report.side_effect = lambda report_type, _date: reports.get(report_type)
+    api.list_analysis_reports.return_value = []
+    api.get_economic_calendar.return_value = upcoming
+    return api
+
+
+@pytest.mark.asyncio
+async def test_morning_brief_attaches_upcoming_events_from_economic_calendar() -> None:
+    """本周关注只取 importance>=4、7 天内、最多 5 条，且 day 精度不带时刻。"""
+    from aistock_agent.projection.briefing import build_brief
+
+    api = _mock_morning_api([
+        _upcoming_row(event_date="2026-07-27", event_key="US_CPI", title="CPI（12月）"),
+        _upcoming_row(event_date="2026-07-29", event_key="US_FOMC", title="FOMC 会议"),
+        _upcoming_row(event_date="2026-07-25", event_key="US_PPI", title="PPI（12月）", importance=3),
+        _upcoming_row(event_date="2026-08-20", event_key="US_NFP", title="非农（12月）"),
+    ])
+
+    brief = await build_brief("morning", "2026-07-24", api=api)
+
+    assert brief["degraded"] is False
+    events = brief["upcoming_events"]
+    assert [e["event_key"] for e in events] == ["US_CPI", "US_FOMC"]
+    assert all(e["time_precision"] == "day" and e["event_time"] is None for e in events)
+    assert "US_PPI" not in [e["event_key"] for e in events]       # 低重要性被过滤
+    assert "US_NFP" not in [e["event_key"] for e in events]        # 窗口外被过滤
+    api.get_economic_calendar.assert_awaited_once_with("2026-07-24", "2026-07-31")
+
+
+@pytest.mark.asyncio
+async def test_morning_brief_caps_upcoming_events_at_five() -> None:
+    from aistock_agent.projection.briefing import build_brief
+
+    api = _mock_morning_api([
+        _upcoming_row(event_date="2026-07-27", event_key=f"E{i}", title=f"事件{i}")
+        for i in range(8)
+    ])
+
+    brief = await build_brief("morning", "2026-07-24", api=api)
+    assert len(brief["upcoming_events"]) == 5
+
+
+@pytest.mark.asyncio
+async def test_morning_brief_empty_or_failed_calendar_keeps_brief_healthy() -> None:
+    """日历缺失或读失败不得让 Brief 降级，也不得写入 missing_sources。"""
+    from aistock_agent.projection.briefing import build_brief
+
+    api_empty = _mock_morning_api(None)
+    brief = await build_brief("morning", "2026-07-24", api=api_empty)
+    assert brief["upcoming_events"] == []
+    assert brief["degraded"] is False
+    assert brief["missing_sources"] == []
+
+    api_boom = _mock_morning_api([])
+    api_boom.get_economic_calendar.side_effect = RuntimeError("calendar down")
+    brief_boom = await build_brief("morning", "2026-07-24", api=api_boom)
+    assert brief_boom["upcoming_events"] == []
+    assert brief_boom["degraded"] is False
+
+
+@pytest.mark.asyncio
+async def test_evening_brief_has_no_upcoming_events() -> None:
+    """晚报不产出本周关注；也不去查日历。"""
+    from aistock_agent.projection.briefing import build_brief
+
+    api = AsyncMock()
+    api.get_analysis_report.side_effect = (
+        lambda report_type, report_date: _structured_review_report(report_id=40)
+        if report_date == "2026-07-24" else None
+    )
+    brief = await build_brief("evening", "2026-07-24", api=api)
+    assert "upcoming_events" not in brief
+    api.get_economic_calendar.assert_not_awaited()

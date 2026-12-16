@@ -503,6 +503,32 @@ class NodeApiClient:
         events = resp.get("events")
         return events if isinstance(events, list) else None
 
+    async def get_economic_calendar(
+        self,
+        date_from: str,
+        date_to: str,
+        *,
+        importance_min: int | None = None,
+    ) -> list[dict[str, object]] | None:
+        """GET /internal/calendar/economic（044 迁移 economic_calendar 表）。
+
+        **经济日历预告**，与 ``get_calendar_events``（L1 交割日/market_calendar_events）
+        是两张不同的表，不可互换。返回行字段：
+        ``{id, event_key, title_raw, country, importance, event_date,
+        time_precision, event_time, timezone, source}``。
+
+        ``importance_min`` 可选（1-5）：传了只返回 >= 该级别的事件。
+        失败/超时返回 None，由调用方按「无日历」降级，绝不编造事件。
+        """
+        url = f"/internal/calendar/economic?dateFrom={date_from}&dateTo={date_to}"
+        if importance_min is not None:
+            url += f"&importanceMin={importance_min}"
+        resp = await self._request(url)
+        if not isinstance(resp, dict):
+            return None
+        events = resp.get("events")
+        return events if isinstance(events, list) else None
+
     async def get_news_telegraph(
         self, date_iso: str, *, limit: int = 200
     ) -> dict[str, object] | None:

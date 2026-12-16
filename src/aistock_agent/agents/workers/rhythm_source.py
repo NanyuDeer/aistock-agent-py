@@ -90,6 +90,10 @@ class RhythmSource(Protocol):
         self, date_from: str, date_to: str
     ) -> list[dict[str, object]] | None: ...
 
+    async def get_economic_calendar(
+        self, date_from: str, date_to: str
+    ) -> list[dict[str, object]] | None: ...
+
     async def get_analysis_report_quiet(
         self, report_type: str, score_date: str
     ) -> dict[str, object] | None: ...
@@ -107,6 +111,7 @@ _READ_METHODS = (
     "get_close_snapshot",
     "get_event_entities",
     "get_calendar_events",
+    "get_economic_calendar",
     "get_analysis_report_quiet",
 )
 
@@ -176,6 +181,12 @@ class LiveRhythmSource:
         self, date_from: str, date_to: str
     ) -> list[dict[str, object]] | None:
         raw = await self._read("get_calendar_events", date_from, date_to)
+        return None if raw is None else _as_rows(raw)
+
+    async def get_economic_calendar(
+        self, date_from: str, date_to: str
+    ) -> list[dict[str, object]] | None:
+        raw = await self._read("get_economic_calendar", date_from, date_to)
         return None if raw is None else _as_rows(raw)
 
     async def get_analysis_report_quiet(
@@ -251,6 +262,12 @@ class ReplayRhythmSource:
         self, date_from: str, date_to: str
     ) -> list[dict[str, object]] | None:
         raw = await self._read("get_calendar_events", date_from, date_to)
+        return None if raw is None else _as_rows(raw)
+
+    async def get_economic_calendar(
+        self, date_from: str, date_to: str
+    ) -> list[dict[str, object]] | None:
+        raw = await self._read("get_economic_calendar", date_from, date_to)
         return None if raw is None else _as_rows(raw)
 
     async def get_analysis_report_quiet(

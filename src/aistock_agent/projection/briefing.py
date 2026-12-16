@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import date as date_cls
+from datetime import timedelta
 from typing import Literal, Protocol, cast
 
 import structlog
@@ -89,6 +91,10 @@ class BriefingClient(Protocol):
         model_version: str | None = None,
         error_message: str | None = None,
     ) -> dict[str, object] | None: ...
+
+    async def get_economic_calendar(
+        self, date_from: str, date_to: str, *, importance_min: int | None = None
+    ) -> list[dict[str, object]] | None: ...
 
 
 def _content_conclusion(
@@ -310,6 +316,51 @@ def _to_item(
     }
 
 
+async def _upcoming_events_for_brief(
+    report_date: str,
+    api: BriefingClient,
+) -> list[dict[str, object]]:
+    """晨报「本周关注」：未来 7 天内 importance>=4 的宏观事件（最多 5 条）。
+
+    数据来自 044 表 ``economic_calendar``；**只是预告**（time_precision 多为 day，
+    不得当精确时刻用）。读取失败/无表一律返回空列表，不阻断 Brief 聚合，
+    也不把日历缺失计入 ``missing_sources``（否则会把正常晨报误判成 degraded）。
+    """
+    try:
+        upcoming = await api.get_economic_calendar(
+            report_date,
+            (date_cls.fromisoformat(report_date) + timedelta(days=7)).isoformat(),
+        )
+    except Exception:  # noqa: BLE001 — 日历读取失败不得影响 Brief 主链路
+        logger.warning("brief_economic_calendar_unavailable", report_date=report_date)
+        return []
+    if not upcoming:
+        return []
+    from aistock_agent.domain.rhythm.economic_events import (  # noqa: PLC0415
+        economic_events_from_rows,
+        upcoming_this_week,
+    )
+
+    picked = upcoming_this_week(
+        date_cls.fromisoformat(report_date),
+        economic_events_from_rows(upcoming),
+    )
+    return [
+        {
+            "event_key": e.event_key,
+            "title": e.title,
+            "country": e.country,
+            "importance": e.importance,
+            "event_date": e.event_date.isoformat(),
+            "time_precision": e.time_precision,
+            "event_time": e.event_time if e.time_precision == "exact" else None,
+            "timezone": e.timezone,
+            "source": e.source,
+        }
+        for e in picked
+    ]
+
+
 async def build_brief(
     brief_type: BriefType,
     report_date: str,
@@ -356,7 +407,7 @@ async def build_brief(
                 if len(items) >= 5:
                     break
 
-    return {
+    brief: dict[str, object] = {
         "schema_version": "brief.v1",
         "brief_type": brief_type,
         "as_of": f"{report_date}T00:00:00+08:00",
@@ -364,6 +415,11 @@ async def build_brief(
         "degraded": bool(missing_sources) or len(items) < 3,
         "missing_sources": missing_sources,
     }
+    if brief_type == "morning":
+        # 任务 2 接入点二：晨报「本周关注」（≤5 条、importance>=4）。
+        # 只是预告，不进 items（items 契约限 5 条且有 evidence 强校验）。
+        brief["upcoming_events"] = await _upcoming_events_for_brief(report_date, api)
+    return brief
 
 
 async def attach_evening_lineage(
