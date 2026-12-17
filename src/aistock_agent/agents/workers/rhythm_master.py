@@ -52,6 +52,7 @@ from aistock_agent.domain.market.mainline_engine import (
     rank_candidates,
 )
 from aistock_agent.domain.market.trend_reversal import detect_trend_reversal
+from aistock_agent.domain.rhythm import economic_events as ee
 from aistock_agent.domain.rhythm import market_state as ms
 from aistock_agent.domain.rhythm import rhythm_delta as delta_svc
 from aistock_agent.domain.rhythm import rhythm_delta_narrative as delta_narrative
@@ -1689,6 +1690,28 @@ async def _compose_card(
                 break_signals_gap, cap_index=cap_override,
             )
         )
+        # 任务 2 接入点一：给 break_signals 补 expected_at（未来 14 天内有匹配宏观事件才填）。
+        # 经济日历只是「提前告知有这么件事」的预告（time_precision 多为 day），
+        # 不参与 PIT 判断、不写回真实值。取数失败/空表一律保持 break_signals 原样。
+        if break_signals:
+            try:
+                econ_to = (
+                    date_cls.fromisoformat(evidence_date)
+                    + timedelta(days=ee.DEFAULT_UPCOMING_DAYS)
+                ).isoformat()
+                econ_rows = await src.get_economic_calendar(evidence_date, econ_to)
+                if econ_rows:
+                    break_signals = ee.attach_upcoming_events(
+                        break_signals=break_signals,
+                        upcoming=ee.economic_events_from_rows(econ_rows),
+                        as_of=date_cls.fromisoformat(evidence_date),
+                    )
+            except Exception:  # noqa: BLE001 — 日历缺失不得打断节奏卡主链路
+                logger.warning(
+                    "rhythm_master.economic_calendar_attach_failed evidence_date=%s",
+                    evidence_date,
+                    exc_info=True,
+                )
     if position_index is not None and market_assessment is not None:
         raw_position_index = position_index
         if market_state is not None or cap_override is not None:

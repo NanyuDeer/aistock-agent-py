@@ -1,5 +1,21 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [xusiyun] 2026-12-17 — 修复经济日历接入导致的 CI 失败（回放隔离与严格回放夹具）
+
+**开发者**: 徐思云
+
+### 修复
+
+- `iterate/replay_layer.py`：`_SERVICE_ISOLATION_TARGETS` 登记 `NodeApiClient.get_economic_calendar: node_read`（该方法直接 `_request` 不经 `self.get`，回放返回 None，节奏大师保持破局条件原样、不触网）。
+- `scripts/rhythm_market_state_backtest.py`：`_build_rep_base_responses` 冻结响应补 `get_economic_calendar` 键（空表，证据日=K 线末日，截止日 +14 天），修复严格回放 `missing_inputs`。
+
+### 测试
+
+- `tests/unit/test_iterate_replay.py` + `tests/unit/test_rhythm_market_state_backtest.py`：39 passed；回归 `test_replay_readiness / test_economic_calendar_events / test_rhythm_master_d1 / test_briefing`：72 passed。
+- `ruff check src tests scripts` 通过；`mypy src` 0 错误（418 源文件）。
+
+---
+
 ## [main] 2026-12-15 — review 北极星现状图、世界模型 V2 改进清单与只读 MCP 调研（文档）
 
 **开发者**: Aria

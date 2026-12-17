@@ -45,6 +45,7 @@ class _FakeClient:
         self.get_close_snapshot = self._ret(None)
         self.get_event_entities = self._ret([])
         self.get_calendar_events = self._ret([])
+        self.get_economic_calendar = self._ret([])
         self.get_analysis_report_quiet = self._ret(None)
         self.save_analysis_report = self._ret({"id": 1})
 
@@ -243,3 +244,97 @@ def test_manifest_declares_default_off_flags() -> None:
     assert "rhythm_master_judgment_shadow" in text
     # D1 只到 legacy + shadow：写成 active 就是「把 D1 当 D3」
     assert "status: legacy" in text
+
+
+# ---------------------------------------------------------------- 5. 任务 2 日历接线
+
+
+@pytest.mark.asyncio
+async def test_compose_card_attaches_expected_at_from_economic_calendar(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """接入点一：feature_on 时，break_signals 按未来 14 天日历补 expected_at。
+
+    手工注入一个 with 日历的 source（真回放式断言：只验证数据流）。
+    """
+    from aistock_agent.config import settings
+    from aistock_agent.domain.rhythm.economic_events import _EVENT_KEYWORDS
+    from aistock_agent.schemas.rhythm_master import BreakSignal
+
+    monkeypatch.setattr(settings, "rhythm_market_state_enabled", True)
+    monkeypatch.setattr(wm, "run_synthesis", AsyncMock(return_value=None))
+    monkeypatch.setattr(wm, "validate_synthesis", AsyncMock(return_value=False))
+    monkeypatch.setattr(wm.intraday_archive, "archive_dir", tmp_path / "no_intraday")
+
+    fomc_kw = _EVENT_KEYWORDS[0][0][0]
+    evidence_date = "2026-08-28"
+    fomc_date = "2026-09-05"
+    signal = BreakSignal(
+        direction="up", watch=f"美联储{fomc_kw}节奏明朗后，上证指数收盘站上短期压力位",
+        threshold="收盘 ≥ 3400.00 点", source="indicator", expected_at=None,
+        evidence_date=evidence_date,
+    )
+    monkeypatch.setattr(
+        wm, "_compute_local_market_state",
+        lambda _rows, _ev: ("range", wm.MarketStateEvidence(status="ok", state="range"),
+                            [signal], None),
+    )
+    monkeypatch.setattr(
+        wm.ms, "finalize_market_state",
+        lambda st, ev, sigs, gap, cap_index=None: (st, ev, cap_index, sigs, gap),
+    )
+    monkeypatch.setattr(wm.ms, "state_cap_index", lambda *_a, **_k: None, raising=False)
+
+    fake = _fake_client()
+    fake.get_economic_calendar = AsyncMock(return_value=[{
+        "event_key": "US_FOMC", "title_raw": "FOMC 会议", "country": "US",
+        "importance": 5, "event_date": fomc_date, "time_precision": "day",
+        "event_time": None, "timezone": "America/New_York", "source": "jpm_2027",
+    }])
+    source = LiveRhythmSource(client=fake, record=False)
+
+    card, *_ = await wm._compose_card("2026-08-28", "after_close", src=source)
+
+    assert len(card.evidence.break_signals) == 1
+    attached = card.evidence.break_signals[0]
+    assert attached.expected_at is not None and attached.expected_at.isoformat() == fomc_date
+    assert "FOMC 会议" in attached.threshold
+    # 日历只查 [evidence_date, +14 天]
+    args = fake.get_economic_calendar.await_args.args
+    assert args[0] == evidence_date and args[1] == "2026-09-11"
+
+
+@pytest.mark.asyncio
+async def test_compose_card_keeps_signals_when_calendar_read_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """日历接口挂掉不得影响卡片生成：break_signals 保持原样（expected_at=None）。"""
+    from aistock_agent.config import settings
+    from aistock_agent.schemas.rhythm_master import BreakSignal
+
+    monkeypatch.setattr(settings, "rhythm_market_state_enabled", True)
+    monkeypatch.setattr(wm, "run_synthesis", AsyncMock(return_value=None))
+    monkeypatch.setattr(wm, "validate_synthesis", AsyncMock(return_value=False))
+    monkeypatch.setattr(wm.intraday_archive, "archive_dir", tmp_path / "no_intraday")
+    signal = BreakSignal(
+        direction="up", watch="降息预期升温后，上证指数收盘站上短期压力位",
+        threshold="收盘 ≥ 3400.00 点", source="indicator", expected_at=None,
+        evidence_date="2026-08-28",
+    )
+    monkeypatch.setattr(
+        wm, "_compute_local_market_state",
+        lambda _rows, _ev: ("range", wm.MarketStateEvidence(status="ok", state="range"),
+                            [signal], None),
+    )
+    monkeypatch.setattr(
+        wm.ms, "finalize_market_state",
+        lambda st, ev, sigs, gap, cap_index=None: (st, ev, cap_index, sigs, gap),
+    )
+
+    fake = _fake_client()
+    fake.get_economic_calendar = AsyncMock(side_effect=RuntimeError("calendar down"))
+    card, *_ = await wm._compose_card("2026-08-28", "after_close", src=LiveRhythmSource(
+        client=fake, record=False))
+
+    assert len(card.evidence.break_signals) == 1
+    assert card.evidence.break_signals[0].expected_at is None

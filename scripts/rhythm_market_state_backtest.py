@@ -36,6 +36,7 @@ from aistock_agent.agents.workers import rhythm_master as wm
 from aistock_agent.agents.workers.rhythm_source import ReplayRhythmSource, response_key
 from aistock_agent.common import intraday_snapshot_archive as intraday_archive
 from aistock_agent.config import settings
+from aistock_agent.domain.rhythm import economic_events as ee
 from aistock_agent.domain.rhythm import market_state as ms
 from aistock_agent.schemas.rhythm_master import MarketState, MarketStateEvidence
 from aistock_agent.utils.date import prev_trading_day
@@ -733,6 +734,22 @@ def _build_rep_base_responses(
         },
         response_key("get_event_entities", ({"dateFrom": target_date, "dateTo": year_end},), {}): [],
         response_key("get_calendar_events", (target_date, year_end), {}): [],
+        # 经济日历预告（rhythm_master 破局条件 expected_at）：证据日 = K 线末日，
+        # 取 [证据日, 证据日+14天]。冻结为空表（不编造事件，行为与接线前一致），
+        # 并保证严格回放切片完整（misses=0）。
+        response_key(
+            "get_economic_calendar",
+            (
+                f"{last_ymd[0:4]}-{last_ymd[4:6]}-{last_ymd[6:8]}",
+                (
+                    date_cls.fromisoformat(
+                        f"{last_ymd[0:4]}-{last_ymd[4:6]}-{last_ymd[6:8]}"
+                    )
+                    + timedelta(days=ee.DEFAULT_UPCOMING_DAYS)
+                ).isoformat(),
+            ),
+            {},
+        ): [],
         response_key("get_ths_index_map", (), {}): [
             {"ts_code": c["tag_code"], "name": c["name"]}
             for c in DEFAULT_MAINLINE_CANDIDATES

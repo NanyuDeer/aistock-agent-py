@@ -99,6 +99,10 @@ _SERVICE_ISOLATION_TARGETS: dict[str, str] = {
     # node_read 返回 None、写方法 node_noop 返回 None，调用方 isinstance 判否
     # 各自走失败降级（P1 新增）
     "aistock_agent.tools.data.data_client.NodeApiClient.get_calendar_events": "node_read",
+    # 经济日历预告（2026-12-17 接入节奏卡破局条件）：直接 _request（不经 self.get），
+    # 必须登记隔离；回放返回 None → rhythm_master 保持破局条件原样（不编造宏观事件），
+    # 绝不触网。
+    "aistock_agent.tools.data.data_client.NodeApiClient.get_economic_calendar": "node_read",
     "aistock_agent.tools.data.data_client.NodeApiClient.post_calendar_event": "node_noop",
     # Event Entity 物化（P0.5，2026-09-15）：post_event_entity 直接调私有
     # _post_request（不在任何替换清单），写方法 node_noop 返回 None 走调用方降级；
