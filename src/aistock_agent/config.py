@@ -74,6 +74,8 @@ class Settings(BaseSettings):
     # false=需独立进程运行（python -m aistock_agent.consumers.stock_trace_consumer）。
     # 默认启用；STOCK_TRACE_CONSUMER_ENABLED=false 可关闭回滚。
     stock_trace_consumer_enabled: bool = True
+    stock_refutation_enabled: bool = False
+    stock_refutation_model: str = ""
     # Tool calling provides a schema-bound response across OpenAI-compatible models.
     stock_trace_structured_output_method: Literal[
         "function_calling", "json_mode", "json_schema"
