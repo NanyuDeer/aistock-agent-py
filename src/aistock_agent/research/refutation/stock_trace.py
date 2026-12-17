@@ -74,7 +74,7 @@ def closed_bars(payload: dict[str, object], cutoff: datetime) -> str:
             continue
         values = [row.get(k) for k in "ohlcv"]
         if not all(
-            isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+            isinstance(v, int | float) and not isinstance(v, bool) and math.isfinite(v)
             for v in values
         ):
             return ""
