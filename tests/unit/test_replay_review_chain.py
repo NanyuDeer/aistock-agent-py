@@ -408,6 +408,72 @@ def test_check_and_assert_five_questions() -> None:
     assert missing_checks["ok"] is False
 
 
+@pytest.mark.asyncio
+async def test_run_replay_with_review_initializes_and_closes_http_pool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """回放默认执行器必须在 run_review(persist=False) 前 init HttpClientPool，结束后 close。"""
+    from aistock_agent.agents.workers import review as review_module
+    from aistock_agent.common.http_client import HttpClientPool
+    from aistock_agent.config import settings
+
+    snapshot = full_chain.load_snapshot("2026-07-17", facts_dir=FACTS_DIR)
+    events: list[str] = []
+    fake_result = object()
+
+    async def fake_run_review(**kwargs: object) -> object:
+        events.append("run_review")
+        assert kwargs["persist"] is False
+        assert kwargs["snapshot_override"] is snapshot
+        return fake_result
+
+    async def fake_init(*, timeout: float = 10.0) -> None:
+        events.append("init")
+        assert timeout == settings.http_timeout_seconds
+
+    async def fake_close() -> None:
+        events.append("close")
+
+    monkeypatch.setattr(review_module, "run_review", fake_run_review)
+    monkeypatch.setattr(HttpClientPool, "init", fake_init)
+    monkeypatch.setattr(HttpClientPool, "close", fake_close)
+
+    result = await full_chain.run_replay_with_review("2026-07-17", snapshot)
+
+    assert result is fake_result
+    assert events == ["init", "run_review", "close"]
+
+
+@pytest.mark.asyncio
+async def test_run_replay_with_review_closes_http_pool_on_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from aistock_agent.agents.workers import review as review_module
+    from aistock_agent.common.http_client import HttpClientPool
+
+    snapshot = full_chain.load_snapshot("2026-07-17", facts_dir=FACTS_DIR)
+    events: list[str] = []
+
+    async def broken_run_review(**kwargs: object) -> object:
+        events.append("run_review")
+        raise RuntimeError("replay boom")
+
+    async def fake_init(*, timeout: float = 10.0) -> None:
+        events.append("init")
+
+    async def fake_close() -> None:
+        events.append("close")
+
+    monkeypatch.setattr(review_module, "run_review", broken_run_review)
+    monkeypatch.setattr(HttpClientPool, "init", fake_init)
+    monkeypatch.setattr(HttpClientPool, "close", fake_close)
+
+    with pytest.raises(RuntimeError, match="replay boom"):
+        await full_chain.run_replay_with_review("2026-07-17", snapshot)
+
+    assert events == ["init", "run_review", "close"]
+
+
 def test_main_with_injected_runner_writes_outputs_without_network(tmp_path: Path) -> None:
     from aistock_agent.agents.workers.review import ReviewRunResult
 

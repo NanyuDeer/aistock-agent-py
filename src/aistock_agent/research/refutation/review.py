@@ -25,6 +25,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from aistock_agent.config import settings
 from aistock_agent.research.refutation.engine import (
     Claim,
+    Comparison,
     Contract,
     Coverage,
     Evidence,
@@ -43,6 +44,16 @@ LOG = logging.getLogger(__name__)
 
 _PRECISION_UNVERIFIED = "published_at_precision_unverified"
 _CONTENT_LIMIT = 1600
+#: 模型输出未通过引擎一致性校验（如 primary verdict mismatch / invalid citation）时的最大尝试次数。
+_MAX_ATTEMPTS = 2
+#: 重试时仅追加给对比阶段的纠正提示（不改 engine.py 的公共规则）。
+_CORRECTIVE_HINT = (
+    "【纠正提示】上一轮对比输出未通过一致性校验。请重新核对并严格遵守："
+    "主因 claim_id 若列为 verdict=unknown，overall_verdict 必须是 inconclusive；"
+    "若主因列为 weakened 或 overturned，overall_verdict 必须与主因 verdict 一致；"
+    "所有 evidence_ids 只能引用本轮独立发现中已出现的证据 ID；"
+    "整体非 inconclusive 时至少引用一个证据 ID。"
+)
 
 
 def _ensure_aware(value: datetime | None) -> datetime | None:
@@ -138,19 +149,25 @@ def _build_claims(trace: MarketTraceResult) -> list[Claim]:
 
 def _make_infer(
     llm: object,
+    *,
+    corrective: bool = False,
 ) -> Callable[[str, str, type[Contract]], Awaitable[object]]:
     """用模型输出的结构化 schema 契约包装 ``with_structured_output``。
 
     与 ``stock_trace.infer`` 同口径（``settings.stock_trace_structured_output_method``），
     但模型实例由调用方传入（review 复用其已配置的 deep_think 实例）。
+    ``corrective=True``（重试轮）时仅在对比阶段追加纠正提示，避免干扰独立回答阶段。
     """
 
     async def _infer(system: str, data: str, schema: type[Contract]) -> object:
+        system_content = system
+        if corrective and schema is Comparison:
+            system_content = f"{system}\n\n{_CORRECTIVE_HINT}"
         structured = llm.with_structured_output(  # type: ignore[attr-defined]
             schema, method=settings.stock_trace_structured_output_method
         )
         return await structured.ainvoke(
-            [SystemMessage(content=system), HumanMessage(content=data)]
+            [SystemMessage(content=system_content), HumanMessage(content=data)]
         )
 
     return _infer
@@ -198,33 +215,62 @@ async def refute_review(
 
     claims = _build_claims(trace)
     primary = trace.primary_chain_id
-    try:
-        return await review(question, claims, primary, _make_infer(llm))
-    except Exception as exc:  # noqa: BLE001 - 反证是附加链路，任何失败都不得阻塞主链
-        LOG.warning(
-            "review_refutation_failed %s %s",
-            snapshot.snapshot_id,
-            type(exc).__name__,
-            exc_info=True,
-        )
+    attempts = 0
+    last_error: Exception | None = None
+    for attempt in range(1, _MAX_ATTEMPTS + 1):
+        attempts = attempt
         try:
-            _admitted, coverage = admit(question)
-        except Exception:  # pragma: no cover - 防御 admit 自身异常
-            coverage = Coverage(
-                total=len(question.evidence),
-                admitted=0,
-                excluded={},
-                start=None,
-                end=None,
-                cutoff=question.as_of,
+            # 引擎的 ValueError 属于「模型输出未通过确定性校验」（如 primary verdict
+            # mismatch / invalid citation），重跑一次带纠正提示的尝试即可自愈；
+            # 非 ValueError（网络/超时等）不重试，直接降级。
+            return await review(
+                question,
+                claims,
+                primary,
+                _make_infer(llm, corrective=attempt > 1),
             )
-        return RefutationResult(
-            overall_verdict="inconclusive",
-            overall_reason=f"独立反证失败：{type(exc).__name__}",
-            evidence_ids=[],
-            claim_refutations=[],
-            coverage=coverage,
+        except ValueError as exc:
+            last_error = exc
+            if attempt < _MAX_ATTEMPTS:
+                LOG.warning(
+                    "review_refutation_validation_retry %s attempt=%d/%d %s",
+                    snapshot.snapshot_id,
+                    attempt,
+                    _MAX_ATTEMPTS,
+                    type(exc).__name__,
+                )
+                continue
+        except Exception as exc:  # noqa: BLE001 - 反证是附加链路，任何失败都不得阻塞主链
+            last_error = exc
+            break
+    assert last_error is not None
+    error_type = type(last_error).__name__
+    LOG.warning(
+        "review_refutation_failed %s attempts=%d/%d %s",
+        snapshot.snapshot_id,
+        attempts,
+        _MAX_ATTEMPTS,
+        error_type,
+        exc_info=True,
+    )
+    try:
+        _admitted, coverage = admit(question)
+    except Exception:  # pragma: no cover - 防御 admit 自身异常
+        coverage = Coverage(
+            total=len(question.evidence),
+            admitted=0,
+            excluded={},
+            start=None,
+            end=None,
+            cutoff=question.as_of,
         )
+    return RefutationResult(
+        overall_verdict="inconclusive",
+        overall_reason=f"独立反证失败：{error_type}",
+        evidence_ids=[],
+        claim_refutations=[],
+        coverage=coverage,
+    )
 
 
 __all__ = ["refute_review"]

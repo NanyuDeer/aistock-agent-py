@@ -380,19 +380,30 @@ async def run_replay_with_review(
     date_str: str,
     snapshot: MarketTraceSnapshot,
 ) -> ReviewRunResult:
-    """调用 ``run_review(snapshot_override=..., persist=False)`` 跑完整影子全链。"""
+    """调用 ``run_review(snapshot_override=..., persist=False)`` 跑完整影子全链。
+
+    回放模式 persist=False 仍会在 ``_compute_cross_period`` 里通过 ``node_api`` 只读
+    历史归档；独立脚本没有 FastAPI lifespan，必须先初始化 ``HttpClientPool``，
+    否则日志会持续出现 ``node_api_unexpected_error HttpClientPool not initialized``。
+    """
     from aistock_agent.agents.workers.review import run_review
+    from aistock_agent.common.http_client import HttpClientPool
+    from aistock_agent.config import settings
 
     snapshot_kind: Literal["quick", "full"] = (
         "quick" if "quick" in snapshot.snapshot_id else "full"
     )
-    return await run_review(
-        report_date=date_str,
-        snapshot_kind=snapshot_kind,
-        trace_id=f"replay-full-chain:{date_str}",
-        snapshot_override=snapshot,
-        persist=False,
-    )
+    await HttpClientPool.init(timeout=settings.http_timeout_seconds)
+    try:
+        return await run_review(
+            report_date=date_str,
+            snapshot_kind=snapshot_kind,
+            trace_id=f"replay-full-chain:{date_str}",
+            snapshot_override=snapshot,
+            persist=False,
+        )
+    finally:
+        await HttpClientPool.close()
 
 
 Runner = Callable[
