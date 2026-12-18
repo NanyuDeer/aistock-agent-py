@@ -33,17 +33,14 @@ from aistock_agent.domain.rhythm import rhythm_engine as engine
 from aistock_agent.domain.rhythm.rhythm_position_ledger import render_causality
 from aistock_agent.schemas.rhythm_master import PositionLedger
 from aistock_agent.utils.date import add_trading_days, prev_trading_day
+from scripts.rhythm_market_state_backtest import load_index_rows
 
 POSITION_LADDER = ["空仓观望", "轻仓~三成", "五成~六成", "七成~八成", "八成~满仓"]
 
 
 def _load_rows(history_dir: Path) -> list[dict[str, Any]]:
-    raw = json.loads((history_dir / "index_daily_000001.json").read_text(encoding="utf-8"))
-    fields = raw["data"]["fields"]
-    rows = [dict(zip(fields, it, strict=False)) for it in raw["data"]["items"]]
-    rows = [r for r in rows if r.get("trade_date") and r.get("close") is not None]
-    rows.sort(key=lambda r: str(r["trade_date"]))
-    return rows
+    """复用回测的 load_index_rows（同时支持旧冻结格式与新版 Node rows 格式）。"""
+    return load_index_rows(history_dir / "index_daily_000001.json")
 
 
 def _truncate(rows: list[dict[str, Any]], basis_date: str) -> list[dict[str, Any]]:
