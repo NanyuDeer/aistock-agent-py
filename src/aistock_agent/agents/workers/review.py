@@ -34,6 +34,7 @@ from aistock_agent.domain.attribution.market_trace_snapshot import build_market_
 from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
 from aistock_agent.domain.market.anomaly_detection import AnomalyAssessment, assess_anomaly
 from aistock_agent.domain.target_profile import make_target
+from aistock_agent.domain.top_level.review_adapter import build_five_questions_payload
 from aistock_agent.memory.cache.cache import get_cached_review, set_cached_review
 from aistock_agent.memory.facts import (
     FactEntry,
@@ -45,6 +46,7 @@ from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.model.llm import get_deep_think
 from aistock_agent.projection.base import TraceProjector
 from aistock_agent.projection.contract import build_projection_source
+from aistock_agent.projection.notification import NotificationProjector
 from aistock_agent.projection.registry import get_projector
 from aistock_agent.prompts.workers.review import (
     REVIEW_PROMPT,
@@ -96,6 +98,7 @@ from aistock_agent.schemas.market_trace import (
     SourceRecord,
 )
 from aistock_agent.schemas.target import Target
+from aistock_agent.schemas.top_level_contract import contains_precise_pricing_percentage
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.trace.chain import (
@@ -2042,6 +2045,134 @@ def _normalize_prediction_validation(raw_pv: dict[str, object]) -> dict[str, obj
     return pv
 
 
+#: 任务 7：五问 key 的合法集合（与 review_adapter.FIVE_QUESTIONS 保持同一词表）。
+_FIVE_QUESTION_KEYS: frozenset[str] = frozenset(
+    {"world_change", "transmission", "expectation", "pricing", "regime_break"}
+)
+
+
+def _normalize_transmission_assessment(value: object) -> dict[str, object] | None:
+    """校验并归一化 LLM 输出的 ``transmission_assessment``。
+
+    返回 None 表示该字段类型不合法，调用方应整组丢弃（不阻断主解析）。
+    ``self_assessed`` 必须严格 bool（不接受字符串/数字），chain 必须是非空 str 列表。
+    """
+    if not isinstance(value, dict):
+        logger.warning(
+            "review_llm_transmission_assessment_dropped", reason="not_object"
+        )
+        return None
+    self_assessed = value.get("self_assessed", False)
+    if not isinstance(self_assessed, bool):
+        logger.warning(
+            "review_llm_transmission_assessment_dropped",
+            reason="invalid_self_assessed",
+        )
+        return None
+    raw_chain = value.get("chain", [])
+    if raw_chain is None:
+        raw_chain = []
+    if not isinstance(raw_chain, list) or any(
+        not isinstance(item, str) for item in raw_chain
+    ):
+        logger.warning(
+            "review_llm_transmission_assessment_dropped", reason="invalid_chain"
+        )
+        return None
+    chain = [item.strip() for item in raw_chain if item.strip()]
+    return {"self_assessed": self_assessed, "chain": chain}
+
+
+def _normalize_pricing_statements(value: object) -> dict[str, str] | None:
+    """校验并归一化 LLM 输出的 ``pricing_statements``（三句必填 + 禁精确百分比）。
+
+    任意一句缺失/为空，或命中 V19 精确百分比（如"已反映 70%"）→ 整组丢弃，
+    由 review_adapter 的确定性 fallback 补齐非空三句。
+    """
+    if not isinstance(value, dict):
+        logger.warning("review_llm_pricing_statements_dropped", reason="not_object")
+        return None
+    sentences: dict[str, str] = {}
+    for field_name in ("priced_in", "not_priced_in", "repricing_trigger"):
+        raw = value.get(field_name)
+        if not isinstance(raw, str) or not raw.strip():
+            logger.warning(
+                "review_llm_pricing_statements_dropped",
+                reason="missing_or_invalid_sentence",
+                field=field_name,
+            )
+            return None
+        text = raw.strip()
+        if contains_precise_pricing_percentage(text):
+            logger.warning(
+                "review_llm_pricing_statements_dropped",
+                reason="precise_percentage",
+                field=field_name,
+            )
+            return None
+        sentences[field_name] = text
+    return sentences
+
+
+def _normalize_question_conflicts(value: object) -> list[dict[str, object]]:
+    """校验并过滤 LLM 输出的 ``question_conflicts``（非法条目逐条丢弃）。"""
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        logger.warning("review_llm_question_conflicts_dropped", reason="not_list")
+        return []
+    result: list[dict[str, object]] = []
+    for index, item in enumerate(value):
+        if not isinstance(item, dict):
+            logger.warning(
+                "review_llm_question_conflict_dropped", index=index, reason="not_object"
+            )
+            continue
+        kind = item.get("kind")
+        resolution = item.get("resolution")
+        parties_raw = item.get("parties")
+        reason = item.get("reason", "")
+        if not isinstance(kind, str) or not kind.strip():
+            logger.warning(
+                "review_llm_question_conflict_dropped", index=index, reason="empty_kind"
+            )
+            continue
+        if not isinstance(resolution, str) or not resolution.strip():
+            logger.warning(
+                "review_llm_question_conflict_dropped",
+                index=index,
+                reason="empty_resolution",
+            )
+            continue
+        if not isinstance(parties_raw, list) or not parties_raw:
+            logger.warning(
+                "review_llm_question_conflict_dropped", index=index, reason="invalid_parties"
+            )
+            continue
+        parties: list[str] = []
+        parties_valid = True
+        for party in parties_raw:
+            if not isinstance(party, str) or party.strip() not in _FIVE_QUESTION_KEYS:
+                parties_valid = False
+                break
+            parties.append(party.strip())
+        if not parties_valid:
+            logger.warning(
+                "review_llm_question_conflict_dropped", index=index, reason="invalid_parties"
+            )
+            continue
+        reason_text = reason.strip() if isinstance(reason, str) else ""
+        result.append(
+            {
+                "kind": kind.strip(),
+                "parties": parties,
+                "resolution": resolution.strip(),
+                "reason": reason_text,
+            }
+        )
+    return result
+
+
 def _normalize_llm_trace_json(raw_json: str) -> str:
     """解析 LLM 输出的 JSON，归一化字段名与归因形态后返回。
 
@@ -2053,6 +2184,10 @@ def _normalize_llm_trace_json(raw_json: str) -> str:
       （hypothesis 只允许 weak 备选；LLM 可能在证据未闭环时误标 supported）
     否则 LLM 输出自相矛盾会被 validate_trace_against_snapshot 拒绝，
     导致整份报告降级为"生成暂时不可用"。
+
+    任务 7：同时解析/清洗五问加性字段（transmission_assessment /
+    pricing_statements / question_conflicts），非法字段整组或逐条丢弃并 warning，
+    不阻断主 JSON 解析（由 review_adapter 确定性 fallback 补齐）。
     """
     try:
         data = json.loads(raw_json)
@@ -2065,6 +2200,27 @@ def _normalize_llm_trace_json(raw_json: str) -> str:
     pv = data.get("prediction_validation")
     if isinstance(pv, dict) and pv.get("status") != "no_forecast":
         data["prediction_validation"] = _normalize_prediction_validation(pv)
+
+    if "transmission_assessment" in data:
+        normalized_assessment = _normalize_transmission_assessment(
+            data["transmission_assessment"]
+        )
+        if normalized_assessment is None:
+            data.pop("transmission_assessment", None)
+        else:
+            data["transmission_assessment"] = normalized_assessment
+
+    if "pricing_statements" in data:
+        normalized_pricing = _normalize_pricing_statements(data["pricing_statements"])
+        if normalized_pricing is None:
+            data.pop("pricing_statements", None)
+        else:
+            data["pricing_statements"] = normalized_pricing
+
+    if "question_conflicts" in data:
+        data["question_conflicts"] = _normalize_question_conflicts(
+            data["question_conflicts"]
+        )
 
     if data.get("attribution_status") == "hypothesis":
         if data.get("primary_chain_id") is not None:
@@ -2825,7 +2981,120 @@ async def _render_review_card(artifact: ReviewArtifact) -> str | None:
         return None
 
 
-def _build_review_report(artifact: ReviewArtifact, *, card: str | None = None) -> dict[str, object]:
+async def _render_review_notification(artifact: ReviewArtifact) -> str | None:
+    """任务 7：确定性通知模板投影（无 LLM），写入 ``five_questions.notification``。
+
+    失败降级 None，不阻断复盘落库。
+    """
+    try:
+        projector = NotificationProjector()
+        return await projector.render(
+            build_projection_source(artifact.trace, artifact.snapshot)
+        )
+    except Exception:  # noqa: BLE001 - 通知是加性字段，失败降级为 null
+        logger.warning("review_notification_projection_failed", exc_info=True)
+        return None
+
+
+def _stop_check_payload(
+    trace: MarketTraceResult,
+    snapshot: MarketTraceSnapshot,
+    *,
+    extra_sources: Mapping[str, SourceRecord] | None,
+) -> dict[str, object] | None:
+    """任务 7：方法卡 stop_conditions 确定性检查（禁 LLM）转 payload 字段。
+
+    无方法卡（默认关闭）/ 检查异常 → None，不阻断报告落库。
+    """
+    try:
+        card = _drive_method_card()
+        if not card:
+            return None
+        report = stop_check(trace, snapshot, card=card, extra_sources=extra_sources)
+    except Exception:  # noqa: BLE001 - 附加审计字段，失败降级为 null
+        logger.warning("review_five_questions_stop_check_failed", exc_info=True)
+        return None
+    return {
+        "passed": report.passed,
+        "checked": report.checked,
+        "failures": [
+            {"check": failure.check, "detail": failure.detail}
+            for failure in report.failures
+        ],
+        "downgrade_hint": report.downgrade_hint,
+    }
+
+
+def _report_five_questions_payload(
+    artifact: ReviewArtifact,
+    *,
+    five_questions_extra: Mapping[str, object] | None = None,
+) -> dict[str, object] | None:
+    """任务 7：为 review content 生成 ``five_questions`` 加性字段。
+
+    - artifact.five_questions 已有非空 dict 时直接沿用（回放/缓存场景）；
+    - 否则实时调用 review_adapter 确定性投影；
+    - 任何异常降级返回 None（旧报告字段仍照常落库）。
+    """
+    extra = five_questions_extra or {}
+    raw_notification = extra.get("notification")
+    notification = raw_notification if isinstance(raw_notification, str) else None
+
+    existing = getattr(artifact, "five_questions", None)
+    if isinstance(existing, dict) and existing:
+        payload = dict(existing)
+        if notification is not None and payload.get("notification") is None:
+            payload["notification"] = notification
+        return payload
+
+    try:
+        trace = artifact.trace
+        snapshot = artifact.snapshot
+        lineage = getattr(trace, "lineage", None)
+        raw_report_date = (
+            getattr(lineage, "trade_date", None) if lineage is not None else None
+        ) or getattr(snapshot, "trade_date", None)
+        report_date = str(raw_report_date) if raw_report_date else None
+        parent_ids = (
+            [str(item) for item in (getattr(lineage, "parent_judgment_ids", []) or [])]
+            if lineage is not None
+            else []
+        )
+        raw_sources = getattr(artifact, "search_sources", None)
+        extra_sources: Mapping[str, SourceRecord] | None = (
+            raw_sources if isinstance(raw_sources, Mapping) else None
+        )
+        raw_refutation = getattr(artifact, "refutation", None)
+        refutation: Mapping[str, object] | None = (
+            raw_refutation if isinstance(raw_refutation, Mapping) else None
+        )
+        stop_check_payload = _stop_check_payload(
+            trace, snapshot, extra_sources=extra_sources
+        )
+        return build_five_questions_payload(
+            trace,
+            snapshot,
+            extra_sources=extra_sources,
+            ledger=None,
+            refutation=refutation,
+            parent_judgment_ids=parent_ids,
+            cross_period=None,
+            report_date=report_date,
+            stop_check=stop_check_payload,
+            notification=notification,
+            shadow_audit=None,
+        )
+    except Exception:  # noqa: BLE001 - 加性字段失败不得阻断旧报告落库
+        logger.warning("review_five_questions_build_failed", exc_info=True)
+        return None
+
+
+def _build_review_report(
+    artifact: ReviewArtifact,
+    *,
+    card: str | None = None,
+    five_questions_extra: Mapping[str, object] | None = None,
+) -> dict[str, object]:
     """把已验证的 ReviewArtifact 封装成 schema v2 的持久化结构。
 
     schema v2：display_report 提供前端直接消费的字段，details 保留原始 markdown，
@@ -2834,6 +3103,7 @@ def _build_review_report(artifact: ReviewArtifact, *, card: str | None = None) -
     REVIEW-03：lineage 同时镜像到 content 顶层，下游无需深入
     ``market_trace.trace.lineage`` 即可取到 judgment_id / parent。
     B5：``card`` 非空时加性写入 ``display_report.card``，旧字段不变。
+    任务 7：加性写入顶层 ``five_questions``（旧键与顺序不变；生成失败降级为省略）。
     """
     lineage = artifact.trace.lineage
     artifact_id = artifact.artifact_id or (
@@ -2863,6 +3133,11 @@ def _build_review_report(artifact: ReviewArtifact, *, card: str | None = None) -
             "trace": artifact.trace.model_dump(mode="json"),
         },
     }
+    five_questions = _report_five_questions_payload(
+        artifact, five_questions_extra=five_questions_extra
+    )
+    if five_questions is not None:
+        content["five_questions"] = five_questions
     return content
 
 
@@ -2884,7 +3159,10 @@ async def _persist_review_report(
     """
     await _ensure_review_lineage(artifact, report_date)
     card = await _render_review_card(artifact)
-    content = _build_review_report(artifact, card=card)
+    notification = await _render_review_notification(artifact)
+    content = _build_review_report(
+        artifact, card=card, five_questions_extra={"notification": notification}
+    )
     for attempt in range(1, _REVIEW_PERSIST_ATTEMPTS + 1):
         try:
             saved = await node_api.save_analysis_report(
@@ -3025,6 +3303,8 @@ async def run(state: AgentState) -> dict[str, object]:
                 prediction=None,
                 search_sources=artifact.search_sources,
                 local_revisions=artifact.local_revisions,
+                refutation=artifact.refutation,
+                five_questions=artifact.five_questions,
             )
             # 与完整路径（步骤 8）保持一致：只有 scheduler / manual 触发才写公共报告。
             # 普通用户访问命中缓存时不得写库——否则用户的每次浏览都会覆盖当日复盘，
