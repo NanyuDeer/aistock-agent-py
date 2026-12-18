@@ -16,6 +16,7 @@ from aistock_agent.config import settings
 from aistock_agent.domain.stock.stock_trace_client import StockTraceNodeClient
 from aistock_agent.memory.cache.redis_pool import RedisPool
 from aistock_agent.observability.metrics import get_metrics_collector
+from aistock_agent.research.refutation.stock_trace import schedule
 
 STREAM = "stock-trace.jobs"
 DLQ_STREAM = "stock-trace.jobs.dlq"
@@ -158,6 +159,7 @@ class StockTraceConsumer:
                 await self._redis.xack(STREAM, self._group, message_id)
                 await self._redis.delete(f"stock_trace:snapshot_pending:{job_id}")
                 logger.info("stock_trace_job_completed", job_id=job_id, event_id=event_id)
+                schedule(self._node_client, revision, writeback, job_id)
                 return
             await self._handle_failure(message_id, fields, job_id, "NODE_WRITEBACK_FAILED")
             return
