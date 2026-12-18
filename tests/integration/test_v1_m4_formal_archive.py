@@ -201,7 +201,8 @@ def test_anonymous_scoring_table_missing_answers_and_q34_judgments_private(tmp_p
     assert "G-Q3" in answers["gates"] and "G-Q4" in answers["gates"]
     prefilled = answers["prefilled_judgments"]
     assert prefilled["G-Q3"] == "insufficient"
-    assert prefilled["G-Q4"]["reaction"] in {"hypothesis", "confirmed", "insufficient"}
+    for key in ("priced_in", "not_priced_in", "repricing_trigger"):
+        assert prefilled["G-Q4"][key] in {"hypothesis", "confirmed", "insufficient"}
     assert len(prefilled["rows"]) == 5
     assert any(row["question"].startswith("Q3") for row in prefilled["rows"])
     assert any(row["question"].startswith("Q4") for row in prefilled["rows"])

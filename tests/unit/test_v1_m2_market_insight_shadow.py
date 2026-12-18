@@ -224,8 +224,10 @@ def test_blocked_gets_no_evidence_but_keeps_q3_q5_gaps() -> None:
     assert snapshot.questions["expectation"].status == "insufficient"
     assert snapshot.questions["regime_break"].status == "insufficient"
     pricing = snapshot.questions["pricing"]
-    assert pricing.market_reaction.status == "insufficient"
-    assert pricing.market_reaction.missing
+    assert pricing.priced_in.status == "insufficient"
+    assert pricing.priced_in.missing
+    assert pricing.not_priced_in.missing
+    assert pricing.repricing_trigger.missing
 
 
 # ---- 裁决 2：行版本 / 产物身份 / judgment_id ----
@@ -448,11 +450,13 @@ def test_all_metrics_missing_yields_gaps_not_fake_claims() -> None:
     assert "claim_20261209_facts" not in snapshot.claim_ids
     assert "claim_20261209_pricing_reaction" not in snapshot.claim_ids
     assert any("指标全部缺失" in item for item in snapshot.questions["world_change"].missing)
-    assert snapshot.questions["pricing"].market_reaction.status == "insufficient"
+    assert snapshot.questions["pricing"].priced_in.status == "insufficient"
     assert any(
         "价格反应指标全部缺失" in item
-        for item in snapshot.questions["pricing"].market_reaction.missing
+        for item in snapshot.questions["pricing"].priced_in.missing
     )
+    assert snapshot.questions["pricing"].not_priced_in.missing
+    assert snapshot.questions["pricing"].repricing_trigger.missing
 
 
 def test_payload_snapshot_mismatch_marks_not_comparable() -> None:
@@ -474,6 +478,7 @@ def test_q3_is_insufficient_with_m1_gaps_and_zero_expectation_evidence() -> None
     q3 = run.replay.snapshot.questions["expectation"]
     assert q3.status == "insufficient"
     assert q3.claims == []
+    assert "official_release_proof_unavailable" in q3.missing
     assert any("宏观预期台账" in item for item in q3.missing)
     assert any("官方首发证据来源尚未接入" in item for item in q3.missing)
     assert all(
@@ -484,10 +489,12 @@ def test_q3_is_insufficient_with_m1_gaps_and_zero_expectation_evidence() -> None
 
 def test_q4_splits_price_reaction_and_implied_conditions() -> None:
     pricing = _run().replay.snapshot.questions["pricing"]
-    assert pricing.market_reaction.status == "confirmed"
-    assert pricing.market_reaction.claims == ["claim_20261209_pricing_reaction"]
-    assert pricing.implied_conditions.status == "insufficient"
-    assert pricing.implied_conditions.missing == ["valuation_model_and_assumptions"]
+    assert pricing.priced_in.status == "confirmed"
+    assert pricing.priced_in.claims == ["claim_20261209_pricing_reaction"]
+    assert pricing.not_priced_in.status == "insufficient"
+    assert pricing.not_priced_in.missing == ["valuation_model_and_assumptions"]
+    assert pricing.repricing_trigger.status == "insufficient"
+    assert pricing.repricing_trigger.missing
     assert pricing.status == "hypothesis"
 
 

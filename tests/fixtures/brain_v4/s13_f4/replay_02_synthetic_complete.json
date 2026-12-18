@@ -67,10 +67,9 @@
       ],
       "invalidation_status": "available",
       "pricing_detail": {
-        "assumptions": [],
-        "implied_conditions": [],
-        "market_reaction": "沪深300 +1.02%、上证指数 +0.95%，成交额放大 11.8%",
-        "unrecognizable_reason": "缺估值模型与经营假设，现价隐含条件不可识别"
+        "not_priced_in": "旧版数据未提供，无法判断未含内容",
+        "priced_in": "沪深300 +1.02%、上证指数 +0.95%，成交额放大 11.8%",
+        "repricing_trigger": "旧版数据未提供，无法判断重定价触发条件"
       },
       "produced_by": "market_insight@s13_f2",
       "question": "pricing",
@@ -408,22 +407,33 @@
           "claim_20261208_syn_expectation"
         ],
         "missing": [],
-        "status": "confirmed"
+        "status": "confirmed",
+        "transmission_depth": null
       },
       "pricing": {
-        "implied_conditions": {
+        "not_priced_in": {
           "claims": [],
           "missing": [
             "valuation_model_and_assumptions"
           ],
-          "status": "insufficient"
+          "status": "insufficient",
+          "transmission_depth": null
         },
-        "market_reaction": {
+        "priced_in": {
           "claims": [
             "claim_20261208_syn_pricing"
           ],
           "missing": [],
-          "status": "confirmed"
+          "status": "confirmed",
+          "transmission_depth": null
+        },
+        "repricing_trigger": {
+          "claims": [],
+          "missing": [
+            "缺少可验证的重新定价触发条件"
+          ],
+          "status": "insufficient",
+          "transmission_depth": null
         },
         "status": "hypothesis"
       },
@@ -432,21 +442,24 @@
           "claim_20261208_syn_regime_break"
         ],
         "missing": [],
-        "status": "confirmed"
+        "status": "confirmed",
+        "transmission_depth": null
       },
       "transmission": {
         "claims": [
           "claim_20261208_syn_transmission"
         ],
         "missing": [],
-        "status": "hypothesis"
+        "status": "hypothesis",
+        "transmission_depth": null
       },
       "world_change": {
         "claims": [
           "claim_20261208_syn_world_change"
         ],
         "missing": [],
-        "status": "confirmed"
+        "status": "confirmed",
+        "transmission_depth": null
       }
     },
     "sections": {
@@ -477,7 +490,8 @@
           "claim_20261208_syn_pricing"
         ],
         "missing": [
-          "valuation_model_and_assumptions"
+          "valuation_model_and_assumptions",
+          "缺少可验证的重新定价触发条件"
         ],
         "questions": [
           "pricing"

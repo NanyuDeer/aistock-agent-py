@@ -258,7 +258,7 @@ def test_a8_questions_and_sections_complete(group: str) -> None:
     assert judgment.sections["attribution"].questions == ["world_change", "transmission"]
 
 
-# ============ A9：归因状态一致 + pricing 双子状态聚合 ============
+# ============ A9：归因状态一致 + pricing 三维度聚合 ============
 
 
 @pytest.mark.parametrize("group", [g for g in GROUPS if g != "06_time_chain"])
@@ -266,11 +266,15 @@ def test_a9_attribution_and_pricing_aggregation(group: str) -> None:
     judgment = _judgment(group)
     assert judgment.attribution_status == judgment.sections["attribution"].status
     pricing = judgment.questions["pricing"]
-    reaction = getattr(pricing, "market_reaction", None)
-    implied = getattr(pricing, "implied_conditions", None)
-    if reaction is None or implied is None:
-        pytest.skip("该样本的 pricing 不是复合结构")
-    assert pricing.status == aggregate_status([reaction.status, implied.status])
+    priced_in = getattr(pricing, "priced_in", None)
+    not_priced_in = getattr(pricing, "not_priced_in", None)
+    repricing_trigger = getattr(pricing, "repricing_trigger", None)
+    assert priced_in is not None and not_priced_in is not None and repricing_trigger is not None, (
+        "pricing 必须是 priced_in / not_priced_in / repricing_trigger 三元复合结构"
+    )
+    assert pricing.status == aggregate_status(
+        [priced_in.status, not_priced_in.status, repricing_trigger.status]
+    )
 
 
 def test_a9_rejects_status_drift() -> None:

@@ -104,7 +104,7 @@ def test_f3_surprise_is_separate_claim_from_pricing() -> None:
     bundle = build_bundle(SYNTHETIC_GROUP)
     judgment = bundle.judgment()
     expectation_ids = judgment.questions["expectation"].claims
-    pricing_ids = judgment.questions["pricing"].market_reaction.claims
+    pricing_ids = judgment.questions["pricing"].priced_in.claims
     assert expectation_ids and pricing_ids
     assert set(expectation_ids).isdisjoint(pricing_ids)
 
@@ -140,27 +140,45 @@ def test_f3_surprise_refuses_incomparable_units() -> None:
     assert surprise.comparable is False
 
 
-# ---------------- ⑦ pricing 双子状态 ----------------
+# ---------------- ⑦ pricing 三维度子状态 ----------------
 
 
 def test_f3_pricing_reaction_confirmed_implied_insufficient() -> None:
     bundle = build_bundle(SYNTHETIC_GROUP)
     judgment = bundle.judgment()
     pricing = judgment.questions["pricing"]
-    assert pricing.market_reaction.status == "confirmed"
-    assert pricing.implied_conditions.status == "insufficient"
-    assert pricing.implied_conditions.claims == []
-    assert pricing.implied_conditions.missing, "隐含条件不可判必须写明缺什么"
+    assert pricing.priced_in.status == "confirmed"
+    assert pricing.not_priced_in.status == "insufficient"
+    assert pricing.not_priced_in.claims == []
+    assert pricing.not_priced_in.missing, "未含内容不可判必须写明缺什么"
+    assert pricing.repricing_trigger.status == "insufficient"
+    assert pricing.repricing_trigger.claims == []
+    assert pricing.repricing_trigger.missing, "重定价触发条件不可判必须写明缺什么"
     # 外层按聚合规则只能是 hypothesis
     assert pricing.status == "hypothesis"
     assert judgment.sections["pricing"].status == "hypothesis"
 
 
 def test_f3_no_priced_in_ratio_anywhere() -> None:
+    from aistock_agent.schemas.top_level_contract import (
+        contains_precise_pricing_percentage,
+    )
+
     bundle = build_bundle(SYNTHETIC_GROUP)
-    dumped = json.dumps(bundle.judgment().model_dump(mode="json"), ensure_ascii=False)
+    judgment = bundle.judgment()
+    dumped = json.dumps(judgment.model_dump(mode="json"), ensure_ascii=False)
     assert "priced_in_ratio" not in dumped
-    assert "priced" not in dumped
+    # Q4 新契约：三句非空，且不得出现精确百分比表述
+    for claim in bundle.claims:
+        if claim.pricing_detail is None:
+            continue
+        for text in (
+            claim.pricing_detail.priced_in,
+            claim.pricing_detail.not_priced_in,
+            claim.pricing_detail.repricing_trigger,
+        ):
+            assert text.strip()
+            assert not contains_precise_pricing_percentage(text)
 
 
 def test_f3_implied_conditions_must_state_missing() -> None:

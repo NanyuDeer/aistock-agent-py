@@ -10,7 +10,7 @@ V16 需要同时拿到 claim 与证据，故落成模块级函数 ``validate_cla
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from typing import Any, Literal, TypeAlias
 
@@ -66,6 +66,63 @@ POSITION_LADDER_TEXTS: dict[int, str] = {
     4: "八成~满仓",
 }
 POSITION_TEXT_PREFIX = "建议仓位："
+
+# 任务 7：传导深度 flow 级的关键词闸门（配合模型自评，冲突时只降级不升级）。
+FLOW_KEYWORDS: tuple[str, ...] = (
+    "利率路径",
+    "资金面",
+    "流动性",
+    "北向",
+    "融资余额",
+    "成交量",
+    "止盈止损",
+    "赎回",
+    "仓位",
+    "汇率",
+    "期限利差",
+)
+
+#: Q4 禁止精确百分比表述（"已反映 70%" / "定价 65%" / "price in 40%"）；
+#: 故意不匹配"降息25bp"这类基点表达。
+_PRICING_PERCENT_RE = re.compile(
+    r"(已反映|反映了?|已定价|定价|price[d ]?in)[^。；;\n]{0,8}\d+(?:\.\d+)?\s*%",
+    re.IGNORECASE,
+)
+
+#: 旧缓存兼容：旧版 PricingDetail / PricingQuestionState 缺的新字段填明确缺口句。
+_LEGACY_PRICING_NOT_PRICED_IN = "旧版数据未提供，无法判断未含内容"
+_LEGACY_PRICING_REPRICING_TRIGGER = "旧版数据未提供，无法判断重定价触发条件"
+_LEGACY_PRICING_SUBSTATE_MISSING = "旧版数据未提供重定价触发条件"
+
+
+def has_flow_keyword(text: str) -> bool:
+    """文本是否命中资金层关键词（纯函数，无副作用）。"""
+    return any(keyword in text for keyword in FLOW_KEYWORDS)
+
+
+def contains_precise_pricing_percentage(text: str) -> bool:
+    """V19：文本是否含「已反映/定价/price in + 精确百分比」表述。"""
+    return _PRICING_PERCENT_RE.search(text) is not None
+
+
+def _effective_chain_length(chain: Sequence[str]) -> int:
+    """有效环数：去掉首尾空白后非空的环才算一环。"""
+    return sum(1 for item in chain if str(item).strip())
+
+
+def _expected_transmission_depth(
+    *,
+    chain: Sequence[str],
+    self_assessed: bool,
+    text: str | None = None,
+) -> Literal["fact", "mechanism", "flow"]:
+    """四级规则的唯一实现：有效环数 < 3 最高 fact；flow 要关键词 + 自评同时成立。"""
+    if _effective_chain_length(chain) < 3:
+        return "fact"
+    keyword_text = text if text is not None else " ".join(str(item) for item in chain)
+    if has_flow_keyword(keyword_text) and self_assessed:
+        return "flow"
+    return "mechanism"
 
 
 # ---- 纯工具函数 ----
@@ -227,14 +284,114 @@ class EvidenceSupport(BaseModel):
 
 
 class PricingDetail(BaseModel):
-    """pricing claim 的价格反应与隐含条件，两者必须分开表达。"""
+    """Q4 定价三句话：已含什么 / 还没含什么 / 何时重新定价。
+
+    旧缓存里的 ``market_reaction`` 等字段在 before 校验里迁移；
+    新格式下三句都必填且非空，且禁止精确百分比（V19）。
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    market_reaction: str = Field(min_length=1)
-    implied_conditions: list[str] = Field(default_factory=list)
-    assumptions: list[str] = Field(default_factory=list)
-    unrecognizable_reason: str | None = None
+    priced_in: str = Field(min_length=1)
+    not_priced_in: str = Field(min_length=1)
+    repricing_trigger: str = Field(min_length=1)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_legacy_pricing_detail(cls, data: object) -> object:
+        if not isinstance(data, Mapping):
+            return data
+        payload = dict(data)
+        legacy_keys = ("market_reaction", "implied_conditions", "assumptions", "unrecognizable_reason")
+        new_keys = ("priced_in", "not_priced_in", "repricing_trigger")
+        # 只有「旧键存在且新键不齐」才走兼容迁移；新格式里显式空串仍要被 min_length=1 拒绝。
+        is_legacy = any(key in payload for key in legacy_keys) and not all(
+            key in payload for key in new_keys
+        )
+        if not is_legacy:
+            return payload
+        if "priced_in" not in payload and "market_reaction" in payload:
+            payload["priced_in"] = payload.pop("market_reaction")
+        for key in legacy_keys:
+            payload.pop(key, None)
+        if "not_priced_in" not in payload or not str(payload.get("not_priced_in") or "").strip():
+            payload["not_priced_in"] = _LEGACY_PRICING_NOT_PRICED_IN
+        if "repricing_trigger" not in payload or not str(
+            payload.get("repricing_trigger") or ""
+        ).strip():
+            payload["repricing_trigger"] = _LEGACY_PRICING_REPRICING_TRIGGER
+        return payload
+
+    @model_validator(mode="after")
+    def _v19_no_precise_percentage(self) -> PricingDetail:
+        for field_name in ("priced_in", "not_priced_in", "repricing_trigger"):
+            text = getattr(self, field_name)
+            if not text.strip():
+                raise ValueError(f"V17：PricingDetail.{field_name} 不能为空白")
+            if contains_precise_pricing_percentage(text):
+                raise ValueError(
+                    f"V19：Q4 禁止精确百分比表述（{field_name} 命中）：{text!r}"
+                )
+        return self
+
+
+class TransmissionDepth(BaseModel):
+    """传导深度四级判定的契约对象（TB-3/TB-4/V17）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    depth: Literal["fact", "mechanism", "flow"]
+    self_assessed: bool
+    chain: list[str]
+
+    @model_validator(mode="after")
+    def _v17_depth_matches_four_level_rule(self) -> TransmissionDepth:
+        expected = _expected_transmission_depth(
+            chain=self.chain, self_assessed=self.self_assessed
+        )
+        if self.depth != expected:
+            raise ValueError(
+                f"V17：transmission_depth.depth={self.depth} 与四级规则期望 {expected} 不一致"
+                "（有效环数 < 3 最高 fact；flow 必须关键词 + 自评同时成立）"
+            )
+        return self
+
+
+def resolve_transmission_depth(
+    *,
+    chain: Sequence[str],
+    self_assessed: bool,
+    text: str | None = None,
+) -> tuple[TransmissionDepth, list[str]]:
+    """按四级规则算最终 depth，并返回冲突降级 warning 文案列表。
+
+    关键词检测文本为 ``text if text is not None else " ".join(chain)``；
+    最终 chain 保留原样（可含空白，有效环数按去空白后非空计算）。
+    本函数不打印日志：调用方负责把 warnings 写进日志。
+    """
+    chain_list = [str(item) for item in chain]
+    keyword_text = text if text is not None else " ".join(chain_list)
+    effective = _effective_chain_length(chain_list)
+    keyword_hit = has_flow_keyword(keyword_text)
+    warnings: list[str] = []
+    if effective < 3:
+        expected: Literal["fact", "mechanism", "flow"] = "fact"
+        if self_assessed:
+            warnings.append(
+                "模型自评走到资金层，但传导链有效环节不足 3 环，按规则降级为 fact"
+            )
+        elif keyword_hit:
+            warnings.append("命中资金面关键词，但传导链有效环节不足 3 环，按规则保持 fact")
+    elif keyword_hit and self_assessed:
+        expected = "flow"
+    else:
+        expected = "mechanism"
+        if keyword_hit and not self_assessed:
+            warnings.append("命中资金面关键词但模型未自评到资金层，按规则降级为 mechanism")
+        elif self_assessed and not keyword_hit:
+            warnings.append("模型自评为资金层但未命中资金面关键词，按规则降级为 mechanism")
+    depth = TransmissionDepth(depth=expected, self_assessed=self_assessed, chain=chain_list)
+    return depth, warnings
 
 
 class InvalidIf(BaseModel):
@@ -248,34 +405,91 @@ class InvalidIf(BaseModel):
 
 
 class QuestionState(BaseModel):
-    """单个五问状态。"""
+    """单个五问状态；transmission 可携带传导深度（V17 限定）。"""
 
     model_config = ConfigDict(extra="forbid")
 
     status: NodeStatus
     claims: list[str] = Field(default_factory=list)
     missing: list[str] = Field(default_factory=list)
+    transmission_depth: TransmissionDepth | None = None
+
+
+def _child_status(value: object) -> object:
+    if isinstance(value, Mapping):
+        return value.get("status")
+    return getattr(value, "status", None)
 
 
 class PricingQuestionState(BaseModel):
-    """pricing 是复合问题：价格反应与隐含条件分别给状态。"""
+    """pricing 复合问题：已含 / 未含 / 何时重定价 三个子状态。"""
 
     model_config = ConfigDict(extra="forbid")
 
     status: NodeStatus
-    market_reaction: QuestionState
-    implied_conditions: QuestionState
+    priced_in: QuestionState
+    not_priced_in: QuestionState
+    repricing_trigger: QuestionState
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_legacy_pricing_state(cls, data: object) -> object:
+        if not isinstance(data, Mapping):
+            return data
+        payload = dict(data)
+        legacy_keys = ("market_reaction", "implied_conditions")
+        new_keys = ("priced_in", "not_priced_in", "repricing_trigger")
+        is_legacy = any(key in payload for key in legacy_keys) and not all(
+            key in payload for key in new_keys
+        )
+        if not is_legacy:
+            return payload
+        if "priced_in" not in payload and "market_reaction" in payload:
+            payload["priced_in"] = payload.pop("market_reaction")
+        if "not_priced_in" not in payload and "implied_conditions" in payload:
+            payload["not_priced_in"] = payload.pop("implied_conditions")
+        for key in legacy_keys:
+            payload.pop(key, None)
+        if "repricing_trigger" not in payload:
+            payload["repricing_trigger"] = {
+                "status": "insufficient",
+                "claims": [],
+                "missing": [_LEGACY_PRICING_SUBSTATE_MISSING],
+            }
+        # 旧版外层只聚合两个子状态；补齐第三个子状态后需要按新规则重算，
+        # 否则旧缓存反序列化会撞 V10。
+        statuses = [_child_status(payload.get(key)) for key in new_keys]
+        if all(isinstance(item, str) for item in statuses):
+            payload["status"] = aggregate_children_status(statuses)  # type: ignore[arg-type]
+        return payload
 
     @model_validator(mode="after")
     def _v10_aggregate_status(self) -> PricingQuestionState:
-        # V10：外层 status 必须等于两个子状态的聚合结果。
+        # V10：外层 status 必须等于三个子状态的聚合结果。
         expected = aggregate_children_status(
-            [self.market_reaction.status, self.implied_conditions.status]
+            [
+                self.priced_in.status,
+                self.not_priced_in.status,
+                self.repricing_trigger.status,
+            ]
         )
         if self.status != expected:
             raise ValueError(
                 f"V10：pricing.status={self.status} 与子状态聚合结果 {expected} 不一致"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _v17_substates_non_empty(self) -> PricingQuestionState:
+        # V17（TB-5）：三维度每个都必须给出 claims 或 missing；非 insufficient 必须有 claims。
+        for name in ("priced_in", "not_priced_in", "repricing_trigger"):
+            state = getattr(self, name)
+            if not state.claims and not [item for item in state.missing if item.strip()]:
+                raise ValueError(f"V17：pricing.{name} 必须至少给出 claims 或 missing，不能是空壳")
+            if state.status != "insufficient" and not state.claims:
+                raise ValueError(
+                    f"V17：pricing.{name} 的 status={state.status} 时 claims 必须非空"
+                )
         return self
 
 
@@ -479,6 +693,13 @@ class ClaimEnvelope(BaseModel):
                 )
         return self
 
+    @model_validator(mode="after")
+    def _v18_pricing_claim_requires_detail(self) -> ClaimEnvelope:
+        # V18：pricing claim 必须带三句 PricingDetail（内部再校验非空与 V19）。
+        if self.question == "pricing" and self.pricing_detail is None:
+            raise ValueError("V18：question=pricing 时 pricing_detail 必填（已含/未含/何时重定价）")
+        return self
+
 
 class JudgmentEnvelope(BaseModel):
     """judgment：研判账本（结论 + 五问/四块投影 + 分歧 + 失效条件）。"""
@@ -546,17 +767,17 @@ class JudgmentEnvelope(BaseModel):
 
     @model_validator(mode="after")
     def _v10_pricing_is_composite(self) -> JudgmentEnvelope:
-        # V10（结构部分）：pricing 必须带 market_reaction 与 implied_conditions 两个子状态。
+        # V10（结构部分）：pricing 必须带三句复合状态。
         if not isinstance(self.questions["pricing"], PricingQuestionState):
             raise ValueError(
-                "V10：questions.pricing 必须是复合状态，"
-                "包含 market_reaction 与 implied_conditions 两个子状态"
+                "V10：questions.pricing 必须是复合状态，包含 priced_in / not_priced_in / "
+                "repricing_trigger 三个子状态"
             )
         return self
 
     @model_validator(mode="after")
     def _v11_expectation_missing(self) -> JudgmentEnvelope:
-        # V11：expectation 不可判时必须说明缺什么；不适用时必须说明理由。
+        # V11（TB-1）：不可判时必须说明缺什么；不适用时必须说明理由。
         expectation = self.questions["expectation"]
         if not isinstance(expectation, QuestionState):
             raise ValueError("V11：questions.expectation 必须是普通 QuestionState")
@@ -564,6 +785,25 @@ class JudgmentEnvelope(BaseModel):
             raise ValueError("V11：expectation.status=insufficient 时 missing 必须非空")
         if expectation.status == "not_applicable" and not expectation.missing:
             raise ValueError("V11：expectation.status=not_applicable 时 missing 必须说明适用性理由")
+        for key, state in self.questions.items():
+            if key in ("expectation", "pricing"):
+                continue
+            if not isinstance(state, QuestionState):
+                continue
+            if state.status == "insufficient" and not state.missing:
+                raise ValueError(f"V11：{key}.status=insufficient 时 missing 必须非空")
+        return self
+
+    @model_validator(mode="after")
+    def _v17_transmission_depth_scope(self) -> JudgmentEnvelope:
+        # V17：transmission_depth 只允许挂在 questions.transmission。
+        for key, state in self.questions.items():
+            if isinstance(state, QuestionState) and state.transmission_depth is not None:
+                if key != "transmission":
+                    raise ValueError(
+                        f"V17：只有 questions.transmission 可以携带 transmission_depth，"
+                        f"实际出现在 {key}"
+                    )
         return self
 
 

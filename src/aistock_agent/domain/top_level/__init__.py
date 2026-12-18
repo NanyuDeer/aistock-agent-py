@@ -42,6 +42,8 @@ from aistock_agent.domain.top_level.expectation_source import (
     unavailable_q3,
 )
 from aistock_agent.domain.top_level.judgment_projection import (
+    DEFAULT_IMPLIED_CONDITIONS_MISSING,
+    DEFAULT_REPRICING_TRIGGER_MISSING,
     JudgmentInput,
     build_judgment_id,
     project_judgment,
@@ -54,6 +56,11 @@ from aistock_agent.domain.top_level.replay import (
     ReplaySnapshot,
     ReplayWorldStateRefs,
     replay_frozen_case,
+)
+from aistock_agent.domain.top_level.review_adapter import (
+    FIVE_QUESTIONS,
+    build_five_questions_payload,
+    trace_to_judgment,
 )
 from aistock_agent.domain.top_level.section_view import (
     SectionContentState,
@@ -71,6 +78,11 @@ from aistock_agent.domain.top_level.world_state_view import (
 
 __all__ = [
     "BLOCKER_TEXT",
+    "DEFAULT_IMPLIED_CONDITIONS_MISSING",
+    "DEFAULT_REPRICING_TRIGGER_MISSING",
+    "FIVE_QUESTIONS",
+    "build_five_questions_payload",
+    "trace_to_judgment",
     "MacroPitLedger",
     "Q3Expectation",
     "build_q3_expectation",
