@@ -211,6 +211,8 @@ def _source_evidence(
     ):
         cap = "partial"
     if _is_precision_unverified(source_id, record, snapshot):
+        # 任务 6 口径：检索证据（SEARCH_*/search: provider）的发布时间精度未经核验，
+        # 不得支撑 confirmed；这里降为 partial（不直接拒绝），由 confirmed 准入门槛拦住。
         cap = "partial"
     admission = _weaken(gate, cap)
     return base.model_copy(update={"admission": admission})
@@ -538,9 +540,13 @@ def _derive_conflicts(
         items.append(
             ConflictEntry(
                 kind="competing_hypotheses",
-                parties=[primary, alternative],
+                # parties 只用五问 key（前端 FB-8 直接渲染）；候选英文 id 放 reason。
+                parties=["world_change", "transmission"],
                 resolution=f"主因采信 {primary}，备选 {alternative} 保留为弱假设",
-                reason="主因与备选因果链同时存在，保留竞争假设供后续验证",
+                reason=(
+                    f"主因 {primary} 与备选 {alternative} 因果链同时存在，"
+                    "保留竞争假设供后续验证"
+                ),
             )
         )
     q2_text = " ".join(transmission_chain) + " " + " ".join(

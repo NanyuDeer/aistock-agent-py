@@ -11,6 +11,7 @@ build_market_trace_snapshot 冻结的 MarketTraceSnapshot，LLM 只做归因推�
 """
 
 import asyncio
+import copy
 import hashlib
 import json
 import re
@@ -791,6 +792,9 @@ class _ReviewGenerationResult:
     shadow_sufficiency_passed: bool | None = None
     shadow_stop_check: dict[str, object] | None = None
     shadow_writer_applied: bool = False
+    # 影子 candidate 的独立账本（baseline ledger 的隔离副本 + 影子补证条目）；
+    # 绝不与 baseline ledger 共享可变状态（None = 未产生影子账本，旧行为回退）。
+    shadow_ledger: EvidenceLedger | None = None
     # 真实 baseline token 汇总（由 _generate_trace_entry 的父 meter 填）；None 表示
     # 未采集到，archive 里写 null，绝不用 0 冒充。
     baseline_tokens: dict[str, int] | None = None
@@ -844,6 +848,8 @@ class _ReviewResearchState:
     shadow_sufficiency_passed: bool | None = None
     shadow_stop_check: dict[str, object] | None = None
     shadow_writer_applied: bool = False
+    # 影子 candidate 独立账本（baseline ledger 深拷贝 + 影子补证），不写回 state.ledger。
+    shadow_ledger: EvidenceLedger | None = None
 
 
 def _stage_research_state(context: StageContext) -> _ReviewResearchState:
@@ -1144,8 +1150,12 @@ class _ReviewShadowCandidateStage:
                 if parent_meter is not None:
                     activate(parent_meter)
             if _review_stage_plan().shadow_full_chain:
-                # 节点 06：影子充分性补证（仅 candidate+ledger；失败保留原 candidate，
-                # 不阻断影子增强）。账本更新后要同步给后续增强与归档，否则它们会用旧账本。
+                # 节点 06：影子充分性补证必须在**账本副本**上运行——EvidenceLedger.record
+                # 是原地 append，直接传 baseline ledger 会污染 generation.ledger /
+                # 五问 evidence_ledger / _persist_fact_ledger；shadow_ledger 独立保存，
+                # 不写回 state.ledger（基线账本全程只读）。
+                shadow_ledger = copy.deepcopy(ledger)
+                state.shadow_ledger = shadow_ledger
                 gap_parent = current_meter()
                 gap_meter = TokenMeter(
                     name="review_shadow_sufficiency",
@@ -1156,14 +1166,14 @@ class _ReviewShadowCandidateStage:
                 gap_rounds = 0
                 sufficiency_passed: bool | None = None
                 supplemented = candidate
-                supplemented_ledger = ledger
+                supplemented_ledger = shadow_ledger
                 try:
                     (
                         supplemented,
                         supplemented_ledger,
                         gap_rounds,
                         sufficiency_passed,
-                    ) = await _shadow_gap_supplement(state, candidate, ledger)
+                    ) = await _shadow_gap_supplement(state, candidate, shadow_ledger)
                 except Exception as e:  # noqa: BLE001 - 补证是加分项，不阻断影子链
                     gap_error = e
                 finally:
@@ -1174,15 +1184,19 @@ class _ReviewShadowCandidateStage:
                         deactivate()
                 if gap_error is None:
                     candidate = supplemented
-                    ledger = supplemented_ledger
-                    search_sources = ledger.to_source_records()
-                    state.ledger = ledger
-                    state.search_sources = search_sources
+                    shadow_ledger = supplemented_ledger
+                    search_sources = shadow_ledger.to_source_records()
+                    state.shadow_ledger = shadow_ledger
                     state.shadow_gap_rounds = gap_rounds
                     state.shadow_sufficiency_passed = sufficiency_passed
                     state.shadow_audit["gap_rounds"] = gap_rounds
                     state.shadow_audit["sufficiency_passed"] = sufficiency_passed
                 else:
+                    # 补证中途可能已原地追加：丢弃脏副本，重建干净影子账本副本；
+                    # baseline ledger 未被触碰，异常路径也保持隔离。
+                    shadow_ledger = copy.deepcopy(ledger)
+                    state.shadow_ledger = shadow_ledger
+                    search_sources = shadow_ledger.to_source_records()
                     state.shadow_gap_rounds = 0
                     state.shadow_sufficiency_passed = None
                     state.shadow_audit["gap_rounds"] = 0
@@ -1470,7 +1484,7 @@ async def _generate_trace_entry_inner(
         question = _unclassified_anomaly_question(anomaly)
         if question not in final_state.trace.unresolved_questions:
             final_state.trace.unresolved_questions.append(question)
-    if settings.review_shadow_full_chain:
+    if _review_stage_plan().shadow_full_chain:
         # 节点 07：主链 trace 上跑一次独立反证（与五问投影对象一致，避免页面反证
         # 对不上主判断）。best-effort：异常只 warning，不影响主链与五问落库。
         try:
@@ -1507,6 +1521,7 @@ async def _generate_trace_entry_inner(
         shadow_sufficiency_passed=final_state.shadow_sufficiency_passed,
         shadow_stop_check=final_state.shadow_stop_check,
         shadow_writer_applied=final_state.shadow_writer_applied,
+        shadow_ledger=final_state.shadow_ledger,
     )
 
 
@@ -1631,9 +1646,12 @@ def _archive_review_shadow(
     if generation.shadow_status == "skipped":
         return
     try:
-        # 影子模式下 _enhancement_search_sources 返回 None（A2 未开），从影子账本回退。
+        # 全链路影子补证后的 candidate 证据表来自隔离副本 shadow_ledger；
+        # 无该字段（旧路径）时沿用旧回退：search_sources → generation.ledger。
         resolved_sources = search_sources
-        if not resolved_sources and generation.ledger is not None:
+        if generation.shadow_ledger is not None:
+            resolved_sources = generation.shadow_ledger.to_source_records()
+        elif not resolved_sources and generation.ledger is not None:
             resolved_sources = generation.ledger.to_source_records()
 
         candidate_markdown = ""
@@ -3332,6 +3350,11 @@ def _shadow_audit_summary(
         stop_check_passed = stop_check_report.get("passed")
     audit["shadow_status"] = generation.shadow_status
     audit["evidence_ledger_entries"] = len(ledger.entries) if ledger is not None else 0
+    audit["shadow_ledger_entries"] = (
+        len(generation.shadow_ledger.entries)
+        if generation.shadow_ledger is not None
+        else None
+    )
     audit["revision_events"] = len(generation.shadow_revision_events)
     audit["gap_rounds"] = generation.shadow_gap_rounds
     audit["sufficiency_passed"] = generation.shadow_sufficiency_passed

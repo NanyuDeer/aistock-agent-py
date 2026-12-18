@@ -45,6 +45,7 @@ from aistock_agent.domain.top_level.review_adapter import trace_to_judgment
 from aistock_agent.research.analyst_kernel import AnalystResult
 from aistock_agent.research.collaboration.executor import converge_with_analysts
 from aistock_agent.research.contracts import ShadowComparisonEnvelope
+from aistock_agent.research.gap_loop import GapLoopOutcome
 from aistock_agent.research.kernel import StageContext
 from aistock_agent.research.local_revision import apply_local_revision
 from aistock_agent.research.on_demand_search import EvidenceLedger
@@ -98,6 +99,23 @@ def _ledger(snapshot: object, *, query: str = "降准") -> EvidenceLedger:
         raw_text="- 央行降准（2026-07-17 14:00）\n  降准落地\n  来源: https://example.com/a",
     )
     assert ledger.entries
+    return ledger
+
+
+def _ledger_with_queries(*queries: str) -> EvidenceLedger:
+    """构造含多条检索记录的账本（每条主题不同，便于断言隔离）。"""
+    ledger = EvidenceLedger(_CAPTURED_AT)
+    for index, query in enumerate(queries, start=1):
+        ledger.record(
+            query=query,
+            tool="tavily_finance_search",
+            raw_text=(
+                f"- {query}新闻（2026-07-17 14:{index:02d}）\n"
+                f"  {query}正文\n"
+                f"  来源: https://example.com/{index}"
+            ),
+        )
+    assert len(ledger.entries) == len(queries)
     return ledger
 
 
@@ -323,19 +341,54 @@ async def test_generate_trace_entry_skips_refutation_when_flag_off(
     assert result.shadow_audit == {}
 
 
+def _stub_shadow_full_chain_stage(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    ledger: EvidenceLedger,
+    trace: object,
+) -> None:
+    """开启 shadow full chain 但把影子补证/增强替身化（只测反证门控与接线）。"""
+
+    async def fake_research(llm: object, snap: object, **kwargs: object) -> tuple[str, EvidenceLedger]:
+        return "研究小结", ledger
+
+    async def fake_supplement(
+        state: object, candidate: object, current_ledger: EvidenceLedger
+    ) -> tuple[object, EvidenceLedger, int, bool]:
+        return candidate, current_ledger, 0, True
+
+    async def fake_enhance(
+        trace_: object, snap: object, llm: object, **kwargs: object
+    ) -> object:
+        return trace_
+
+    monkeypatch.setattr(settings, "review_shadow_full_report", True)
+    monkeypatch.setattr(settings, "review_research_shadow", True)
+    monkeypatch.setattr(settings, "review_shadow_full_chain", True)
+    monkeypatch.setattr(review_module, "_run_review_research", fake_research)
+    monkeypatch.setattr(review_module, "_shadow_gap_supplement", fake_supplement)
+    monkeypatch.setattr(review_module, "_enhance_trace_v4_inner", fake_enhance)
+    monkeypatch.setattr(review_module, "_generate_validated_trace", _const_decode(trace))
+
+
+def _const_decode(trace: object) -> object:
+    async def fake_decode(llm: object, messages: object, snap: object, **kwargs: object) -> object:
+        return trace
+
+    return fake_decode
+
+
 @pytest.mark.asyncio
 async def test_generate_trace_entry_runs_refutation_when_full_chain_on(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _disable_review_flags(monkeypatch)
-    monkeypatch.setattr(settings, "review_shadow_full_chain", True)
     snapshot = _make_valid_snapshot()
     trace = _make_valid_trace()
+    ledger = _ledger_with_queries("降准")
+    _stub_shadow_full_chain_stage(monkeypatch, ledger=ledger, trace=trace)
     captured: dict[str, object] = {}
     sentinel_llm = object()
-
-    async def fake_decode(llm: object, messages: object, snap: object, **kwargs: object) -> object:
-        return trace
 
     async def fake_refute(
         trace_: object, snapshot_: object, *, llm: object, extra_sources: object = None
@@ -343,7 +396,6 @@ async def test_generate_trace_entry_runs_refutation_when_full_chain_on(
         captured.update(trace=trace_, snapshot=snapshot_, llm=llm, extra_sources=extra_sources)
         return _FakeRefutation()
 
-    monkeypatch.setattr(review_module, "_generate_validated_trace", fake_decode)
     monkeypatch.setattr(review_module, "refute_review", fake_refute)
 
     result = await review_module._generate_trace_entry_inner(sentinel_llm, snapshot)
@@ -353,7 +405,65 @@ async def test_generate_trace_entry_runs_refutation_when_full_chain_on(
     assert captured["trace"] is trace
     assert captured["snapshot"] is snapshot
     assert captured["llm"] is sentinel_llm
-    assert captured["extra_sources"] is None
+    assert captured["extra_sources"] == ledger.to_source_records()
+
+
+@pytest.mark.asyncio
+async def test_refutation_gate_requires_shadow_full_report(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """只开 REVIEW_SHADOW_FULL_CHAIN 但未开 full_report：stage plan 关闭，不误跑主链反证。"""
+    _disable_review_flags(monkeypatch)
+    monkeypatch.setattr(settings, "review_shadow_full_chain", True)
+    snapshot = _make_valid_snapshot()
+    trace = _make_valid_trace()
+    calls: list[str] = []
+    monkeypatch.setattr(review_module, "_generate_validated_trace", _const_decode(trace))
+
+    async def fake_refute(*args: object, **kwargs: object) -> _FakeRefutation:
+        calls.append("refute")
+        return _FakeRefutation()
+
+    monkeypatch.setattr(review_module, "refute_review", fake_refute)
+
+    result = await review_module._generate_trace_entry_inner(object(), snapshot)
+
+    assert calls == []
+    assert result.shadow_refutation is None
+    assert "refutation_overall" not in result.shadow_audit
+
+
+@pytest.mark.asyncio
+async def test_refutation_gate_skipped_when_on_demand_search_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A2 完整开启时影子全链互斥：即使 full_chain/full_report 为真也不跑主链反证。"""
+    _disable_review_flags(monkeypatch)
+    monkeypatch.setattr(settings, "review_on_demand_search", True)
+    monkeypatch.setattr(settings, "review_shadow_full_report", True)
+    monkeypatch.setattr(settings, "review_research_shadow", True)
+    monkeypatch.setattr(settings, "review_shadow_full_chain", True)
+    snapshot = _make_valid_snapshot()
+    trace = _make_valid_trace()
+    ledger = _ledger_with_queries("降准")
+    calls: list[str] = []
+
+    async def fake_research(llm: object, snap: object, **kwargs: object) -> tuple[str, EvidenceLedger]:
+        return "研究小结", ledger
+
+    async def fake_refute(*args: object, **kwargs: object) -> _FakeRefutation:
+        calls.append("refute")
+        return _FakeRefutation()
+
+    monkeypatch.setattr(review_module, "_run_review_research", fake_research)
+    monkeypatch.setattr(review_module, "_generate_validated_trace", _const_decode(trace))
+    monkeypatch.setattr(review_module, "refute_review", fake_refute)
+
+    result = await review_module._generate_trace_entry_inner(object(), snapshot)
+
+    assert calls == []
+    assert result.shadow_refutation is None
+    assert result.shadow_status == "skipped"
 
 
 @pytest.mark.asyncio
@@ -361,17 +471,14 @@ async def test_generate_trace_entry_refutation_failure_is_swallowed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _disable_review_flags(monkeypatch)
-    monkeypatch.setattr(settings, "review_shadow_full_chain", True)
     snapshot = _make_valid_snapshot()
     trace = _make_valid_trace()
-
-    async def fake_decode(llm: object, messages: object, snap: object, **kwargs: object) -> object:
-        return trace
+    ledger = _ledger_with_queries("降准")
+    _stub_shadow_full_chain_stage(monkeypatch, ledger=ledger, trace=trace)
 
     async def broken_refute(*args: object, **kwargs: object) -> object:
         raise RuntimeError("refute boom")
 
-    monkeypatch.setattr(review_module, "_generate_validated_trace", fake_decode)
     monkeypatch.setattr(review_module, "refute_review", broken_refute)
 
     result = await review_module._generate_trace_entry_inner(object(), snapshot)
@@ -408,14 +515,9 @@ async def test_shadow_candidate_stage_runs_sufficiency_gap_loop_and_audits(
     baseline_trace = _make_valid_trace()
     candidate_trace = _make_valid_trace()
     revised_trace = _make_valid_trace()
-    ledger1 = _ledger(snapshot)
-    ledger2 = EvidenceLedger(_CAPTURED_AT)
-    ledger2.record(
-        query="半导体",
-        tool="tavily_finance_search",
-        raw_text="- 半导体政策（2026-07-17 14:30）\n  半导体走强\n  来源: https://example.com/b",
-    )
-    assert ledger2.entries
+    ledger1 = _ledger_with_queries("降准")
+    ledger2 = _ledger_with_queries("降准", "半导体")
+    assert len(ledger1.entries) == 1 and len(ledger2.entries) == 2
     research_calls: list[dict[str, object]] = []
     generate_calls: list[list[object]] = []
     enhance_calls: list[dict[str, object]] = []
@@ -492,7 +594,10 @@ async def test_shadow_candidate_stage_runs_sufficiency_gap_loop_and_audits(
         "downgrade_hint": "",
     }
     assert result.shadow_writer_applied is True
-    assert result.ledger is ledger2
+    # 影子补证后的账本只挂在 shadow_ledger；baseline ledger 保持不变/不被改写。
+    assert result.ledger is ledger1
+    assert result.shadow_ledger is ledger2
+    assert len(ledger1.entries) == 1
     assert len(research_calls) == 2
     assert research_calls[1]["budget"].max_searches == 2  # type: ignore[union-attr]
     assert len(generate_calls) == 3
@@ -564,8 +669,171 @@ async def test_shadow_candidate_stage_sufficiency_failure_keeps_candidate(
     assert result.shadow_audit["sufficiency_passed"] is None
     assert result.shadow_audit["sufficiency_error"] == "RuntimeError"
     assert result.ledger is ledger
+    assert len(ledger.entries) == 1
+    assert result.shadow_ledger is not None
+    assert result.shadow_ledger is not ledger
+    assert len(result.shadow_ledger.entries) == 1
     assert len(generate_calls) == 2
     assert enhance_calls[0]["trace"] is candidate_trace
+
+
+@pytest.mark.asyncio
+async def test_shadow_gap_supplement_does_not_mutate_baseline_ledger(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """影子补证在账本副本上原地 append：baseline ledger entries 必须不变。"""
+    _disable_review_flags(monkeypatch)
+    monkeypatch.setattr(settings, "review_research_shadow", True)
+    monkeypatch.setattr(settings, "review_shadow_full_report", True)
+    monkeypatch.setattr(settings, "review_shadow_full_chain", True)
+    snapshot = _make_valid_snapshot()
+    baseline_trace = _make_valid_trace()
+    candidate_trace = _make_valid_trace()
+    revised_trace = _make_valid_trace()
+    ledger1 = _ledger_with_queries("降准")
+    captured: dict[str, object] = {}
+    enhance_calls: list[dict[str, object]] = []
+    generate_calls: list[str] = []
+
+    async def fake_research(llm: object, snap: object, **kwargs: object) -> tuple[str, EvidenceLedger]:
+        return "研究小结", ledger1
+
+    async def fake_generate(
+        llm: object, messages: object, snap: object, **kwargs: object
+    ) -> object:
+        generate_calls.append("call")
+        return baseline_trace if len(generate_calls) == 1 else candidate_trace
+
+    async def fake_loop(
+        trace_: object,
+        ledger_: EvidenceLedger,
+        *,
+        evaluate: object,
+        research_round: object,
+        synthesize: object,
+        max_rounds: int,
+    ) -> GapLoopOutcome:
+        captured["gap_ledger"] = ledger_
+        # 模拟真实补证在传入账本上原地 append（若未克隆，会污染 baseline ledger）
+        ledger_.record(
+            query="影子新证据",
+            tool="tavily_finance_search",
+            raw_text=(
+                "- 影子新证据（2026-07-17 14:30）\n  影子追加正文\n"
+                "  来源: https://example.com/shadow"
+            ),
+        )
+        return GapLoopOutcome(
+            trace=revised_trace,
+            ledger=ledger_,
+            report=SimpleNamespace(passed=True),
+            rounds=1,
+        )
+
+    async def fake_enhance(
+        trace_: object,
+        snap: object,
+        llm: object,
+        *,
+        extra_sources: object = None,
+        revision_sink: object = None,
+        plan: object = None,
+        audit_sink: object = None,
+    ) -> object:
+        enhance_calls.append({"trace": trace_, "extra_sources": extra_sources})
+        return trace_
+
+    monkeypatch.setattr(review_module, "_run_review_research", fake_research)
+    monkeypatch.setattr(review_module, "_generate_validated_trace", fake_generate)
+    monkeypatch.setattr(
+        "aistock_agent.research.gap_loop.run_gap_search_loop", fake_loop
+    )
+    monkeypatch.setattr(review_module, "_enhance_trace_v4_inner", fake_enhance)
+    monkeypatch.setattr(review_module, "refute_review", _passthrough_refute)
+
+    result = await review_module._generate_trace_entry_inner(None, snapshot)
+
+    assert captured["gap_ledger"] is not ledger1
+    assert len(ledger1.entries) == 1  # baseline 未被原地污染
+    assert result.ledger is ledger1
+    assert result.shadow_ledger is not None
+    assert result.shadow_ledger is not ledger1
+    assert len(result.shadow_ledger.entries) == 2
+    assert "SEARCH_02_01" in result.shadow_ledger.to_source_records()
+    assert "SEARCH_02_01" not in ledger1.to_source_records()
+    assert result.shadow_gap_rounds == 1
+    assert result.shadow_sufficiency_passed is True
+    assert enhance_calls and enhance_calls[0]["trace"] is revised_trace
+    assert "SEARCH_02_01" in enhance_calls[0]["extra_sources"]
+
+
+@pytest.mark.asyncio
+async def test_shadow_gap_failure_rolls_back_shadow_ledger_not_baseline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """补证中途写账本后抛错：baseline ledger 不变，shadow ledger 回退为副本。"""
+
+    _disable_review_flags(monkeypatch)
+    monkeypatch.setattr(settings, "review_research_shadow", True)
+    monkeypatch.setattr(settings, "review_shadow_full_report", True)
+    monkeypatch.setattr(settings, "review_shadow_full_chain", True)
+    snapshot = _make_valid_snapshot()
+    baseline_trace = _make_valid_trace()
+    candidate_trace = _make_valid_trace()
+    ledger1 = _ledger_with_queries("降准")
+    generate_calls: list[str] = []
+
+    async def fake_research(llm: object, snap: object, **kwargs: object) -> tuple[str, EvidenceLedger]:
+        return "研究小结", ledger1
+
+    async def fake_generate(
+        llm: object, messages: object, snap: object, **kwargs: object
+    ) -> object:
+        generate_calls.append("call")
+        return baseline_trace if len(generate_calls) == 1 else candidate_trace
+
+    async def broken_loop(
+        trace_: object,
+        ledger_: EvidenceLedger,
+        *,
+        evaluate: object,
+        research_round: object,
+        synthesize: object,
+        max_rounds: int,
+    ) -> GapLoopOutcome:
+        ledger_.record(
+            query="会失败的新证据",
+            tool="tavily_finance_search",
+            raw_text=(
+                "- 会失败的新证据（2026-07-17 14:30）\n  正文\n"
+                "  来源: https://example.com/fail"
+            ),
+        )
+        raise RuntimeError("gap loop boom")
+
+    async def fake_enhance(
+        trace_: object, snap: object, llm: object, **kwargs: object
+    ) -> object:
+        return trace_
+
+    monkeypatch.setattr(review_module, "_run_review_research", fake_research)
+    monkeypatch.setattr(review_module, "_generate_validated_trace", fake_generate)
+    monkeypatch.setattr(
+        "aistock_agent.research.gap_loop.run_gap_search_loop", broken_loop
+    )
+    monkeypatch.setattr(review_module, "_enhance_trace_v4_inner", fake_enhance)
+    monkeypatch.setattr(review_module, "refute_review", _passthrough_refute)
+
+    result = await review_module._generate_trace_entry_inner(None, snapshot)
+
+    assert len(ledger1.entries) == 1
+    assert result.ledger is ledger1
+    assert result.shadow_status == "valid"
+    assert result.shadow_trace is candidate_trace
+    assert result.shadow_ledger is not None
+    assert result.shadow_ledger is not ledger1
+    assert len(result.shadow_ledger.entries) == 1
+    assert result.shadow_audit["sufficiency_error"] == "RuntimeError"
 
 
 def _stage_context(
@@ -697,7 +965,8 @@ async def test_archive_review_shadow_includes_chain_audit_fields(
     snapshot = _make_valid_snapshot()
     baseline_trace = _make_valid_trace()
     candidate_trace = _make_valid_trace()
-    ledger = _ledger(snapshot)
+    ledger = _ledger_with_queries("降准")
+    shadow_ledger = _ledger_with_queries("降准", "半导体")
     captured: dict[str, object] = {}
 
     def fake_write_run_archive(
@@ -726,6 +995,7 @@ async def test_archive_review_shadow_includes_chain_audit_fields(
         shadow_sufficiency_passed=True,
         shadow_stop_check=stop_payload,
         shadow_writer_applied=True,
+        shadow_ledger=shadow_ledger,
     )
 
     review_module._archive_review_shadow(
@@ -745,6 +1015,15 @@ async def test_archive_review_shadow_includes_chain_audit_fields(
     assert candidate_content["gap_rounds"] == 1
     assert candidate_content["sufficiency_passed"] is True
     assert candidate_content["writer_applied"] is True
+    # 影子归档证据表必须来自 shadow_ledger（基线 ledger 只有 1 条），
+    # baseline 侧内容仍只有 markdown+trace，不被影子账本污染。
+    candidate_rows = candidate_content["evidence_ledger"]
+    assert isinstance(candidate_rows, list) and len(candidate_rows) == 2
+    assert {row["source_id"] for row in candidate_rows} == {"SEARCH_01_01", "SEARCH_02_01"}
+    assert any("半导体" in str(row["title"]) for row in candidate_rows)
+    baseline_content = envelope.baseline.content
+    assert isinstance(baseline_content, dict)
+    assert set(baseline_content) == {"markdown", "trace"}
 
 
 def test_build_review_report_passes_ledger_audit_cross_period_and_refutation(
@@ -831,7 +1110,8 @@ async def test_run_wires_refutation_and_forwards_audit_cross_period_ledger(
     monkeypatch.setattr(settings, "review_shadow_full_chain", True)
     snapshot = _make_valid_snapshot()
     trace = _make_valid_trace()
-    ledger = _ledger(snapshot)
+    ledger = _ledger_with_queries("降准")
+    shadow_ledger = _ledger_with_queries("降准", "半导体")
     refutation = {
         "overall_verdict": "upheld",
         "overall_reason": "未发现明显反证",
@@ -856,6 +1136,7 @@ async def test_run_wires_refutation_and_forwards_audit_cross_period_ledger(
         shadow_sufficiency_passed=True,
         shadow_stop_check={"passed": True},
         shadow_writer_applied=True,
+        shadow_ledger=shadow_ledger,
     )
     cross_period = {
         "label": "trend",
@@ -912,6 +1193,12 @@ async def test_run_wires_refutation_and_forwards_audit_cross_period_ledger(
     async def fake_compute_cross_period(trace_: object, snapshot_: object) -> dict[str, object]:
         return cross_period
 
+    def fake_persist_fact(
+        ledger_arg: object, *, report_date: str, as_of: object
+    ) -> int:
+        captured["fact_ledger"] = ledger_arg
+        return 0
+
     monkeypatch.setattr(review_module, "get_cached_review", fake_cached)
     monkeypatch.setattr(review_module, "build_market_trace_snapshot", fake_build)
     monkeypatch.setattr(review_module, "archive_market_trace_snapshot", lambda s: None)  # noqa: ARG005
@@ -923,7 +1210,7 @@ async def test_run_wires_refutation_and_forwards_audit_cross_period_ledger(
     monkeypatch.setattr(review_module, "_ensure_review_lineage", fake_ensure_lineage)
     monkeypatch.setattr(review_module, "_persist_review_report", fake_persist)
     monkeypatch.setattr(review_module, "_publish_review_done_if_available", fake_publish)
-    monkeypatch.setattr(review_module, "_persist_fact_ledger", lambda *a, **k: 0)
+    monkeypatch.setattr(review_module, "_persist_fact_ledger", fake_persist_fact)
     monkeypatch.setattr(review_module, "_compute_cross_period", fake_compute_cross_period)
 
     result = await review_module.run(
@@ -949,8 +1236,11 @@ async def test_run_wires_refutation_and_forwards_audit_cross_period_ledger(
     assert audit["refutation_overall"] == "upheld"
     assert audit["stop_check_passed"] is True
     assert audit["writer_applied"] is True
-    assert audit["evidence_ledger_entries"] == len(ledger.entries)
+    assert audit["evidence_ledger_entries"] == len(ledger.entries) == 1
+    assert audit["shadow_ledger_entries"] == len(shadow_ledger.entries) == 2
     assert audit["revision_events"] == 0
+    # 长期事实账本只落 baseline ledger，影子补证账本不得写入
+    assert captured["fact_ledger"] is ledger
 
 
 # ============================================================================

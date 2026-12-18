@@ -82,10 +82,12 @@ FLOW_KEYWORDS: tuple[str, ...] = (
     "期限利差",
 )
 
-#: Q4 禁止精确百分比表述（"已反映 70%" / "定价 65%" / "price in 40%"）；
-#: 故意不匹配"降息25bp"这类基点表达。
+#: Q4 禁止精确百分比表述（"已反映 70%" / "已计入 65%" / "包含 65%" /
+#: "已含 65%" / "定价 65%" / "price in 40%"）；故意不匹配"降息25bp"这类基点表达，
+#: 也不匹配不含定价关键词的纯行情事实（如"成交额放大 39.69%"）。
 _PRICING_PERCENT_RE = re.compile(
-    r"(已反映|反映了?|已定价|定价|price[d ]?in)[^。；;\n]{0,8}\d+(?:\.\d+)?\s*%",
+    r"(已计入|计入|包含|已含|已反映|反映了?|已定价|定价|price(?:d)?\s*in)"
+    r"[^。；;\n]{0,8}\d+(?:\.\d+)?\s*%",
     re.IGNORECASE,
 )
 
@@ -101,7 +103,7 @@ def has_flow_keyword(text: str) -> bool:
 
 
 def contains_precise_pricing_percentage(text: str) -> bool:
-    """V19：文本是否含「已反映/定价/price in + 精确百分比」表述。"""
+    """V19：文本是否含「定价类关键词 + 精确百分比」表述。"""
     return _PRICING_PERCENT_RE.search(text) is not None
 
 
@@ -114,12 +116,15 @@ def _expected_transmission_depth(
     *,
     chain: Sequence[str],
     self_assessed: bool,
-    text: str | None = None,
 ) -> Literal["fact", "mechanism", "flow"]:
-    """四级规则的唯一实现：有效环数 < 3 最高 fact；flow 要关键词 + 自评同时成立。"""
+    """四级规则的唯一实现：有效环数 < 3 最高 fact；flow 要关键词 + 自评同时成立。
+
+    判定文本唯一来源是 ``" ".join(chain)``——与 ``TransmissionDepth`` validator 同口径，
+    不存在额外 text 覆盖入口（避免 resolve 返回值无法通过自身校验的 API 陷阱）。
+    """
     if _effective_chain_length(chain) < 3:
         return "fact"
-    keyword_text = text if text is not None else " ".join(str(item) for item in chain)
+    keyword_text = " ".join(str(item) for item in chain)
     if has_flow_keyword(keyword_text) and self_assessed:
         return "flow"
     return "mechanism"
@@ -361,16 +366,16 @@ def resolve_transmission_depth(
     *,
     chain: Sequence[str],
     self_assessed: bool,
-    text: str | None = None,
 ) -> tuple[TransmissionDepth, list[str]]:
     """按四级规则算最终 depth，并返回冲突降级 warning 文案列表。
 
-    关键词检测文本为 ``text if text is not None else " ".join(chain)``；
+    关键词检测文本固定为 ``" ".join(chain)``（与 ``TransmissionDepth`` validator
+    同一口径；不再接受额外 text 参数，避免返回对象过不了自身校验）。
     最终 chain 保留原样（可含空白，有效环数按去空白后非空计算）。
     本函数不打印日志：调用方负责把 warnings 写进日志。
     """
     chain_list = [str(item) for item in chain]
-    keyword_text = text if text is not None else " ".join(chain_list)
+    keyword_text = " ".join(chain_list)
     effective = _effective_chain_length(chain_list)
     keyword_hit = has_flow_keyword(keyword_text)
     warnings: list[str] = []
@@ -792,6 +797,20 @@ class JudgmentEnvelope(BaseModel):
                 continue
             if state.status == "insufficient" and not state.missing:
                 raise ValueError(f"V11：{key}.status=insufficient 时 missing 必须非空")
+        # V11 对 Q4 三个子状态同样成立（TB-1 闭环）：不可判/不适用必须说明缺口/理由。
+        pricing = self.questions["pricing"]
+        if isinstance(pricing, PricingQuestionState):
+            for name in ("priced_in", "not_priced_in", "repricing_trigger"):
+                substate = getattr(pricing, name)
+                has_reason = any(str(item).strip() for item in substate.missing)
+                if substate.status == "insufficient" and not has_reason:
+                    raise ValueError(
+                        f"V11：pricing.{name}.status=insufficient 时 missing 必须非空"
+                    )
+                if substate.status == "not_applicable" and not has_reason:
+                    raise ValueError(
+                        f"V11：pricing.{name}.status=not_applicable 时 missing 必须说明适用性理由"
+                    )
         return self
 
     @model_validator(mode="after")

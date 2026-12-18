@@ -193,6 +193,10 @@ def test_main_generates_md_json_node_evidence_and_sample(tmp_path: Path) -> None
     assert "TB-1" in md and "TB-2" in md and "TB-4" in md and "TB-5" in md
     assert "2026-07-14" in md  # 跳过原因
     assert "诚实说明" in md
+    # 措辞不得把「非全 fact / 非全 flow」说成满足 TB-6 分布要求
+    assert "机械通过" in md
+    assert "人工复核" in md
+    assert "满足 TB-6 分布要求" not in md
 
     report = json.loads(json_out.read_text(encoding="utf-8"))
     assert report["sample_count"] == 3
@@ -229,6 +233,19 @@ def test_main_generates_md_json_node_evidence_and_sample(tmp_path: Path) -> None
     ]
     assert "judgment" in sample and "claims" in sample and "sources" in sample
     assert "conflicts" in sample and "cross_period" in sample
+
+
+def test_markdown_report_flow_zero_wording_is_honest() -> None:
+    outcome = replay_chain.run_replay(
+        runs_dir=RUNS_DIR, facts_dir=FACTS_DIR, limit=12, min_samples=3
+    )
+    outcome.distribution = {"fact": 0, "mechanism": outcome.sample_count, "flow": 0}
+    md = replay_chain.build_markdown_report(outcome, generated_at="2026-12-19")
+    assert "满足 TB-6 分布要求" not in md
+    assert "机械通过" in md
+    assert "人工复核" in md
+    assert "flow=0 因历史 baseline 无模型自评字段" in md
+    assert "真实 LLM 日验证" in md
 
 
 def test_main_default_fail_on_violation_returns_nonzero(tmp_path: Path) -> None:

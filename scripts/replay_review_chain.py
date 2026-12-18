@@ -900,9 +900,18 @@ def build_markdown_report(outcome: ReplayOutcome, *, generated_at: str) -> str:
     if total:
         all_fact = outcome.distribution.get("fact", 0) == total
         all_flow = outcome.distribution.get("flow", 0) == total
-        lines.append(
-            f"- 分布结论：{'异常（全 fact）' if all_fact else '异常（全 flow）' if all_flow else '非全 fact / 非全 flow，满足 TB-6 分布要求'}。"
-        )
+        if all_fact:
+            conclusion = "异常（全 fact）"
+        elif all_flow:
+            conclusion = "异常（全 flow）"
+        else:
+            flow_count = outcome.distribution.get("flow", 0)
+            # 非全 fact / 非全 flow 只是机械通过，不等于分布合理：如实写清偏斜与验证缺口。
+            conclusion = "非全 fact / 非全 flow（机械通过）；分布是否合理需人工复核"
+            if flow_count == 0:
+                conclusion += "；flow=0 因历史 baseline 无模型自评字段"
+            conclusion += "；需真实 LLM 日验证（`scripts/replay_review_full_chain.py`）"
+        lines.append(f"- 分布结论：{conclusion}。")
     lines.append(
         "- 说明：历史 baseline trace 来自影子归档，绝大多数没有模型自评字段 "
         "`transmission_assessment`，故 `self_assessed` 默认为 `false`；`mechanism` 来自"

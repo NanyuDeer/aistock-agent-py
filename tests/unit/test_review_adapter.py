@@ -465,13 +465,22 @@ def test_payload_shape_titles_order_sources_and_determinism() -> None:
 def test_payload_conflicts_include_competing_hypotheses() -> None:
     payload = build_five_questions_payload(_trace(), _snapshot())
     kinds = {(item["kind"], tuple(item["parties"])) for item in payload["conflicts"]}
-    assert any(
-        kind == "competing_hypotheses"
-        and parties == ("liquidity_driver", "external_risk")
-        for kind, parties in kinds
-    )
+    assert ("competing_hypotheses", ("world_change", "transmission")) in kinds
     for item in payload["conflicts"]:
         assert item["resolution"].strip()
+        # parties 只能使用五问 key 词表，不得暴露候选英文 id（前端 FB-8 直接渲染）
+        assert set(item["parties"]) <= {
+            "world_change",
+            "transmission",
+            "expectation",
+            "pricing",
+            "regime_break",
+        }
+    competing = next(
+        item for item in payload["conflicts"] if item["kind"] == "competing_hypotheses"
+    )
+    assert "liquidity_driver" in competing["reason"]
+    assert "external_risk" in competing["reason"]
 
 
 def test_payload_ledger_and_refutation_passthrough() -> None:

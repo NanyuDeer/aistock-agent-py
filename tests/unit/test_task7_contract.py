@@ -187,6 +187,36 @@ def test_tb1_expectation_insufficient_without_missing_is_rejected() -> None:
         JudgmentEnvelope.model_validate(raw)
 
 
+def test_tb1_pricing_substate_insufficient_without_missing_is_rejected() -> None:
+    """TB-1 闭环：Q4 三个子状态 insufficient/not_applicable 也必须带 missing 理由。"""
+    for key in ("priced_in", "not_priced_in", "repricing_trigger"):
+        raw = _raw_judgment()
+        raw["questions"]["pricing"][key] = {
+            "status": "insufficient",
+            "claims": ["claim_pricing_substate"],
+            "missing": [],
+        }
+        with pytest.raises(ValidationError, match="V11"):
+            JudgmentEnvelope.model_validate(raw)
+
+    raw_not_applicable = _raw_judgment()
+    raw_not_applicable["questions"]["pricing"]["priced_in"] = {
+        "status": "not_applicable",
+        "claims": ["claim_pricing_substate"],
+        "missing": [],
+    }
+    # 外层聚合状态必须与子状态一致，避免先撞 V10
+    raw_not_applicable["questions"]["pricing"]["status"] = "insufficient"
+    raw_not_applicable["sections"]["pricing"]["status"] = "insufficient"
+    raw_not_applicable["attribution_status"] = "insufficient"
+    with pytest.raises(ValidationError, match="V11"):
+        JudgmentEnvelope.model_validate(raw_not_applicable)
+
+    # 正常带 missing 的 pricing 子状态通过
+    raw_ok = _raw_judgment()
+    JudgmentEnvelope.model_validate(raw_ok)
+
+
 # ---------------- TB-2：Q3 missing 含机器码 ----------------
 
 
@@ -266,6 +296,31 @@ def test_tb4_chain_shorter_than_three_is_at_most_fact() -> None:
         self_assessed=True,
     )
     assert blank_depth.depth == "fact"
+
+
+def test_resolve_transmission_depth_matches_validator_construction() -> None:
+    """resolve 返回值必须与直接用同字段构造 TransmissionDepth 等价（不得 API 陷阱）。"""
+    cases = [
+        (["央行回笼流动性", "资金面收紧", "成长股估值承压"], True),
+        (["政策表态", "风险偏好回升", "权重股上涨"], True),
+        (["央行回笼流动性", "成长股估值承压"], True),
+        (["央行回笼流动性", "资金面收紧", "成长股估值承压"], False),
+    ]
+    for chain, self_assessed in cases:
+        depth, _warnings = resolve_transmission_depth(
+            chain=chain, self_assessed=self_assessed
+        )
+        rebuilt = TransmissionDepth(
+            depth=depth.depth,
+            self_assessed=depth.self_assessed,
+            chain=depth.chain,
+        )
+        assert rebuilt == depth
+        # 唯一判据是 chain 文本：不存在额外的 text 覆盖入口
+        with pytest.raises(TypeError):
+            resolve_transmission_depth(  # type: ignore[call-arg]
+                chain=chain, self_assessed=self_assessed, text="流动性宽松"
+            )
 
 
 def test_tb4_transmission_depth_rejects_inconsistent_declared_depth() -> None:
@@ -419,6 +474,19 @@ def test_v19_rejects_precise_pricing_percentage() -> None:
             not_priced_in="尚未计入后续宽松",
             repricing_trigger="若政策转向则重新定价",
         )
+    # Important #3：已计入 / 包含 / 已含 等关键词同样必须拦截（防止漏拦精确占比）
+    for text in (
+        "价格已计入 65% 的降息预期",
+        "价格包含 65% 的利好预期",
+        "价格已含 65% 的降准预期",
+        "市场 priced in 55% 的复苏",
+    ):
+        with pytest.raises(ValidationError, match="V19"):
+            PricingDetail(
+                priced_in=text,
+                not_priced_in="尚未计入后续宽松",
+                repricing_trigger="若政策转向则重新定价",
+            )
 
 
 def test_v19_does_not_reject_basis_points_or_plain_facts() -> None:
@@ -428,6 +496,13 @@ def test_v19_does_not_reject_basis_points_or_plain_facts() -> None:
         repricing_trigger="若资金面继续收紧则重新定价",
     )
     assert "25bp" in detail.priced_in
+    # 纯行情事实中的百分比不是「定价关键词 + 精确百分比」，不得误伤
+    replay_fact = PricingDetail(
+        priced_in="沪深300 -7.05%、上证指数 -7.34%，全市场成交额放大 39.69%",
+        not_priced_in="尚未计入后续宽松",
+        repricing_trigger="若政策转向则重新定价",
+    )
+    assert "39.69%" in replay_fact.priced_in
 
 
 # ---------------- 旧格式兼容 ----------------
