@@ -15,6 +15,8 @@
 from __future__ import annotations
 
 import json
+import logging
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -176,30 +178,62 @@ class _StructuredLLM:
 
 
 class _ExplodingLLM:
+    def __init__(self) -> None:
+        self.calls = 0
+        self.schemas: list[tuple[type[object], object]] = []
+
     def with_structured_output(self, schema: type[object], method: object = None) -> object:
-        self.schemas = [(schema, method)]  # type: ignore[attr-defined]
+        self.schemas.append((schema, method))
+        llm = self
 
         class _Runnable:
             async def ainvoke(self, messages: list[object]) -> object:  # noqa: ARG002
+                llm.calls += 1
                 raise RuntimeError("boom")
 
         return _Runnable()
 
 
+class _ScriptedLLM:
+    """按调用序号执行 handler 的假 structured LLM（记录每次 schema/消息）。"""
+
+    def __init__(
+        self,
+        handler: Callable[[int, type[object], list[object]], object],
+    ) -> None:
+        self._handler = handler
+        self.calls: list[tuple[type[object], list[object]]] = []
+
+    def with_structured_output(self, schema: type[object], method: object = None) -> object:
+        llm = self
+
+        class _Runnable:
+            async def ainvoke(self, messages: list[object]) -> object:
+                llm.calls.append((schema, messages))
+                return llm._handler(len(llm.calls), schema, messages)
+
+        return _Runnable()
+
+
+def _valid_answer() -> Answer:
+    return Answer(
+        findings=[
+            Finding(reason="央行降准直接支撑国内政策主因", evidence_ids=["NEWS_001"])
+        ]
+    )
+
+
+def _valid_comparison() -> Comparison:
+    return Comparison(
+        overall_verdict="upheld",
+        overall_reason="现有证据未发现明显反证",
+        evidence_ids=["NEWS_001"],
+        claim_refutations=[],
+    )
+
+
 def _valid_responses() -> list[object]:
-    return [
-        Answer(
-            findings=[
-                Finding(reason="央行降准直接支撑国内政策主因", evidence_ids=["NEWS_001"])
-            ]
-        ),
-        Comparison(
-            overall_verdict="upheld",
-            overall_reason="现有证据未发现明显反证",
-            evidence_ids=["NEWS_001"],
-            claim_refutations=[],
-        ),
-    ]
+    return [_valid_answer(), _valid_comparison()]
 
 
 @pytest.mark.asyncio
@@ -280,8 +314,9 @@ async def test_refute_review_abstains_on_empty_evidence_and_missing_primary() ->
 async def test_refute_review_infer_failure_returns_inconclusive_with_coverage() -> None:
     snapshot = _make_valid_snapshot()
     trace = _make_valid_trace()
+    llm = _ExplodingLLM()
 
-    result = await refute_review(trace, snapshot, llm=_ExplodingLLM())
+    result = await refute_review(trace, snapshot, llm=llm)
 
     assert result.overall_verdict == "inconclusive"
     assert result.overall_reason == "独立反证失败：RuntimeError"
@@ -289,6 +324,73 @@ async def test_refute_review_infer_failure_returns_inconclusive_with_coverage() 
     assert result.claim_refutations == []
     assert result.coverage.total == len(snapshot.sources)
     assert result.coverage.admitted == len(snapshot.sources)
+    # 非 ValueError 不重试（网络/超时等失败一次即降级）
+    assert llm.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_refute_review_retries_once_on_validation_value_error() -> None:
+    """模型输出校验 ValueError：最多重试 1 次（总 2 次），第二次合法则产出有效结果。"""
+    snapshot = _make_valid_snapshot()
+    trace = _make_valid_trace()
+
+    def handler(call_index: int, schema: type[object], messages: list[object]) -> object:
+        if call_index == 1:
+            raise ValueError("primary verdict mismatch")
+        if schema is Answer:
+            return _valid_answer()
+        assert schema is Comparison
+        return _valid_comparison()
+
+    llm = _ScriptedLLM(handler)
+    result = await refute_review(trace, snapshot, llm=llm)
+
+    assert result.overall_verdict == "upheld"
+    assert result.evidence_ids == ["NEWS_001"]
+    assert result.coverage.total == len(snapshot.sources)
+    assert result.coverage.admitted == len(snapshot.sources)
+    # 第 1 次在首阶段 ValueError；第 2 次尝试跑 Answer + Comparison（共 3 次调用）
+    assert len(llm.calls) == 3
+    assert llm.calls[1][0] is Answer
+    assert llm.calls[2][0] is Comparison
+    # 重试时仅在对比阶段追加纠正提示，避免干扰独立回答阶段
+    answer_system = str(llm.calls[1][1][0].content)
+    comparison_system = str(llm.calls[2][1][0].content)
+    assert "纠正提示" not in answer_system
+    assert "纠正提示" in comparison_system
+    assert "overall_verdict" in comparison_system
+
+
+@pytest.mark.asyncio
+async def test_refute_review_retry_both_fail_returns_inconclusive_with_coverage(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    snapshot = _make_valid_snapshot()
+    trace = _make_valid_trace()
+
+    def handler(call_index: int, schema: type[object], messages: list[object]) -> object:
+        if schema is Answer:
+            return _valid_answer()
+        raise ValueError("primary verdict mismatch")
+
+    llm = _ScriptedLLM(handler)
+    with caplog.at_level(
+        logging.WARNING, logger="aistock_agent.research.refutation.review"
+    ):
+        result = await refute_review(trace, snapshot, llm=llm)
+
+    assert result.overall_verdict == "inconclusive"
+    assert result.overall_reason == "独立反证失败：ValueError"
+    assert result.evidence_ids == []
+    assert result.claim_refutations == []
+    assert result.coverage.total == len(snapshot.sources)
+    assert result.coverage.admitted == len(snapshot.sources)
+    # 两次尝试 × (Answer + Comparison)
+    assert len(llm.calls) == 4
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(
+        "attempts=2/2" in message and "ValueError" in message for message in messages
+    )
 
 
 # ============================================================================
