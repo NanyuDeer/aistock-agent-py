@@ -121,13 +121,25 @@ logger = structlog.get_logger()
 
 @dataclass(frozen=True)
 class ReviewRunResult:
-    """run_review 的返回值。"""
+    """run_review 的返回值。
+
+    前 5 个字段是既有契约（正常路径逐字节不变）；后 7 个字段为任务 7 回放模式
+    （``persist=False``）新增的可选产物，正常路径保持默认空值，不改变旧调用方行为。
+    """
 
     status: Literal["ok", "degraded", "skipped"]
     report_date: str
     snapshot_kind: Literal["quick", "full"]
     trace_id: str
     markdown: str
+    # ---- 回放模式产物（persist=False 时填充，供脚本落盘；正常路径保持 None/0）----
+    five_questions: dict[str, object] | None = None
+    trace: dict[str, object] | None = None
+    snapshot: dict[str, object] | None = None
+    shadow_audit: dict[str, object] | None = None
+    refutation: dict[str, object] | None = None
+    ledger_entries: int = 0
+    tokens: dict[str, object] | None = None
 
 
 # ============================================================================
@@ -232,6 +244,36 @@ async def _resolve_review_parents(
     """解析 review 的父 judgment_id；实现统一在 ``research/lineage.py``。"""
     resolution = await resolve_persisted_parents(report_date, _REVIEW_PARENT_SPECS)
     return list(resolution.parent_judgment_ids), resolution.parent_status
+
+
+def _attach_replay_lineage(artifact: ReviewArtifact, report_date: str) -> None:
+    """回放模式（persist=False）的确定性血缘：不触网解析上游已落库父报告。
+
+    回放不读生产 Node API 也能产出五问 payload：``parent_status="parent_missing"``
+    如实声明未引用上游，不伪造父 judgment_id。
+    """
+    artifact.artifact_id = f"review_artifact:{report_date}"
+    if getattr(artifact.trace, "lineage", None) is not None:
+        return
+    attach_review_lineage(
+        artifact.trace,
+        report_date,
+        parent_judgment_ids=[],
+        parent_status="parent_missing",
+    )
+
+
+def _replay_tokens(generation: "_ReviewGenerationResult | None") -> dict[str, object] | None:
+    """回放模式汇总各段真实 token 计量（采不到写 None，不写 0 冒充）。"""
+    if generation is None:
+        return None
+    sufficiency_tokens = generation.shadow_audit.get("sufficiency_tokens")
+    return {
+        "baseline": generation.baseline_tokens,
+        "shadow": generation.shadow_tokens or None,
+        "shadow_chain": generation.shadow_chain_tokens or None,
+        "shadow_sufficiency": sufficiency_tokens if isinstance(sufficiency_tokens, dict) else None,
+    }
 
 
 async def _ensure_review_lineage(artifact: ReviewArtifact, report_date: str) -> None:
@@ -3806,6 +3848,8 @@ async def run_review(
     report_date: str,
     snapshot_kind: Literal["quick", "full"],
     trace_id: str,
+    snapshot_override: MarketTraceSnapshot | None = None,
+    persist: bool = True,
 ) -> ReviewRunResult:
     """收盘溯源直接调用入口（供 scheduler 和 trigger 端点使用）。
 
@@ -3821,10 +3865,17 @@ async def run_review(
     覆盖逻辑：snapshot_kind="quick" 时先检查是否已有 full 报告。
     如果已有 full，跳过持久化（quick 不覆盖 full），返回 status="skipped"。
 
+    任务 7 Task 5 回放入口（向后兼容可选参数，默认值保持旧行为逐字节不变）：
+    - ``snapshot_override``：用已归档的 ``MarketTraceSnapshot`` 代替实时 build_fn 与
+      大盘取数（仍执行 ``validate_snapshot_discovery``）；
+    - ``persist=False``：回放模式，跳过既有报告查询、快照/复盘归档、缓存写入、
+      Node 写库、生产影子归档、scene 探针与长期事实落盘；仍跑 LLM/研究/影子全链，
+      并返回可落盘的 ``five_questions`` / ``trace`` / ``snapshot`` / ``shadow_audit`` 等。
+      用于历史回放与服务器端真实 LLM 影子全链验证，不写生产 DB/缓存/归档。
+
     B11/G11 修复：本函数体内有 `from ... import build_market_trace_snapshot` 等
     运行时 from-import，会绕过 iterate replay 的模块属性 patch；迭代闭环
     （iterate/run_case）回放必须显式拒绝本入口，防止未来接入时静默泄漏。
-    签名保持不变，仅加守卫（is_replay_mode 读 env REPLAY_CASE_ID）。
     """
     from aistock_agent.common.replay_mode import is_replay_mode
 
@@ -3840,7 +3891,8 @@ async def run_review(
 
     # 覆盖检查：quick 时如果已有 full 报告，跳过
     # 用 quiet 版：报告不存在(404)是常态（quick 先于 full 生成），静默返回 None，不打 error 噪音
-    if snapshot_kind == "quick":
+    # 回放模式（persist=False）不查询生产已有报告，避免 Node API 依赖与只读干扰。
+    if persist and snapshot_kind == "quick":
         existing = await node_api.get_analysis_report_quiet("review", report_date)
         if _is_full_report(existing):
             logger.info(
@@ -3870,23 +3922,26 @@ async def run_review(
 
         build_fn = build_market_trace_snapshot
 
-    # 冻结事实快照
-    try:
-        snapshot = await build_fn(report_date)
-    except Exception as e:
-        logger.error(
-            "run_review_snapshot_failed",
-            error=str(e),
-            exc_info=True,
-            trace_id=trace_id,
-        )
-        return ReviewRunResult(
-            status="degraded",
-            report_date=report_date,
-            snapshot_kind=snapshot_kind,
-            trace_id=trace_id,
-            markdown=DEGRADED_RESPONSE,
-        )
+    # 冻结事实快照：回放模式直接使用归档快照（不触网 build / 大盘取数）
+    if snapshot_override is not None:
+        snapshot = snapshot_override
+    else:
+        try:
+            snapshot = await build_fn(report_date)
+        except Exception as e:
+            logger.error(
+                "run_review_snapshot_failed",
+                error=str(e),
+                exc_info=True,
+                trace_id=trace_id,
+            )
+            return ReviewRunResult(
+                status="degraded",
+                report_date=report_date,
+                snapshot_kind=snapshot_kind,
+                trace_id=trace_id,
+                markdown=DEGRADED_RESPONSE,
+            )
 
     # 校验 + 归档
     try:
@@ -3906,22 +3961,24 @@ async def run_review(
             markdown=DEGRADED_RESPONSE,
         )
 
-    try:
-        archive_market_trace_snapshot(snapshot)
-    except Exception as e:
-        logger.error(
-            "run_review_archive_snapshot_failed",
-            error=str(e),
-            exc_info=True,
-            trace_id=trace_id,
-        )
-        return ReviewRunResult(
-            status="degraded",
-            report_date=report_date,
-            snapshot_kind=snapshot_kind,
-            trace_id=trace_id,
-            markdown=DEGRADED_RESPONSE,
-        )
+    # 回放模式不写生产归档目录（快照归档是生产副作用）。
+    if persist:
+        try:
+            archive_market_trace_snapshot(snapshot)
+        except Exception as e:
+            logger.error(
+                "run_review_archive_snapshot_failed",
+                error=str(e),
+                exc_info=True,
+                trace_id=trace_id,
+            )
+            return ReviewRunResult(
+                status="degraded",
+                report_date=report_date,
+                snapshot_kind=snapshot_kind,
+                trace_id=trace_id,
+                markdown=DEGRADED_RESPONSE,
+            )
 
     # discovery 为空时构造空 trace；异动闸门放行未分类异动时继续走 LLM 归因。
     discovery_status = snapshot.phenomenon_discovery.status
@@ -3989,9 +4046,12 @@ async def run_review(
     # 渲染 + 构造 artifact（预测已退役：run_review 不再内联 run_predict，
     # 由 ReviewFullConsumer 在 status=ok 时发布 review_done 驱动预测，T2 已实现）
     # Spec Cbis：校验通过后附着渠道B场景确认（探针失败降级，不阻断渲染）。
-    await _attach_scene_confirmations(trace, report_date)
+    # 回放模式跳过 scene 探针（可能触网），不让回放依赖生产 Node API。
+    if persist:
+        await _attach_scene_confirmations(trace, report_date)
     markdown = render_market_trace_markdown(trace, snapshot, extra_sources=search_sources)
-    if generation is not None:
+    # 回放模式不写生产 RunArchive（影子产物由回放脚本自行落盘）。
+    if persist and generation is not None:
         _archive_review_shadow(
             generation,
             trace=trace,
@@ -4015,7 +4075,55 @@ async def run_review(
     )
 
     # REVIEW-03：lineage 必须在写缓存前附着，否则缓存里丢 judgment_id。
-    await _ensure_review_lineage(artifact, report_date)
+    # 回放模式不触网解析上游父报告，使用确定性本地血缘（parent_status=parent_missing）。
+    if persist:
+        await _ensure_review_lineage(artifact, report_date)
+    else:
+        _attach_replay_lineage(artifact, report_date)
+
+    # ---- 回放模式（persist=False）：不归档/不缓存/不写库，直接产出可落盘内容 ----
+    if not persist:
+        shadow_audit = _shadow_audit_summary(generation, ledger)
+        cross_period = await _compute_cross_period(trace, snapshot)
+        card = await _render_review_card(artifact)
+        notification = await _render_review_notification(artifact)
+        content = _build_review_report(
+            artifact,
+            card=card,
+            five_questions_extra={"notification": notification},
+            ledger=ledger,
+            shadow_audit=shadow_audit,
+            cross_period=cross_period,
+        )
+        raw_five_questions = content.get("five_questions")
+        five_questions: dict[str, object] | None = (
+            raw_five_questions if isinstance(raw_five_questions, dict) else None
+        )
+        refutation_payload = (
+            generation.shadow_refutation if generation is not None else None
+        )
+        logger.info(
+            "run_review_replay_done",
+            report_date=report_date,
+            snapshot_kind=snapshot_kind,
+            trace_id=trace_id,
+            local_revisions=len(revision_sink),
+            evidence_searches=len(ledger.entries) if ledger is not None else 0,
+        )
+        return ReviewRunResult(
+            status="ok",
+            report_date=report_date,
+            snapshot_kind=snapshot_kind,
+            trace_id=trace_id,
+            markdown=markdown,
+            five_questions=five_questions,
+            trace=trace.model_dump(mode="json"),
+            snapshot=snapshot.model_dump(mode="json"),
+            shadow_audit=shadow_audit,
+            refutation=refutation_payload if isinstance(refutation_payload, dict) else None,
+            ledger_entries=len(ledger.entries) if ledger is not None else 0,
+            tokens=_replay_tokens(generation),
+        )
 
     # 归档 + 缓存
     if not archive_review(markdown, snapshot.snapshot_id, report_date=report_date):

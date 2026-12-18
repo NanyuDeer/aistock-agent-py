@@ -1,0 +1,350 @@
+{
+  "feature_id": "review",
+  "report_date": "2026-07-15",
+  "run_id": "review:2026-07-15:fixture",
+  "profile": "review",
+  "as_of": "2026-07-15T08:00:00+00:00",
+  "baseline": {
+    "variant": "legacy_review",
+    "content_type": "markdown",
+    "content": {
+      "markdown": "# 收盘溯源 2026-07-15",
+      "trace": {
+        "schema_version": "1.1",
+        "attribution_status": "confirmed",
+        "candidates": [
+          {
+            "id": "global_risk_liquidity",
+            "category": "global_risk_liquidity",
+            "status": "weak",
+            "verdict": "全球风险偏好改善但非主因",
+            "chain": {
+              "nodes": [
+                {
+                  "stage": "structural_root",
+                  "claim": "美联储维持利率",
+                  "evidence_ids": [
+                    "SEARCH_001"
+                  ]
+                },
+                {
+                  "stage": "trigger",
+                  "claim": "全球流动性宽松预期",
+                  "evidence_ids": [
+                    "GLOBAL_001"
+                  ]
+                },
+                {
+                  "stage": "transmission",
+                  "claim": "外资流入新兴市场",
+                  "evidence_ids": [
+                    "GLOBAL_001"
+                  ]
+                },
+                {
+                  "stage": "exposure",
+                  "claim": "北向资金净流入",
+                  "evidence_ids": [
+                    "INDEX_000001_SH"
+                  ]
+                },
+                {
+                  "stage": "repricing",
+                  "claim": "权重股估值抬升",
+                  "evidence_ids": [
+                    "INDEX_000001_SH"
+                  ]
+                },
+                {
+                  "stage": "observable_result",
+                  "claim": "上证指数上涨0.5%",
+                  "evidence_ids": [
+                    "INDEX_000001_SH"
+                  ]
+                }
+              ]
+            },
+            "supporting_evidence_ids": [
+              "GLOBAL_001",
+              "SEARCH_001"
+            ],
+            "counter_evidence_ids": []
+          },
+          {
+            "id": "domestic_macro_policy",
+            "category": "domestic_macro_policy",
+            "status": "supported",
+            "verdict": "央行降准释放流动性是主因",
+            "chain": {
+              "nodes": [
+                {
+                  "stage": "structural_root",
+                  "claim": "国内货币政策宽松周期",
+                  "evidence_ids": [
+                    "NEWS_001"
+                  ]
+                },
+                {
+                  "stage": "trigger",
+                  "claim": "央行宣布降准0.5个百分点",
+                  "evidence_ids": [
+                    "NEWS_001"
+                  ]
+                },
+                {
+                  "stage": "transmission",
+                  "claim": "银行间流动性宽松传导至权益",
+                  "evidence_ids": [
+                    "NEWS_001"
+                  ]
+                },
+                {
+                  "stage": "exposure",
+                  "claim": "金融板块直接受益",
+                  "evidence_ids": [
+                    "INDEX_000001_SH"
+                  ]
+                },
+                {
+                  "stage": "repricing",
+                  "claim": "市场情绪回暖",
+                  "evidence_ids": [
+                    "INDEX_000001_SH"
+                  ]
+                },
+                {
+                  "stage": "observable_result",
+                  "claim": "上证指数上涨0.5%",
+                  "evidence_ids": [
+                    "INDEX_000001_SH"
+                  ]
+                }
+              ]
+            },
+            "supporting_evidence_ids": [
+              "NEWS_001",
+              "INDEX_000001_SH"
+            ],
+            "counter_evidence_ids": []
+          },
+          {
+            "id": "industry_technology_supply",
+            "category": "industry_technology_supply",
+            "status": "insufficient",
+            "verdict": "无明确产业供给冲击",
+            "chain": null,
+            "supporting_evidence_ids": [],
+            "counter_evidence_ids": []
+          },
+          {
+            "id": "market_positioning_liquidity",
+            "category": "market_positioning_liquidity",
+            "status": "rejected",
+            "verdict": "市场定位与流动性非独立驱动因素",
+            "chain": null,
+            "supporting_evidence_ids": [],
+            "counter_evidence_ids": [
+              "INDEX_000001_SH"
+            ]
+          }
+        ],
+        "primary_chain_id": "domestic_macro_policy",
+        "alternative_chain_id": "global_risk_liquidity",
+        "confidence": "high",
+        "unresolved_questions": [
+          "降准对银行净息差的长期影响尚不明确"
+        ],
+        "transmission_assessment": {
+          "self_assessed": true,
+          "chain": [
+            "美联储降息预期升温",
+            "北向资金转为净流入",
+            "市场流动性改善"
+          ]
+        },
+        "pricing_statements": {
+          "priced_in": "价格已反映降息预期带来的风险偏好修复",
+          "not_priced_in": "尚未计入后续增量资金持续流入的情形",
+          "repricing_trigger": "若北向资金转为净流出则重新定价"
+        }
+      }
+    },
+    "status": null
+  },
+  "candidate": {
+    "variant": "review_shadow_full",
+    "content_type": "markdown",
+    "content": {
+      "markdown": "",
+      "trace": {
+        "schema_version": "1.1",
+        "attribution_status": "confirmed",
+        "candidates": [
+          {
+            "id": "global_risk_liquidity",
+            "category": "global_risk_liquidity",
+            "status": "weak",
+            "verdict": "全球风险偏好改善但非主因",
+            "chain": {
+              "nodes": [
+                {
+                  "stage": "structural_root",
+                  "claim": "美联储维持利率",
+                  "evidence_ids": [
+                    "SEARCH_001"
+                  ]
+                },
+                {
+                  "stage": "trigger",
+                  "claim": "全球流动性宽松预期",
+                  "evidence_ids": [
+                    "GLOBAL_001"
+                  ]
+                },
+                {
+                  "stage": "transmission",
+                  "claim": "外资流入新兴市场",
+                  "evidence_ids": [
+                    "GLOBAL_001"
+                  ]
+                },
+                {
+                  "stage": "exposure",
+                  "claim": "北向资金净流入",
+                  "evidence_ids": [
+                    "INDEX_000001_SH"
+                  ]
+                },
+                {
+                  "stage": "repricing",
+                  "claim": "权重股估值抬升",
+                  "evidence_ids": [
+                    "INDEX_000001_SH"
+                  ]
+                },
+                {
+                  "stage": "observable_result",
+                  "claim": "上证指数上涨0.5%",
+                  "evidence_ids": [
+                    "INDEX_000001_SH"
+                  ]
+                }
+              ]
+            },
+            "supporting_evidence_ids": [
+              "GLOBAL_001",
+              "SEARCH_001"
+            ],
+            "counter_evidence_ids": []
+          },
+          {
+            "id": "domestic_macro_policy",
+            "category": "domestic_macro_policy",
+            "status": "supported",
+            "verdict": "央行降准释放流动性是主因",
+            "chain": {
+              "nodes": [
+                {
+                  "stage": "structural_root",
+                  "claim": "国内货币政策宽松周期",
+                  "evidence_ids": [
+                    "NEWS_001"
+                  ]
+                },
+                {
+                  "stage": "trigger",
+                  "claim": "央行宣布降准0.5个百分点",
+                  "evidence_ids": [
+                    "NEWS_001"
+                  ]
+                },
+                {
+                  "stage": "transmission",
+                  "claim": "银行间流动性宽松传导至权益",
+                  "evidence_ids": [
+                    "NEWS_001"
+                  ]
+                },
+                {
+                  "stage": "exposure",
+                  "claim": "金融板块直接受益",
+                  "evidence_ids": [
+                    "INDEX_000001_SH"
+                  ]
+                },
+                {
+                  "stage": "repricing",
+                  "claim": "市场情绪回暖",
+                  "evidence_ids": [
+                    "INDEX_000001_SH"
+                  ]
+                },
+                {
+                  "stage": "observable_result",
+                  "claim": "上证指数上涨0.5%",
+                  "evidence_ids": [
+                    "INDEX_000001_SH"
+                  ]
+                }
+              ]
+            },
+            "supporting_evidence_ids": [
+              "NEWS_001",
+              "INDEX_000001_SH"
+            ],
+            "counter_evidence_ids": []
+          },
+          {
+            "id": "industry_technology_supply",
+            "category": "industry_technology_supply",
+            "status": "insufficient",
+            "verdict": "无明确产业供给冲击",
+            "chain": null,
+            "supporting_evidence_ids": [],
+            "counter_evidence_ids": []
+          },
+          {
+            "id": "market_positioning_liquidity",
+            "category": "market_positioning_liquidity",
+            "status": "rejected",
+            "verdict": "市场定位与流动性非独立驱动因素",
+            "chain": null,
+            "supporting_evidence_ids": [],
+            "counter_evidence_ids": [
+              "INDEX_000001_SH"
+            ]
+          }
+        ],
+        "primary_chain_id": "domestic_macro_policy",
+        "alternative_chain_id": "global_risk_liquidity",
+        "confidence": "high",
+        "unresolved_questions": [
+          "降准对银行净息差的长期影响尚不明确"
+        ],
+        "transmission_assessment": {
+          "self_assessed": true,
+          "chain": [
+            "美联储降息预期升温",
+            "北向资金转为净流入",
+            "市场流动性改善"
+          ]
+        },
+        "pricing_statements": {
+          "priced_in": "价格已反映降息预期带来的风险偏好修复",
+          "not_priced_in": "尚未计入后续增量资金持续流入的情形",
+          "repricing_trigger": "若北向资金转为净流出则重新定价"
+        }
+      },
+      "evidence_ledger": [],
+      "revision_events": []
+    },
+    "status": "valid"
+  },
+  "token": {
+    "baseline": null,
+    "shadow": null
+  },
+  "timings": {},
+  "evidence_count": 0,
+  "comparison": {}
+}
