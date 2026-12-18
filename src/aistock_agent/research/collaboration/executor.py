@@ -20,6 +20,7 @@ from aistock_agent.research.analyst_kernel import (
     run_analyst_async,
 )
 from aistock_agent.research.judgment_writer import _as_str_list, _clip_summary
+from aistock_agent.research.token_meter import meter_kwargs, phase_scope
 from aistock_agent.schemas.market_trace import MarketTraceResult, MarketTraceSnapshot
 
 logger = structlog.get_logger()
@@ -181,12 +182,16 @@ async def converge_with_analysts(
         ],
     }
     try:
-        result = await llm.ainvoke(  # type: ignore[attr-defined]
-            [
-                SystemMessage(content=_CONVERGE_PROMPT),
-                HumanMessage(content=json.dumps(context, ensure_ascii=False)),
-            ]
-        )
+        # 节点 09：协作收敛的 LLM 调用纳入 run 级 token 记账（阶段 = collaboration）；
+        # meter 未激活时 meter_kwargs() 为空、phase_scope 为 no-op，既有调用零改动。
+        with phase_scope("collaboration"):
+            result = await llm.ainvoke(  # type: ignore[attr-defined]
+                [
+                    SystemMessage(content=_CONVERGE_PROMPT),
+                    HumanMessage(content=json.dumps(context, ensure_ascii=False)),
+                ],
+                **meter_kwargs(),
+            )
         raw = result.content if isinstance(result.content, str) else str(result.content)
         parsed = parse_llm_json(raw)
     except Exception as e:  # noqa: BLE001
