@@ -248,6 +248,40 @@ class PredictionValidation(BaseModel):
     overall_note: str = ""
 
 
+class TransmissionAssessment(BaseModel):
+    """任务 7 五问 Q2：模型对传导链的自评（加性可选，旧缓存缺省 None 兼容）。
+
+    ``self_assessed`` 只有在链条真正落到资金层面时才允许为 True；
+    review_adapter 会用关键词闸门做确定性降级（只降不升）。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    self_assessed: bool = False
+    chain: list[str] = Field(default_factory=list)
+
+
+class PricingStatements(BaseModel):
+    """任务 7 五问 Q4：价格三句话（已含 / 未含 / 何时重定价）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    priced_in: str = ""
+    not_priced_in: str = ""
+    repricing_trigger: str = ""
+
+
+class QuestionConflict(BaseModel):
+    """任务 7 五问之间的实质矛盾（parties 只允许五问 key）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str = Field(min_length=1)
+    parties: list[str] = Field(min_length=1)
+    resolution: str = Field(min_length=1)
+    reason: str = ""
+
+
 class MarketTraceResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -275,6 +309,10 @@ class MarketTraceResult(BaseModel):
     observation_items: list[str] = Field(default_factory=list)
     # 判断血缘：加性可选字段，旧缓存缺省 None 兼容。
     lineage: JudgmentLineage | None = None
+    # 任务 7 五问加性字段：旧缓存/旧 fixture 缺省 None/[] 兼容。
+    transmission_assessment: TransmissionAssessment | None = None
+    pricing_statements: PricingStatements | None = None
+    question_conflicts: list[QuestionConflict] = Field(default_factory=list)
 
 
 class MarketTraceSnapshot(BaseModel):
@@ -343,3 +381,6 @@ class ReviewArtifact(BaseModel):
     local_revisions: list[dict[str, object]] | None = None
     # §5.6 契约外层必填 artifact id；加性默认 None，旧缓存兼容。
     artifact_id: str | None = None
+    # 任务 7 加性字段：独立反证结果与五问 payload（旧缓存缺省 None 兼容）。
+    refutation: dict[str, object] | None = None
+    five_questions: dict[str, object] | None = None

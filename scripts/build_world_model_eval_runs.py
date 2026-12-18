@@ -165,10 +165,16 @@ def _q4_gate(run: Any) -> dict[str, str]:
     pricing = run.replay.snapshot.questions["pricing"]
     if isinstance(pricing, PricingQuestionState):
         return {
-            "reaction": pricing.market_reaction.status,
-            "implied": pricing.implied_conditions.status,
+            "priced_in": pricing.priced_in.status,
+            "not_priced_in": pricing.not_priced_in.status,
+            "repricing_trigger": pricing.repricing_trigger.status,
         }
-    return {"reaction": pricing.status, "implied": pricing.status}
+    status = pricing.status
+    return {
+        "priced_in": status,
+        "not_priced_in": status,
+        "repricing_trigger": status,
+    }
 
 
 def build_market_insight_envelope(

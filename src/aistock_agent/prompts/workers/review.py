@@ -37,6 +37,12 @@ REVIEW_PROMPT = """你是 A 股收盘溯源分析师。基于已冻结的事实�
 - confidence: "high" | "medium" | "low"
 - unresolved_questions: 未解问题字符串列表
 - attribution_summary: 综合主因的一句话结论（见下方【attribution_summary 约束】）
+- transmission_assessment: {"self_assessed": true|false, "chain": ["环1", "环2", "环3"]}
+  （可选但鼓励填写，见下方【五问字段约束】）
+- pricing_statements: {"priced_in": "...", "not_priced_in": "...", "repricing_trigger": "..."}
+  （可选但鼓励填写，见下方【五问字段约束】）
+- question_conflicts: [{"kind": "...", "parties": ["transmission","pricing"],
+  "resolution": "...", "reason": "..."}]（可选，无冲突写 []）
 
 禁止输出 Markdown、代码围栏（```）、自然语言解释或任何 JSON 以外的内容。
 
@@ -194,6 +200,26 @@ global_risk_liquidity 不得获得 supported 状态，最多 weak。
   不得混入现象描述、板块涨跌数据、事件罗列，不得以冒号或列表形式输出。
 - 语义应与主因候选（primary_chain_id）的结论一致，供前端早点听页面直接展示；
   与 brief 归因结论（主因链拼接，供双人播报）相互独立，两者内容不需要相同。
+
+【五问字段约束（可选但鼓励填写；不得编造）】
+在 MarketTraceResult JSON 顶层加性输出以下三组字段（不填不会报错，但不得用编造内容凑数）：
+1. transmission_assessment（Q2 怎么影响经济-产业-公司）：
+   {"self_assessed": true|false, "chain": ["环1", "环2", "环3"]}
+   - chain 必须给 3–5 环、每环具体（覆盖触发→传导→暴露→重定价等环节）；没有可靠链条就给空数组 []；
+   - 只有传导链条真正落到资金层面（资金流、利率路径、流动性、仓位、融资余额、北向、
+     汇率、期限利差、成交量等）才可 self_assessed=true；走不到资金层就写 false，不要夸大；
+   - 链条不足 3 环或拿不准时必须 self_assessed=false。
+2. pricing_statements（Q4 价格里反映多少）：
+   {"priced_in": "价格已含什么", "not_priced_in": "还没含什么", "repricing_trigger": "什么会重新定价"}
+   - 三句必须都写、每句一句话；
+   - 禁止精确百分比（如"已反映 70%""已定价 60%""price in 40%"），只能用定性表述
+     （如"大体已反映 / 基本未反映"）；
+   - 不确定时写"暂无法判断（原因）"，不能留空；不得编造估值模型或数字。
+3. question_conflicts（五问间的实质矛盾）：
+   [{"kind": "...", "parties": ["transmission","pricing"], "resolution": "...", "reason": "..."}]
+   - 仅当五问间确实存在实质矛盾（例如 Q2 说资金流入、Q4 却说价格已充分定价）才填写；
+   - parties 只能取 world_change / transmission / expectation / pricing / regime_break，且至少 1 个；
+   - resolution 写清如何保留分歧或降级处理；没有冲突写 []。
 
 【CandidateExplanation 字段约束】
 - id: 必须与 category 同名（例如 id="global_risk_liquidity", category="global_risk_liquidity"）

@@ -36,6 +36,7 @@ from aistock_agent.domain.top_level.evidence_projection import (
 )
 from aistock_agent.domain.top_level.judgment_projection import (
     DEFAULT_IMPLIED_CONDITIONS_MISSING,
+    DEFAULT_REPRICING_TRIGGER_MISSING,
     JudgmentInput,
     project_judgment,
 )
@@ -208,13 +209,14 @@ class ReplaySnapshot(BaseModel):
 
     @property
     def missing_by_question(self) -> dict[str, list[str]]:
-        """五问各自的缺口；pricing 把两个子问的缺口并起来。"""
+        """五问各自的缺口；pricing 把三个子问的缺口并起来。"""
         result: dict[str, list[str]] = {}
         for key, state in self.judgment.questions.items():
             if isinstance(state, PricingQuestionState):
                 result[key] = [
-                    *state.market_reaction.missing,
-                    *state.implied_conditions.missing,
+                    *state.priced_in.missing,
+                    *state.not_priced_in.missing,
+                    *state.repricing_trigger.missing,
                 ]
             else:
                 result[key] = list(state.missing)
@@ -244,6 +246,7 @@ class ReplayInputs:
     parent_judgment_id: str | None = None
     method_version: str = WORLD_MODEL_METHOD_VERSION
     implied_conditions_missing: Sequence[str] = DEFAULT_IMPLIED_CONDITIONS_MISSING
+    repricing_trigger_missing: Sequence[str] = DEFAULT_REPRICING_TRIGGER_MISSING
     change_summary: str = ""
     # 一条 claim 都没有时（例如冻结输入里该段证据在 cutoff 前不可得），
     # verify_at 无法从 claim.invalid_if 推出，必须由调用方显式给；二者至少一个非空。
@@ -295,6 +298,7 @@ def replay_frozen_case(inputs: ReplayInputs) -> ReplayResult:
             counter_evidence=inputs.counter_evidence,
             market_move=inputs.market_move,
             implied_conditions_missing=inputs.implied_conditions_missing,
+            repricing_trigger_missing=inputs.repricing_trigger_missing,
             invalidation_conditions=inputs.invalidation_conditions,
             verify_at=inputs.verify_at,
             judgment_id=inputs.judgment_id,

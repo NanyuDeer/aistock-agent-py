@@ -12,7 +12,8 @@
    官方来源接入后再实现，届时一起验证同条目配对、共识早于发布、官方首发值
    与 slot 时间准入。
 3. **缺口必须机器可读 + 人可读**。`blockers` 是稳定码（进审计与测试），
-   `missing` 是中文缺口句（进 Q3 `QuestionState.missing`），两者由同一张表派生。
+   `missing` 是中文缺口句（进 Q3 `QuestionState.missing`），两者由同一张表派生；
+   其中 ``official_release_proof_unavailable`` 的机器码本身也会进 ``missing``（TB-2）。
 
 本模块只做解析与映射：取数在 `NodeApiClient.get_macro_expectation_pit`，
 判定在 Node 侧（`projectPit`），这里不重新实现时间比较逻辑。
@@ -338,12 +339,18 @@ class Q3Expectation:
 
 
 def _missing_of(blockers: Sequence[str]) -> tuple[str, ...]:
-    """blockers → 中文缺口句（去重保序）。未知码原样透出，不吞。"""
+    """blockers → 缺口句（去重保序）。未知码原样透出，不吞。
+
+    TB-2：``official_release_proof_unavailable`` 既要保留中文说明，也要把机器码
+    本身放进 ``missing``（前端/验收按机器码识别「主动不答」的根因）。
+    """
     seen: list[str] = []
     for code in blockers:
         text = BLOCKER_TEXT.get(code, code)
-        if text not in seen:
-            seen.append(text)
+        items = (code, text) if code == OFFICIAL_PROOF_BLOCKER else (text,)
+        for item in items:
+            if item not in seen:
+                seen.append(item)
     return tuple(seen)
 
 

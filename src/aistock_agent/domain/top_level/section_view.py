@@ -62,9 +62,9 @@ def judgment_sections_view(judgment: JudgmentEnvelope) -> dict[str, dict[str, An
 
 
 def pricing_view(judgment: JudgmentEnvelope) -> dict[str, Any]:
-    """pricing 的展示视图：价格反应与隐含条件必须分开给状态。
+    """pricing 的展示视图：已含 / 未含 / 何时重定价 三个子状态必须分开。
 
-    没有估值模型时：反应可以 ``confirmed``，隐含条件必须 ``insufficient``，
+    没有估值模型时：已含侧可以 ``confirmed``，未含与重定价侧必须 ``insufficient``，
     外层按 P0 聚合规则落到 ``hypothesis``。
     """
     pricing = judgment.questions["pricing"]
@@ -72,14 +72,19 @@ def pricing_view(judgment: JudgmentEnvelope) -> dict[str, Any]:
         raise TypeError("questions.pricing 必须是复合状态")
     return {
         "status": pricing.status,
-        "market_reaction": {
-            "status": pricing.market_reaction.status,
-            "claims": list(pricing.market_reaction.claims),
-            "missing": list(pricing.market_reaction.missing),
+        "priced_in": {
+            "status": pricing.priced_in.status,
+            "claims": list(pricing.priced_in.claims),
+            "missing": list(pricing.priced_in.missing),
         },
-        "implied_conditions": {
-            "status": pricing.implied_conditions.status,
-            "claims": list(pricing.implied_conditions.claims),
-            "missing": list(pricing.implied_conditions.missing),
+        "not_priced_in": {
+            "status": pricing.not_priced_in.status,
+            "claims": list(pricing.not_priced_in.claims),
+            "missing": list(pricing.not_priced_in.missing),
+        },
+        "repricing_trigger": {
+            "status": pricing.repricing_trigger.status,
+            "claims": list(pricing.repricing_trigger.claims),
+            "missing": list(pricing.repricing_trigger.missing),
         },
     }

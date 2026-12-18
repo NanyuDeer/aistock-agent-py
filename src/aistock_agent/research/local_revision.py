@@ -75,6 +75,9 @@ _STATUS_MAP: dict[str, HypothesisStatus] = {
 }
 #: 可回改的候选状态：已 rejected / insufficient 的没有「结论」可改，跳过
 _REVISABLE_STATUSES: frozenset[str] = frozenset({"supported", "weak"})
+#: R12：insufficient 候选默认不回改；仅当「新证据出现」（反证引用了本次新增的
+#: extra_sources 中、快照里不存在的来源）时允许纳入可回改集合，沿用现有预算。
+_EXTENDABLE_STATUSES: frozenset[str] = frozenset({"insufficient"})
 #: 陈述长度上限（防止把整段 evidence 塞进 verdict）
 _STATEMENT_LIMIT = 160
 
@@ -706,6 +709,8 @@ async def apply_local_revision(
         **snapshot.sources,
         **(extra_sources or {}),
     }
+    # R12：本次出现的新证据 = extra_sources 中快照没有的 source_id。
+    new_source_ids = set(extra_sources or {}) - set(snapshot.sources)
     decisions: list[RevisionDecision] = []
     events: list[RevisionEvent] = []
     state: list[dict[str, object]] = []
@@ -720,8 +725,13 @@ async def apply_local_revision(
         ]
         if not counter_ids:
             continue  # 无反证不回改（不硬造矛盾）
-        if candidate.status not in _REVISABLE_STATUSES:
-            continue  # 已 rejected/insufficient 的候选没有结论可改
+        has_new_evidence = any(source_id in new_source_ids for source_id in counter_ids)
+        if candidate.status not in _REVISABLE_STATUSES and not (
+            candidate.status in _EXTENDABLE_STATUSES and has_new_evidence
+        ):
+            # R12：insufficient 候选只有在新证据（extra_sources 新增来源）出现时才纳入；
+            # rejected 或没有新证据的 insufficient 仍跳过（保持旧行为、不放大预算）
+            continue
         if applied >= max_run_revisions:
             skipped += 1
             continue

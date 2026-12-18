@@ -35,6 +35,8 @@ from aistock_agent.schemas.top_level_contract import (
 
 # 隐含条件缺口的默认说明：V1 没有估值模型与经营假设，这一问固定不可判。
 DEFAULT_IMPLIED_CONDITIONS_MISSING: tuple[str, ...] = ("valuation_model_and_assumptions",)
+# 重定价触发条件缺口的默认说明：投影层不发明触发条件，没有输入就写缺口。
+DEFAULT_REPRICING_TRIGGER_MISSING: tuple[str, ...] = ("缺少可验证的重新定价触发条件",)
 
 # 非复合的四问（pricing 单独处理）。
 PLAIN_QUESTIONS: tuple[QuestionKind, ...] = (
@@ -77,6 +79,7 @@ class JudgmentInput:
     judgment_id: str | None = None
     verify_at: date | None = None
     implied_conditions_missing: Sequence[str] = DEFAULT_IMPLIED_CONDITIONS_MISSING
+    repricing_trigger_missing: Sequence[str] = DEFAULT_REPRICING_TRIGGER_MISSING
 
 
 def _claims_of(claims: Sequence[ClaimEnvelope], question: QuestionKind) -> list[ClaimEnvelope]:
@@ -109,33 +112,43 @@ def _pricing_state(
     claims: Sequence[ClaimEnvelope],
     gaps: Mapping[QuestionKind, Sequence[str]],
     implied_missing: Sequence[str],
+    repricing_missing: Sequence[str],
 ) -> PricingQuestionState:
-    """pricing 复合问：反应可 confirmed，隐含条件在无模型时固定 insufficient。"""
-    reaction_missing = [str(item) for item in gaps.get("pricing", ()) if str(item).strip()]
+    """pricing 复合问：已含可 confirmed，未含/重定价在无模型时固定 insufficient。"""
+    priced_in_missing = [str(item) for item in gaps.get("pricing", ()) if str(item).strip()]
     selected = _claims_of(claims, "pricing")
     if selected:
-        reaction = QuestionState(
+        priced_in = QuestionState(
             status=aggregate_status([claim.status for claim in selected]),
             claims=[claim.claim_id for claim in selected],
-            missing=reaction_missing,
+            missing=priced_in_missing,
         )
     else:
-        if not reaction_missing:
+        if not priced_in_missing:
             raise ValueError("F3：pricing 没有任何 claim，但没有说明价格反应缺什么")
-        reaction = QuestionState(status="insufficient", claims=[], missing=reaction_missing)
+        priced_in = QuestionState(status="insufficient", claims=[], missing=priced_in_missing)
 
     implied_missing_list = [str(item) for item in implied_missing if str(item).strip()]
     if not implied_missing_list:
         raise ValueError(
-            "F3：implied_conditions 必须说明缺什么（V1 无估值模型时不得输出默认条件清单）"
+            "F3：not_priced_in/implied_conditions 必须说明缺什么"
+            "（V1 无估值模型时不得输出默认条件清单）"
         )
-    implied = QuestionState(
+    not_priced_in = QuestionState(
         status="insufficient", claims=[], missing=implied_missing_list
     )
+
+    repricing_missing_list = [str(item) for item in repricing_missing if str(item).strip()]
+    if not repricing_missing_list:
+        raise ValueError("F3：repricing_trigger 必须说明缺什么（不得用默认触发条件补位）")
+    repricing = QuestionState(
+        status="insufficient", claims=[], missing=repricing_missing_list
+    )
     return PricingQuestionState(
-        status=aggregate_status([reaction.status, implied.status]),
-        market_reaction=reaction,
-        implied_conditions=implied,
+        status=aggregate_status([priced_in.status, not_priced_in.status, repricing.status]),
+        priced_in=priced_in,
+        not_priced_in=not_priced_in,
+        repricing_trigger=repricing,
     )
 
 
@@ -159,9 +172,13 @@ def _has_invalidator(payload: JudgmentInput) -> bool:
 
 
 def _missing_of(state: QuestionState | PricingQuestionState) -> list[str]:
-    """取一个问题的缺口：pricing 把两个子问的缺口并起来。"""
+    """取一个问题的缺口：pricing 把三个子问的缺口并起来。"""
     if isinstance(state, PricingQuestionState):
-        return [*state.market_reaction.missing, *state.implied_conditions.missing]
+        return [
+            *state.priced_in.missing,
+            *state.not_priced_in.missing,
+            *state.repricing_trigger.missing,
+        ]
     return list(state.missing)
 
 
@@ -198,7 +215,10 @@ def project_judgment(payload: JudgmentInput) -> JudgmentEnvelope:
     for question in PLAIN_QUESTIONS:
         questions[question] = _question_state(payload.claims, question, payload.gaps)
     questions["pricing"] = _pricing_state(
-        payload.claims, payload.gaps, payload.implied_conditions_missing
+        payload.claims,
+        payload.gaps,
+        payload.implied_conditions_missing,
+        payload.repricing_trigger_missing,
     )
 
     claim_ids_by_question: dict[QuestionKind, list[str]] = {

@@ -289,10 +289,15 @@ def project_claim(
         status = "hypothesis"
 
     if draft.question == "pricing":
-        if draft.pricing_detail is None or not draft.pricing_detail.market_reaction:
+        detail = draft.pricing_detail
+        if detail is None or not (
+            detail.priced_in.strip()
+            and detail.not_priced_in.strip()
+            and detail.repricing_trigger.strip()
+        ):
             raise ValueError(
-                f"F3：pricing claim {draft.claim_id} 必须带 pricing_detail.market_reaction，"
-                "价格反应与隐含条件不能合并成一句话"
+                f"F3：pricing claim {draft.claim_id} 必须带 pricing_detail 的三句"
+                "（priced_in / not_priced_in / repricing_trigger），三者均不得为空"
             )
 
     claim = ClaimEnvelope(

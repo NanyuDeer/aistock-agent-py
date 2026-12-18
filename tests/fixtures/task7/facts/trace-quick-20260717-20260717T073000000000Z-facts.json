@@ -1,0 +1,361 @@
+{
+  "snapshot_id": "trace-quick-20260717",
+  "trade_date": "2026-07-17",
+  "captured_at": "2026-07-17T07:30:00+00:00",
+  "a_share": {
+    "indexes": {
+      "SH000001": {
+        "ts_code": "000001.SH",
+        "pct_chg": 1.2
+      },
+      "SZ399001": {
+        "ts_code": "399001.SZ",
+        "pct_chg": 1.5
+      },
+      "SZ399006": {
+        "ts_code": "399006.SZ",
+        "pct_chg": 1.8
+      },
+      "SH000300": {
+        "ts_code": "000300.SH",
+        "pct_chg": 1.0
+      },
+      "SH000905": {
+        "ts_code": "000905.SH",
+        "pct_chg": 0.9
+      },
+      "SH000852": {
+        "ts_code": "000852.SH",
+        "pct_chg": 1.1
+      }
+    },
+    "breadth": {
+      "advance_ratio": 0.75,
+      "total_count": 5000,
+      "decline_count": 1000
+    },
+    "turnover": {
+      "change_pct": 15.0
+    },
+    "limits": {
+      "up_count": 50,
+      "down_count": 10,
+      "broken_count": 5,
+      "highest_board": 3
+    },
+    "main_force": {
+      "large_and_extra_large_net_yuan": 5000000000
+    },
+    "sectors": {
+      "top_gainers": [
+        {
+          "name": "半导体"
+        }
+      ],
+      "top_losers": [
+        {
+          "name": "房地产"
+        }
+      ],
+      "top_inflows": [],
+      "top_outflows": []
+    }
+  },
+  "market_move": null,
+  "sources": {
+    "INDEX_000001_SH": {
+      "source_id": "INDEX_000001_SH",
+      "kind": "market_fact",
+      "provider": "tushare:index_daily",
+      "title": "上证指数",
+      "content": "close=3200.0, pct_chg=0.5",
+      "url": null,
+      "occurred_at": "2026-07-17T15:00:00Z",
+      "captured_at": "2026-07-17T15:30:00Z",
+      "published_at": null,
+      "source_level": "market_data",
+      "origin": null,
+      "quality": null
+    },
+    "INDEX_399001_SZ": {
+      "source_id": "INDEX_399001_SZ",
+      "kind": "market_fact",
+      "provider": "test",
+      "title": "INDEX_399001_SZ",
+      "content": "test content",
+      "url": null,
+      "occurred_at": "2026-07-17T15:00:00Z",
+      "captured_at": "2026-07-17T15:30:00Z",
+      "published_at": null,
+      "source_level": "market_data",
+      "origin": null,
+      "quality": null
+    },
+    "INDEX_399006_SZ": {
+      "source_id": "INDEX_399006_SZ",
+      "kind": "market_fact",
+      "provider": "test",
+      "title": "INDEX_399006_SZ",
+      "content": "test content",
+      "url": null,
+      "occurred_at": "2026-07-17T15:00:00Z",
+      "captured_at": "2026-07-17T15:30:00Z",
+      "published_at": null,
+      "source_level": "market_data",
+      "origin": null,
+      "quality": null
+    },
+    "INDEX_000300_SH": {
+      "source_id": "INDEX_000300_SH",
+      "kind": "market_fact",
+      "provider": "test",
+      "title": "INDEX_000300_SH",
+      "content": "test content",
+      "url": null,
+      "occurred_at": "2026-07-17T15:00:00Z",
+      "captured_at": "2026-07-17T15:30:00Z",
+      "published_at": null,
+      "source_level": "market_data",
+      "origin": null,
+      "quality": null
+    },
+    "INDEX_000905_SH": {
+      "source_id": "INDEX_000905_SH",
+      "kind": "market_fact",
+      "provider": "test",
+      "title": "INDEX_000905_SH",
+      "content": "test content",
+      "url": null,
+      "occurred_at": "2026-07-17T15:00:00Z",
+      "captured_at": "2026-07-17T15:30:00Z",
+      "published_at": null,
+      "source_level": "market_data",
+      "origin": null,
+      "quality": null
+    },
+    "INDEX_000852_SH": {
+      "source_id": "INDEX_000852_SH",
+      "kind": "market_fact",
+      "provider": "test",
+      "title": "INDEX_000852_SH",
+      "content": "test content",
+      "url": null,
+      "occurred_at": "2026-07-17T15:00:00Z",
+      "captured_at": "2026-07-17T15:30:00Z",
+      "published_at": null,
+      "source_level": "market_data",
+      "origin": null,
+      "quality": null
+    },
+    "BREADTH_ALL": {
+      "source_id": "BREADTH_ALL",
+      "kind": "market_fact",
+      "provider": "test",
+      "title": "BREADTH_ALL",
+      "content": "test content",
+      "url": null,
+      "occurred_at": "2026-07-17T15:00:00Z",
+      "captured_at": "2026-07-17T15:30:00Z",
+      "published_at": null,
+      "source_level": "market_data",
+      "origin": null,
+      "quality": null
+    },
+    "TURNOVER_ALL": {
+      "source_id": "TURNOVER_ALL",
+      "kind": "market_fact",
+      "provider": "test",
+      "title": "TURNOVER_ALL",
+      "content": "test content",
+      "url": null,
+      "occurred_at": "2026-07-17T15:00:00Z",
+      "captured_at": "2026-07-17T15:30:00Z",
+      "published_at": null,
+      "source_level": "market_data",
+      "origin": null,
+      "quality": null
+    },
+    "LIMITS_ALL": {
+      "source_id": "LIMITS_ALL",
+      "kind": "market_fact",
+      "provider": "test",
+      "title": "LIMITS_ALL",
+      "content": "test content",
+      "url": null,
+      "occurred_at": "2026-07-17T15:00:00Z",
+      "captured_at": "2026-07-17T15:30:00Z",
+      "published_at": null,
+      "source_level": "market_data",
+      "origin": null,
+      "quality": null
+    },
+    "MAIN_FORCE_ALL": {
+      "source_id": "MAIN_FORCE_ALL",
+      "kind": "market_fact",
+      "provider": "test",
+      "title": "MAIN_FORCE_ALL",
+      "content": "test content",
+      "url": null,
+      "occurred_at": "2026-07-17T15:00:00Z",
+      "captured_at": "2026-07-17T15:30:00Z",
+      "published_at": null,
+      "source_level": "market_data",
+      "origin": null,
+      "quality": null
+    },
+    "SECTORS_ALL": {
+      "source_id": "SECTORS_ALL",
+      "kind": "market_fact",
+      "provider": "test",
+      "title": "SECTORS_ALL",
+      "content": "test content",
+      "url": null,
+      "occurred_at": "2026-07-17T15:00:00Z",
+      "captured_at": "2026-07-17T15:30:00Z",
+      "published_at": null,
+      "source_level": "market_data",
+      "origin": null,
+      "quality": null
+    },
+    "GLOBAL_001": {
+      "source_id": "GLOBAL_001",
+      "kind": "market_fact",
+      "provider": "yfinance",
+      "title": "标普500",
+      "content": "price=5500.0, change_pct=0.36",
+      "url": null,
+      "occurred_at": "2026-07-17T15:00:00Z",
+      "captured_at": "2026-07-17T15:30:00Z",
+      "published_at": null,
+      "source_level": "market_data",
+      "origin": null,
+      "quality": null
+    },
+    "NEWS_001": {
+      "source_id": "NEWS_001",
+      "kind": "event_evidence",
+      "provider": "cls",
+      "title": "央行宣布降准",
+      "content": "中国人民银行决定下调存款准备金率0.5个百分点",
+      "url": "https://www.cls.cn/news/1",
+      "occurred_at": "2026-07-17T15:00:00Z",
+      "captured_at": "2026-07-17T15:30:00Z",
+      "published_at": null,
+      "source_level": "reporting",
+      "origin": null,
+      "quality": null
+    },
+    "SEARCH_001": {
+      "source_id": "SEARCH_001",
+      "kind": "event_evidence",
+      "provider": "tavily",
+      "title": "美联储维持利率不变",
+      "content": "美联储在最新议息会议上决定维持联邦基金利率目标区间不变",
+      "url": "https://example.com/fed",
+      "occurred_at": "2026-07-17T15:00:00Z",
+      "captured_at": "2026-07-17T15:30:00Z",
+      "published_at": null,
+      "source_level": "reporting",
+      "origin": null,
+      "quality": null
+    }
+  },
+  "missing_fields": [],
+  "time_excluded_sources": [],
+  "time_exclusion_notes": [],
+  "phenomenon_discovery": {
+    "status": "detected",
+    "primary": {
+      "kind": "broad_rally",
+      "summary": "今日沪深核心指数同步上涨，市场广度明显偏强，放量上行显示做多情绪升温",
+      "fact_ids": [
+        "INDEX_000001_SH",
+        "INDEX_399001_SZ",
+        "INDEX_399006_SZ",
+        "INDEX_000300_SH",
+        "INDEX_000905_SH",
+        "INDEX_000852_SH",
+        "BREADTH_ALL",
+        "TURNOVER_ALL",
+        "LIMITS_ALL",
+        "MAIN_FORCE_ALL"
+      ],
+      "tags": [
+        "broad_rally"
+      ],
+      "severity": "high"
+    },
+    "concurrent_phenomena": [],
+    "data_readiness": {
+      "market_data": "complete",
+      "attribution_inputs": "complete",
+      "causal_evidence": "ready"
+    },
+    "diagnostics": [
+      {
+        "rule": "broad_rally",
+        "matched": true,
+        "evidence_ids": [
+          "INDEX_000001_SH",
+          "INDEX_399001_SZ",
+          "INDEX_399006_SZ",
+          "INDEX_000300_SH",
+          "INDEX_000905_SH",
+          "INDEX_000852_SH",
+          "BREADTH_ALL",
+          "TURNOVER_ALL",
+          "LIMITS_ALL",
+          "MAIN_FORCE_ALL"
+        ],
+        "rarity": null,
+        "gated_by_rarity": false
+      },
+      {
+        "rule": "broad_decline",
+        "matched": false,
+        "evidence_ids": [
+          "BREADTH_ALL",
+          "TURNOVER_ALL",
+          "LIMITS_ALL",
+          "MAIN_FORCE_ALL"
+        ],
+        "rarity": null,
+        "gated_by_rarity": false
+      },
+      {
+        "rule": "style_divergence",
+        "matched": false,
+        "evidence_ids": [
+          "INDEX_000300_SH",
+          "INDEX_000852_SH"
+        ],
+        "rarity": null,
+        "gated_by_rarity": false
+      },
+      {
+        "rule": "sector_concentration",
+        "matched": false,
+        "evidence_ids": [
+          "SECTORS_ALL"
+        ],
+        "rarity": null,
+        "gated_by_rarity": false
+      },
+      {
+        "rule": "sentiment_extreme",
+        "matched": false,
+        "evidence_ids": [
+          "LIMITS_ALL"
+        ],
+        "rarity": null,
+        "gated_by_rarity": false
+      }
+    ]
+  },
+  "phenomenon_rarity": {},
+  "phenomenon_rarity_as_of": null,
+  "phenomenon_rarity_skipped": null,
+  "data_availability": {},
+  "collection_status": {},
+  "morning_forecast": null
+}

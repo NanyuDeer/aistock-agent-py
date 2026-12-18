@@ -10,6 +10,8 @@ LLM 输出解析失败时重试一次（_generate_trace_with_retry，2026-08-18�
 build_market_trace_snapshot 冻结的 MarketTraceSnapshot，LLM 只做归因推理。
 """
 
+import asyncio
+import copy
 import hashlib
 import json
 import re
@@ -34,6 +36,11 @@ from aistock_agent.domain.attribution.market_trace_snapshot import build_market_
 from aistock_agent.domain.attribution.phenomenon_discovery import discover_market_phenomenon
 from aistock_agent.domain.market.anomaly_detection import AnomalyAssessment, assess_anomaly
 from aistock_agent.domain.target_profile import make_target
+from aistock_agent.domain.top_level.cross_period import (
+    cross_period_point_for_trace,
+    gather_cross_period_for_review,
+)
+from aistock_agent.domain.top_level.review_adapter import build_five_questions_payload
 from aistock_agent.memory.cache.cache import get_cached_review, set_cached_review
 from aistock_agent.memory.facts import (
     FactEntry,
@@ -45,6 +52,7 @@ from aistock_agent.memory.state.schema import AgentState
 from aistock_agent.model.llm import get_deep_think
 from aistock_agent.projection.base import TraceProjector
 from aistock_agent.projection.contract import build_projection_source
+from aistock_agent.projection.notification import NotificationProjector
 from aistock_agent.projection.registry import get_projector
 from aistock_agent.prompts.workers.review import (
     REVIEW_PROMPT,
@@ -74,9 +82,10 @@ from aistock_agent.research.on_demand_search import (
     as_of_date,
     run_research_loop,
 )
+from aistock_agent.research.refutation.review import refute_review
 from aistock_agent.research.relation_selector import JudgmentSnapshot, select_relation
 from aistock_agent.research.risk_override import risk_override
-from aistock_agent.research.stop_check import stop_check
+from aistock_agent.research.stop_check import StopCheckReport, stop_check
 from aistock_agent.research.token_meter import (
     TokenMeter,
     activate,
@@ -96,6 +105,7 @@ from aistock_agent.schemas.market_trace import (
     SourceRecord,
 )
 from aistock_agent.schemas.target import Target
+from aistock_agent.schemas.top_level_contract import contains_precise_pricing_percentage
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.trace.chain import (
@@ -112,13 +122,25 @@ logger = structlog.get_logger()
 
 @dataclass(frozen=True)
 class ReviewRunResult:
-    """run_review 的返回值。"""
+    """run_review 的返回值。
+
+    前 5 个字段是既有契约（正常路径逐字节不变）；后 7 个字段为任务 7 回放模式
+    （``persist=False``）新增的可选产物，正常路径保持默认空值，不改变旧调用方行为。
+    """
 
     status: Literal["ok", "degraded", "skipped"]
     report_date: str
     snapshot_kind: Literal["quick", "full"]
     trace_id: str
     markdown: str
+    # ---- 回放模式产物（persist=False 时填充，供脚本落盘；正常路径保持 None/0）----
+    five_questions: dict[str, object] | None = None
+    trace: dict[str, object] | None = None
+    snapshot: dict[str, object] | None = None
+    shadow_audit: dict[str, object] | None = None
+    refutation: dict[str, object] | None = None
+    ledger_entries: int = 0
+    tokens: dict[str, object] | None = None
 
 
 # ============================================================================
@@ -223,6 +245,36 @@ async def _resolve_review_parents(
     """解析 review 的父 judgment_id；实现统一在 ``research/lineage.py``。"""
     resolution = await resolve_persisted_parents(report_date, _REVIEW_PARENT_SPECS)
     return list(resolution.parent_judgment_ids), resolution.parent_status
+
+
+def _attach_replay_lineage(artifact: ReviewArtifact, report_date: str) -> None:
+    """回放模式（persist=False）的确定性血缘：不触网解析上游已落库父报告。
+
+    回放不读生产 Node API 也能产出五问 payload：``parent_status="parent_missing"``
+    如实声明未引用上游，不伪造父 judgment_id。
+    """
+    artifact.artifact_id = f"review_artifact:{report_date}"
+    if getattr(artifact.trace, "lineage", None) is not None:
+        return
+    attach_review_lineage(
+        artifact.trace,
+        report_date,
+        parent_judgment_ids=[],
+        parent_status="parent_missing",
+    )
+
+
+def _replay_tokens(generation: "_ReviewGenerationResult | None") -> dict[str, object] | None:
+    """回放模式汇总各段真实 token 计量（采不到写 None，不写 0 冒充）。"""
+    if generation is None:
+        return None
+    sufficiency_tokens = generation.shadow_audit.get("sufficiency_tokens")
+    return {
+        "baseline": generation.baseline_tokens,
+        "shadow": generation.shadow_tokens or None,
+        "shadow_chain": generation.shadow_chain_tokens or None,
+        "shadow_sufficiency": sufficiency_tokens if isinstance(sufficiency_tokens, dict) else None,
+    }
 
 
 async def _ensure_review_lineage(artifact: ReviewArtifact, report_date: str) -> None:
@@ -733,6 +785,16 @@ class _ReviewGenerationResult:
     # 全链路影子：增强段的回改留痕与独立 token（不进入 baseline 的任何出口）。
     shadow_revision_events: list[dict[str, object]] = dataclass_field(default_factory=list)
     shadow_chain_tokens: dict[str, int] = dataclass_field(default_factory=dict)
+    # 任务 7 Task 4（节点 06/07/11）影子全链审计：补证轮次/充分性/反证/stop_check/单写者。
+    shadow_audit: dict[str, object] = dataclass_field(default_factory=dict)
+    shadow_refutation: dict[str, object] | None = None
+    shadow_gap_rounds: int = 0
+    shadow_sufficiency_passed: bool | None = None
+    shadow_stop_check: dict[str, object] | None = None
+    shadow_writer_applied: bool = False
+    # 影子 candidate 的独立账本（baseline ledger 的隔离副本 + 影子补证条目）；
+    # 绝不与 baseline ledger 共享可变状态（None = 未产生影子账本，旧行为回退）。
+    shadow_ledger: EvidenceLedger | None = None
     # 真实 baseline token 汇总（由 _generate_trace_entry 的父 meter 填）；None 表示
     # 未采集到，archive 里写 null，绝不用 0 冒充。
     baseline_tokens: dict[str, int] | None = None
@@ -779,6 +841,15 @@ class _ReviewResearchState:
     shadow_tokens: dict[str, int] = dataclass_field(default_factory=dict)
     shadow_revision_events: list[dict[str, object]] = dataclass_field(default_factory=list)
     shadow_chain_tokens: dict[str, int] = dataclass_field(default_factory=dict)
+    # 任务 7 Task 4：影子全链审计与反证（默认值兼容旧构造）。
+    shadow_audit: dict[str, object] = dataclass_field(default_factory=dict)
+    shadow_refutation: dict[str, object] | None = None
+    shadow_gap_rounds: int = 0
+    shadow_sufficiency_passed: bool | None = None
+    shadow_stop_check: dict[str, object] | None = None
+    shadow_writer_applied: bool = False
+    # 影子 candidate 独立账本（baseline ledger 深拷贝 + 影子补证），不写回 state.ledger。
+    shadow_ledger: EvidenceLedger | None = None
 
 
 def _stage_research_state(context: StageContext) -> _ReviewResearchState:
@@ -958,6 +1029,72 @@ def _flat_token_summary(summary: Mapping[str, object]) -> dict[str, int]:
     return {"prompt": prompt, "completion": completion, "total": total_int}
 
 
+async def _shadow_gap_supplement(
+    state: _ReviewResearchState,
+    candidate: MarketTraceResult,
+    ledger: EvidenceLedger,
+) -> tuple[MarketTraceResult, EvidenceLedger, int, bool]:
+    """节点 06 影子充分性补证：仅对影子 candidate + 账本，不动 baseline/state.trace。
+
+    与 ``_ReviewSufficiencyStage`` 复用同一套评估/补证/重裁决闭包，但作用对象是
+    candidate 而不是 baseline trace，且不依赖 A2/门控开关（由 ``review_shadow_full_chain``
+    门控）。异常由调用方捕获并保留补证前 candidate。
+    """
+    from aistock_agent.research.controller.sufficiency import SufficiencyReport
+    from aistock_agent.research.gap_loop import MAX_GAP_ROUNDS, run_gap_search_loop
+    from aistock_agent.research.review_sufficiency import evaluate_review_sufficiency
+
+    snapshot_view = json.dumps(state.snapshot.research_view(), ensure_ascii=False, indent=2)
+
+    def _evaluate(
+        candidate_: MarketTraceResult, current_ledger: EvidenceLedger
+    ) -> SufficiencyReport:
+        return evaluate_review_sufficiency(
+            candidate_,
+            state.snapshot,
+            extra_sources=current_ledger.to_source_records(),
+        )
+
+    async def _research_round(
+        block: str, current_ledger: EvidenceLedger
+    ) -> tuple[str, EvidenceLedger]:
+        human = (
+            "【本轮预算】最多 2 次检索，超出会被硬终止。\n\n"
+            f"{block}\n\n【冻结快照事实（只读）】\n{snapshot_view}"
+        )
+        with phase_scope("research"):
+            return await _run_review_research(
+                state.llm,
+                state.snapshot,
+                human_content=human,
+                ledger=current_ledger,
+                budget=SearchBudget(max_searches=2, max_rounds=3),
+            )
+
+    async def _synthesize(
+        gap_memo: str, current_ledger: EvidenceLedger
+    ) -> MarketTraceResult:
+        current_sources = current_ledger.to_source_records()
+        current_messages = _build_synthesis_messages(
+            state.messages,
+            gap_memo,
+            current_ledger,
+            fallback_memo="（定向补证未产出小结）",
+        )
+        with phase_scope("synthesis"):
+            return await state.generate(current_messages, extra_sources=current_sources)
+
+    outcome = await run_gap_search_loop(
+        candidate,
+        ledger,
+        evaluate=_evaluate,
+        research_round=_research_round,
+        synthesize=_synthesize,
+        max_rounds=MAX_GAP_ROUNDS,
+    )
+    return outcome.trace, outcome.ledger, outcome.rounds, outcome.report.passed
+
+
 class _ReviewShadowCandidateStage:
     """P1-6a 影子完整 candidate：用影子 memo+账本再合成一份完整 trace。
 
@@ -1013,6 +1150,71 @@ class _ReviewShadowCandidateStage:
                 if parent_meter is not None:
                     activate(parent_meter)
             if _review_stage_plan().shadow_full_chain:
+                # 节点 06：影子充分性补证必须在**账本副本**上运行——EvidenceLedger.record
+                # 是原地 append，直接传 baseline ledger 会污染 generation.ledger /
+                # 五问 evidence_ledger / _persist_fact_ledger；shadow_ledger 独立保存，
+                # 不写回 state.ledger（基线账本全程只读）。
+                shadow_ledger = copy.deepcopy(ledger)
+                state.shadow_ledger = shadow_ledger
+                gap_parent = current_meter()
+                gap_meter = TokenMeter(
+                    name="review_shadow_sufficiency",
+                    budget=settings.review_shadow_token_budget,
+                )
+                activate(gap_meter)
+                gap_error: Exception | None = None
+                gap_rounds = 0
+                sufficiency_passed: bool | None = None
+                supplemented = candidate
+                supplemented_ledger = shadow_ledger
+                try:
+                    (
+                        supplemented,
+                        supplemented_ledger,
+                        gap_rounds,
+                        sufficiency_passed,
+                    ) = await _shadow_gap_supplement(state, candidate, shadow_ledger)
+                except Exception as e:  # noqa: BLE001 - 补证是加分项，不阻断影子链
+                    gap_error = e
+                finally:
+                    gap_summary = _flat_token_summary(gap_meter.summary())
+                    if gap_parent is not None:
+                        activate(gap_parent)
+                    else:
+                        deactivate()
+                if gap_error is None:
+                    candidate = supplemented
+                    shadow_ledger = supplemented_ledger
+                    search_sources = shadow_ledger.to_source_records()
+                    state.shadow_ledger = shadow_ledger
+                    state.shadow_gap_rounds = gap_rounds
+                    state.shadow_sufficiency_passed = sufficiency_passed
+                    state.shadow_audit["gap_rounds"] = gap_rounds
+                    state.shadow_audit["sufficiency_passed"] = sufficiency_passed
+                else:
+                    # 补证中途可能已原地追加：丢弃脏副本，重建干净影子账本副本；
+                    # baseline ledger 未被触碰，异常路径也保持隔离。
+                    shadow_ledger = copy.deepcopy(ledger)
+                    state.shadow_ledger = shadow_ledger
+                    search_sources = shadow_ledger.to_source_records()
+                    state.shadow_gap_rounds = 0
+                    state.shadow_sufficiency_passed = None
+                    state.shadow_audit["gap_rounds"] = 0
+                    state.shadow_audit["sufficiency_passed"] = None
+                    state.shadow_audit["sufficiency_error"] = type(gap_error).__name__
+                    logger.warning(
+                        "review_shadow_sufficiency_failed",
+                        error=str(gap_error),
+                        exc_info=True,
+                    )
+                state.shadow_audit["sufficiency_tokens"] = gap_summary
+                logger.info(
+                    "review_shadow_sufficiency_done",
+                    rounds=state.shadow_gap_rounds,
+                    passed=state.shadow_sufficiency_passed,
+                    tokens=gap_summary,
+                )
+
                 # 全链路影子：candidate 再跑反证/回改/协作/单写/投影；baseline 仍用
                 # 全局 plan（默认全 off），用户报告逐字节不变。
                 shadow_plan = _EnhancementPlan(
@@ -1039,10 +1241,20 @@ class _ReviewShadowCandidateStage:
                         extra_sources=search_sources,
                         revision_sink=shadow_sink,
                         plan=shadow_plan,
+                        audit_sink=state.shadow_audit,
                     )
                 finally:
                     state.shadow_revision_events = shadow_sink
                     state.shadow_chain_tokens = _flat_token_summary(chain_meter.summary())
+                    stop_payload = state.shadow_audit.get("stop_check")
+                    state.shadow_stop_check = (
+                        cast(dict[str, object], stop_payload)
+                        if isinstance(stop_payload, dict)
+                        else None
+                    )
+                    state.shadow_writer_applied = bool(
+                        state.shadow_audit.get("writer_applied", False)
+                    )
                     logger.info(
                         "review_shadow_full_chain_tokens", **chain_meter.summary()
                     )
@@ -1272,6 +1484,28 @@ async def _generate_trace_entry_inner(
         question = _unclassified_anomaly_question(anomaly)
         if question not in final_state.trace.unresolved_questions:
             final_state.trace.unresolved_questions.append(question)
+    if _review_stage_plan().shadow_full_chain:
+        # 节点 07：主链 trace 上跑一次独立反证（与五问投影对象一致，避免页面反证
+        # 对不上主判断）。best-effort：异常只 warning，不影响主链与五问落库。
+        try:
+            refutation = await refute_review(
+                final_state.trace,
+                snapshot,
+                llm=final_state.llm,
+                extra_sources=(
+                    final_state.ledger.to_source_records()
+                    if final_state.ledger is not None
+                    else None
+                ),
+            )
+            final_state.shadow_refutation = refutation.model_dump(mode="json")
+            final_state.shadow_audit["refutation_overall"] = refutation.overall_verdict
+        except Exception as e:  # noqa: BLE001 - 反证是附加链路，失败不阻塞
+            logger.warning(
+                "review_shadow_refutation_failed",
+                error=str(e),
+                exc_info=True,
+            )
     return _ReviewGenerationResult(
         trace=final_state.trace,
         ledger=final_state.ledger,
@@ -1281,6 +1515,13 @@ async def _generate_trace_entry_inner(
         shadow_tokens=final_state.shadow_tokens,
         shadow_revision_events=final_state.shadow_revision_events,
         shadow_chain_tokens=final_state.shadow_chain_tokens,
+        shadow_audit=final_state.shadow_audit,
+        shadow_refutation=final_state.shadow_refutation,
+        shadow_gap_rounds=final_state.shadow_gap_rounds,
+        shadow_sufficiency_passed=final_state.shadow_sufficiency_passed,
+        shadow_stop_check=final_state.shadow_stop_check,
+        shadow_writer_applied=final_state.shadow_writer_applied,
+        shadow_ledger=final_state.shadow_ledger,
     )
 
 
@@ -1405,9 +1646,12 @@ def _archive_review_shadow(
     if generation.shadow_status == "skipped":
         return
     try:
-        # 影子模式下 _enhancement_search_sources 返回 None（A2 未开），从影子账本回退。
+        # 全链路影子补证后的 candidate 证据表来自隔离副本 shadow_ledger；
+        # 无该字段（旧路径）时沿用旧回退：search_sources → generation.ledger。
         resolved_sources = search_sources
-        if not resolved_sources and generation.ledger is not None:
+        if generation.shadow_ledger is not None:
+            resolved_sources = generation.shadow_ledger.to_source_records()
+        elif not resolved_sources and generation.ledger is not None:
             resolved_sources = generation.ledger.to_source_records()
 
         candidate_markdown = ""
@@ -1468,6 +1712,13 @@ def _archive_review_shadow(
                     "evidence_ledger": evidence_rows,
                     "revision_events": generation.shadow_revision_events,
                     "enhance_tokens": generation.shadow_chain_tokens or None,
+                    # 任务 7 Task 4：节点 06/07/11 审计字段（缺失写 None/0，不伪造）。
+                    "refutation": generation.shadow_refutation,
+                    "stop_check": generation.shadow_audit.get("stop_check"),
+                    "gap_rounds": generation.shadow_gap_rounds,
+                    "sufficiency_passed": generation.shadow_sufficiency_passed,
+                    "writer_applied": generation.shadow_writer_applied,
+                    "shadow_audit": dict(generation.shadow_audit),
                 },
                 status=_SHADOW_STATUS.get(generation.shadow_status),
             ),
@@ -1600,6 +1851,12 @@ def _stage_card(context: StageContext) -> dict[str, object] | None:
 
 def _stage_revision_sink(context: StageContext) -> list[dict[str, object]] | None:
     return cast(list[dict[str, object]] | None, context.metadata["revision_sink"])
+
+
+def _stage_audit_sink(context: StageContext) -> dict[str, object] | None:
+    """影子全链审计出口（节点 11/10）：可选；baseline 增强调用时为 None。"""
+    raw = context.metadata.get("audit_sink")
+    return cast(dict[str, object], raw) if isinstance(raw, dict) else None
 
 
 class _ReviewDebateStage:
@@ -1735,6 +1992,10 @@ class _ReviewWriterStage:
         else:
             trace = await judgment_writer(trace, snapshot, llm)
         context.metadata["trace"] = trace
+        audit_sink = _stage_audit_sink(context)
+        if audit_sink is not None:
+            # 单写者成功写完才标记（节点 10 留痕；不改变单写者约束本身）
+            audit_sink["writer_applied"] = True
         return context
 
 
@@ -1755,12 +2016,17 @@ class _ReviewStopCheckStage:
     async def run(self, context: StageContext) -> StageContext:
         trace = _stage_trace(context)
         snapshot = _stage_snapshot(context)
-        stop_check(
+        report = stop_check(
             trace,
             snapshot,
             card=_stage_card(context),
             extra_sources=_stage_extra_sources(context),
         )
+        # 节点 11：结构化留痕供调用方/审计读取（仍只报不改、裁决仍归单写者）。
+        context.metadata["stop_check_report"] = report
+        audit_sink = _stage_audit_sink(context)
+        if audit_sink is not None:
+            audit_sink["stop_check"] = _stop_check_report_payload(report)
         return context
 
 
@@ -1811,6 +2077,7 @@ async def _enhance_trace_v4(
     extra_sources: Mapping[str, SourceRecord] | None = None,
     revision_sink: list[dict[str, object]] | None = None,
     plan: _EnhancementPlan | None = None,
+    audit_sink: dict[str, object] | None = None,
 ) -> MarketTraceResult:
     """计量外壳：反证 / 回改 / 协作 / 裁决各阶段的用量单独记账（北极星 §3.8）。"""
     meter = TokenMeter(name="review_enhance", budget=settings.review_token_budget)
@@ -1824,6 +2091,7 @@ async def _enhance_trace_v4(
                 extra_sources=extra_sources,
                 revision_sink=revision_sink,
                 plan=plan,
+                audit_sink=audit_sink,
             )
     finally:
         deactivate()
@@ -1856,6 +2124,7 @@ async def _enhance_trace_v4_inner(
     extra_sources: Mapping[str, SourceRecord] | None = None,
     revision_sink: list[dict[str, object]] | None = None,
     plan: _EnhancementPlan | None = None,
+    audit_sink: dict[str, object] | None = None,
 ) -> MarketTraceResult:
     """研究内核增强：debate_gate（反证）→[A1 局部回改]→ 协作 → judgment_writer（单写者）。
 
@@ -1871,6 +2140,8 @@ async def _enhance_trace_v4_inner(
         extra_sources: 检索证据登记表（A2）——回改与校验都要能解析 SEARCH_* 引用。
         revision_sink: 留痕出口：回改的 RevisionEvent + RevisionDecision 追加到这里，
             由调用方写进 AgentState / artifact（默认 None 表示不需要留痕）。
+        audit_sink: 影子全链审计出口（节点 11/10）：stop_check 报告与 writer_applied
+            写入这里；默认 None 表示不采集（旧调用零改动）。
     """
     plan = plan or _enhancement_plan()
     if plan is None:
@@ -1896,6 +2167,7 @@ async def _enhance_trace_v4_inner(
                 "card": card,
                 "extra_sources": extra_sources,
                 "revision_sink": revision_sink,
+                "audit_sink": audit_sink,
             },
         )
         stages: list[Stage] = [
@@ -1914,6 +2186,11 @@ async def _enhance_trace_v4_inner(
         # 报告为「已发生的修改」，否则 artifact 与 trace 会互相矛盾。
         if revision_sink is not None:
             revision_sink.clear()
+        if audit_sink is not None:
+            # 回滚后 stop_check/writer 的留痕不再代表最终 trace，必须清掉。
+            audit_sink.pop("stop_check", None)
+            audit_sink.pop("writer_applied", None)
+            audit_sink["enhancement_rolled_back"] = True
         return original_trace
     except Exception as e:  # noqa: BLE001
         logger.warning("review_v4_enhancement_failed", error=str(e))
@@ -2042,6 +2319,134 @@ def _normalize_prediction_validation(raw_pv: dict[str, object]) -> dict[str, obj
     return pv
 
 
+#: 任务 7：五问 key 的合法集合（与 review_adapter.FIVE_QUESTIONS 保持同一词表）。
+_FIVE_QUESTION_KEYS: frozenset[str] = frozenset(
+    {"world_change", "transmission", "expectation", "pricing", "regime_break"}
+)
+
+
+def _normalize_transmission_assessment(value: object) -> dict[str, object] | None:
+    """校验并归一化 LLM 输出的 ``transmission_assessment``。
+
+    返回 None 表示该字段类型不合法，调用方应整组丢弃（不阻断主解析）。
+    ``self_assessed`` 必须严格 bool（不接受字符串/数字），chain 必须是非空 str 列表。
+    """
+    if not isinstance(value, dict):
+        logger.warning(
+            "review_llm_transmission_assessment_dropped", reason="not_object"
+        )
+        return None
+    self_assessed = value.get("self_assessed", False)
+    if not isinstance(self_assessed, bool):
+        logger.warning(
+            "review_llm_transmission_assessment_dropped",
+            reason="invalid_self_assessed",
+        )
+        return None
+    raw_chain = value.get("chain", [])
+    if raw_chain is None:
+        raw_chain = []
+    if not isinstance(raw_chain, list) or any(
+        not isinstance(item, str) for item in raw_chain
+    ):
+        logger.warning(
+            "review_llm_transmission_assessment_dropped", reason="invalid_chain"
+        )
+        return None
+    chain = [item.strip() for item in raw_chain if item.strip()]
+    return {"self_assessed": self_assessed, "chain": chain}
+
+
+def _normalize_pricing_statements(value: object) -> dict[str, str] | None:
+    """校验并归一化 LLM 输出的 ``pricing_statements``（三句必填 + 禁精确百分比）。
+
+    任意一句缺失/为空，或命中 V19 精确百分比（如"已反映 70%"）→ 整组丢弃，
+    由 review_adapter 的确定性 fallback 补齐非空三句。
+    """
+    if not isinstance(value, dict):
+        logger.warning("review_llm_pricing_statements_dropped", reason="not_object")
+        return None
+    sentences: dict[str, str] = {}
+    for field_name in ("priced_in", "not_priced_in", "repricing_trigger"):
+        raw = value.get(field_name)
+        if not isinstance(raw, str) or not raw.strip():
+            logger.warning(
+                "review_llm_pricing_statements_dropped",
+                reason="missing_or_invalid_sentence",
+                field=field_name,
+            )
+            return None
+        text = raw.strip()
+        if contains_precise_pricing_percentage(text):
+            logger.warning(
+                "review_llm_pricing_statements_dropped",
+                reason="precise_percentage",
+                field=field_name,
+            )
+            return None
+        sentences[field_name] = text
+    return sentences
+
+
+def _normalize_question_conflicts(value: object) -> list[dict[str, object]]:
+    """校验并过滤 LLM 输出的 ``question_conflicts``（非法条目逐条丢弃）。"""
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        logger.warning("review_llm_question_conflicts_dropped", reason="not_list")
+        return []
+    result: list[dict[str, object]] = []
+    for index, item in enumerate(value):
+        if not isinstance(item, dict):
+            logger.warning(
+                "review_llm_question_conflict_dropped", index=index, reason="not_object"
+            )
+            continue
+        kind = item.get("kind")
+        resolution = item.get("resolution")
+        parties_raw = item.get("parties")
+        reason = item.get("reason", "")
+        if not isinstance(kind, str) or not kind.strip():
+            logger.warning(
+                "review_llm_question_conflict_dropped", index=index, reason="empty_kind"
+            )
+            continue
+        if not isinstance(resolution, str) or not resolution.strip():
+            logger.warning(
+                "review_llm_question_conflict_dropped",
+                index=index,
+                reason="empty_resolution",
+            )
+            continue
+        if not isinstance(parties_raw, list) or not parties_raw:
+            logger.warning(
+                "review_llm_question_conflict_dropped", index=index, reason="invalid_parties"
+            )
+            continue
+        parties: list[str] = []
+        parties_valid = True
+        for party in parties_raw:
+            if not isinstance(party, str) or party.strip() not in _FIVE_QUESTION_KEYS:
+                parties_valid = False
+                break
+            parties.append(party.strip())
+        if not parties_valid:
+            logger.warning(
+                "review_llm_question_conflict_dropped", index=index, reason="invalid_parties"
+            )
+            continue
+        reason_text = reason.strip() if isinstance(reason, str) else ""
+        result.append(
+            {
+                "kind": kind.strip(),
+                "parties": parties,
+                "resolution": resolution.strip(),
+                "reason": reason_text,
+            }
+        )
+    return result
+
+
 def _normalize_llm_trace_json(raw_json: str) -> str:
     """解析 LLM 输出的 JSON，归一化字段名与归因形态后返回。
 
@@ -2053,6 +2458,10 @@ def _normalize_llm_trace_json(raw_json: str) -> str:
       （hypothesis 只允许 weak 备选；LLM 可能在证据未闭环时误标 supported）
     否则 LLM 输出自相矛盾会被 validate_trace_against_snapshot 拒绝，
     导致整份报告降级为"生成暂时不可用"。
+
+    任务 7：同时解析/清洗五问加性字段（transmission_assessment /
+    pricing_statements / question_conflicts），非法字段整组或逐条丢弃并 warning，
+    不阻断主 JSON 解析（由 review_adapter 确定性 fallback 补齐）。
     """
     try:
         data = json.loads(raw_json)
@@ -2065,6 +2474,27 @@ def _normalize_llm_trace_json(raw_json: str) -> str:
     pv = data.get("prediction_validation")
     if isinstance(pv, dict) and pv.get("status") != "no_forecast":
         data["prediction_validation"] = _normalize_prediction_validation(pv)
+
+    if "transmission_assessment" in data:
+        normalized_assessment = _normalize_transmission_assessment(
+            data["transmission_assessment"]
+        )
+        if normalized_assessment is None:
+            data.pop("transmission_assessment", None)
+        else:
+            data["transmission_assessment"] = normalized_assessment
+
+    if "pricing_statements" in data:
+        normalized_pricing = _normalize_pricing_statements(data["pricing_statements"])
+        if normalized_pricing is None:
+            data.pop("pricing_statements", None)
+        else:
+            data["pricing_statements"] = normalized_pricing
+
+    if "question_conflicts" in data:
+        data["question_conflicts"] = _normalize_question_conflicts(
+            data["question_conflicts"]
+        )
 
     if data.get("attribution_status") == "hypothesis":
         if data.get("primary_chain_id") is not None:
@@ -2825,7 +3255,191 @@ async def _render_review_card(artifact: ReviewArtifact) -> str | None:
         return None
 
 
-def _build_review_report(artifact: ReviewArtifact, *, card: str | None = None) -> dict[str, object]:
+async def _render_review_notification(artifact: ReviewArtifact) -> str | None:
+    """任务 7：确定性通知模板投影（无 LLM），写入 ``five_questions.notification``。
+
+    失败降级 None，不阻断复盘落库。
+    """
+    try:
+        projector = NotificationProjector()
+        return await projector.render(
+            build_projection_source(artifact.trace, artifact.snapshot)
+        )
+    except Exception:  # noqa: BLE001 - 通知是加性字段，失败降级为 null
+        logger.warning("review_notification_projection_failed", exc_info=True)
+        return None
+
+
+def _stop_check_report_payload(report: StopCheckReport) -> dict[str, object]:
+    """把 ``StopCheckReport`` 转成结构化审计 dict（节点 11 / five_questions 共用）。"""
+    return {
+        "passed": report.passed,
+        "checked": report.checked,
+        "failures": [
+            {"check": failure.check, "detail": failure.detail}
+            for failure in report.failures
+        ],
+        "downgrade_hint": report.downgrade_hint,
+    }
+
+
+def _stop_check_payload(
+    trace: MarketTraceResult,
+    snapshot: MarketTraceSnapshot,
+    *,
+    extra_sources: Mapping[str, SourceRecord] | None,
+) -> dict[str, object] | None:
+    """任务 7：方法卡 stop_conditions 确定性检查（禁 LLM）转 payload 字段。
+
+    无方法卡（默认关闭）/ 检查异常 → None，不阻断报告落库。
+    """
+    try:
+        card = _drive_method_card()
+        if not card:
+            return None
+        report = stop_check(trace, snapshot, card=card, extra_sources=extra_sources)
+    except Exception:  # noqa: BLE001 - 附加审计字段，失败降级为 null
+        logger.warning("review_five_questions_stop_check_failed", exc_info=True)
+        return None
+    return _stop_check_report_payload(report)
+
+
+async def _compute_cross_period(
+    trace: MarketTraceResult,
+    snapshot: MarketTraceSnapshot,
+) -> dict[str, object] | None:
+    """节点 15：shadow full chain 下 best-effort 计算跨期溯源（失败 None，不阻断）。
+
+    只在 ``review_shadow_full_chain`` 开启时读取历史归档（短超时），关闭时零 IO、
+    保证默认/测试环境行为不变。
+    """
+    if not settings.review_shadow_full_chain:
+        return None
+    try:
+        current = cross_period_point_for_trace(
+            trace, snapshot, trade_date=snapshot.trade_date
+        )
+        previous_day = prev_trading_day(as_of_date(snapshot.captured_at)).isoformat()
+        async with asyncio.timeout(5):
+            result = await gather_cross_period_for_review(
+                current=current, end_date=previous_day, window=5
+            )
+    except Exception as e:  # noqa: BLE001 - 跨期溯源是加性字段，失败降级为 None
+        logger.warning("review_cross_period_failed", error=str(e))
+        return None
+    return result.model_dump(mode="json")
+
+
+def _shadow_audit_summary(
+    generation: _ReviewGenerationResult | None,
+    ledger: EvidenceLedger | None,
+) -> dict[str, object] | None:
+    """把影子全链审计汇总为 ``five_questions.shadow_audit``（未跑影子 → None）。"""
+    if generation is None:
+        return None
+    if generation.shadow_status == "skipped" and not generation.shadow_audit:
+        return None
+    audit: dict[str, object] = dict(generation.shadow_audit)
+    refutation = generation.shadow_refutation
+    refutation_overall: object = None
+    if isinstance(refutation, Mapping):
+        refutation_overall = refutation.get("overall_verdict")
+    stop_check_report = generation.shadow_stop_check
+    stop_check_passed: object = None
+    if isinstance(stop_check_report, Mapping):
+        stop_check_passed = stop_check_report.get("passed")
+    audit["shadow_status"] = generation.shadow_status
+    audit["evidence_ledger_entries"] = len(ledger.entries) if ledger is not None else 0
+    audit["shadow_ledger_entries"] = (
+        len(generation.shadow_ledger.entries)
+        if generation.shadow_ledger is not None
+        else None
+    )
+    audit["revision_events"] = len(generation.shadow_revision_events)
+    audit["gap_rounds"] = generation.shadow_gap_rounds
+    audit["sufficiency_passed"] = generation.shadow_sufficiency_passed
+    audit["refutation_overall"] = refutation_overall
+    audit["stop_check_passed"] = stop_check_passed
+    audit["writer_applied"] = generation.shadow_writer_applied
+    return audit
+
+
+def _report_five_questions_payload(
+    artifact: ReviewArtifact,
+    *,
+    five_questions_extra: Mapping[str, object] | None = None,
+    ledger: EvidenceLedger | None = None,
+    shadow_audit: Mapping[str, object] | None = None,
+    cross_period: Mapping[str, object] | None = None,
+) -> dict[str, object] | None:
+    """任务 7：为 review content 生成 ``five_questions`` 加性字段。
+
+    - artifact.five_questions 已有非空 dict 时直接沿用（回放/缓存场景）；
+    - 否则实时调用 review_adapter 确定性投影；
+    - 任何异常降级返回 None（旧报告字段仍照常落库）。
+    """
+    extra = five_questions_extra or {}
+    raw_notification = extra.get("notification")
+    notification = raw_notification if isinstance(raw_notification, str) else None
+
+    existing = getattr(artifact, "five_questions", None)
+    if isinstance(existing, dict) and existing:
+        payload = dict(existing)
+        if notification is not None and payload.get("notification") is None:
+            payload["notification"] = notification
+        return payload
+
+    try:
+        trace = artifact.trace
+        snapshot = artifact.snapshot
+        lineage = getattr(trace, "lineage", None)
+        raw_report_date = (
+            getattr(lineage, "trade_date", None) if lineage is not None else None
+        ) or getattr(snapshot, "trade_date", None)
+        report_date = str(raw_report_date) if raw_report_date else None
+        parent_ids = (
+            [str(item) for item in (getattr(lineage, "parent_judgment_ids", []) or [])]
+            if lineage is not None
+            else []
+        )
+        raw_sources = getattr(artifact, "search_sources", None)
+        extra_sources: Mapping[str, SourceRecord] | None = (
+            raw_sources if isinstance(raw_sources, Mapping) else None
+        )
+        raw_refutation = getattr(artifact, "refutation", None)
+        refutation: Mapping[str, object] | None = (
+            raw_refutation if isinstance(raw_refutation, Mapping) else None
+        )
+        stop_check_payload = _stop_check_payload(
+            trace, snapshot, extra_sources=extra_sources
+        )
+        return build_five_questions_payload(
+            trace,
+            snapshot,
+            extra_sources=extra_sources,
+            ledger=ledger,
+            refutation=refutation,
+            parent_judgment_ids=parent_ids,
+            cross_period=cross_period,
+            report_date=report_date,
+            stop_check=stop_check_payload,
+            notification=notification,
+            shadow_audit=shadow_audit,
+        )
+    except Exception:  # noqa: BLE001 - 加性字段失败不得阻断旧报告落库
+        logger.warning("review_five_questions_build_failed", exc_info=True)
+        return None
+
+
+def _build_review_report(
+    artifact: ReviewArtifact,
+    *,
+    card: str | None = None,
+    five_questions_extra: Mapping[str, object] | None = None,
+    ledger: EvidenceLedger | None = None,
+    shadow_audit: Mapping[str, object] | None = None,
+    cross_period: Mapping[str, object] | None = None,
+) -> dict[str, object]:
     """把已验证的 ReviewArtifact 封装成 schema v2 的持久化结构。
 
     schema v2：display_report 提供前端直接消费的字段，details 保留原始 markdown，
@@ -2834,6 +3448,7 @@ def _build_review_report(artifact: ReviewArtifact, *, card: str | None = None) -
     REVIEW-03：lineage 同时镜像到 content 顶层，下游无需深入
     ``market_trace.trace.lineage`` 即可取到 judgment_id / parent。
     B5：``card`` 非空时加性写入 ``display_report.card``，旧字段不变。
+    任务 7：加性写入顶层 ``five_questions``（旧键与顺序不变；生成失败降级为省略）。
     """
     lineage = artifact.trace.lineage
     artifact_id = artifact.artifact_id or (
@@ -2863,6 +3478,15 @@ def _build_review_report(artifact: ReviewArtifact, *, card: str | None = None) -
             "trace": artifact.trace.model_dump(mode="json"),
         },
     }
+    five_questions = _report_five_questions_payload(
+        artifact,
+        five_questions_extra=five_questions_extra,
+        ledger=ledger,
+        shadow_audit=shadow_audit,
+        cross_period=cross_period,
+    )
+    if five_questions is not None:
+        content["five_questions"] = five_questions
     return content
 
 
@@ -2874,6 +3498,9 @@ async def _persist_review_report(
     artifact: ReviewArtifact,
     *,
     data_source: str = "review_agent",
+    ledger: EvidenceLedger | None = None,
+    shadow_audit: Mapping[str, object] | None = None,
+    cross_period: Mapping[str, object] | None = None,
 ) -> bool:
     """把复盘写入 Node 端 analysis_reports；返回是否确认写库成功。
 
@@ -2884,7 +3511,15 @@ async def _persist_review_report(
     """
     await _ensure_review_lineage(artifact, report_date)
     card = await _render_review_card(artifact)
-    content = _build_review_report(artifact, card=card)
+    notification = await _render_review_notification(artifact)
+    content = _build_review_report(
+        artifact,
+        card=card,
+        five_questions_extra={"notification": notification},
+        ledger=ledger,
+        shadow_audit=shadow_audit,
+        cross_period=cross_period,
+    )
     for attempt in range(1, _REVIEW_PERSIST_ATTEMPTS + 1):
         try:
             saved = await node_api.save_analysis_report(
@@ -3025,6 +3660,8 @@ async def run(state: AgentState) -> dict[str, object]:
                 prediction=None,
                 search_sources=artifact.search_sources,
                 local_revisions=artifact.local_revisions,
+                refutation=artifact.refutation,
+                five_questions=artifact.five_questions,
             )
             # 与完整路径（步骤 8）保持一致：只有 scheduler / manual 触发才写公共报告。
             # 普通用户访问命中缓存时不得写库——否则用户的每次浏览都会覆盖当日复盘，
@@ -3161,6 +3798,8 @@ async def run(state: AgentState) -> dict[str, object]:
         prediction=None,
         search_sources=search_sources,
         local_revisions=revision_sink or None,
+        # 任务 7 Task 4：独立反证结果挂到主链 artifact（影子全链门控，默认 None）。
+        refutation=generation.shadow_refutation if generation is not None else None,
     )
 
     # 5.5 REVIEW-03：lineage 必须在写缓存前附着，否则缓存里丢 judgment_id。
@@ -3189,7 +3828,13 @@ async def run(state: AgentState) -> dict[str, object]:
     # 8. 持久化到 DB（仅 scheduler/manual 触发；普通用户访问不写公共报告）
     persisted = False
     if state.get("trigger_source") in {"scheduler", "manual"}:
-        persisted = await _persist_review_report(report_date, artifact)
+        persisted = await _persist_review_report(
+            report_date,
+            artifact,
+            ledger=ledger,
+            shadow_audit=_shadow_audit_summary(generation, ledger),
+            cross_period=await _compute_cross_period(trace, snapshot),
+        )
     # 双保险：确认写库后才补发 review_done，预测由 PredictionConsumer 独立消费；
     # 旧串行断链（无总线）由 helper 显式告警。
     if persisted and state.get("trigger_source") in {"scheduler", "manual"}:
@@ -3226,6 +3871,8 @@ async def run_review(
     report_date: str,
     snapshot_kind: Literal["quick", "full"],
     trace_id: str,
+    snapshot_override: MarketTraceSnapshot | None = None,
+    persist: bool = True,
 ) -> ReviewRunResult:
     """收盘溯源直接调用入口（供 scheduler 和 trigger 端点使用）。
 
@@ -3241,10 +3888,17 @@ async def run_review(
     覆盖逻辑：snapshot_kind="quick" 时先检查是否已有 full 报告。
     如果已有 full，跳过持久化（quick 不覆盖 full），返回 status="skipped"。
 
+    任务 7 Task 5 回放入口（向后兼容可选参数，默认值保持旧行为逐字节不变）：
+    - ``snapshot_override``：用已归档的 ``MarketTraceSnapshot`` 代替实时 build_fn 与
+      大盘取数（仍执行 ``validate_snapshot_discovery``）；
+    - ``persist=False``：回放模式，跳过既有报告查询、快照/复盘归档、缓存写入、
+      Node 写库、生产影子归档、scene 探针与长期事实落盘；仍跑 LLM/研究/影子全链，
+      并返回可落盘的 ``five_questions`` / ``trace`` / ``snapshot`` / ``shadow_audit`` 等。
+      用于历史回放与服务器端真实 LLM 影子全链验证，不写生产 DB/缓存/归档。
+
     B11/G11 修复：本函数体内有 `from ... import build_market_trace_snapshot` 等
     运行时 from-import，会绕过 iterate replay 的模块属性 patch；迭代闭环
     （iterate/run_case）回放必须显式拒绝本入口，防止未来接入时静默泄漏。
-    签名保持不变，仅加守卫（is_replay_mode 读 env REPLAY_CASE_ID）。
     """
     from aistock_agent.common.replay_mode import is_replay_mode
 
@@ -3260,7 +3914,8 @@ async def run_review(
 
     # 覆盖检查：quick 时如果已有 full 报告，跳过
     # 用 quiet 版：报告不存在(404)是常态（quick 先于 full 生成），静默返回 None，不打 error 噪音
-    if snapshot_kind == "quick":
+    # 回放模式（persist=False）不查询生产已有报告，避免 Node API 依赖与只读干扰。
+    if persist and snapshot_kind == "quick":
         existing = await node_api.get_analysis_report_quiet("review", report_date)
         if _is_full_report(existing):
             logger.info(
@@ -3290,23 +3945,26 @@ async def run_review(
 
         build_fn = build_market_trace_snapshot
 
-    # 冻结事实快照
-    try:
-        snapshot = await build_fn(report_date)
-    except Exception as e:
-        logger.error(
-            "run_review_snapshot_failed",
-            error=str(e),
-            exc_info=True,
-            trace_id=trace_id,
-        )
-        return ReviewRunResult(
-            status="degraded",
-            report_date=report_date,
-            snapshot_kind=snapshot_kind,
-            trace_id=trace_id,
-            markdown=DEGRADED_RESPONSE,
-        )
+    # 冻结事实快照：回放模式直接使用归档快照（不触网 build / 大盘取数）
+    if snapshot_override is not None:
+        snapshot = snapshot_override
+    else:
+        try:
+            snapshot = await build_fn(report_date)
+        except Exception as e:
+            logger.error(
+                "run_review_snapshot_failed",
+                error=str(e),
+                exc_info=True,
+                trace_id=trace_id,
+            )
+            return ReviewRunResult(
+                status="degraded",
+                report_date=report_date,
+                snapshot_kind=snapshot_kind,
+                trace_id=trace_id,
+                markdown=DEGRADED_RESPONSE,
+            )
 
     # 校验 + 归档
     try:
@@ -3326,22 +3984,24 @@ async def run_review(
             markdown=DEGRADED_RESPONSE,
         )
 
-    try:
-        archive_market_trace_snapshot(snapshot)
-    except Exception as e:
-        logger.error(
-            "run_review_archive_snapshot_failed",
-            error=str(e),
-            exc_info=True,
-            trace_id=trace_id,
-        )
-        return ReviewRunResult(
-            status="degraded",
-            report_date=report_date,
-            snapshot_kind=snapshot_kind,
-            trace_id=trace_id,
-            markdown=DEGRADED_RESPONSE,
-        )
+    # 回放模式不写生产归档目录（快照归档是生产副作用）。
+    if persist:
+        try:
+            archive_market_trace_snapshot(snapshot)
+        except Exception as e:
+            logger.error(
+                "run_review_archive_snapshot_failed",
+                error=str(e),
+                exc_info=True,
+                trace_id=trace_id,
+            )
+            return ReviewRunResult(
+                status="degraded",
+                report_date=report_date,
+                snapshot_kind=snapshot_kind,
+                trace_id=trace_id,
+                markdown=DEGRADED_RESPONSE,
+            )
 
     # discovery 为空时构造空 trace；异动闸门放行未分类异动时继续走 LLM 归因。
     discovery_status = snapshot.phenomenon_discovery.status
@@ -3409,9 +4069,12 @@ async def run_review(
     # 渲染 + 构造 artifact（预测已退役：run_review 不再内联 run_predict，
     # 由 ReviewFullConsumer 在 status=ok 时发布 review_done 驱动预测，T2 已实现）
     # Spec Cbis：校验通过后附着渠道B场景确认（探针失败降级，不阻断渲染）。
-    await _attach_scene_confirmations(trace, report_date)
+    # 回放模式跳过 scene 探针（可能触网），不让回放依赖生产 Node API。
+    if persist:
+        await _attach_scene_confirmations(trace, report_date)
     markdown = render_market_trace_markdown(trace, snapshot, extra_sources=search_sources)
-    if generation is not None:
+    # 回放模式不写生产 RunArchive（影子产物由回放脚本自行落盘）。
+    if persist and generation is not None:
         _archive_review_shadow(
             generation,
             trace=trace,
@@ -3430,10 +4093,60 @@ async def run_review(
         prediction=None,
         search_sources=search_sources,
         local_revisions=revision_sink or None,
+        # 任务 7 Task 4：独立反证结果挂到主链 artifact（影子全链门控，默认 None）。
+        refutation=generation.shadow_refutation if generation is not None else None,
     )
 
     # REVIEW-03：lineage 必须在写缓存前附着，否则缓存里丢 judgment_id。
-    await _ensure_review_lineage(artifact, report_date)
+    # 回放模式不触网解析上游父报告，使用确定性本地血缘（parent_status=parent_missing）。
+    if persist:
+        await _ensure_review_lineage(artifact, report_date)
+    else:
+        _attach_replay_lineage(artifact, report_date)
+
+    # ---- 回放模式（persist=False）：不归档/不缓存/不写库，直接产出可落盘内容 ----
+    if not persist:
+        shadow_audit = _shadow_audit_summary(generation, ledger)
+        cross_period = await _compute_cross_period(trace, snapshot)
+        card = await _render_review_card(artifact)
+        notification = await _render_review_notification(artifact)
+        content = _build_review_report(
+            artifact,
+            card=card,
+            five_questions_extra={"notification": notification},
+            ledger=ledger,
+            shadow_audit=shadow_audit,
+            cross_period=cross_period,
+        )
+        raw_five_questions = content.get("five_questions")
+        five_questions: dict[str, object] | None = (
+            raw_five_questions if isinstance(raw_five_questions, dict) else None
+        )
+        refutation_payload = (
+            generation.shadow_refutation if generation is not None else None
+        )
+        logger.info(
+            "run_review_replay_done",
+            report_date=report_date,
+            snapshot_kind=snapshot_kind,
+            trace_id=trace_id,
+            local_revisions=len(revision_sink),
+            evidence_searches=len(ledger.entries) if ledger is not None else 0,
+        )
+        return ReviewRunResult(
+            status="ok",
+            report_date=report_date,
+            snapshot_kind=snapshot_kind,
+            trace_id=trace_id,
+            markdown=markdown,
+            five_questions=five_questions,
+            trace=trace.model_dump(mode="json"),
+            snapshot=snapshot.model_dump(mode="json"),
+            shadow_audit=shadow_audit,
+            refutation=refutation_payload if isinstance(refutation_payload, dict) else None,
+            ledger_entries=len(ledger.entries) if ledger is not None else 0,
+            tokens=_replay_tokens(generation),
+        )
 
     # 归档 + 缓存
     if not archive_review(markdown, snapshot.snapshot_id, report_date=report_date):
@@ -3470,6 +4183,9 @@ async def run_review(
         report_date,
         artifact,
         data_source=f"review_agent_{snapshot_kind}",
+        ledger=ledger,
+        shadow_audit=_shadow_audit_summary(generation, ledger),
+        cross_period=await _compute_cross_period(trace, snapshot),
     )
     if not persisted:
         logger.error(

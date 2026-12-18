@@ -540,10 +540,9 @@ def build_claim_drafts(
                     ),
                 ),
                 pricing_detail=PricingDetail(
-                    market_reaction="，".join(reaction),
-                    implied_conditions=[],
-                    assumptions=[],
-                    unrecognizable_reason="V1 无估值模型与经营假设，定价隐含条件不可识别",
+                    priced_in="，".join(reaction),
+                    not_priced_in="缺少估值模型与经营假设，无法识别尚未计入价格的预期",
+                    repricing_trigger="缺少可验证的重新定价触发条件",
                 ),
                 invalid_if=(
                     InvalidIf(
@@ -828,8 +827,12 @@ def compare_with_market_insight(run: ShadowRun, payload: Mapping[str, Any]) -> C
     def status_of(question: str) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
         state = snapshot.questions[question]
         if isinstance(state, PricingQuestionState):
-            missing = [*state.market_reaction.missing, *state.implied_conditions.missing]
-            claims = tuple(state.market_reaction.claims)
+            missing = [
+                *state.priced_in.missing,
+                *state.not_priced_in.missing,
+                *state.repricing_trigger.missing,
+            ]
+            claims = tuple(state.priced_in.claims)
         else:
             missing = list(state.missing)
             claims = tuple(state.claims)

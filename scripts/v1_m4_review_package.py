@@ -266,10 +266,11 @@ def _shadow_side(snapshot: Any) -> str:
     lines = []
     for key in ("world_change", "transmission", "expectation", "pricing", "regime_break"):
         state = snapshot.questions[key]
-        if hasattr(state, "market_reaction"):
+        if hasattr(state, "priced_in"):
             lines.append(
-                f"- {key}: **{state.status}**（反应 {state.market_reaction.status}"
-                f" / 隐含 {state.implied_conditions.status}）"
+                f"- {key}: **{state.status}**（已含 {state.priced_in.status}"
+                f" / 未含 {state.not_priced_in.status}"
+                f" / 重定价 {state.repricing_trigger.status}）"
             )
         else:
             note = "；".join(state.missing) if state.missing else "—"
@@ -320,10 +321,10 @@ def _question_answers(
         if state is None:
             shadow_answers.append("未覆盖")
             continue
-        if key == "pricing" and hasattr(state, "market_reaction"):
-            reaction = state.market_reaction
-            claims = list(getattr(reaction, "claims", []) or [])
-            status = str(getattr(reaction, "status", ""))
+        if key == "pricing" and hasattr(state, "priced_in"):
+            priced_in = state.priced_in
+            claims = list(getattr(priced_in, "claims", []) or [])
+            status = str(getattr(priced_in, "status", ""))
             if not claims or status == "insufficient":
                 shadow_answers.append("未覆盖")
             else:
@@ -481,15 +482,17 @@ def _emit_package(
                 "gates": {
                     "G-Q3": snapshot.questions["expectation"].status,
                     "G-Q4": {
-                        "reaction": snapshot.questions["pricing"].market_reaction.status,
-                        "implied": snapshot.questions["pricing"].implied_conditions.status,
+                        "priced_in": snapshot.questions["pricing"].priced_in.status,
+                        "not_priced_in": snapshot.questions["pricing"].not_priced_in.status,
+                        "repricing_trigger": snapshot.questions["pricing"].repricing_trigger.status,
                     },
                 },
                 "prefilled_judgments": {
                     "G-Q3": snapshot.questions["expectation"].status,
                     "G-Q4": {
-                        "reaction": snapshot.questions["pricing"].market_reaction.status,
-                        "implied": snapshot.questions["pricing"].implied_conditions.status,
+                        "priced_in": snapshot.questions["pricing"].priced_in.status,
+                        "not_priced_in": snapshot.questions["pricing"].not_priced_in.status,
+                        "repricing_trigger": snapshot.questions["pricing"].repricing_trigger.status,
                     },
                     "rows": [
                         {

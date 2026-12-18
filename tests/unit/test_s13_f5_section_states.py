@@ -6,7 +6,7 @@
 - 缺一个 section 时其余 section 仍保留内容
 - ``generating`` 不进 P0 ``NodeStatus``（它属于运行态）
 - 缺口不许用默认文本掩盖
-- pricing 继续区分 market_reaction 与 implied_conditions
+- pricing 区分 priced_in / not_priced_in / repricing_trigger 三维度
 - 无估值模型时：反应 confirmed、隐含条件 insufficient、外层 hypothesis
 - 真实案例的 expectation 缺失时输出明确 missing，不伪造 surprise
 - 不触碰节奏仓位字段
@@ -141,19 +141,22 @@ def test_f5_not_applicable_section_is_content_not_gap() -> None:
     assert view["status"] == "not_applicable"
 
 
-# ---------------- pricing 双子状态 ----------------
+# ---------------- pricing 三维度子状态 ----------------
 
 
 def test_f5_pricing_splits_reaction_and_implied() -> None:
     judgment = _synthetic_judgment()
     view = pricing_view(judgment)
 
-    assert view["market_reaction"]["status"] == "confirmed"
-    assert view["market_reaction"]["claims"]
-    assert view["implied_conditions"]["status"] == "insufficient"
-    assert view["implied_conditions"]["claims"] == []
-    assert view["implied_conditions"]["missing"]
-    # P0 聚合：反应 confirmed + 隐含 insufficient → 外层 hypothesis
+    assert view["priced_in"]["status"] == "confirmed"
+    assert view["priced_in"]["claims"]
+    assert view["not_priced_in"]["status"] == "insufficient"
+    assert view["not_priced_in"]["claims"] == []
+    assert view["not_priced_in"]["missing"]
+    assert view["repricing_trigger"]["status"] == "insufficient"
+    assert view["repricing_trigger"]["claims"] == []
+    assert view["repricing_trigger"]["missing"]
+    # P0 聚合：已含 confirmed + 未含/重定价 insufficient → 外层 hypothesis
     assert view["status"] == "hypothesis"
     assert judgment.sections["pricing"].status == "hypothesis"
 

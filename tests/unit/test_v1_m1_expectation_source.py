@@ -172,8 +172,10 @@ def test_q3_for_post_hoc_sample_is_insufficient_with_zero_evidence() -> None:
         BLOCKER_TEXT["no_consensus_before_public_date"],
         BLOCKER_TEXT["actual_release_time_unproven"],
         BLOCKER_TEXT["first_actual_unverified"],
+        OFFICIAL_PROOF_BLOCKER,
         BLOCKER_TEXT["official_release_proof_unavailable"],
     }
+    assert OFFICIAL_PROOF_BLOCKER in q3.missing
     # 台账数值只进审计
     assert q3.audit["consensus_value"] is None
     assert q3.audit["first_observed_actual_value"] == 0.6
@@ -330,7 +332,9 @@ async def test_fetch_q3_uses_node_api_and_degrades_on_failure() -> None:
     )
     assert ok.allowed is False
     assert ok.post_hoc is True
-    assert len(ok.missing) == 4
+    # 三个中文缺口句 + 机器码 official_release_proof_unavailable + 中文说明 = 5 条
+    assert len(ok.missing) == 5
+    assert OFFICIAL_PROOF_BLOCKER in ok.missing
 
     unavailable = await fetch_q3_expectation(
         slot=_slot(), period="2026-11", api=_CaptureClient(None)
