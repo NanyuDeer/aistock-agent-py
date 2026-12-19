@@ -41,6 +41,7 @@ from aistock_agent.domain.top_level.cross_period import (
 from aistock_agent.domain.top_level.judgment_verification import (
     JudgmentVerificationRecord,
     ObservedMarketOutcome,
+    observe_market_outcome,
     verify_five_questions,
 )
 from aistock_agent.domain.top_level.review_adapter import trace_to_judgment
@@ -55,7 +56,7 @@ from aistock_agent.research.refutation.engine import Answer, Comparison, Finding
 from aistock_agent.research.refutation.review import refute_review
 from aistock_agent.research.stop_check import StopCheckReport
 from aistock_agent.research.token_meter import TokenMeter, activate, deactivate
-from aistock_agent.schemas.market_trace import ReviewArtifact, SourceRecord
+from aistock_agent.schemas.market_trace import MarketMoveProfile, ReviewArtifact, SourceRecord
 from tests.unit.test_review_validation import _make_valid_snapshot, _make_valid_trace
 
 _CAPTURED_AT = datetime(2026, 7, 17, 15, 30, tzinfo=UTC)
@@ -1578,6 +1579,299 @@ def test_verify_five_questions_not_verifiable_without_usable_observation_or_crit
         observed=_observed(),
     )
     assert insufficient.verdict == "not_verifiable"
+
+
+# ============================================================================
+# 节点 14 生产接线：观测适配 + run_review 持久化路径写入 judgment_verification
+# ============================================================================
+
+
+def _snapshot_with_move(direction: str | None) -> object:
+    """构造带/不带 market_move 的合法快照（direction=None 表示缺失）。"""
+    snapshot = _make_valid_snapshot()
+    if direction is None:
+        return snapshot
+    move = MarketMoveProfile(
+        as_of="2026-07-17",
+        kind="broad_same_direction",
+        direction=direction,  # type: ignore[arg-type]
+    )
+    return snapshot.model_copy(update={"market_move": move})
+
+
+def test_observe_market_outcome_maps_snapshot_and_trace() -> None:
+    snapshot = _snapshot_with_move("up")
+    trace = _make_valid_trace()
+
+    observed = observe_market_outcome(snapshot, trace, report_date="2026-07-17")  # type: ignore[arg-type]
+
+    assert observed.observed_at == snapshot.captured_at  # type: ignore[attr-defined]
+    assert observed.next_trade_date == date(2026, 7, 17)
+    assert observed.observed_direction == "up"
+    assert observed.observed_primary_category == "domestic_macro_policy"
+
+    # market_move 缺失 → unknown，不猜方向
+    missing_move = observe_market_outcome(_snapshot_with_move(None), trace)  # type: ignore[arg-type]
+    assert missing_move.observed_direction == "unknown"
+
+    # primary_chain_id 为空 → observed_primary_category 为 None
+    trace_no_primary = trace.model_copy(update={"primary_chain_id": None})
+    no_primary = observe_market_outcome(snapshot, trace_no_primary)  # type: ignore[arg-type]
+    assert no_primary.observed_primary_category is None
+
+
+def _prev_judgment_with_verify_date() -> object:
+    """上一交易日研判：verify_at 对齐当前观测日（2026-07-17），且经 V9 一致更新。"""
+    judgment = _judgment(market_move={"direction": "up"})
+    attribution_section = judgment.sections["attribution"].model_copy(  # type: ignore[attr-defined]
+        update={"status": "confirmed"}
+    )
+    sections = {**judgment.sections, "attribution": attribution_section}  # type: ignore[attr-defined]
+    return judgment.model_copy(  # type: ignore[attr-defined]
+        update={
+            "verify_at": date(2026, 7, 17),
+            "attribution_status": "confirmed",
+            "sections": sections,
+        }
+    )
+
+
+def _prev_report_with_judgment(judgment: object) -> dict[str, object]:
+    return {
+        "id": 1,
+        "report_type": "review",
+        "report_date": "2026-07-16",
+        "content": {
+            "five_questions": {
+                "schema_version": "five_questions.v1",
+                "judgment": judgment.model_dump(mode="json"),  # type: ignore[attr-defined]
+            }
+        },
+    }
+
+
+@pytest.mark.asyncio
+async def test_compute_judgment_verification_reads_prev_day_and_returns_record(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prev_report = _prev_report_with_judgment(_prev_judgment_with_verify_date())
+    reads = AsyncMock(return_value=prev_report)
+    monkeypatch.setattr(review_module.node_api, "get_analysis_report_quiet", reads)
+
+    payload = await review_module._compute_judgment_verification(
+        _REPORT_DATE,
+        _snapshot_with_move("up"),  # type: ignore[arg-type]
+        _make_valid_trace(),
+    )
+
+    reads.assert_awaited_once_with("review", "2026-07-16")
+    assert isinstance(payload, dict)
+    assert payload["verdict"] == "correct"
+    assert payload["reason"] == "预期方向与主因分类均与观测一致"
+    assert payload["observed_direction"] == "up"
+    assert payload["next_trade_date"] == "2026-07-17"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "prev_report",
+    [
+        None,
+        {"content": {}},
+        {"content": {"five_questions": {}}},
+        {"content": {"five_questions": {"judgment": {"judgment_id": "not-a-valid-judgment"}}}},
+        {"content": "not-json"},
+    ],
+)
+async def test_compute_judgment_verification_omits_on_unusable_prev_report(
+    monkeypatch: pytest.MonkeyPatch, prev_report: object
+) -> None:
+    """上一日缺失/无五问/非法 judgment：返回 None，绝不抛异常。"""
+    reads = AsyncMock(return_value=prev_report)
+    monkeypatch.setattr(review_module.node_api, "get_analysis_report_quiet", reads)
+
+    payload = await review_module._compute_judgment_verification(
+        _REPORT_DATE,
+        _snapshot_with_move("up"),  # type: ignore[arg-type]
+        _make_valid_trace(),
+    )
+
+    assert payload is None
+
+
+@pytest.mark.asyncio
+async def test_compute_judgment_verification_swallows_network_exception(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reads = AsyncMock(side_effect=RuntimeError("node api down"))
+    monkeypatch.setattr(review_module.node_api, "get_analysis_report_quiet", reads)
+
+    payload = await review_module._compute_judgment_verification(
+        _REPORT_DATE,
+        _snapshot_with_move("up"),  # type: ignore[arg-type]
+        _make_valid_trace(),
+    )
+
+    assert payload is None
+
+
+def test_build_review_report_injects_judgment_verification_additively(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "method_card_drive_enabled", False)
+    artifact = _artifact()
+    verification = {
+        "judgment_id": "judgment_20260716_market_ALL_1d",
+        "verdict": "correct",
+        "reason": "预期方向与主因分类均与观测一致",
+    }
+
+    baseline = review_module._build_review_report(artifact)
+    injected = review_module._build_review_report(
+        artifact, judgment_verification=verification
+    )
+
+    assert "judgment_verification" not in baseline["five_questions"]
+    assert injected["five_questions"]["judgment_verification"] == verification
+    # 旧键不受影响
+    assert injected["display_report"] == baseline["display_report"]
+    assert injected["judgment_id"] == baseline["judgment_id"]
+
+
+def test_build_review_report_skips_judgment_verification_when_five_questions_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "method_card_drive_enabled", False)
+    monkeypatch.setattr(
+        review_module, "_report_five_questions_payload", lambda *a, **k: None
+    )
+
+    content = review_module._build_review_report(
+        _artifact(), judgment_verification={"verdict": "correct"}
+    )
+
+    assert "five_questions" not in content
+
+
+@pytest.mark.asyncio
+async def test_persist_review_report_forwards_judgment_verification(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "method_card_drive_enabled", False)
+    verification = {"judgment_id": "judgment_prev", "verdict": "wrong", "reason": "不一致"}
+    with patch(
+        "aistock_agent.agents.workers.review.node_api.save_analysis_report",
+        new=AsyncMock(return_value={"id": 1}),
+    ) as save:
+        ok = await review_module._persist_review_report(
+            _REPORT_DATE, _artifact(), judgment_verification=verification
+        )
+
+    assert ok is True
+    content = save.call_args.kwargs["content"]
+    assert content["five_questions"]["judgment_verification"] == verification
+
+
+@pytest.mark.asyncio
+async def test_persist_review_report_omits_verification_when_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证缺失时其它内容照常落库，five_questions 不含 judgment_verification。"""
+    monkeypatch.setattr(settings, "method_card_drive_enabled", False)
+    with patch(
+        "aistock_agent.agents.workers.review.node_api.save_analysis_report",
+        new=AsyncMock(return_value={"id": 1}),
+    ) as save:
+        ok = await review_module._persist_review_report(_REPORT_DATE, _artifact())
+
+    assert ok is True
+    content = save.call_args.kwargs["content"]
+    assert content["five_questions"]["schema_version"] == "five_questions.v1"
+    assert "judgment_verification" not in content["five_questions"]
+
+
+@pytest.mark.asyncio
+async def test_run_review_persist_path_computes_and_passes_judgment_verification(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """run_review(persist=True) 持久化路径自动计算并把验证记录传给落库。"""
+    _disable_review_flags(monkeypatch)
+    snapshot = _snapshot_with_move("up")
+    trace = _make_valid_trace()
+    prev_report = _prev_report_with_judgment(_prev_judgment_with_verify_date())
+    reads = AsyncMock(return_value=prev_report)
+    monkeypatch.setattr(review_module.node_api, "get_analysis_report_quiet", reads)
+    monkeypatch.setattr(review_module, "_build_trace_llm", lambda: object())
+    monkeypatch.setattr(
+        review_module,
+        "_generate_trace_entry",
+        AsyncMock(return_value=review_module._ReviewGenerationResult(trace=trace, ledger=None)),
+    )
+    monkeypatch.setattr(review_module, "archive_market_trace_snapshot", lambda s: None)
+    monkeypatch.setattr(review_module, "archive_review", lambda *a, **k: True)
+    monkeypatch.setattr(
+        review_module, "set_cached_review", AsyncMock(return_value=True)
+    )
+    monkeypatch.setattr(review_module, "_attach_scene_confirmations", AsyncMock())
+    monkeypatch.setattr(review_module, "_archive_review_shadow", lambda *a, **k: None)
+    monkeypatch.setattr(review_module, "_ensure_review_lineage", AsyncMock())
+    monkeypatch.setattr(review_module, "_persist_fact_ledger", lambda *a, **k: 0)
+    monkeypatch.setattr(
+        review_module, "_compute_cross_period", AsyncMock(return_value=None)
+    )
+    persist = AsyncMock(return_value=True)
+    monkeypatch.setattr(review_module, "_persist_review_report", persist)
+
+    result = await review_module.run_review(
+        report_date=_REPORT_DATE,
+        snapshot_kind="full",
+        trace_id="verify-wiring-001",
+        snapshot_override=snapshot,  # type: ignore[arg-type]
+        persist=True,
+    )
+
+    assert result.status == "ok"
+    persist.assert_awaited_once()
+    verification = persist.await_args.kwargs["judgment_verification"]
+    assert isinstance(verification, dict)
+    assert verification["verdict"] == "correct"
+    assert verification["reason"] == "预期方向与主因分类均与观测一致"
+
+
+@pytest.mark.asyncio
+async def test_run_review_persist_false_does_not_compute_or_write_verification(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """回放模式 persist=False 不触网、不写 judgment_verification。"""
+    _disable_review_flags(monkeypatch)
+    snapshot = _snapshot_with_move("up")
+    trace = _make_valid_trace()
+    reads = AsyncMock(side_effect=AssertionError("replay must not read prev report"))
+    monkeypatch.setattr(review_module.node_api, "get_analysis_report_quiet", reads)
+    monkeypatch.setattr(review_module, "_build_trace_llm", lambda: object())
+    monkeypatch.setattr(
+        review_module,
+        "_generate_trace_entry",
+        AsyncMock(return_value=review_module._ReviewGenerationResult(trace=trace, ledger=None)),
+    )
+    monkeypatch.setattr(
+        review_module,
+        "_compute_cross_period",
+        AsyncMock(return_value=None),
+    )
+
+    result = await review_module.run_review(
+        report_date=_REPORT_DATE,
+        snapshot_kind="full",
+        trace_id="verify-wiring-002",
+        snapshot_override=snapshot,  # type: ignore[arg-type]
+        persist=False,
+    )
+
+    assert result.status == "ok"
+    assert isinstance(result.five_questions, dict)
+    assert "judgment_verification" not in result.five_questions
+    reads.assert_not_awaited()
 
 
 # ============================================================================
