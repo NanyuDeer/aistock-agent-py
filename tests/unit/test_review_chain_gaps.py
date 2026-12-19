@@ -320,7 +320,7 @@ async def test_refute_review_infer_failure_returns_inconclusive_with_coverage() 
     result = await refute_review(trace, snapshot, llm=llm)
 
     assert result.overall_verdict == "inconclusive"
-    assert result.overall_reason == "独立反证失败：RuntimeError"
+    assert result.overall_reason == "独立反证调用失败，暂记为无法判断"
     assert result.evidence_ids == []
     assert result.claim_refutations == []
     assert result.coverage.total == len(snapshot.sources)
@@ -354,12 +354,13 @@ async def test_refute_review_retries_once_on_validation_value_error() -> None:
     assert len(llm.calls) == 3
     assert llm.calls[1][0] is Answer
     assert llm.calls[2][0] is Comparison
-    # 重试时仅在对比阶段追加纠正提示，避免干扰独立回答阶段
+    # 重试轮两个阶段都追加纠正提示，并带上上一轮具体错误摘要
     answer_system = str(llm.calls[1][1][0].content)
     comparison_system = str(llm.calls[2][1][0].content)
-    assert "纠正提示" not in answer_system
+    assert "纠正提示" in answer_system
     assert "纠正提示" in comparison_system
     assert "overall_verdict" in comparison_system
+    assert "primary verdict mismatch" in comparison_system
 
 
 @pytest.mark.asyncio
@@ -381,16 +382,19 @@ async def test_refute_review_retry_both_fail_returns_inconclusive_with_coverage(
         result = await refute_review(trace, snapshot, llm=llm)
 
     assert result.overall_verdict == "inconclusive"
-    assert result.overall_reason == "独立反证失败：ValueError"
+    assert result.overall_reason == "独立反证未通过一致性校验，暂记为无法判断"
     assert result.evidence_ids == []
     assert result.claim_refutations == []
     assert result.coverage.total == len(snapshot.sources)
     assert result.coverage.admitted == len(snapshot.sources)
-    # 两次尝试 × (Answer + Comparison)
-    assert len(llm.calls) == 4
+    # 三次尝试 × (Answer + Comparison)
+    assert len(llm.calls) == 6
     messages = [record.getMessage() for record in caplog.records]
     assert any(
-        "attempts=2/2" in message and "ValueError" in message for message in messages
+        "attempts=3/3" in message
+        and "ValueError" in message
+        and "primary verdict mismatch" in message
+        for message in messages
     )
 
 
