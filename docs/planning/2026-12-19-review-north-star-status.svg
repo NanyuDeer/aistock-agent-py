@@ -41,7 +41,7 @@
     .foot{fill:#5b6b7c;font:400 11px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
   </style>
 
-  <text class="title" x="40" y="32">review 北极星链路 · 现状（2026-12-19 收尾）</text>
+  <text class="title" x="40" y="32">review 北极星链路 · 现状（2026-12-20 更新）</text>
   <text class="sub" x="40" y="54">对照 north-star.md §2.1 / §3：预读 → 现象 → 研究 → 补证 → 反证 → 回改 → 协作 → 裁决 → 出口 → 验证 → 下一轮</text>
 
   <circle cx="46" cy="76" r="4" fill="#16a34a"/><text class="legend" x="56" y="80">生产 LIVE</text>
@@ -57,13 +57,13 @@
     <rect x="58" y="135" width="132" height="72" rx="8"/>
     <text class="nt" x="72" y="161">01 预读快照</text>
     <text class="ns" x="72" y="181">14 份冻结 / PIT</text>
-    <text class="ns" x="72" y="196">12-10 归档实跑</text>
+    <text class="ns" x="72" y="196">5 日归档重跑</text>
   </g>
   <g class="live">
     <rect x="212" y="135" width="132" height="72" rx="8"/>
     <text class="nt" x="226" y="161">02 现象发现</text>
     <text class="ns" x="226" y="181">同日分位 / 闸门</text>
-    <text class="ns" x="226" y="196">12/14 命中 detected</text>
+    <text class="ns" x="226" y="196">5 日 2 detected / 3 无现象</text>
   </g>
   <g class="shadow">
     <rect x="366" y="135" width="132" height="72" rx="8"/>
@@ -74,20 +74,20 @@
   <g class="shadow">
     <rect x="520" y="135" width="132" height="72" rx="8"/>
     <text class="nt" x="534" y="161">04 追问检索</text>
-    <text class="ns" x="534" y="181">影子 12-10 检索 3 次</text>
+    <text class="ns" x="534" y="181">12-14/18 各检索 3 次</text>
     <text class="ns" x="534" y="196">检索证据暂不支撑 confirmed</text>
   </g>
   <g class="shadow">
     <rect x="674" y="135" width="132" height="72" rx="8"/>
     <text class="nt" x="688" y="161">05 证据账本</text>
     <text class="ns" x="688" y="181">append-only / 隔离</text>
-    <text class="ns" x="688" y="196">10/14 影子有账本</text>
+    <text class="ns" x="688" y="196">12-14/18 账本 3 条</text>
   </g>
   <g class="shadow">
     <rect x="828" y="135" width="132" height="72" rx="8"/>
     <text class="nt" x="842" y="161">06 充分性补证</text>
     <text class="ns" x="842" y="181">影子 gap loop 已接</text>
-    <text class="ns" x="842" y="196">12-10 passed / 0 轮</text>
+    <text class="ns" x="842" y="196">12-14/18 passed / 0 轮</text>
   </g>
 
   <path class="edge-live" d="M190 171 L208 171" marker-end="url(#m-live)"/>
@@ -99,7 +99,7 @@
   <path class="edge-shadow" d="M894 207 L894 258 L845 258 L845 311" marker-end="url(#m-shadow)"/>
 
   <rect class="panel" x="40" y="280" width="920" height="150" rx="12"/>
-  <text class="panel-title" x="56" y="302">修正：先证伪 → 局部回改 → 裁决（影子全链已在 12-10 真实 LLM 回放跑通）</text>
+  <text class="panel-title" x="56" y="302">修正：先证伪 → 局部回改 → 裁决（影子全链已在 12-14/12-18 重跑 valid）</text>
 
   <g class="shadow">
     <rect x="760" y="315" width="170" height="72" rx="8"/>
@@ -117,7 +117,7 @@
     <rect x="300" y="315" width="170" height="72" rx="8"/>
     <text class="n2t" x="316" y="341">09 协作</text>
     <text class="n2s" x="316" y="362">tier 0–3 已实现</text>
-    <text class="n2s" x="316" y="378">记账已补 · 12-10 tier 0</text>
+    <text class="n2s" x="316" y="378">记账已补 · 12-14/18 tier 0</text>
   </g>
   <g class="shadow">
     <rect x="70" y="315" width="170" height="72" rx="8"/>
@@ -150,7 +150,7 @@
   <g class="live">
     <rect x="415" y="495" width="150" height="72" rx="8"/>
     <text class="nt" x="429" y="521">13 预见</text>
-    <text class="ns" x="429" y="541">PREDICTION_FORESIGHT 开</text>
+    <text class="ns" x="429" y="541">预见开关已开（生产）</text>
     <text class="ns" x="429" y="556">12-18 实跑 ok · 检索触发</text>
   </g>
   <g class="live">
@@ -179,5 +179,5 @@
   <rect class="cross" x="40" y="667" width="920" height="34" rx="8"/>
   <text class="crosst" x="56" y="689">横切：FLOW_KEYWORDS 已扩至 20 词 · time_order 日期精度已修 · 方法卡 2 张已开 drive · 三层验收/校准曲线缺</text>
 
-  <text class="foot" x="40" y="726">证据：docs/world-model/2026-12-19-任务7-验收记录.md · 5 日重跑（12-14~12-18）· 预见 12-18 实跑 · 2026-12-19 收尾</text>
+  <text class="foot" x="40" y="726">证据：docs/world-model/2026-12-19-任务7-验收记录.md · 5 日重跑（12-14~12-18）· 权威结论修复 · 2026-12-20 更新</text>
 </svg>
