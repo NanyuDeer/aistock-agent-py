@@ -135,6 +135,8 @@ def test_meter_config_callback_records_and_enforces_budget():
     activate(meter)
     try:
         config = meter_config()
+        assert set(config) == {"callbacks"}
+        assert len(config["callbacks"]) == 1
         callback = config["callbacks"][0]
         callback.on_llm_end(
             SimpleNamespace(usage_metadata={"input_tokens": 50, "output_tokens": 10})

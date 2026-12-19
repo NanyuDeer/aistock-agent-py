@@ -22,8 +22,6 @@ from typing import Any
 import structlog
 from langchain_core.callbacks import BaseCallbackHandler
 
-from aistock_agent.observability.langfuse_tracing import with_langfuse_callbacks
-
 logger = structlog.get_logger()
 
 #: 允许在预算的 1.2 倍内浮动（与 P12 一致：硬上限是护栏，不是精确值）
@@ -218,18 +216,7 @@ def meter_config() -> dict[str, object]:
         # LangChain 回调协议要求 raise_error 才让异常穿透管理器
         raise_error = True
 
-    # Langfuse 只是叠加观测 handler：关闭时原样返回单元素列表，预算逻辑零改动。
-    # 为什么必须在这里合并：研究 agent / 直调 LLM 都显式传 config["callbacks"]，
-    # 会覆盖 run 入口写入的 ContextVar（langchain ensure_config 语义）。
-    callbacks = with_langfuse_callbacks([_MeterCallback()])
-    config: dict[str, object] = {"callbacks": callbacks}
-    # handler 已叠加（列表由 1 变 2）才追加阶段名：Langfuse 的 LangChain handler 用
-    # run.name 作 observation 名，带上阶段后 dashboard 能直接按「研究/合成」看 token。
-    if len(callbacks) > 1:
-        phase = active_meter.current_phase
-        config["run_name"] = f"{active_meter.name}.{phase}"
-        config["metadata"] = {"phase": phase, "meter": active_meter.name}
-    return config
+    return {"callbacks": [_MeterCallback()]}
 
 
 @contextmanager
