@@ -193,17 +193,33 @@ async def _default_runner(
 
 
 async def _default_init_pool() -> None:
+    """初始化 HTTP 与 Redis 连接池。
+
+    persist=True 写库前 ``run_review`` 会调用 ``set_cached_review``，它依赖
+    ``RedisPool`` 单例；只初始化 HttpClientPool 会让缓存写入抛
+    ``RedisPool not initialized`` → run_review 返回 degraded（2026-12-19 实测）。
+    """
     load_env_files()
     from aistock_agent.common.http_client import HttpClientPool
     from aistock_agent.config import settings
+    from aistock_agent.memory.cache.redis_pool import RedisPool
 
     await HttpClientPool.init(timeout=settings.http_timeout_seconds)
+    try:
+        await RedisPool.init(settings.redis_url, settings.redis_max_connections)
+    except Exception:
+        await HttpClientPool.close()
+        raise
 
 
 async def _default_close_pool() -> None:
     from aistock_agent.common.http_client import HttpClientPool
+    from aistock_agent.memory.cache.redis_pool import RedisPool
 
-    await HttpClientPool.close()
+    try:
+        await RedisPool.close()
+    finally:
+        await HttpClientPool.close()
 
 
 # ============================================================================
