@@ -105,12 +105,12 @@
     <rect x="760" y="315" width="170" height="72" rx="8"/>
     <text class="n2t" x="776" y="341">07 反证</text>
     <text class="n2s" x="776" y="362">独立 refuter 已接</text>
-    <text class="n2s" x="776" y="378">12-10 upheld · 覆盖 76 条</text>
+    <text class="n2s" x="776" y="378">12-14 upheld · 12-18 weakened</text>
   </g>
   <g class="shadow">
     <rect x="530" y="315" width="170" height="72" rx="8"/>
     <text class="n2t" x="546" y="341">08 局部回改</text>
-    <text class="n2s" x="546" y="362">12-10 applied 4 条</text>
+    <text class="n2s" x="546" y="362">12-18 applied 4 条</text>
     <text class="n2s" x="546" y="378">insufficient 扩容已测</text>
   </g>
   <g class="shadow">
@@ -122,7 +122,7 @@
   <g class="shadow">
     <rect x="70" y="315" width="170" height="72" rx="8"/>
     <text class="n2t" x="86" y="341">10 单写者裁决</text>
-    <text class="n2s" x="86" y="362">12-10 writer_applied</text>
+    <text class="n2s" x="86" y="362">12-14/12-18 writer_applied</text>
     <text class="n2s" x="86" y="378">影子 · 用户仍旧链</text>
   </g>
 
@@ -139,7 +139,7 @@
     <rect x="55" y="495" width="150" height="72" rx="8"/>
     <text class="nt" x="69" y="521">11 风险 / 停止</text>
     <text class="ns" x="69" y="541">方法卡已开（drive）</text>
-    <text class="ns" x="69" y="556">5 日 stop_check 产出 · checked=0</text>
+    <text class="ns" x="69" y="556">confirmed 日 checked=1 passed</text>
   </g>
   <g class="live">
     <rect x="235" y="495" width="150" height="72" rx="8"/>
@@ -162,8 +162,8 @@
   <g class="partial">
     <rect x="775" y="495" width="150" height="72" rx="8"/>
     <text class="nt" x="789" y="521">15 跨期溯源</text>
-    <text class="ns" x="789" y="541">生产已计算（5 日实例）</text>
-    <text class="ns" x="789" y="556">TTL 缺失 → unclear</text>
+    <text class="ns" x="789" y="541">生产已计算 · 归档兜底</text>
+    <text class="ns" x="789" y="556">12-14 missing=0；无现象日 unclear</text>
   </g>
 
   <path class="edge-live" d="M205 531 L231 531" marker-end="url(#m-live)"/>
@@ -177,7 +177,7 @@
   <text class="v1t" x="56" y="647">V1 对象层（已接 review 影子投影）：五信封 · WorldStateView 壳 · Q3=insufficient 含 missing · review_adapter 五问 + 传导深度四级</text>
 
   <rect class="cross" x="40" y="667" width="920" height="34" rx="8"/>
-  <text class="crosst" x="56" y="689">横切：FLOW_KEYWORDS 已扩至 20 词 · 方法卡 2 张已开 drive（stop_check 5/5 产出） · token 只记账无硬上限 · 三层验收/校准曲线缺</text>
+  <text class="crosst" x="56" y="689">横切：FLOW_KEYWORDS 已扩至 20 词 · time_order 日期精度已修 · 方法卡 2 张已开 drive · 三层验收/校准曲线缺</text>
 
   <text class="foot" x="40" y="726">证据：docs/world-model/2026-12-19-任务7-验收记录.md · 5 日重跑（12-14~12-18）· 预见 12-18 实跑 · 2026-12-19 收尾</text>
 </svg>
