@@ -201,6 +201,104 @@ def test_time_order_skips_when_no_primary_chain() -> None:
     assert result.passed is True
 
 
+def _shanghai_dt(year: int, month: int, day: int, hour: int, minute: int, second: int = 0) -> datetime.datetime:
+    return datetime.datetime(
+        year, month, day, hour, minute, second,
+        tzinfo=datetime.timezone(datetime.timedelta(hours=8)),
+    )
+
+
+def _date_only_observable_snapshot(date_str: str = "2026-12-14"):  # type: ignore[no-untyped-def]
+    """observable_result 引用的 INDEX_000001_SH 设为日期精度（UTC 午夜）。"""
+    occurrence = datetime.datetime.fromisoformat(f"{date_str}T00:00:00+00:00")
+    return _add_source(
+        _make_valid_snapshot(), "INDEX_000001_SH", occurred_at=occurrence
+    )
+
+
+def test_time_order_date_only_observable_passes_same_shanghai_day() -> None:
+    """真实事故：market_fact occurred_at 为 UTC 午夜（日期精度），同日 trigger 不应误判倒序。"""
+    from aistock_agent.research.methods.checks import check_time_order
+
+    snapshot = _add_source(
+        _date_only_observable_snapshot(),
+        "NEWS_001",
+        occurred_at=_shanghai_dt(2026, 12, 14, 11, 0, 2),
+    )
+    result = check_time_order(_make_valid_trace(), snapshot, "primary_chain", "")
+
+    assert result.passed is True
+    assert result.skipped is False
+    assert "上海日期" in result.detail
+
+    # 盘中 15:05 上海时间同日同样通过（12-18 事故形态）
+    snapshot_1818 = _add_source(
+        _date_only_observable_snapshot("2026-12-18"),
+        "NEWS_001",
+        occurred_at=_shanghai_dt(2026, 12, 18, 15, 5, 0),
+    )
+    result_1505 = check_time_order(
+        _make_valid_trace(), snapshot_1818, "primary_chain", ""
+    )
+    assert result_1505.passed is True
+    assert result_1505.skipped is False
+    assert "上海日期" in result_1505.detail
+
+
+def test_time_order_date_only_observable_fails_when_trigger_next_shanghai_day() -> None:
+    """observable 为日期精度时，trigger 落到次日（上海日期）仍按时间倒序失败。"""
+    from aistock_agent.research.methods.checks import check_time_order
+
+    snapshot = _add_source(
+        _date_only_observable_snapshot("2026-12-14"),
+        "NEWS_001",
+        occurred_at=_shanghai_dt(2026, 12, 15, 9, 0, 0),
+    )
+    result = check_time_order(_make_valid_trace(), snapshot, "primary_chain", "")
+
+    assert result.passed is False
+    assert result.skipped is False
+    assert "上海日期" in result.detail
+    assert "2026-12-15" in result.detail and "2026-12-14" in result.detail
+
+
+def test_time_order_naive_utc_midnight_treated_as_date_only() -> None:
+    """naive datetime 按 UTC 处理：UTC 午夜 → 日期精度，按上海日期比较。"""
+    from aistock_agent.research.methods.checks import check_time_order
+
+    snapshot = _add_source(
+        _make_valid_snapshot(),
+        "INDEX_000001_SH",
+        occurred_at=datetime.datetime(2026, 12, 14, 0, 0, 0),
+    )
+    snapshot = _add_source(
+        snapshot, "NEWS_001", occurred_at=_shanghai_dt(2026, 12, 14, 15, 5, 0)
+    )
+    result = check_time_order(_make_valid_trace(), snapshot, "primary_chain", "")
+
+    assert result.passed is True
+    assert "上海日期" in result.detail
+
+
+def test_time_order_shanghai_midnight_converted_to_utc_is_not_date_only() -> None:
+    """边界：上海 00:00 = UTC 前一天 16:00，不是 UTC 午夜 → 仍走精确 timestamp 比较。"""
+    from aistock_agent.research.methods.checks import check_time_order
+
+    # 2026-12-13T16:00:00+00:00 = 2026-12-14 00:00 上海（显式时刻，非日期精度）
+    observable = datetime.datetime(2026, 12, 13, 16, 0, 0, tzinfo=datetime.UTC)
+    snapshot = _add_source(
+        _make_valid_snapshot(), "INDEX_000001_SH", occurred_at=observable
+    )
+    snapshot = _add_source(
+        snapshot, "NEWS_001", occurred_at=_shanghai_dt(2026, 12, 14, 11, 0, 2)
+    )
+    result = check_time_order(_make_valid_trace(), snapshot, "primary_chain", "")
+
+    assert result.passed is False
+    assert "上海日期" not in result.detail
+    assert "trigger" in result.detail
+
+
 # ---------------------------------------------------------------------------
 # check_evidence_weight
 # ---------------------------------------------------------------------------

@@ -39,7 +39,10 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Literal
 
 import structlog
@@ -146,6 +149,131 @@ class TraceHistory:
     missing_dates: list[str]
 
 
+def _parse_captured_at(value: object) -> datetime | None:
+    """解析归档快照 captured_at；naive 按 UTC，非法返回 None。"""
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            parsed = datetime.fromisoformat(text)
+        except ValueError:
+            return None
+    else:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=UTC)
+    return parsed
+
+
+def _load_archived_snapshot(date_str: str) -> dict[str, object] | None:
+    """读取本地归档 facts 快照：优先非 quick，再取 captured_at 最新。"""
+    compact = date_str.replace("-", "")
+    review_dir = Path("docs/agent-outputs/review")
+    if not review_dir.is_dir():
+        return None
+    candidates = sorted(
+        path
+        for path in review_dir.glob(f"trace*-{compact}*facts.json")
+        if path.is_file()
+    )
+    best_rank: tuple[int, float, str] | None = None
+    best_snapshot: dict[str, object] | None = None
+    for path in candidates:
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            logger.debug(
+                "historical_trace_archive_snapshot_skip",
+                date=date_str,
+                path=str(path),
+                error=str(exc),
+            )
+            continue
+        if not isinstance(raw, dict) or raw.get("trade_date") != date_str:
+            continue
+        captured = _parse_captured_at(raw.get("captured_at"))
+        non_quick = 0 if "quick" in path.name else 1
+        rank = (
+            non_quick,
+            captured.timestamp() if captured is not None else 0.0,
+            path.name,
+        )
+        if best_rank is None or rank > best_rank:
+            best_rank = rank
+            best_snapshot = raw
+    return best_snapshot
+
+
+def _load_archived_run_report(date_str: str) -> dict[str, object] | None:
+    """TTL 兜底：DB 无可用报告时从本地归档 runs + facts 重建同形 report。
+
+    归档证据（只读、best-effort，任何异常只记 warning 返回 None）：
+    - run：``docs/agent-outputs/runs/<date>/review/review_*.json`` 按文件名取最新，
+      取 ``baseline.content.trace``，无则 ``candidate.content.trace``；
+    - snapshot：``docs/agent-outputs/review`` 下匹配该交易日的 facts 快照。
+    不编造字段、不读未来日期（调用方窗口只包含 <= end_date）。
+    """
+    try:
+        runs_dir = Path("docs/agent-outputs/runs") / date_str / "review"
+        run_files = sorted(p for p in runs_dir.glob("review_*.json") if p.is_file())
+        if not run_files:
+            return None
+        run_path = run_files[-1]
+        try:
+            archive = json.loads(run_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            logger.warning(
+                "historical_trace_archive_run_unreadable",
+                date=date_str,
+                path=str(run_path),
+                error=str(exc),
+            )
+            return None
+        if not isinstance(archive, dict):
+            return None
+        baseline = archive.get("baseline")
+        baseline_content = baseline.get("content") if isinstance(baseline, dict) else None
+        trace = (
+            baseline_content.get("trace")
+            if isinstance(baseline_content, dict)
+            else None
+        )
+        if not isinstance(trace, dict):
+            candidate = archive.get("candidate")
+            candidate_content = (
+                candidate.get("content") if isinstance(candidate, dict) else None
+            )
+            trace = (
+                candidate_content.get("trace")
+                if isinstance(candidate_content, dict)
+                else None
+            )
+        if not isinstance(trace, dict):
+            return None
+        snapshot = _load_archived_snapshot(date_str)
+        if snapshot is None:
+            return None
+        return {
+            "content": {
+                "market_trace": {"trace": trace, "snapshot": snapshot},
+                "display_report": {
+                    "summary": trace.get("attribution_summary", ""),
+                },
+            }
+        }
+    except Exception as exc:  # noqa: BLE001 —— 兜底读取失败只降级，不阻断预见 agent
+        logger.warning(
+            "historical_trace_archive_fallback_failed",
+            date=date_str,
+            error=str(exc),
+            exc_info=True,
+        )
+        return None
+
+
 async def load_trace_history(*, end_date: str, window: int) -> TraceHistory:
     """读过去 ``window`` 个交易日的溯源摘要，``days`` 按日期**升序**（oldest → newest）。
 
@@ -164,15 +292,20 @@ async def load_trace_history(*, end_date: str, window: int) -> TraceHistory:
     days: list[DailyTraceSummary] = []
     missing_dates: list[str] = []
     for date_str in reversed(dates):  # window_dates 降序 → 翻转为时间正序
-        try:
-            reports = await node_api.list_analysis_reports("review", date_str)
-        except Exception:  # noqa: BLE001 —— 历史读失败只降级，不阻断预见 agent
-            logger.warning("historical_trace_read_failed", date=date_str, exc_info=True)
-            missing_dates.append(date_str)
-            continue
         # 摘要按「同一份报告」组装：summary / magnitude 必须与 driver 同源同日，
         # 不跨报告拼装（报告可能重复归档，取数顺序由 _report_with_trace 统一裁决）。
-        report = _report_with_trace(reports)
+        report: dict[str, object] | None = None
+        try:
+            reports = await node_api.list_analysis_reports("review", date_str)
+            report = _report_with_trace(reports)
+        except Exception:  # noqa: BLE001 —— 历史读失败只降级，不阻断预见 agent
+            logger.warning("historical_trace_read_failed", date=date_str, exc_info=True)
+        if report is None:
+            # 生产 report TTL=7 天清理后 DB 无行：尝试本地归档 run + facts 兜底
+            archived = _load_archived_run_report(date_str)
+            if archived is not None:
+                logger.info("historical_trace_archive_fallback_used", date=date_str)
+                report = archived
         if report is None:
             missing_dates.append(date_str)
             continue

@@ -462,6 +462,55 @@ def test_payload_shape_titles_order_sources_and_determinism() -> None:
         assert all(claim["claim_id"] for claim in item["claims"])
 
 
+def test_payload_attribution_metadata_reflects_trace_for_three_statuses() -> None:
+    """加性顶层 attribution：详情/预览用权威结论元数据（不改 judgment 契约）。"""
+    for status in ("confirmed", "hypothesis", "not_applicable"):
+        trace = _trace().model_copy(update={"attribution_status": status})
+        payload = build_five_questions_payload(
+            trace, _snapshot(), report_date="2026-12-17"
+        )
+
+        assert payload["attribution"] == {
+            "status": status,
+            "confidence": "medium",
+            "primary_chain_id": "liquidity_driver",
+            "alternative_chain_id": "external_risk",
+            "primary_verdict": "资金面收紧与成交缩量主导当日回调",
+        }
+        JudgmentEnvelope.model_validate(payload["judgment"])
+
+
+def test_payload_attribution_metadata_handles_missing_candidates_and_verdicts() -> None:
+    """主因候选缺失/空 trace：不编造，null/"" 如实返回。"""
+    trace = _trace().model_copy(
+        update={
+            "attribution_status": "insufficient",
+            "confidence": "low",
+            "primary_chain_id": "missing_primary",
+            "alternative_chain_id": None,
+        }
+    )
+    payload = build_five_questions_payload(trace, _snapshot(), report_date="2026-12-17")
+    assert payload["attribution"] == {
+        "status": "insufficient",
+        "confidence": "low",
+        "primary_chain_id": "missing_primary",
+        "alternative_chain_id": None,
+        "primary_verdict": "",
+    }
+
+    empty = build_five_questions_payload(
+        _empty_trace(), _empty_snapshot(), report_date="2026-12-17"
+    )
+    assert empty["attribution"] == {
+        "status": "insufficient",
+        "confidence": "low",
+        "primary_chain_id": None,
+        "alternative_chain_id": None,
+        "primary_verdict": "",
+    }
+
+
 def test_payload_conflicts_include_competing_hypotheses() -> None:
     payload = build_five_questions_payload(_trace(), _snapshot())
     kinds = {(item["kind"], tuple(item["parties"])) for item in payload["conflicts"]}
