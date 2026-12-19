@@ -347,3 +347,37 @@ def test_main_execute_with_injected_runner_returns_nonzero_on_failure(
     failed = json.loads((out_dir / "summary-2026-07-15.json").read_text(encoding="utf-8"))
     assert failed["status"] == "failed"
     assert any("degraded" in str(err) for err in failed["errors"])
+
+
+@pytest.mark.asyncio
+async def test_default_pool_init_initializes_redis_and_closes_both(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """回归 2026-12-19 生产事故：默认池初始化漏 RedisPool 会让 persist=True 写缓存 degraded。"""
+    from aistock_agent.common.http_client import HttpClientPool
+    from aistock_agent.memory.cache.redis_pool import RedisPool
+
+    calls: list[str] = []
+
+    async def fake_http_init(*, timeout: float) -> None:
+        calls.append("http_init")
+
+    async def fake_http_close() -> None:
+        calls.append("http_close")
+
+    async def fake_redis_init(url: str, max_connections: int = 20) -> None:
+        calls.append("redis_init")
+
+    async def fake_redis_close() -> None:
+        calls.append("redis_close")
+
+    monkeypatch.setattr(rerun, "load_env_files", lambda: None)
+    monkeypatch.setattr(HttpClientPool, "init", fake_http_init)
+    monkeypatch.setattr(HttpClientPool, "close", fake_http_close)
+    monkeypatch.setattr(RedisPool, "init", fake_redis_init)
+    monkeypatch.setattr(RedisPool, "close", fake_redis_close)
+
+    await rerun._default_init_pool()
+    await rerun._default_close_pool()
+
+    assert calls == ["http_init", "redis_init", "redis_close", "http_close"]
