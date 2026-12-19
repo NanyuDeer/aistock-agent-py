@@ -112,6 +112,38 @@ def snapshot_kind_for(snapshot: object) -> SnapshotKind:
     return "quick" if "quick" in snapshot_id else "full"
 
 
+def load_rerun_snapshot(date_str: str, *, facts_dir: Path) -> object:
+    """优先选该日全量归档快照（``trace-YYYYMMDD-*``），找不到再回退 ``load_snapshot``。
+
+    为什么不能直接用 ``load_snapshot``：它按 ``phenomenon_status=detected`` 优先排序，
+    无显著现象的交易日会选中 quick 快照；而 ``run_review(snapshot_kind="quick",
+    persist=True)`` 看到已有 full 报告会直接返回 skipped（不重写五问）。生产重跑既要
+    覆盖原有 full 行，就必须优先用 full 快照。
+    """
+    compact = date_str.replace("-", "")
+    candidates = sorted(
+        (facts_dir.glob(f"trace-{compact}-*facts.json")),
+        key=lambda item: item.name,
+        reverse=True,
+    )
+    for path in candidates:
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            snapshot = _validate_snapshot(raw)
+        except Exception:  # noqa: BLE001 - 单份坏文件跳过，继续找
+            continue
+        if str(getattr(snapshot, "trade_date", "")) == date_str:
+            return snapshot
+    return load_snapshot(date_str, facts_dir=facts_dir)
+
+
+def _validate_snapshot(raw: object) -> object:
+    """按 ``MarketTraceSnapshot`` 校验归档 JSON（惰性 import 避免顶层导入 settings）。"""
+    from aistock_agent.schemas.market_trace import MarketTraceSnapshot
+
+    return MarketTraceSnapshot.model_validate(raw)
+
+
 def report_content_mapping(report: object) -> Mapping[str, object] | None:
     """从未知形状的报告行里取 content mapping（兼容 JSON 字符串）。"""
     if not isinstance(report, Mapping):
@@ -186,7 +218,7 @@ def build_dry_run_plan(dates: Sequence[str], *, facts_dir: Path) -> tuple[list[d
     for date_str in sorted(dates):
         entry: dict[str, object] = {"date": date_str}
         try:
-            snapshot = load_snapshot(date_str, facts_dir=facts_dir)
+            snapshot = load_rerun_snapshot(date_str, facts_dir=facts_dir)
             entry.update(
                 {
                     "status": "ready",
@@ -239,9 +271,9 @@ async def _process_date(
         _write_json(out_dir / f"summary-{date_str}.json", summary)
         return summary
 
-    # 1) 加载该日归档快照
+    # 1) 加载该日归档快照（优先 full，避免 quick 遇到已有 full 报告被 skip）
     try:
-        snapshot = load_snapshot(date_str, facts_dir=facts_dir)
+        snapshot = load_rerun_snapshot(date_str, facts_dir=facts_dir)
     except Exception as exc:  # noqa: BLE001 - 单日失败记录后继续后一日
         errors.append(f"load_snapshot: {type(exc).__name__}: {exc}")
         return _finish()
