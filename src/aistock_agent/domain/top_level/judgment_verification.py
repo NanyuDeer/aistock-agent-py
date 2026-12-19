@@ -30,7 +30,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import date, datetime
-from typing import Literal
+from typing import Literal, cast
 
 from pydantic import BaseModel, ConfigDict
 
@@ -122,6 +122,70 @@ class JudgmentVerificationRecord(BaseModel):
     verdict: VerifyVerdict
     reason: str = ""
     observed_at: datetime | None = None
+
+
+def _field(source: object, name: str) -> object:
+    """从对象或 Mapping 里取字段（纯函数适配，兼容 model 与 dict 测试替身）。"""
+    if isinstance(source, Mapping):
+        return source.get(name)
+    return getattr(source, name, None)
+
+
+def _coerce_trade_date(value: object) -> date | None:
+    """把快照 trade_date / report_date 归一成 date；缺失或非法返回 None。"""
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            return date.fromisoformat(text[:10])
+        except ValueError:
+            return None
+    return None
+
+
+def observe_market_outcome(
+    snapshot: object,
+    trace: object,
+    *,
+    report_date: str | date | None = None,
+) -> ObservedMarketOutcome:
+    """节点 14 观测适配（确定性纯函数、无 IO、不读时钟）。
+
+    生产里把「当前交易日的冻结快照 + 归因 trace」转成对上一日研判的观测：
+    - ``observed_at``：``snapshot.captured_at``；
+    - ``next_trade_date``：``snapshot.trade_date``（缺失/非法时回退 ``report_date``）；
+    - ``observed_direction``：``snapshot.market_move.direction``，缺失或非法一律
+      ``unknown``（绝不猜方向）；
+    - ``observed_primary_category``：``trace.primary_chain_id``，空白归一为 ``None``。
+    """
+    captured_at = _field(snapshot, "captured_at")
+    if not isinstance(captured_at, datetime):
+        raise ValueError("snapshot.captured_at 缺失或不是 datetime，无法构造观测")
+    next_trade_date = _coerce_trade_date(_field(snapshot, "trade_date"))
+    if next_trade_date is None:
+        next_trade_date = _coerce_trade_date(report_date)
+    market_move = _field(snapshot, "market_move")
+    raw_direction = _field(market_move, "direction") if market_move is not None else None
+    direction: ObservedDirection = "unknown"
+    if isinstance(raw_direction, str) and raw_direction in _KNOWN_DIRECTIONS:
+        direction = cast(ObservedDirection, raw_direction)
+    raw_primary = _field(trace, "primary_chain_id")
+    primary_category = (
+        raw_primary.strip()
+        if isinstance(raw_primary, str) and raw_primary.strip()
+        else None
+    )
+    return ObservedMarketOutcome(
+        observed_at=captured_at,
+        next_trade_date=next_trade_date,
+        observed_direction=direction,
+        observed_primary_category=primary_category,
+    )
 
 
 def _extract_expected_category(thesis: str) -> str | None:
@@ -258,5 +322,6 @@ def verify_five_questions(
 __all__ = [
     "JudgmentVerificationRecord",
     "ObservedMarketOutcome",
+    "observe_market_outcome",
     "verify_five_questions",
 ]

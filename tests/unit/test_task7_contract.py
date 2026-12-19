@@ -251,6 +251,77 @@ def test_flow_keywords_are_documented_and_detectable() -> None:
     assert not has_flow_keyword("某公司更换董事长")
 
 
+def test_flow_keywords_keep_legacy_terms_and_add_capital_flow_terms() -> None:
+    """用户拍板扩词：保留原 11 词，并补齐常见资金面表述，避免真实链被误降级。"""
+    legacy = (
+        "利率路径",
+        "资金面",
+        "流动性",
+        "北向",
+        "融资余额",
+        "成交量",
+        "止盈止损",
+        "赎回",
+        "仓位",
+        "汇率",
+        "期限利差",
+    )
+    for keyword in legacy:
+        assert keyword in FLOW_KEYWORDS, keyword
+
+    added = (
+        "净流入",
+        "资金流入",
+        "成交额",
+        "换手率",
+        "主力资金",
+        "增量资金",
+        "融资融券",
+        "北向资金",
+        "两融",
+    )
+    for keyword in added:
+        assert keyword in FLOW_KEYWORDS, keyword
+        assert has_flow_keyword(f"链节点包含「{keyword}」描述")
+
+
+def test_real_20261210_chain_text_is_flow_when_self_assessed_and_three_links() -> None:
+    """2026-12-10 真实链文本（含资金净流入/成交额放量）自评 true 且 >=3 环应判 flow。"""
+    chain = [
+        "政策预期与海外风险偏好回升",
+        "北向资金转为资金净流入",
+        "主力资金净流入234亿元、成交额放量17.29%",
+        "指数放量收涨",
+    ]
+    assert has_flow_keyword(" ".join(chain))
+
+    depth, warnings = resolve_transmission_depth(chain=chain, self_assessed=True)
+
+    assert depth.depth == "flow"
+    assert depth.self_assessed is True
+    assert depth.chain == chain
+    assert warnings == []
+
+
+def test_extended_flow_keywords_still_only_downgrade_never_upgrade() -> None:
+    """扩词不改变冲突规则：未自评仍降级 mechanism；不足 3 环最高 fact。"""
+    chain = [
+        "主力资金净流入234亿元、成交额放量17.29%",
+        "指数放量收涨",
+        "成长股领涨",
+    ]
+    downgraded, warnings = resolve_transmission_depth(chain=chain, self_assessed=False)
+    assert downgraded.depth == "mechanism"
+    assert warnings
+
+    short_depth, short_warnings = resolve_transmission_depth(
+        chain=["主力资金净流入234亿元", "指数放量收涨"],
+        self_assessed=True,
+    )
+    assert short_depth.depth == "fact"
+    assert short_warnings
+
+
 def test_tb3_keyword_and_self_assessed_with_three_links_is_flow() -> None:
     depth, warnings = resolve_transmission_depth(
         chain=["央行回笼流动性", "资金面收紧", "成长股估值承压"],

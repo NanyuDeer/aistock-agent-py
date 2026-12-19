@@ -18,7 +18,7 @@ import re
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
-from datetime import datetime
+from datetime import date, datetime
 from functools import partial
 from typing import Literal, cast
 
@@ -39,6 +39,10 @@ from aistock_agent.domain.target_profile import make_target
 from aistock_agent.domain.top_level.cross_period import (
     cross_period_point_for_trace,
     gather_cross_period_for_review,
+)
+from aistock_agent.domain.top_level.judgment_verification import (
+    observe_market_outcome,
+    verify_five_questions,
 )
 from aistock_agent.domain.top_level.review_adapter import build_five_questions_payload
 from aistock_agent.memory.cache.cache import get_cached_review, set_cached_review
@@ -105,7 +109,10 @@ from aistock_agent.schemas.market_trace import (
     SourceRecord,
 )
 from aistock_agent.schemas.target import Target
-from aistock_agent.schemas.top_level_contract import contains_precise_pricing_percentage
+from aistock_agent.schemas.top_level_contract import (
+    JudgmentEnvelope,
+    contains_precise_pricing_percentage,
+)
 from aistock_agent.tools.data.data_client import node_api
 from aistock_agent.tools.policy import tool_policy_scope
 from aistock_agent.trace.chain import (
@@ -3330,6 +3337,96 @@ async def _compute_cross_period(
     return result.model_dump(mode="json")
 
 
+def _report_content_mapping(report: object) -> Mapping[str, object] | None:
+    """从落库报告取 content mapping（兼容 DB 里以 JSON 字符串存储的旧行）。"""
+    if not isinstance(report, Mapping):
+        return None
+    content = report.get("content")
+    if isinstance(content, str):
+        try:
+            content = json.loads(content)
+        except (TypeError, ValueError):
+            return None
+    return content if isinstance(content, Mapping) else None
+
+
+def _extract_prev_judgment(report: object) -> JudgmentEnvelope | None:
+    """从上一交易日 review 报告提取 ``content.five_questions.judgment``。"""
+    content = _report_content_mapping(report)
+    if content is None:
+        return None
+    five_questions = content.get("five_questions")
+    if not isinstance(five_questions, Mapping):
+        return None
+    raw_judgment = five_questions.get("judgment")
+    if isinstance(raw_judgment, JudgmentEnvelope):
+        return raw_judgment
+    if not isinstance(raw_judgment, Mapping):
+        return None
+    try:
+        return JudgmentEnvelope.model_validate(raw_judgment)
+    except ValueError:
+        return None
+
+
+async def _compute_judgment_verification(
+    report_date: str,
+    snapshot: MarketTraceSnapshot,
+    trace: MarketTraceResult,
+) -> dict[str, object] | None:
+    """节点 14：持久化前验证「上一交易日 review 研判」（best-effort）。
+
+    只读上一交易日已落库 review 的 ``five_questions.judgment``，用当前快照 +
+    trace 作为次日观测调用 ``verify_five_questions``。任何缺失/非法/网络异常
+    只记录日志并返回 None（省略加性字段），绝不阻断本次复盘落库。
+    """
+    try:
+        current_day = date.fromisoformat(report_date)
+    except ValueError:
+        logger.warning(
+            "review_judgment_verification_bad_report_date", report_date=report_date
+        )
+        return None
+    prev_day = prev_trading_day(current_day).isoformat()
+    try:
+        prev_report = await node_api.get_analysis_report_quiet("review", prev_day)
+    except Exception as e:  # noqa: BLE001 - 附加审计字段，读取失败不得阻断落库
+        logger.warning(
+            "review_judgment_verification_fetch_failed",
+            report_date=report_date,
+            prev_report_date=prev_day,
+            error=str(e),
+        )
+        return None
+    if prev_report is None:
+        logger.info(
+            "review_judgment_verification_prev_missing",
+            report_date=report_date,
+            prev_report_date=prev_day,
+        )
+        return None
+    prev_judgment = _extract_prev_judgment(prev_report)
+    if prev_judgment is None:
+        logger.info(
+            "review_judgment_verification_prev_unusable",
+            report_date=report_date,
+            prev_report_date=prev_day,
+        )
+        return None
+    try:
+        observed = observe_market_outcome(snapshot, trace, report_date=report_date)
+        record = verify_five_questions(prev_judgment, observed=observed)
+    except Exception as e:  # noqa: BLE001 - 附加审计字段，验证失败不得阻断落库
+        logger.warning(
+            "review_judgment_verification_failed",
+            report_date=report_date,
+            prev_report_date=prev_day,
+            error=str(e),
+        )
+        return None
+    return record.model_dump(mode="json")
+
+
 def _shadow_audit_summary(
     generation: _ReviewGenerationResult | None,
     ledger: EvidenceLedger | None,
@@ -3439,6 +3536,7 @@ def _build_review_report(
     ledger: EvidenceLedger | None = None,
     shadow_audit: Mapping[str, object] | None = None,
     cross_period: Mapping[str, object] | None = None,
+    judgment_verification: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     """把已验证的 ReviewArtifact 封装成 schema v2 的持久化结构。
 
@@ -3486,6 +3584,11 @@ def _build_review_report(
         cross_period=cross_period,
     )
     if five_questions is not None:
+        if judgment_verification is not None:
+            # 任务 7 收尾（节点 14）：加性写入上一交易日研判验证记录；
+            # 复制一份避免改到 artifact.five_questions 引用的缓存对象。
+            five_questions = dict(five_questions)
+            five_questions["judgment_verification"] = dict(judgment_verification)
         content["five_questions"] = five_questions
     return content
 
@@ -3501,6 +3604,7 @@ async def _persist_review_report(
     ledger: EvidenceLedger | None = None,
     shadow_audit: Mapping[str, object] | None = None,
     cross_period: Mapping[str, object] | None = None,
+    judgment_verification: Mapping[str, object] | None = None,
 ) -> bool:
     """把复盘写入 Node 端 analysis_reports；返回是否确认写库成功。
 
@@ -3519,6 +3623,7 @@ async def _persist_review_report(
         ledger=ledger,
         shadow_audit=shadow_audit,
         cross_period=cross_period,
+        judgment_verification=judgment_verification,
     )
     for attempt in range(1, _REVIEW_PERSIST_ATTEMPTS + 1):
         try:
@@ -4177,6 +4282,11 @@ async def run_review(
             markdown=DEGRADED_RESPONSE,
         )
 
+    # 节点 14（任务 7 收尾）：验证上一交易日 review 研判；读取/校验失败只省略
+    # 加性字段，绝不阻断本次复盘落库。
+    judgment_verification = await _compute_judgment_verification(
+        report_date, snapshot, trace
+    )
     # 持久化到 DB：未确认写库不得返回 ok，否则 ReviewFullConsumer 会发布
     # review_done，晚报/预测读到不存在的复盘（2026-11-20 事故）。
     persisted = await _persist_review_report(
@@ -4186,6 +4296,7 @@ async def run_review(
         ledger=ledger,
         shadow_audit=_shadow_audit_summary(generation, ledger),
         cross_period=await _compute_cross_period(trace, snapshot),
+        judgment_verification=judgment_verification,
     )
     if not persisted:
         logger.error(
