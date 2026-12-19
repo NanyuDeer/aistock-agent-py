@@ -20,8 +20,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, time
 from typing import Protocol
+from zoneinfo import ZoneInfo
 
 import structlog
 
@@ -39,6 +40,25 @@ logger = structlog.get_logger()
 #: 「主张成立」的候选状态：只有这些才需要自证有证据；
 #: rejected/insufficient 本就是被否/证据不足的结论，无支持证据不算违规。
 _ASSERTING_STATUSES = frozenset({"supported", "weak"})
+
+_SHANGHAI = ZoneInfo("Asia/Shanghai")
+
+
+def _as_utc(value: datetime) -> datetime:
+    """datetime 归一为 UTC；naive 按 UTC 解释（与项目其他时间口径一致）。"""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+def _is_date_only_utc(value: datetime) -> bool:
+    """是否为「日期精度」时间：UTC 下恰为 00:00:00.000000。
+
+    市场事实来源（market_fact 如 INDEX_*/BREADTH_ALL）的 occurred_at 常为
+    ``YYYY-MM-DDT00:00:00+00:00``（UTC 午夜，只表达自然日）。这种值换算到
+    上海是 08:00，直接当具体时刻比较会把同日盘中新闻误判「晚于现象」。
+    """
+    return _as_utc(value).time() == time(0, 0, 0)
 
 
 @dataclass(frozen=True)
@@ -181,8 +201,31 @@ def check_time_order(
     if not trigger_times or not observable_times:
         return CheckResult("time_order", True, "证据缺少发生时间", skipped=True)
 
-    latest_trigger = max(trigger_times)
-    earliest_observable = min(observable_times)
+    # 日期精度口径：observable 任一时间为 UTC 午夜（date-only）时，不能断言同日
+    # 具体时刻先后——改按 Asia/Shanghai 自然日比较（同日通过，跨日倒序才推翻）。
+    if any(_is_date_only_utc(item) for item in observable_times):
+        latest_trigger_date = max(
+            _as_utc(item).astimezone(_SHANGHAI).date() for item in trigger_times
+        )
+        earliest_observable_date = min(
+            _as_utc(item).astimezone(_SHANGHAI).date() for item in observable_times
+        )
+        if latest_trigger_date > earliest_observable_date:
+            return CheckResult(
+                "time_order",
+                False,
+                f"trigger 最晚上海日期 {latest_trigger_date.isoformat()} 晚于 "
+                f"observable_result 最早上海日期 {earliest_observable_date.isoformat()}"
+                "（observable 为日期精度，按上海日期（Asia/Shanghai 自然日）比较）",
+            )
+        return CheckResult(
+            "time_order",
+            True,
+            "触发不晚于现象（observable 为日期精度，按上海日期（Asia/Shanghai 自然日）比较）",
+        )
+
+    latest_trigger = max(_as_utc(item) for item in trigger_times)
+    earliest_observable = min(_as_utc(item) for item in observable_times)
     if latest_trigger > earliest_observable:
         return CheckResult(
             "time_order",

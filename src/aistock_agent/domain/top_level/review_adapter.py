@@ -1190,6 +1190,26 @@ def _questions_view(
     return view
 
 
+def _attribution_metadata(trace: MarketTraceResult) -> dict[str, object]:
+    """顶层 attribution 权威结论元数据（详情/预览直接读取，不猜不编造）。"""
+    primary_chain_id = trace.primary_chain_id or None
+    alternative_chain_id = trace.alternative_chain_id or None
+    primary_verdict = ""
+    if primary_chain_id is not None:
+        candidate = next(
+            (item for item in trace.candidates if item.id == primary_chain_id), None
+        )
+        if candidate is not None and isinstance(candidate.verdict, str):
+            primary_verdict = candidate.verdict
+    return {
+        "status": trace.attribution_status,
+        "confidence": trace.confidence or "",
+        "primary_chain_id": primary_chain_id,
+        "alternative_chain_id": alternative_chain_id,
+        "primary_verdict": primary_verdict,
+    }
+
+
 def build_five_questions_payload(
     trace: MarketTraceResult,
     snapshot: MarketTraceSnapshot,
@@ -1229,6 +1249,8 @@ def build_five_questions_payload(
         "stop_check": _mapping_copy(stop_check),
         "notification": notification if isinstance(notification, str) else None,
         "shadow_audit": _mapping_copy(shadow_audit),
+        # 加性顶层权威结论元数据（旧键与顺序不变）
+        "attribution": _attribution_metadata(trace),
     }
 
 

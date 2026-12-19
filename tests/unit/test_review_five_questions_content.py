@@ -144,6 +144,14 @@ def test_five_questions_payload_matches_v1_contract(
     assert payload["date"] == REPORT_DATE
     assert payload["judgment_id"] == "judgment_20260717_market_ALL_1d"
     assert payload["parent_judgment_ids"] == ["morning:2026-07-17"]
+    # 加性顶层 attribution：权威结论元数据（status/confidence/主备链/主因 verdict）
+    assert payload["attribution"] == {
+        "status": "confirmed",
+        "confidence": "high",
+        "primary_chain_id": "domestic_macro_policy",
+        "alternative_chain_id": "global_risk_liquidity",
+        "primary_verdict": "央行降准释放流动性是主因",
+    }
 
     # 五问固定 5 条、固定顺序与中文标题
     view = payload["questions_view"]
