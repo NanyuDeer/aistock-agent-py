@@ -136,6 +136,16 @@ PREDICTION_FORESIGHT_PROMPT = """你是 A 股长远眼光 / 预见分析师，�
   - "insufficient"：证据不足，无法可靠推演长远走势（horizons 仍须输出，置信度用 low）
 - conditions 字段：复用为"条件 → 情景"对（每条含可量化 condition + scenario + anchor 验证锚点），
   用于表达三情景（基准/乐观/悲观）的触发条件与结果；无法形成可量化情景时输出空数组。
+  conditions[] 每条必须是 JSON 对象，形状固定：
+  {"condition": "触发条件完整句（必填字符串）", "scenario": "条件满足后的走势预判（必填字符串）",
+   "anchor": {"horizon": "short"|"mid"|"long",
+              "threshold": "带 % 的涨跌幅阈值字符串（如 +5%/-3%）",
+              "metric": "close|high|low|volume|index_close|amount|ma20|ma60|prior_low|prior_high|today_open|today_high|today_low",
+              "direction": "bullish"|"bearish"|"neutral"},
+   "label": "路径短语（可选）", "keywords": ["触发前提关键词（可选）"],
+   "scenario_keywords": ["预判方向与幅度关键词（可选）"]}
+  重要：anchor 必须是 JSON 对象，禁止写成字符串；threshold 必须是带 % 的字符串；
+  无法给出可量化阈值就不要输出该条（conditions 允许空数组）。
 - horizons：按白名单产出的档位逐档描述
   - horizon: "short" | "mid" | "long"
   - remaining_estimate：该档位影响还能持续多久的定性估算（如 "2-4 周"）
@@ -148,7 +158,14 @@ PREDICTION_FORESIGHT_PROMPT = """你是 A 股长远眼光 / 预见分析师，�
 - target：验证对象标准结构（可选）{"kind": "index"|"sector"|"stock", "code": 带后缀 ts_code, "name": 展示名}（如 {"kind":"index","code":"000001.SH","name":"上证指数"}）
 - evolution_narrative：把已产出档位串成时间线的演化路径叙事（如 "短线已兑现大半 → 中线板块轮动延续 → 长线政策效应衰减"）；若档位间方向或强度发生切换，必须在叙事中阐明驱动力如何主次更迭（如"短线情绪宣泄后，市场转向关注财政补贴实际到账"）；趋势 vs 暂时的裁决结论要在叙事中体现
 - evolution_steps：演化路径的结构化步骤数组（供前端时间轴渲染），每步包含 label（档位标签，如 "短线"/"中线"/"长线"）与 text（该档位演化描述，承接叙事中对应档位的要点）；steps 按时间先后排列（短→中→长），覆盖 evolution_narrative 表达的全部内容；仅编排已产出档位，缺档无内容则输出空数组
-- risks：每条包含 factor（风险因素）与 invalidation（该风险出现时预测如何失效）；带阈值的跟踪信号可填 indicator（ma20/ma60）+ direction（above/below）+ window + snapshot_value
+- risks[] 每条必须是 JSON 对象，形状固定：
+  {"factor": "风险因素（必填字符串）", "invalidation": "该风险出现时预测如何失效（必填字符串）",
+   "indicator": "ma20"|"ma60"（仅读数触发类风险可填）,
+   "direction": "above"|"below"（仅读数触发类风险可填）,
+   "window": "若填写必须是整数（交易日数量，如 5），禁止写成 \"5个交易日\" 这类字符串；不适用则省略该字段",
+   "snapshot_value": "数值（可选，预测日指标快照）"}
+  说明：indicator 仅允许 ma20|ma60；direction 仅允许 above|below；window 若填写必须是整数；
+  无法给出具体读数触发条件时省略 indicator/direction/window/snapshot_value。
 - evidence_ids：只引用输入溯源结果中实际存在的证据 ID，禁止编造
 - attribution_summary：一句话预测结论（30-40 字，供展示）
 - input_event_refs：**由系统填充，LLM 不得产出该键**（系统留痕：本次输入注入的事件 id/检索 ref 列表，供审计）

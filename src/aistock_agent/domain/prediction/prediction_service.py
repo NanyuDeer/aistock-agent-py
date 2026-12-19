@@ -202,6 +202,227 @@ def _repair_llm_target_internal_id(payload: dict[str, object]) -> dict[str, obje
     return payload
 
 
+# ---- 预见输出形状确定性归一化（2026-12-19 生产 parse_failed 事故双保险）----
+# 与 schemas/prediction.py 的 PredictionAnchor/PredictionMetric/PredictionDirection/
+# PredictionAnchorOp 白名单同步；LLM 自由发挥（anchor 写成字符串、window 写成
+# "5个交易日"）时在这里确定性兜底，避免单条坏字段让整份预测 parse_failed。
+_ANCHOR_HORIZONS: frozenset[str] = frozenset({"short", "mid", "long"})
+_ANCHOR_METRICS: frozenset[str] = frozenset(
+    {
+        "close",
+        "high",
+        "low",
+        "volume",
+        "index_close",
+        "amount",
+        "ma20",
+        "ma60",
+        "prior_low",
+        "prior_high",
+        "today_open",
+        "today_high",
+        "today_low",
+    }
+)
+_ANCHOR_DIRECTIONS: frozenset[str] = frozenset({"bullish", "bearish", "neutral"})
+_ANCHOR_OPS: frozenset[str] = frozenset(
+    {"gte", "lte", "above", "below", "cross_above", "cross_below"}
+)
+_CONDITION_KEYS: frozenset[str] = frozenset(
+    {"condition", "label", "scenario", "anchor", "keywords", "scenario_keywords"}
+)
+_INT_PATTERN = re.compile(r"\d+")
+
+
+def _coerce_risk_window(value: object) -> int | None:
+    """risks[].window 归一：数字字符串提取第一个整数，已有 int 保留，其余 None。"""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        matched = _INT_PATTERN.search(value)
+        return int(matched.group(0)) if matched else None
+    return None
+
+
+def _coerce_risk_snapshot_value(value: object) -> float | None:
+    """risks[].snapshot_value 安全归一：数值/数字字符串转 float，其余 None。"""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int | float):
+        return float(value)
+    if isinstance(value, str):
+        text = value.strip().replace(",", "")
+        if not text:
+            return None
+        try:
+            return float(text)
+        except ValueError:
+            return None
+    return None
+
+
+def _normalize_condition_anchor(raw: Mapping[str, object]) -> dict[str, object] | None:
+    """把 LLM anchor 映射清洗为 PredictionAnchor 合法形状；缺可量化阈值返回 None。
+
+    - 只保留 PredictionAnchor 允许的字段，剔除多余键（extra=forbid）；
+    - threshold 数值转字符串，缺失/空白/非法类型 → None（不编造，交由调用方丢弃该条）；
+    - horizon/metric/direction 非法值按保守默认兜底。
+    """
+    raw_threshold = raw.get("threshold")
+    if isinstance(raw_threshold, bool):
+        return None
+    if isinstance(raw_threshold, int | float):
+        threshold = str(raw_threshold)
+    elif isinstance(raw_threshold, str):
+        threshold = raw_threshold.strip()
+    else:
+        return None
+    if not threshold:
+        return None
+
+    raw_horizon = raw.get("horizon")
+    horizon = (
+        raw_horizon
+        if isinstance(raw_horizon, str) and raw_horizon in _ANCHOR_HORIZONS
+        else "short"
+    )
+    raw_metric = raw.get("metric")
+    metric = (
+        raw_metric
+        if isinstance(raw_metric, str) and raw_metric in _ANCHOR_METRICS
+        else "index_close"
+    )
+    raw_direction = raw.get("direction")
+    direction = (
+        raw_direction
+        if isinstance(raw_direction, str) and raw_direction in _ANCHOR_DIRECTIONS
+        else "neutral"
+    )
+    anchor: dict[str, object] = {
+        "horizon": horizon,
+        "threshold": threshold,
+        "metric": metric,
+        "direction": direction,
+    }
+    raw_event_ref = raw.get("event_ref")
+    if isinstance(raw_event_ref, str) and raw_event_ref.strip():
+        anchor["event_ref"] = raw_event_ref.strip()
+    raw_op = raw.get("op")
+    if isinstance(raw_op, str) and raw_op in _ANCHOR_OPS:
+        anchor["op"] = raw_op
+    raw_level = raw.get("level")
+    if isinstance(raw_level, int | float) and not isinstance(raw_level, bool):
+        anchor["level"] = float(raw_level)
+    elif isinstance(raw_level, str):
+        try:
+            anchor["level"] = float(raw_level.strip())
+        except ValueError:
+            pass
+    return anchor
+
+
+def _normalize_prediction_condition(
+    raw_item: object, *, index: int
+) -> dict[str, object] | None:
+    """清洗单条 condition；坏条目记 ``prediction_condition_dropped`` 并返回 None。"""
+    if not isinstance(raw_item, Mapping):
+        logger.warning(
+            "prediction_condition_dropped", index=index, reason="not_object"
+        )
+        return None
+    condition = raw_item.get("condition")
+    if not isinstance(condition, str) or not condition.strip():
+        logger.warning(
+            "prediction_condition_dropped", index=index, reason="missing_condition"
+        )
+        return None
+    scenario = raw_item.get("scenario")
+    if not isinstance(scenario, str) or not scenario.strip():
+        logger.warning(
+            "prediction_condition_dropped", index=index, reason="missing_scenario"
+        )
+        return None
+    raw_anchor = raw_item.get("anchor")
+    if not isinstance(raw_anchor, Mapping):
+        # 真实失败样例：anchor 是描述字符串；不编造阈值，整条丢弃。
+        logger.warning(
+            "prediction_condition_dropped", index=index, reason="anchor_not_object"
+        )
+        return None
+    anchor = _normalize_condition_anchor(raw_anchor)
+    if anchor is None:
+        logger.warning(
+            "prediction_condition_dropped",
+            index=index,
+            reason="anchor_missing_threshold",
+        )
+        return None
+    normalized: dict[str, object] = {
+        "condition": condition,
+        "scenario": scenario,
+        "anchor": anchor,
+    }
+    raw_label = raw_item.get("label")
+    if isinstance(raw_label, str):
+        normalized["label"] = raw_label
+    for key in ("keywords", "scenario_keywords"):
+        if key not in raw_item:
+            continue
+        raw_list = raw_item.get(key)
+        if isinstance(raw_list, list):
+            normalized[key] = [item for item in raw_list if isinstance(item, str)]
+    # 只保留 PredictionCondition 允许的键，避免 extra=forbid 因多余键整份失败
+    return {key: value for key, value in normalized.items() if key in _CONDITION_KEYS}
+
+
+def _normalize_prediction_payload_shapes(
+    payload: dict[str, object],
+) -> dict[str, object]:
+    """预见/预测 LLM 载荷形状归一化（纯函数，返回新 dict，不改原对象）。
+
+    - ``risks[].window``：数字字符串（"5个交易日"/"5日"/"3"）提取首个整数；
+      已有 int 保留；无法提取/其他类型 → None；``snapshot_value`` 同步安全转 float。
+    - ``conditions``：anchor 必须是 dict 且带非空 threshold，否则丢弃该条并记
+      ``prediction_condition_dropped``；合法 anchor 剔除多余键并做枚举兜底；
+      非 list 的 conditions → 空列表。
+    不改变合法 payload 的语义；其它预测入口不受影响（只在 run_predict 调用）。
+    """
+    result = dict(payload)
+
+    raw_risks = payload.get("risks")
+    if isinstance(raw_risks, list):
+        normalized_risks: list[object] = []
+        for risk in raw_risks:
+            if isinstance(risk, Mapping):
+                new_risk = dict(risk)
+                if "window" in risk:
+                    new_risk["window"] = _coerce_risk_window(risk.get("window"))
+                if "snapshot_value" in risk:
+                    new_risk["snapshot_value"] = _coerce_risk_snapshot_value(
+                        risk.get("snapshot_value")
+                    )
+                normalized_risks.append(new_risk)
+            else:
+                normalized_risks.append(risk)
+        result["risks"] = normalized_risks
+
+    if "conditions" in payload:
+        raw_conditions = payload.get("conditions")
+        if isinstance(raw_conditions, list):
+            normalized_conditions: list[object] = []
+            for index, item in enumerate(raw_conditions):
+                normalized_item = _normalize_prediction_condition(item, index=index)
+                if normalized_item is not None:
+                    normalized_conditions.append(normalized_item)
+            result["conditions"] = normalized_conditions
+        else:
+            result["conditions"] = []
+
+    return result
+
+
 def _collect_allowed_evidence_ids(
     trace: MarketTraceResult, snapshot: MarketTraceSnapshot
 ) -> set[str]:
@@ -859,6 +1080,9 @@ async def run_predict(
             payload = _coerce_prediction_payload(raw_text)
             # 大盘/统一入口 LLM target 缺 internal_id 兜底（Target 必填，实盘验证）
             payload = _repair_llm_target_internal_id(payload)
+            # 预见输出形状归一化（anchor 字符串丢弃 / risks.window 字符串转 int），
+            # 防止单条坏条件让整份预测 parse_failed（2026-12-18 生产事故）。
+            payload = _normalize_prediction_payload_shapes(payload)
             prediction = PredictionResult.model_validate(payload)
             # Task4 动态档位：确定性强制层（spec §5.4）——越界裁剪/short 恒产/
             # required degraded+留痕。driver 与 prompt 注入同一值（上面提取）。

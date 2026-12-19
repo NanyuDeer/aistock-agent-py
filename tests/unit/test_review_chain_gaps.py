@@ -1874,6 +1874,61 @@ async def test_run_review_persist_false_does_not_compute_or_write_verification(
     reads.assert_not_awaited()
 
 
+@pytest.mark.asyncio
+async def test_run_review_snapshot_override_does_not_rearchive_facts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """生产问题回归：重跑传入已归档 snapshot_override 时不得重复归档 facts。
+
+    归档目录用 ``open("x")`` 写不可变 ``<snapshot_id>-facts.json``；重跑同一归档
+    快照若再次调用会抛 ``FileExistsError``，此前导致 5 天历史重跑全部 degraded。
+    """
+    _disable_review_flags(monkeypatch)
+    snapshot = _snapshot_with_move("up")
+    trace = _make_valid_trace()
+    reads = AsyncMock(return_value=None)
+    monkeypatch.setattr(review_module.node_api, "get_analysis_report_quiet", reads)
+    monkeypatch.setattr(review_module, "_build_trace_llm", lambda: object())
+    monkeypatch.setattr(
+        review_module,
+        "_generate_trace_entry",
+        AsyncMock(return_value=review_module._ReviewGenerationResult(trace=trace, ledger=None)),
+    )
+    archive_calls: list[object] = []
+
+    def _archive_existing(snapshot_arg: object) -> None:
+        # 模拟归档目录里已有同名 facts 文件：open("x") 抛 FileExistsError
+        archive_calls.append(snapshot_arg)
+        raise FileExistsError("facts already archived")
+
+    monkeypatch.setattr(review_module, "archive_market_trace_snapshot", _archive_existing)
+    monkeypatch.setattr(review_module, "archive_review", lambda *a, **k: True)
+    monkeypatch.setattr(
+        review_module, "set_cached_review", AsyncMock(return_value=True)
+    )
+    monkeypatch.setattr(review_module, "_attach_scene_confirmations", AsyncMock())
+    monkeypatch.setattr(review_module, "_archive_review_shadow", lambda *a, **k: None)
+    monkeypatch.setattr(review_module, "_ensure_review_lineage", AsyncMock())
+    monkeypatch.setattr(review_module, "_persist_fact_ledger", lambda *a, **k: 0)
+    monkeypatch.setattr(
+        review_module, "_compute_cross_period", AsyncMock(return_value=None)
+    )
+    persist = AsyncMock(return_value=True)
+    monkeypatch.setattr(review_module, "_persist_review_report", persist)
+
+    result = await review_module.run_review(
+        report_date=_REPORT_DATE,
+        snapshot_kind="full",
+        trace_id="rerun-override-001",
+        snapshot_override=snapshot,  # type: ignore[arg-type]
+        persist=True,
+    )
+
+    assert result.status == "ok"
+    assert archive_calls == []
+    persist.assert_awaited_once()
+
+
 # ============================================================================
 # 节点 15：跨期溯源
 # ============================================================================
