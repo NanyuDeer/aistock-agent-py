@@ -4089,8 +4089,10 @@ async def run_review(
             markdown=DEGRADED_RESPONSE,
         )
 
-    # 回放模式不写生产归档目录（快照归档是生产副作用）。
-    if persist:
+    # 归档只针对「本次新构建的快照」：facts 文件用 open("x") 不可覆盖，
+    # 重跑/回填传入 snapshot_override 时该快照本就来自归档（文件已存在），
+    # 再次写入会抛 FileExistsError 把整次重跑误判为 degraded（2026-12-19 生产事故）。
+    if persist and snapshot_override is None:
         try:
             archive_market_trace_snapshot(snapshot)
         except Exception as e:
