@@ -1,5 +1,14 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [changer] 2026-12-19 — 退役 Langfuse 观测接入
+
+**开发者**: changer-collab
+
+### 改进
+
+- 移除 Agent 的 Langfuse 追踪和自托管部署入口，旧环境配置可随正常发布过渡。
+- 保留业务日志、对话用量记录和研究预算检查。
+
 ## [xusiyun] 2026-12-17 — 修复经济日历接入导致的 CI 失败（回放隔离与严格回放夹具）
 
 **开发者**: 徐思云

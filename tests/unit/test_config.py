@@ -11,6 +11,19 @@ from unittest.mock import patch
 
 from aistock_agent.config import Settings
 
+
+def test_settings_ignores_legacy_langfuse_configuration(tmp_path, monkeypatch):
+    env_file = tmp_path / ".env.production"
+    env_file.write_text(
+        "LANGFUSE_ENABLED=true\nLANGFUSE_HOST=http://127.0.0.1:3020\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "obsolete")
+
+    config = Settings(_env_file=env_file).model_dump()
+
+    assert not any(key.startswith("langfuse_") for key in config)
+
 # =============================================================================
 # 默认值测试
 # =============================================================================
