@@ -245,6 +245,120 @@ def test_console_js_keeps_newline_escape(tmp_path: Path) -> None:
     assert "join('\n')" not in script
 
 
+def test_locked_shows_anonymous_world_reports_without_mapping(tmp_path: Path) -> None:
+    """锁分前共享页展示世界模型匿名 X/Y 报告，但不暴露 baseline/candidate 角色与映射。"""
+    import hashlib
+
+    private = tmp_path / "private"
+    date = "2026-12-18"
+    artifact_id = "m2_20261218_wm.v1.0_strict_test"
+    sample_dir = private / hashlib.sha1(f"{date}:{artifact_id}".encode()).hexdigest()[:12]
+    sample_dir.mkdir(parents=True)
+    (sample_dir / "ab_mapping.json").write_text(
+        json.dumps({"order": ["v1_shadow", "baseline"], "source_by_side": {"A": "v1_shadow"}}),
+        encoding="utf-8",
+    )
+    (sample_dir / "answers.json").write_text(
+        json.dumps({"private_marker": "SECRET_MARKER_123"}), encoding="utf-8"
+    )
+    comp_dir = private / "comparisons" / date / "world_market_insight"
+    comp_dir.mkdir(parents=True)
+    (comp_dir / "x.json").write_text(
+        json.dumps(
+            {
+                "feature_id": "world_market_insight",
+                "report_date": date,
+                "slot": None,
+                "run_id": "world_market_insight:2026-12-18:strict:abcd+0800_v1",
+                "profile": "world_market_insight",
+                "baseline": {
+                    "variant": "匿名输出 A",
+                    "content_type": "markdown",
+                    "content": "旧链正文内容",
+                    "status": "valid",
+                },
+                "candidate": {
+                    "variant": "匿名输出 B",
+                    "content_type": "markdown",
+                    "content": "新链正文内容",
+                    "status": "valid",
+                },
+                "comparison": {
+                    "sample_kind": "strict",
+                    "artifact_id": artifact_id,
+                    "manifest_path": "/home/aistock/m4-data/archive/secret",
+                    "rows": [{"question": "Q1", "shadow_status": "confirmed"}],
+                },
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    runs = tmp_path / "runs"
+    _write(
+        runs,
+        date,
+        "world_market_insight",
+        "named",
+        {
+            "feature_id": "world_market_insight",
+            "profile": "world_market_insight",
+            "report_date": date,
+            "run_id": "named",
+            "baseline": {"variant": "旧链 Baseline", "content_type": "markdown", "content": "旧链具名"},
+            "candidate": {"variant": "新链 Candidate", "content_type": "markdown", "content": "新链具名"},
+        },
+    )
+
+    out = tmp_path / "c.html"
+    shadow_console.refresh_shadow_console(
+        runs_dir=runs,
+        out_path=out,
+        m4_archive_root=tmp_path / "m4" / "archive",
+        m4_private_root=private,
+    )
+    html = out.read_text(encoding="utf-8")
+    data = _extract_json_const(html, "DATA")
+    blind = [d for d in data if isinstance(d, dict) and d.get("anonymous")]
+    assert len(blind) == 1
+    entry = blind[0]
+    assert "baseline" not in entry and "candidate" not in entry
+    assert entry["side_x"]["variant"] == "匿名输出 X"
+    assert entry["side_y"]["variant"] == "匿名输出 Y"
+    # order=[v1_shadow, baseline] → X=新链、Y=旧链
+    assert "新链正文内容" in entry["side_x"]["content"]
+    assert "旧链正文内容" in entry["side_y"]["content"]
+    # 公开 runs 里的具名世界模型对照仍被挡住
+    assert "旧链具名" not in html
+    for token in (
+        "v1_shadow",
+        "ab_mapping",
+        "answers.json",
+        "SECRET_MARKER_123",
+        "/home/aistock/m4-data/archive/secret",
+        str(private),
+        "source_by_side",
+    ):
+        assert token not in html
+
+    # 反向映射：X=旧链、Y=新链
+    (sample_dir / "ab_mapping.json").write_text(
+        json.dumps({"order": ["baseline", "v1_shadow"]}), encoding="utf-8"
+    )
+    out2 = tmp_path / "c2.html"
+    shadow_console.refresh_shadow_console(
+        runs_dir=runs,
+        out_path=out2,
+        m4_archive_root=tmp_path / "m4" / "archive",
+        m4_private_root=private,
+    )
+    data2 = _extract_json_const(out2.read_text(encoding="utf-8"), "DATA")
+    blind2 = [d for d in data2 if isinstance(d, dict) and d.get("anonymous")][0]
+    assert "旧链正文内容" in blind2["side_x"]["content"]
+    assert "新链正文内容" in blind2["side_y"]["content"]
+
+
 def test_refresh_aggregates_review_and_morning(tmp_path: Path) -> None:
     runs = tmp_path / "runs"
     _write(

@@ -49,6 +49,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="formal 打包成功结果目录，可多次指定（默认读 AISTOCK_M4_FORMAL_ROOT）",
     )
     parser.add_argument(
+        "--m4-private-root",
+        type=Path,
+        default=None,
+        help="M4 私有区根（默认读 AISTOCK_M4_PRIVATE_ROOT，或归档根同级 private/）；锁分前只从其中读取匿名 X/Y 对照",
+    )
+    parser.add_argument(
         "--leak-check-private-dir",
         type=Path,
         action="append",
@@ -82,6 +88,7 @@ def main(argv: list[str] | None = None) -> int:
             out_path=args.out,
             m4_archive_root=args.m4_archive_root,
             formal_results_dirs=args.formal_results_dir,
+            m4_private_root=args.m4_private_root,
             scoring_locked=True if args.scoring_locked else None,
             unblind_confirmed=True if args.unblind_confirmed else None,
         )

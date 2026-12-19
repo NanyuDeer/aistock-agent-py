@@ -14,8 +14,10 @@ profile 的影子对比（review / morning / 后续接入的 agent）聚合到**
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
+import os
 from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
@@ -163,7 +165,7 @@ function renderM4(){
   if(!el) return;
   let h = '';
   if(M4_LOCKED){
-    h += '<div class="meta" style="margin-bottom:8px">锁分前共享页仅展示正式样本的采集与准入状态；映射、答案与可识别来源对照保存在私有区。</div>';
+    h += '<div class="meta" style="margin-bottom:8px">锁分前共享页仅展示正式样本的采集与准入状态与匿名 X/Y 报告对照；A/B 映射、答案与具名来源对照保存在私有区。</div>';
     if(M4_DATA.length){
       h += '<table class="m4-table"><thead><tr><th>交易日</th><th>采集状态</th><th>准入状态</th><th>读取时刻</th></tr></thead><tbody>';
       for(const m of M4_DATA){
@@ -255,6 +257,23 @@ function renderSide(side){
 }
 
 function renderCard(d){
+  if(d.anonymous){
+    return '<div class="card" data-q="'+esc((d.feature_id+' '+d.report_date+' '+d.run_id+' '+d.profile).toLowerCase())+'" data-feature="'+esc(d.feature_id)+'">'
+      + '<div class="card-head">'
+      +   '<span class="name">'+esc(d.feature_id)+'</span>'
+      +   '<span class="meta">'+esc(d.report_date)+'</span>'
+      +   '<span class="badge b-recon">匿名 A/B · 未揭盲</span>'
+      +   sampleKindBadge(d)
+      +   '<span class="meta">'+esc(d.profile)+'</span>'
+      +   '<span class="meta" style="margin-left:auto">'+esc(d.run_id)+'</span>'
+      + '</div>'
+      + '<div class="cols">'
+      +   '<div class="col"><h3>匿名输出 X</h3>'+renderSide(d.side_x)+'</div>'
+      +   '<div class="col"><h3>匿名输出 Y</h3>'+renderSide(d.side_y)+'</div>'
+      + '</div>'
+      + '<div class="diff"><h4>说明</h4><pre>盲测匿名对照：X/Y 顺序按样本随机；A/B 映射、答案与具名来源保存在私有区，不在共享页展示。</pre></div>'
+      + '</div>';
+  }
   return '<div class="card" data-q="'+esc((d.feature_id+' '+d.report_date+' '+d.run_id+' '+d.profile).toLowerCase())+'" data-feature="'+esc(d.feature_id)+'">'
     + '<div class="card-head">'
     +   '<span class="name">'+esc(d.feature_id)+'</span>'
@@ -285,6 +304,7 @@ function render(){
     document.getElementById('stats').innerHTML =
       '<div class="stat"><div class="k">正式样本数（独立交易日）</div><div class="v">'+(M4_STATS.formal_count||0)+'</div></div>'
       +'<div class="stat"><div class="k">锁分状态</div><div class="v" style="font-size:14px">锁分前</div></div>'
+      +'<div class="stat"><div class="k">匿名 A/B 对照</div><div class="v">'+DATA.filter(d=>d.anonymous).length+'</div></div>'
       +'<div class="stat"><div class="k">对比总数</div><div class="v">'+DATA.length+'</div></div>';
   } else {
   document.getElementById('stats').innerHTML =
@@ -494,12 +514,122 @@ def _scan_runs(runs_dir: Path) -> list[dict[str, object]]:
     return [env for _, env in items]
 
 
+def _resolve_m4_private_root(explicit: Path | None, archive_root: Path | None) -> Path | None:
+    """M4 私有区根：显式参数 > ``AISTOCK_M4_PRIVATE_ROOT`` > 归档根同级的 private/。"""
+    if explicit is not None:
+        return explicit
+    raw = os.environ.get("AISTOCK_M4_PRIVATE_ROOT")
+    if raw and raw.strip():
+        return Path(raw.strip())
+    if archive_root is not None:
+        return Path(archive_root).parent / "private"
+    return None
+
+
+def _anonymous_order(private_root: Path, report_date: str, artifact_id: str) -> list[str]:
+    """按私有 ab_mapping 还原匿名 X/Y 顺序；缺映射时按样本摘要伪随机排序（不固定旧链为 X）。"""
+    sample_id = f"{report_date}:{artifact_id}"
+    if artifact_id:
+        digest = hashlib.sha1(sample_id.encode()).hexdigest()[:12]
+        mapping_file = private_root / digest / "ab_mapping.json"
+        try:
+            mapping = json.loads(mapping_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            mapping = None
+        if isinstance(mapping, dict):
+            order = mapping.get("order")
+            if (
+                isinstance(order, list)
+                and len(order) == 2
+                and {str(x) for x in order} == {"baseline", "v1_shadow"}
+            ):
+                return [str(order[0]), str(order[1])]
+    seed = hashlib.sha1(sample_id.encode()).hexdigest()[:2]
+    return ["baseline", "v1_shadow"] if int(seed, 16) % 2 == 0 else ["v1_shadow", "baseline"]
+
+
+def _anonymous_world_entry(
+    raw: object,
+    *,
+    date_hint: str,
+    profile_hint: str,
+    private_root: Path,
+) -> dict[str, object] | None:
+    """把私有世界模型对照转成匿名 X/Y 条目：不带 baseline/candidate 键、不带映射与私有路径。"""
+    if not isinstance(raw, dict):
+        return None
+    baseline = raw.get("baseline")
+    candidate = raw.get("candidate")
+    if not isinstance(baseline, dict) or not isinstance(candidate, dict):
+        return None
+    feature_id = str(raw.get("feature_id") or profile_hint or "")
+    report_date = str(raw.get("report_date") or raw.get("target_date") or date_hint)
+    if not feature_id or not report_date:
+        return None
+    comp = raw.get("comparison")
+    comp_dict = comp if isinstance(comp, dict) else {}
+    order = _anonymous_order(
+        private_root, report_date, str(comp_dict.get("artifact_id") or "")
+    )
+    source_sides = {"baseline": baseline, "v1_shadow": candidate}
+    side_x = _extract_side(source_sides[order[0]])
+    side_y = _extract_side(source_sides[order[1]])
+    side_x["variant"] = "匿名输出 X"
+    side_y["variant"] = "匿名输出 Y"
+    comparison: dict[str, object] = {}
+    if comp_dict.get("sample_kind"):
+        comparison["sample_kind"] = comp_dict.get("sample_kind")
+    return {
+        "feature_id": feature_id,
+        "report_date": report_date,
+        "slot": raw.get("slot"),
+        "run_id": f"{feature_id}:{report_date}:blind",
+        "profile": str(raw.get("profile") or profile_hint or ""),
+        "anonymous": True,
+        "side_x": side_x,
+        "side_y": side_y,
+        "comparison": comparison,
+    }
+
+
+def _load_anonymous_world_comparisons(private_root: Path | None) -> list[dict[str, object]]:
+    """读取 M4 私有区 comparisons，生成可公开展示的匿名 X/Y 对照（不含映射/答案/路径）。"""
+    if private_root is None:
+        return []
+    base = Path(private_root) / "comparisons"
+    if not base.is_dir():
+        return []
+    items: list[tuple[str, str, dict[str, object]]] = []
+    for date_dir in sorted(base.iterdir()):
+        if not date_dir.is_dir():
+            continue
+        for profile_dir in sorted(date_dir.iterdir()):
+            if not profile_dir.is_dir():
+                continue
+            for f in sorted(profile_dir.glob("*.json")):
+                try:
+                    raw = json.loads(f.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    continue
+                entry = _anonymous_world_entry(
+                    raw,
+                    date_hint=date_dir.name,
+                    profile_hint=profile_dir.name,
+                    private_root=Path(private_root),
+                )
+                if entry is not None:
+                    items.append((str(entry["report_date"]), str(entry["run_id"]), entry))
+    items.sort(key=lambda kv: (kv[0], kv[1]), reverse=True)
+    return [entry for _, _, entry in items]
+
+
 def refresh_shadow_console(
     *,
     runs_dir: Path | None = None,
     out_path: Path | None = None,
     m4_archive_root: Path | None = None,
     formal_results_dirs: Sequence[Path] | None = None,
+    m4_private_root: Path | None = None,
     scoring_locked: bool | None = None,
     unblind_confirmed: bool | None = None,
 ) -> Path:
@@ -510,6 +640,7 @@ def refresh_shadow_console(
         out_path: 输出文件；None 时输出到仓库根 ``docs/统一报告对比评测台.html``。
         m4_archive_root: M4 共享归档根；None 时读 ``AISTOCK_M4_ARCHIVE_ROOT``。
         formal_results_dirs: formal 打包结果目录；None 时读 ``AISTOCK_M4_FORMAL_ROOT``。
+        m4_private_root: M4 私有区根；None 时读 ``AISTOCK_M4_PRIVATE_ROOT`` 或归档根同级 private/。
 
     幂等；扫描到空目录或坏 manifest 时也生成页面（坏记录展示解析错误，不报错）。
     """
@@ -520,6 +651,7 @@ def refresh_shadow_console(
     label_json = json.dumps(CONTENT_LABEL, ensure_ascii=False)
 
     m4_root = resolve_m4_archive_root(m4_archive_root)
+    private_root = _resolve_m4_private_root(m4_private_root, m4_root)
     formal_roots = resolve_m4_formal_roots(formal_results_dirs)
     try:
         m4_data = scan_m4_manifests(m4_root)
@@ -551,7 +683,8 @@ def refresh_shadow_console(
     locked = not named_visible
 
     if locked:
-        # 锁分前共享页：仅显示正式样本的采集与准入状态；映射/答案/可识别来源对照不公开
+        # 锁分前共享页：显示正式样本采集/准入状态 + 匿名 X/Y 对照；
+        # A/B 映射、答案与具名来源对照仍留私有区不公开
         manifest_by_key: dict[tuple[str, str, str], dict[str, object]] = {}
         for m in m4_data:
             key = (
@@ -593,6 +726,9 @@ def refresh_shadow_console(
             {"world_market_insight", "world_rhythm_morning"}
             and not str(item.get("profile") or "").startswith("world_")
         ]
+        # 世界金融模型盲测：锁分前仅发布匿名 X/Y 报告，不暴露 baseline/candidate 角色与 A/B 映射
+        public_data.extend(_load_anonymous_world_comparisons(private_root))
+        public_data.sort(key=lambda item: str(item.get("report_date") or ""), reverse=True)
         display_stats: dict[str, object] = {
             "locked": True,
             "formal_count": m4_stats["formal_count"],
