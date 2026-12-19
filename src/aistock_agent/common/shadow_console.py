@@ -185,7 +185,7 @@ function renderM4(){
       + '</tr></thead><tbody>';
     for(const m of M4_DATA){
       const sha = m.sha256 || {};
-      const shaText = Object.keys(sha).map(k=>esc(k)+': '+esc(sha[k])).join('\n') || '—';
+      const shaText = Object.keys(sha).map(k=>esc(k)+': '+esc(sha[k])).join('\\n') || '—';
       const why = [m.failure_reason].concat(m.reasons||[]).filter(Boolean);
       h += '<tr>'
         + '<td>'+esc(m.trade_date||'—')+'</td>'

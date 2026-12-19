@@ -232,6 +232,19 @@ def test_refresh_empty_dir_writes_html(tmp_path: Path) -> None:
     assert "统一报告对比评测台" in html
 
 
+def test_console_js_keeps_newline_escape(tmp_path: Path) -> None:
+    """模板里的 JS 换行必须保留为 \\n 转义，不能被 Python 展开成真实换行。
+
+    真实换行会截断 JS 字符串字面量，导致整段 <script> 语法错误，
+    页面 DATA 已内嵌但一条报告也渲染不出来。
+    """
+    out = shadow_console.refresh_shadow_console(runs_dir=tmp_path, out_path=tmp_path / "c.html")
+    html = out.read_text(encoding="utf-8")
+    script = html.split("<script>", 1)[1].split("</script>", 1)[0]
+    assert "join('\\n')" in script
+    assert "join('\n')" not in script
+
+
 def test_refresh_aggregates_review_and_morning(tmp_path: Path) -> None:
     runs = tmp_path / "runs"
     _write(
