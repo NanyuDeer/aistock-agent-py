@@ -20,7 +20,27 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+
+def load_env_files() -> None:
+    """加载项目根 .env / .env.production（override=False，不覆盖已有环境变量）。
+
+    脚本直接跑因拿不到 OPENAI_API_KEY 会报 Missing credentials；且 pydantic Settings
+    在 import ``aistock_agent.config`` 时就读环境变量，所以必须在 import 之前调用。
+    与 rerun_review_reports.py / replay_review_full_chain.py 同口径。
+    """
+    from dotenv import load_dotenv
+
+    load_dotenv(ROOT / ".env", override=False)
+    load_dotenv(ROOT / ".env.production", override=False)
+
+
+if __name__ == "__main__":
+    # 仅 CLI 直跑时加载：被 import（如单测）时不污染进程环境变量——
+    # 否则 .env.production 的配置（如 ITERATE_REPORT_MODE=manual）会泄漏给同进程其他用例
+    load_env_files()
 
 from aistock_agent.common.http_client import HttpClientPool  # noqa: E402
 from aistock_agent.config import settings  # noqa: E402

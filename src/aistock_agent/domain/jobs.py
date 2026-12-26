@@ -742,7 +742,17 @@ async def run_iterate_report(
             return _failed_iterate_result(report_date)
 
         summary = brief_summary.get("summary") if isinstance(brief_summary, dict) else ""
+        # llm_called = 本次是否调用过 LLM（四维评估 / 偏差分析）。
+        # 三时段：午/晚报现算快照的四维评估即已调 LLM（未触发也会调），按 by_slot
+        # 各时段实际 llm_called 聚合；旧格式 payload（无 by_slot）回退到 alert 判定。
         llm_called = payload_status == "alert"
+        if not llm_called:
+            by_slot = payload.get("by_slot")
+            if isinstance(by_slot, dict):
+                llm_called = any(
+                    isinstance(entry, dict) and entry.get("llm_called") is True
+                    for entry in by_slot.values()
+                )
         logger.info(
             "iterate_report_done",
             report_date=report_date,

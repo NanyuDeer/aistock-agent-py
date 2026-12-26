@@ -44,17 +44,18 @@ MORNING_DIR = Path("docs/agent-outputs/morning")
 REVIEW_DIR = Path("docs/agent-outputs/review")
 
 # LLM 4 维度评估 prompt（{{ }} 为 JSON 字面量大括号，str.format 不替换）
-_LLM_EVALUATION_PROMPT = """你是量化分析助手。对比晨报和复盘报告，
+# {report_label} 默认「晨报」（晨报快照口径不变）；午/晚报评估传「午报」「晚报」。
+_LLM_EVALUATION_PROMPT = """你是量化分析助手。对比{report_label}和复盘报告，
 按以下4个维度评估，返回严格JSON格式。
 
 ## 输入
-晨报报告：
+{report_label}报告：
 {morning_text}
 
 复盘报告：
 {review_text}
 
-代码未匹配的晨报板块：{unmatched_morning}
+代码未匹配的{report_label}板块：{unmatched_morning}
 代码未匹配的复盘板块：{unmatched_review}
 
 ## 输出要求（严格JSON，不要有其他文本）
@@ -104,6 +105,16 @@ def _load_aliases() -> dict[str, list[str]]:
     except Exception as e:  # pragma: no cover - load_merged_aliases 已 fail-safe
         logger.warning("load_aliases_failed", error=str(e))
         return {}
+
+
+def load_sector_aliases() -> dict[str, list[str]]:
+    """公开入口：加载板块别名字典（供 iterate 多时段评估等复用同一份字典）。"""
+    return _load_aliases()
+
+
+def extract_sectors_from_text(content: str) -> list[str]:
+    """公开入口：从报告文本提取板块清单（SECTOR_LIST 标记块 → 表格/列表正则）。"""
+    return _extract_sectors(content)
 
 
 def _find_report(directory: Path, date_str: str) -> Path | None:
@@ -341,16 +352,22 @@ def llm_evaluate_dimensions(
     review_text: str,
     unmatched_morning: list[str],
     unmatched_review: list[str],
+    *,
+    report_label: str = "晨报",
+    learn_aliases: bool = True,
 ) -> dict[str, object]:
     """LLM 4 维度评估（维度2/3/4 + 板块语义匹配第二级）
 
     维度1（板块重叠度）由代码层完成，不在此函数中。
 
     Args:
-        morning_text: 晨报全文
+        morning_text: 晨报全文（多时段评估时为该时段简报全文）
         review_text: 复盘全文
         unmatched_morning: 代码层未匹配的晨报板块（供 LLM 语义匹配）
         unmatched_review: 代码层未匹配的复盘板块（供 LLM 语义匹配）
+        report_label: 报告称呼（默认「晨报」；午/晚报评估传「午报」「晚报」）
+        learn_aliases: 是否把 new_aliases 回写共享别名字典（午/晚报评估传 False，
+            避免时段评估改变晨报板块匹配的确定性）
 
     Returns:
         包含 dimension_2/3/4 和 new_aliases 的字典。
@@ -358,6 +375,7 @@ def llm_evaluate_dimensions(
     """
     try:
         prompt = _LLM_EVALUATION_PROMPT.format(
+            report_label=report_label,
             morning_text=morning_text[:3000],
             review_text=review_text[:3000],
             unmatched_morning=str(unmatched_morning),
@@ -400,7 +418,7 @@ def llm_evaluate_dimensions(
         # 观察集合 = 代码未匹配的板块名单（晨报 over_focused ∪ 复盘 missing）：
         # new_aliases 的语义就是"代码未匹配的板块对"，标准名与别名都应出现在该名单中
         new_aliases = cast(dict[str, list[str]], result["new_aliases"])
-        if new_aliases:
+        if new_aliases and learn_aliases:
             observed_sectors = set(unmatched_morning) | set(unmatched_review)
             _append_new_aliases(new_aliases, observed_sectors)
 

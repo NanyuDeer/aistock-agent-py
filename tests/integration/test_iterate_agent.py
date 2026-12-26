@@ -10,6 +10,13 @@ from aistock_agent.agents.workers import iterate as iterate_agent
 _ANALYZER = "aistock_agent.verification.iterate_analyzer"
 
 
+def _empty_report_api() -> MagicMock:
+    """库内暂无报告成品：get_analysis_report_quiet 一律返回 None（午/晚报未就绪）。"""
+    api = MagicMock()
+    api.get_analysis_report_quiet = AsyncMock(return_value=None)
+    return api
+
+
 @pytest.mark.asyncio
 async def test_iterate_uses_scheduler_report_date() -> None:
     state = {
@@ -47,10 +54,14 @@ async def test_iterate_normal(mock_rolling, mock_snapshot):
         "favorites": [], "intent": None, "symbol": None, "tag_code": None,
         "analysis_reports": {}, "final_response": None,
     }
-    with patch(f"{_ANALYZER}._archive_iterate"):
+    with (
+        patch(f"{_ANALYZER}._archive_iterate"),
+        patch(f"{_ANALYZER}.node_api", _empty_report_api()),
+    ):
         result = await iterate_agent.run(state)
     parsed = json.loads(result["final_response"])
     assert parsed["status"] == "normal"
+    assert parsed["by_slot"]["morning"]["status"] == "normal"
 
 
 @pytest.mark.asyncio
@@ -86,7 +97,10 @@ async def test_iterate_alert(mock_excerpt, mock_llm, mock_rolling, mock_snapshot
         "favorites": [], "intent": None, "symbol": None, "tag_code": None,
         "analysis_reports": {}, "final_response": None,
     }
-    with patch(f"{_ANALYZER}._archive_iterate"):
+    with (
+        patch(f"{_ANALYZER}._archive_iterate"),
+        patch(f"{_ANALYZER}.node_api", _empty_report_api()),
+    ):
         result = await iterate_agent.run(state)
     parsed = json.loads(result["final_response"])
     assert parsed["status"] == "alert"
@@ -96,13 +110,14 @@ async def test_iterate_alert(mock_excerpt, mock_llm, mock_rolling, mock_snapshot
 @pytest.mark.asyncio
 @patch(f"{_ANALYZER}._load_snapshot", return_value=None)
 async def test_iterate_no_snapshot(mock_snapshot):
-    """快照不存在 → status=skip"""
+    """快照不存在且库里三时段成品都没有 → status=skip"""
     state = {
         "messages": [], "session_id": "test", "user_id": None,
         "favorites": [], "intent": None, "symbol": None, "tag_code": None,
         "analysis_reports": {}, "final_response": None,
     }
-    result = await iterate_agent.run(state)
+    with patch(f"{_ANALYZER}.node_api", _empty_report_api()):
+        result = await iterate_agent.run(state)
     parsed = json.loads(result["final_response"])
     assert parsed["status"] == "skip"
 
@@ -127,16 +142,24 @@ async def test_iterate_normal_includes_scorecard(mock_rolling, mock_snapshot):
         "favorites": [], "intent": None, "symbol": None, "tag_code": None,
         "analysis_reports": {}, "final_response": None,
     }
-    with patch(f"{_ANALYZER}._archive_iterate"):
+    with (
+        patch(f"{_ANALYZER}._archive_iterate"),
+        patch(f"{_ANALYZER}.node_api", _empty_report_api()),
+    ):
         result = await iterate_agent.run(state)
     parsed = json.loads(result["final_response"])
 
     assert parsed["status"] == "normal"
-    assert "scorecard" in parsed
+    morning = parsed["by_slot"]["morning"]
+    assert morning["status"] == "normal"
+    assert "scorecard" in morning
     for dim in ("dimension_1", "dimension_2", "dimension_3", "dimension_4"):
-        assert dim in parsed["scorecard"]
-        assert parsed["scorecard"][dim]["triggered"] is False
-    assert parsed["triggered_dimensions"] == []
+        assert dim in morning["scorecard"]
+        assert morning["scorecard"][dim]["triggered"] is False
+    assert morning["triggered_dimensions"] == []
+    # 库内无午/晚报成品 → 未就绪（不给 0 分评分卡）
+    assert parsed["by_slot"]["midday"]["status"] == "not_ready"
+    assert parsed["by_slot"]["evening"]["status"] == "not_ready"
 
 
 @pytest.mark.asyncio
@@ -173,17 +196,22 @@ async def test_iterate_alert_has_scorecard(mock_excerpt, mock_llm, mock_rolling,
         "favorites": [], "intent": None, "symbol": None, "tag_code": None,
         "analysis_reports": {}, "final_response": None,
     }
-    with patch(f"{_ANALYZER}._archive_iterate"):
+    with (
+        patch(f"{_ANALYZER}._archive_iterate"),
+        patch(f"{_ANALYZER}.node_api", _empty_report_api()),
+    ):
         result = await iterate_agent.run(state)
     parsed = json.loads(result["final_response"])
 
     assert parsed["status"] == "alert"
-    assert "scorecard" in parsed
+    morning = parsed["by_slot"]["morning"]
+    assert morning["status"] == "alert"
+    assert "scorecard" in morning
     for dim in ("dimension_1", "dimension_2", "dimension_3", "dimension_4"):
-        assert dim in parsed["scorecard"]
+        assert dim in morning["scorecard"]
     # 只有 dimension_1 触发
-    assert parsed["scorecard"]["dimension_1"]["triggered"] is True
-    assert parsed["scorecard"]["dimension_2"]["triggered"] is False
+    assert morning["scorecard"]["dimension_1"]["triggered"] is True
+    assert morning["scorecard"]["dimension_2"]["triggered"] is False
 
 
 @pytest.mark.asyncio
@@ -232,31 +260,38 @@ async def test_iterate_alert_filters_untriggered_llm_content(
         "favorites": [], "intent": None, "symbol": None, "tag_code": None,
         "analysis_reports": {}, "final_response": None,
     }
-    with patch(f"{_ANALYZER}._archive_iterate"):
+    with (
+        patch(f"{_ANALYZER}._archive_iterate"),
+        patch(f"{_ANALYZER}.node_api", _empty_report_api()),
+    ):
         result = await iterate_agent.run(state)
     parsed = json.loads(result["final_response"])
+    morning = parsed["by_slot"]["morning"]
 
     # 1. triggered_dimensions 必须是确定性结果，不能信任 LLM
     assert parsed["triggered_dimensions"] == ["dimension_1"]
+    assert morning["triggered_dimensions"] == ["dimension_1"]
 
     # 2. analysis 只允许包含已触发维度
-    assert "dimension_1" in parsed["analysis"]
-    assert "dimension_2" not in parsed["analysis"]
-    assert "dimension_4" not in parsed["analysis"]
+    assert "dimension_1" in morning["analysis"]
+    assert "dimension_2" not in morning["analysis"]
+    assert "dimension_4" not in morning["analysis"]
 
-    # 3. optimization_suggestions 只允许基于已触发维度
-    suggestions = parsed["optimization_suggestions"]
+    # 3. suggestions 只允许基于已触发维度
+    suggestions = morning["suggestions"]
     assert len(suggestions) == 1
     assert suggestions[0]["dimension"] == "dimension_1"
+    # 时段建议归属本时段 prompt（晨报 → morning_prompt）
+    assert suggestions[0]["target"] == "morning_prompt"
 
     # 4. 未触发维度内容降级到 observations
-    observations = parsed.get("observations", [])
+    observations = morning.get("observations", [])
     obs_dims = [obs.get("dimension") for obs in observations]
     assert "dimension_2" in obs_dims
     assert "dimension_4" in obs_dims
 
     # 5. scorecard 仍然包含全部四个维度
-    assert "scorecard" in parsed
-    assert parsed["scorecard"]["dimension_1"]["triggered"] is True
-    assert parsed["scorecard"]["dimension_2"]["triggered"] is False
-    assert parsed["scorecard"]["dimension_4"]["triggered"] is False
+    assert "scorecard" in morning
+    assert morning["scorecard"]["dimension_1"]["triggered"] is True
+    assert morning["scorecard"]["dimension_2"]["triggered"] is False
+    assert morning["scorecard"]["dimension_4"]["triggered"] is False
