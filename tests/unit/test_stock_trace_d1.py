@@ -190,3 +190,72 @@ async def test_shadow_timeout_and_archive_failure_are_observable(
         case.event_id, 1, case.analysis_version, case.snapshot, case.result,
     )
     assert log.warning.call_args.args[0] == "stock_trace_shadow_archive_failed"
+
+
+@pytest.mark.asyncio
+async def test_index_quote_time_is_bounded_and_never_overrides_first_observation() -> None:
+    from aistock_agent.agents.workers.stock_trace_attribution import _visible_at
+
+    case = await make_case()
+    cutoff = case.data_cutoff
+    source = case.snapshot.source_records[0]
+    source.kind = "market_fact"
+    source.provider = "tencent_index"
+    source.captured_at = cutoff + timedelta(seconds=1)
+    source.occurred_at = cutoff - timedelta(seconds=2)
+    source.payload = {"observed_at": source.occurred_at.isoformat()}
+    assert _visible_at(source, cutoff)
+    assert not _visible_at(source, cutoff, use_quote_time=False)
+
+    source.payload["first_observed_at"] = source.captured_at.isoformat()
+    assert not _visible_at(source, cutoff)
+    del source.payload["first_observed_at"]
+    for seconds in (-301, 1):
+        source.occurred_at = cutoff + timedelta(seconds=seconds)
+        source.payload["observed_at"] = source.occurred_at.isoformat()
+        assert not _visible_at(source, cutoff)
+    source.occurred_at = cutoff
+    source.payload["observed_at"] = cutoff.replace(tzinfo=None).isoformat()
+    assert not _visible_at(source, cutoff)
+    source.payload["observed_at"] = cutoff.isoformat()
+    source.kind = "news"
+    assert not _visible_at(source, cutoff)
+
+
+@pytest.mark.asyncio
+async def test_stock_trace_gate_binds_signed_evidence_and_rejects_tampering(tmp_path: Path) -> None:
+    from aistock_agent.agents.workers.stock_trace_replay import replay
+    from aistock_agent.agents.workers.stock_trace_shadow import _build_comparison
+    from aistock_agent.iterate.stock_trace_scorer import prepare_stock_trace_evaluation
+    from scripts.build_stock_trace_replay_case import build_stock_trace_replay_case
+
+    frozen = await make_case()
+    envelope = _build_comparison(
+        frozen.event_id, frozen.trigger_revision, frozen.analysis_version, frozen.snapshot, frozen.result,
+    )
+    archive = tmp_path / "source.json"
+    archive.write_text(envelope.model_dump_json(), encoding="utf8")
+    case = await build_stock_trace_replay_case(archive, tmp_path)
+    meta = case["meta"]
+    assert isinstance(meta, dict)
+    gt = {
+        "gt_id": case["ground_truth_ref"], "case_id": case["case_id"],
+        "replay_scope": "production_shadow", "archive_fingerprint": meta["archive_fingerprint"],
+        "event_id": frozen.event_id, "trigger_revision": frozen.trigger_revision,
+        "analysis_version": frozen.analysis_version, "snapshot_id": frozen.snapshot.snapshot_id,
+        "data_cutoff": frozen.data_cutoff.isoformat(),
+        "attribution": {"status": "ok", "primary_cause": frozen.result.primary_phrase,
+                        "evidence_ids": ["announcement-1"]},
+    }
+    evaluation = prepare_stock_trace_evaluation(case, gt, tmp_path)
+    output = await replay({"stock_trace_context": frozen, "stock_trace_mode": "shadow"})
+    assert evaluation.score(output, candidate=True) == 1
+    structured = output["structured"]
+    assert isinstance(structured, dict)
+    structured["evidence_ids"] = []
+    assert evaluation.score(output, candidate=True) == 0
+    with pytest.raises(ValueError, match="binding_mismatch"):
+        prepare_stock_trace_evaluation(case, {**gt, "snapshot_id": "other"}, tmp_path)
+    (tmp_path / "archives" / f"{frozen.run_id}.json").write_bytes(b"{}")
+    with pytest.raises(ValueError, match="archive_mismatch"):
+        prepare_stock_trace_evaluation(case, gt, tmp_path)

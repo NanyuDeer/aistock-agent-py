@@ -204,7 +204,7 @@ async def _default_score(
     return float(detail.total)
 
 
-def _default_replay() -> ReplayFn:
+def _default_replay(data_dir: Path) -> ReplayFn:
     """默认回放：复用 ``variant_engine._run_replay_subprocess``（含超时/失败语义）。"""
 
     async def _replay(
@@ -213,7 +213,7 @@ def _default_replay() -> ReplayFn:
         from aistock_agent.iterate.variant_engine import _run_replay_subprocess
 
         return await _run_replay_subprocess(
-            agent_id, case_id, variant_hash, extra_env=dict(extra_env)
+            agent_id, case_id, variant_hash, extra_env={**extra_env, "ITERATE_DATA_DIR": str(data_dir.resolve())}
         )
 
     return _replay
@@ -309,17 +309,18 @@ async def run_flag_gate(
         )
 
     alert_card = get_adapter(agent_id).ground_truth_kind == "alert_card"
-    if alert_card and (flag, off_arm, on_arm) != ("attribution_mode", "off", "shadow"):
+    stock_trace = agent_id == "stock_trace"
+    if (alert_card or stock_trace) and (flag, off_arm, on_arm) != ("attribution_mode", "off", "shadow"):
         return FlagGateRun(
             flag=flag, agent_id=agent_id, case_ids=tuple(case_list),
-            skipped_reason="alert_requires_attribution_off_shadow", eps=eps,
+            skipped_reason=f"{agent_id}_requires_attribution_off_shadow", eps=eps,
         )
-    if alert_card and (len(case_list) < 3 or len(set(case_list)) != len(case_list)):
+    if (alert_card or stock_trace) and (len(case_list) < 3 or len(set(case_list)) != len(case_list)):
         return FlagGateRun(
             flag=flag,
             agent_id=agent_id,
             case_ids=tuple(case_list),
-            skipped_reason="alert_requires_three_distinct_cases",
+            skipped_reason=f"{agent_id}_requires_three_distinct_cases",
             eps=eps,
         )
 
@@ -328,7 +329,7 @@ async def run_flag_gate(
 
     require_gt = get_adapter(agent_id).ground_truth_kind != "verification"
 
-    replay_fn = replay or _default_replay()
+    replay_fn = replay or _default_replay(base)
 
     async def _score_fn(gate_case: GateCase, output: Mapping[str, object]) -> float:
         return await _default_score(gate_case, output, agent_id=agent_id)
@@ -337,7 +338,8 @@ async def run_flag_gate(
 
     off_scores: dict[str, float] = {}
     on_scores: dict[str, float] = {}
-    alert_events: set[str] = set()
+    events: set[str] = set()
+    check_length = not (alert_card or stock_trace)
     for case_id in case_list:
         try:
             gate_case = _load_gate_case(case_id, base, require_ground_truth=require_gt)
@@ -368,6 +370,22 @@ async def run_flag_gate(
                     eps=eps,
                 )
 
+        stock_evaluation = None
+        if stock_trace:
+            from aistock_agent.iterate.stock_trace_scorer import prepare_stock_trace_evaluation
+
+            try:
+                stock_evaluation = prepare_stock_trace_evaluation(gate_case.case, gate_case.ground_truth, base)
+                event_id = stock_evaluation.frozen.event_id
+                if event_id in events:
+                    raise ValueError("duplicate_authoritative_event")
+                events.add(event_id)
+            except ValueError as exc:
+                return FlagGateRun(
+                    flag=flag, agent_id=agent_id, case_ids=tuple(case_list),
+                    skipped_reason=f"stock_trace_case_invalid:{case_id}:{exc}", eps=eps,
+                )
+
         alert_evaluation = None
         if alert_card:
             from aistock_agent.iterate.alert_scorer import prepare_alert_evaluation
@@ -376,9 +394,9 @@ async def run_flag_gate(
                 alert_evaluation = prepare_alert_evaluation(gate_case.case, gate_case.ground_truth)
                 binding = alert_evaluation.frozen.inputs.event
                 assert binding is not None  # prepare_alert_evaluation requires an authority
-                if binding.event_id in alert_events:
+                if binding.event_id in events:
                     raise ValueError("duplicate_authoritative_event")
-                alert_events.add(binding.event_id)
+                events.add(binding.event_id)
             except ValueError as exc:
                 return FlagGateRun(
                     flag=flag, agent_id=agent_id, case_ids=tuple(case_list),
@@ -391,8 +409,7 @@ async def run_flag_gate(
         ):
             variant_hash = f"flag_{arm}:{flag}"
             output = await replay_fn(agent_id, case_id, variant_hash, {env_name: value})
-            # Alert replay is deterministic and its primary cause may be under 30 characters.
-            if not alert_card and _needs_replay_retry(output):
+            if check_length and _needs_replay_retry(output):
                 # LLM 波动容忍：重试一次（与 iterate 基线/变体轮同口径）
                 logger.warning(
                     "flag_gate_replay_retry", case_id=case_id, arm=arm, flag=flag
@@ -403,7 +420,7 @@ async def run_flag_gate(
             if (
                 output.get("timed_out")
                 or output.get("subprocess_failed")
-                or (not alert_card and _needs_replay_retry(output))
+                or (check_length and _needs_replay_retry(output))
             ):
                 logger.warning(
                     "flag_gate_replay_failed", case_id=case_id, arm=arm, flag=flag
@@ -417,7 +434,19 @@ async def run_flag_gate(
                     skipped_reason=f"replay_failed:{case_id}:{arm}",
                     eps=eps,
                 )
-            if alert_evaluation is None:
+            if stock_evaluation is not None:
+                bucket[case_id] = stock_evaluation.score(output, candidate=arm == "on")
+                if bucket[case_id] == 0 and (
+                    arm == "on"
+                    or output.get("structured") != stock_evaluation.frozen.baseline
+                    or output.get("final_response") != stock_evaluation.frozen.result.primary_phrase
+                ):
+                    return FlagGateRun(
+                        flag=flag, agent_id=agent_id, case_ids=tuple(case_list),
+                        off_scores=off_scores, on_scores=on_scores,
+                        skipped_reason=f"stock_trace_{arm}_invalid:{case_id}", eps=eps,
+                    )
+            elif alert_evaluation is None:
                 bucket[case_id] = await score_fn(gate_case, output)
             else:
                 bucket[case_id] = alert_evaluation.score(output, candidate=arm == "on")
