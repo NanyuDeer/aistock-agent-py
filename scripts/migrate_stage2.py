@@ -50,9 +50,7 @@ MOVES: dict[str, list[str]] = {
         "stock_event_detector", "stock_info_prediction", "stock_trace_client",
         "stock_trace_validator",
     ],
-    "domain/insight": [
-        "insight_candidate", "insight_client", "insight_report", "insight_validator",
-    ],
+    "domain/insight": ["insight_report"],
     # 溯源归因：解释"为什么"，是独立业务域（attribution_chain/causal_graph/
     # 现象发现/机制图节点/GI 准入与评估/快照构建）
     "domain/attribution": [
@@ -97,7 +95,7 @@ insight 洞察 / attribution 溯源归因 / market 市场研判 / briefing 报�
     "domain/prediction": '"""预测域：影响持续性推演、档位策略、失效复核、验证 target。"""',
     "domain/sector": '"""板块域：口径归属、标签、Target、板块溯源与长线风口预判。"""',
     "domain/stock": '"""个股域：个股事件检测、情报映射、溯源客户端与校验。"""',
-    "domain/insight": '"""洞察域：自选股洞察候选、客户端、报告与校验。"""',
+    "domain/insight": '"""洞察域：自选股异动报告生成。"""',
     "domain/attribution": '''"""溯源归因域：解释"为什么这样走"。
 
 归因链组装、机制图（先验因果图）、市场事实快照冻结、现象发现、
