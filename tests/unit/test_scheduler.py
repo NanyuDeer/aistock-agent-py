@@ -450,7 +450,8 @@ async def test_evening_chain_does_not_persist_invalid_iterate_artifact(
         call.kwargs["report_type"] for call in api.save_analysis_report.await_args_list
     ]
     assert persisted_types == ["market_snapshot"]
-    build_brief.assert_not_awaited()
+    # 正式简报必须已落库才能开始评估。原有的失败停播条件保持不变。
+    build_brief.assert_awaited_once_with("evening", "2026-07-24")
     run_broadcast.assert_not_awaited()
 
 
@@ -596,7 +597,8 @@ async def test_evening_chain_stops_when_iterate_is_not_traceable(
     ):
         await jobs._run_evening_chain_task()
 
-    build_brief.assert_not_awaited()
+    # 正式简报必须已落库才能开始评估。原有的失败停播条件保持不变。
+    build_brief.assert_awaited_once_with("evening", "2026-07-24")
     run_broadcast.assert_not_awaited()
     expected_reads = 2 if saved is None else 3
     assert api.get_analysis_report.await_count == expected_reads

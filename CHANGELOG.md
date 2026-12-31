@@ -1,5 +1,10 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/iterate-three-slots] 2026-12-31 — PR #278 联调
+
+- 自动模式先保存正式晚报，事件播报复用已落库的同一版。保留手动模式和 quick 临时播报。
+- 评估跳过临时、未完成与空报告。时段间滚动记录独立，评估失败不当零分，单时段故障不抹去其他结果。
+
 ## [feat/iterate-three-slots] 2026-12-26 — iterate 迭代扩到晨报/午报/晚报三时段（任务 3）
 
 **开发者**: 林晓研

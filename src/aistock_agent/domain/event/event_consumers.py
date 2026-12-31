@@ -445,8 +445,13 @@ class IterateConsumer(BaseConsumer):
         payload = cast(ReportPayload, event.payload)
         report_date = payload["report_date"]
 
+        # 正式晚报由 review 直接生成，自动评估只能读取已持久化的成品。
+        # 落库失败交由当前事件重试，避免评到旧的 quick 临时版。
+        auto = settings.iterate_report_mode == "auto"
+        if auto and not await build_and_persist_brief("evening", report_date):
+            raise ValueError("evening brief build/persist failed before iterate")
         try:
-            if settings.iterate_report_mode == "auto":
+            if auto:
                 # lazy import：避免 domain.jobs 与 event_consumers 的循环依赖
                 from aistock_agent.domain.jobs import run_iterate_report
 
@@ -466,6 +471,8 @@ class IterateConsumer(BaseConsumer):
                 "snapshot_kind": "full",
                 "review_status": "ok",
             }
+            if auto:
+                broadcast_payload["evening_brief_saved"] = True
             await self.ctx.event_bus.publish(
                 CHANNEL_BROADCAST,
                 payload=broadcast_payload,
@@ -498,10 +505,13 @@ class BroadcastConsumer(BaseConsumer):
                 review_status=review_status,
             )
 
-        brief_saved = await build_and_persist_brief(
-            "evening", report_date, provisional_reason=provisional_reason
+        already_saved = (
+            payload.get("evening_brief_saved") is True
+            and snapshot_kind == "full" and review_status == "ok"
         )
-        if not brief_saved:
+        if not already_saved and not await build_and_persist_brief(
+            "evening", report_date, provisional_reason=provisional_reason
+        ):
             raise ValueError("evening brief build/persist failed")
 
         state = _make_consumer_state(report_date, brief_type="evening")

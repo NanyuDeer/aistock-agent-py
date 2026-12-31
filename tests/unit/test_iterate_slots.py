@@ -563,3 +563,90 @@ def test_trigger_iterate_load_env_files(monkeypatch: pytest.MonkeyPatch) -> None
         (str(trigger_iterate.ROOT / ".env"), False),
         (str(trigger_iterate.ROOT / ".env.production"), False),
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "content"), [
+    ("completed", {**EVENING_CONTENT, "provisional": True}),
+    ("completed", {**EVENING_CONTENT, "degraded": True, "items": []}),
+    ("completed", {**EVENING_CONTENT, "items": []}),
+    ("failed", EVENING_CONTENT),
+    ("completed", {"schema_version": "2.1", "display_report": {"summary": "", "details": ""}}),
+])
+async def test_unusable_reports_do_not_cost_tokens(status: str, content: dict[str, object]) -> None:
+    row = {**_report("brief_evening", 91, content), "status": status}
+    with (
+        patch.object(analyzer, "node_api", _node_api({"brief_evening": row})),
+        patch.object(analyzer, "_read_excerpt_from_snapshot", return_value=REVIEW_MD),
+        patch.object(analyzer, "llm_evaluate_dimensions", return_value=DIM234) as evaluate,
+        patch.object(analyzer, "get_deep_think") as analyze,
+    ):
+        entry = await analyzer._analyze_slot("evening", REPORT_DATE, SNAPSHOT_1210, ROLLING)
+    assert entry["status"] == "not_ready" and "scorecard" not in entry
+    evaluate.assert_not_called()
+    analyze.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_scoring_error_is_not_a_zero_or_a_second_call() -> None:
+    with (
+        patch.object(analyzer, "node_api", _node_api({"midday": _report("midday", 1, MIDDAY_CONTENT)})),
+        patch.object(analyzer, "_read_excerpt_from_snapshot", return_value=REVIEW_MD),
+        patch.object(analyzer, "llm_evaluate_dimensions", return_value={**DIM234, "error": "timeout"}),
+        patch.object(analyzer, "get_deep_think") as deep,
+    ):
+        row = await analyzer._analyze_slot("midday", REPORT_DATE, SNAPSHOT_1210, ROLLING)
+    assert row["status"] == "not_ready" and row["llm_called"] is True
+    assert row["error"] == "evaluation_failed" and "scorecard" not in row
+    deep.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_morning_window_does_not_alert_midday(tmp_path) -> None:
+    bad = {"ma10": {"mean_deviation": 8}, "ma20": {"sentiment_bias": 1}}
+    with (
+        patch.object(analyzer, "ITERATE_OUTPUT_DIR", tmp_path),
+        patch.object(analyzer, "node_api", _node_api({"midday": _report("midday", 1, MIDDAY_CONTENT)})),
+        patch.object(analyzer, "_read_excerpt_from_snapshot", return_value=REVIEW_MD),
+        patch.object(analyzer, "llm_evaluate_dimensions", return_value=DIM234),
+        patch.object(analyzer, "get_deep_think") as deep,
+    ):
+        row = await analyzer._analyze_slot("midday", REPORT_DATE, SNAPSHOT_1210, bad)
+        assert row["status"] == "normal"
+        deep.assert_not_called()
+        previous = {"rolling_observation": {"mean_deviation": 5, "sentiment_bias": 0.4},
+                    "status": "alert"}
+        for date, slot in (("2026-12-08", "evening"), ("2026-12-09", "midday"), ("2026-12-11", "midday")):
+            (tmp_path / f"{date}.json").write_text(
+                json.dumps({"date": date, "by_slot": {slot: previous}}), encoding="utf-8",
+            )
+        deep.return_value.invoke.side_effect = TimeoutError
+        row = await analyzer._analyze_slot("midday", REPORT_DATE, SNAPSHOT_1210, {})
+        assert row["status"] == "alert" and row["error"] == "analysis_failed"
+        assert row["triggered_dimensions"] == ["dimension_2", "dimension_4"]
+        assert row["scorecard"]["dimension_2"]["metrics"]["ma10_mean_deviation"] == 2.75
+
+
+def test_sector_short_name_can_recur_independently() -> None:
+    hits = analyzer.scan_sectors_in_text("半导体设备走强，半导体走弱", ["半导体", "半导体设备"])
+    assert "半导体设备" in hits and "半导体" in hits
+
+
+@pytest.mark.asyncio
+async def test_failed_morning_evaluation_does_not_contaminate_other_slots(tmp_path) -> None:
+    snapshot = {**SNAPSHOT_1210, "evaluation_error": "evaluation_failed"}
+    with (
+        patch.object(analyzer, "_load_snapshot", return_value=snapshot),
+        patch.object(analyzer, "ITERATE_OUTPUT_DIR", tmp_path),
+        patch.object(analyzer, "_read_excerpt_from_snapshot", return_value=REVIEW_MD),
+        patch.object(analyzer, "node_api", _node_api({"midday": _report("midday", 1, MIDDAY_CONTENT)})),
+        patch.object(analyzer, "llm_evaluate_dimensions", return_value=DIM234) as evaluate,
+        patch.object(analyzer, "get_deep_think") as deep,
+    ):
+        result = await analyzer.analyze(REPORT_DATE)
+    rows = result["by_slot"]
+    assert rows["morning"]["status"] == "not_ready" and "scorecard" not in rows["morning"]
+    assert rows["midday"]["status"] == "normal"
+    assert rows["evening"]["status"] == "not_ready"
+    evaluate.assert_called_once()
+    deep.assert_not_called()

@@ -611,9 +611,12 @@ def build_snapshot(date_str: str | None = None) -> dict[str, object]:
         "dimension_4_sentiment": llm_result["dimension_4"],
     }
 
-    # 持久化
+    # 评估失败保留诊断，不能把默认零值写入晨报历史窗口。
+    if "error" in llm_result:
+        snapshot["evaluation_error"] = "evaluation_failed"
     _save_snapshot(snapshot, date_str)
-    _update_manifest_and_rolling(snapshot, date_str)
+    if "evaluation_error" not in snapshot:
+        _update_manifest_and_rolling(snapshot, date_str)
 
     return snapshot
 

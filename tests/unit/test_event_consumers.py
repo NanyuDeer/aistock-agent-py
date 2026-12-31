@@ -219,6 +219,7 @@ async def test_iterate_consumer_publishes_broadcast(mock_event_bus, mock_node_ap
         "content": {"brief_summary": {}, "iterate_payload": {}},
     }
     with (
+        patch("aistock_agent.domain.event.event_consumers.build_and_persist_brief", new=AsyncMock(return_value=True)),
         patch("aistock_agent.agents.workers.iterate.run", new_callable=AsyncMock) as mock_iter,
         patch("aistock_agent.domain.jobs.node_api", mock_node_api),
     ):
@@ -231,6 +232,7 @@ async def test_iterate_consumer_publishes_broadcast(mock_event_bus, mock_node_ap
             "report_date": "2026-07-30",
             "snapshot_kind": "full",
             "review_status": "ok",
+            "evening_brief_saved": True,
         },
     )
     # 持久化 content 必须携带受控 brief_summary，否则 brief_evening 会降级

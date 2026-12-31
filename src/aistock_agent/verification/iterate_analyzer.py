@@ -16,7 +16,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import math
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -313,23 +315,10 @@ def _sanitize_llm_output(
 
 
 def _display_text(content: Mapping[str, object]) -> tuple[str, str]:
-    """双层报告（schema 1.0/2.x，缺 schema_version 的旧报告兜底）→ (展示文本, 播报摘要)。"""
-    display_text, podcast_brief = parse_report_content(content)
-    if not display_text.strip():
-        display = content.get("display_report")
-        if isinstance(display, dict):
-            summary = display.get("summary")
-            details = display.get("details")
-            summary_text = summary.strip() if isinstance(summary, str) else ""
-            details_text = details.strip() if isinstance(details, str) else ""
-            if summary_text and details_text:
-                display_text = f"{summary_text}\n\n{details_text}"
-            else:
-                display_text = details_text or summary_text
-    if not podcast_brief.strip():
-        raw_podcast = content.get("podcast_brief")
-        podcast_brief = raw_podcast.strip() if isinstance(raw_podcast, str) else ""
-    return display_text, podcast_brief
+    """只给无版本的旧双层报告补充版本，正文仍由公共解析器处理。"""
+    if "schema_version" not in content and "display_report" in content:
+        content = {**content, "schema_version": "2.0"}
+    return parse_report_content(content)
 
 
 def render_report_text(content: object) -> str:
@@ -339,9 +328,11 @@ def render_report_text(content: object) -> str:
     - 双层报告（晨报/午报等）：display_report 的 summary + details + podcast_brief；
     - ``brief.v1``（晚报 brief_evening）：逐条 ``items`` 的标题 + 结论；
     - ``review``：展示文本 + 归因摘要 + 领涨/领跌板块清单（每行 ``- 板块名``）。
-    无法识别时退回 JSON 文本，绝不抛错。空 content 返回空串。
+    空报告、临时版和不可识别的内容均返回空串，避免把元数据当成正文。
     """
     if not isinstance(content, dict) or not content:
+        return ""
+    if content.get("provisional") or content.get("provisional_reason"):
         return ""
     parts: list[str] = []
 
@@ -390,9 +381,7 @@ def render_report_text(content: object) -> str:
                         if isinstance(name, str) and name.strip():
                             parts.append(f"- {name.strip()}")
 
-    if not parts:
-        return json.dumps(content, ensure_ascii=False)
-    return "\n".join(parts)
+    return "\n".join(parts).strip()
 
 
 def _sector_vocabulary(extra: Sequence[str]) -> list[str]:
@@ -427,16 +416,16 @@ def scan_sectors_in_text(text: str, extra_vocab: Sequence[str] = ()) -> list[str
     hits: list[tuple[int, str]] = []
     for name in _sector_vocabulary(extra_vocab):
         pos = text.find(name)
-        if pos < 0:
-            continue
-        if any(
-            start <= pos and pos + len(name) <= start + len(prev_name)
-            for start, prev_name in hits
-        ):
-            continue
-        hits.append((pos, name))
+        while pos >= 0:
+            if not any(
+                start <= pos and pos + len(name) <= start + len(prev_name)
+                for start, prev_name in hits
+            ):
+                # 每处长名都占位，只有真正独立出现的短名才可计入。
+                hits.append((pos, name))
+            pos = text.find(name, pos + 1)
     hits.sort(key=lambda item: (item[0], -len(item[1])))
-    return [name for _, name in hits]
+    return list(dict.fromkeys(name for _, name in hits))
 
 
 def build_slot_snapshot(
@@ -471,6 +460,8 @@ def build_slot_snapshot(
         report_label=SLOT_LABELS.get(slot, slot),
         learn_aliases=False,
     )
+    if "error" in evaluation:
+        return {"error": "evaluation_failed"}
     return {
         "date": date_str,
         "slot": slot,
@@ -559,11 +550,17 @@ def _run_slot_analysis(
         review_excerpt=review_excerpt[:2000],
     )
 
-    llm = get_deep_think()
-    response = llm.invoke([
-        SystemMessage(content="你是 AiStock 迭代分析助手。只读分析，不修改任何文件。"),
-        HumanMessage(content=prompt),
-    ])
+    try:
+        llm = get_deep_think()
+        response = llm.invoke([
+            SystemMessage(content="你是 AiStock 迭代分析助手。只读分析，不修改任何文件。"),
+            HumanMessage(content=prompt),
+        ])
+    except Exception:
+        logger.warning("iterate_slot_analysis_failed", date=date_str, slot=slot, exc_info=True)
+        entry.update(status="alert", error="analysis_failed", llm_called=True,
+                     summary="偏差分析暂不可用", triggered_dimensions=triggered)
+        return entry
 
     raw_content = response.content if hasattr(response, "content") else str(response)
     content = raw_content if isinstance(raw_content, str) else str(raw_content)
@@ -611,7 +608,11 @@ async def _fetch_report(report_type: str, date_str: str) -> dict[str, object] | 
             exc_info=True,
         )
         return None
-    return report if isinstance(report, dict) else None
+    if not isinstance(report, dict) or report.get("status", "completed") != "completed":
+        return None
+    if report.get("report_type", report_type) != report_type or report.get("provisional"):
+        return None
+    return report
 
 
 def _read_excerpt_from_snapshot(snapshot: Mapping[str, object] | None, key: str) -> str:
@@ -620,6 +621,40 @@ def _read_excerpt_from_snapshot(snapshot: Mapping[str, object] | None, key: str)
         return ""
     path = snapshot.get(key)
     return _read_report_excerpt(path if isinstance(path, str) else "")
+
+
+def _slot_rolling(
+    slot: str, date_str: str, current: dict[str, float],
+) -> dict[str, object]:
+    """午晚报只纳入本时段、本日前的有效观测和本次结果。同日重跑不重复计入。"""
+    previous: list[dict[str, float]] = []
+    for path in sorted(ITERATE_OUTPUT_DIR.glob("????-??-??.json"), reverse=True):
+        if path.stem >= date_str:
+            continue
+        try:
+            archived = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(archived, dict) or archived.get("date") != path.stem:
+            continue
+        row = get_nested_dict(get_nested_dict(archived, "by_slot"), slot)
+        observation = get_nested_dict(row, "rolling_observation")
+        if row.get("status") not in ("normal", "alert") or not all(
+            type(observation.get(key)) in (int, float) and math.isfinite(get_num(observation, key, 0.0))
+            for key in current
+        ):
+            continue
+        previous.append({key: get_num(observation, key, 0.0) for key in current})
+        if len(previous) >= 19:
+            break
+    records = [current, *previous]
+    return {
+        f"ma{window}": {
+            key: sum(row[key] for row in records[:window]) / min(window, len(records))
+            for key in current
+        }
+        for window in (5, 10, 20)
+    }
 
 
 async def _analyze_slot(
@@ -635,7 +670,10 @@ async def _analyze_slot(
         # 晨报沿用既有快照（板块匹配与 LLM 评估建快照时已完成）→ 评分口径与改前一致
         morning_report = await _fetch_report(report_type, date_str)
         report_id = morning_report.get("id") if isinstance(morning_report, dict) else None
-        return _run_slot_analysis(
+        if "error" in snapshot or "evaluation_error" in snapshot:
+            return {**_not_ready_slot(slot, report_type, report_id), "error": "evaluation_failed"}
+        return await asyncio.to_thread(
+            _run_slot_analysis,
             slot=slot,
             date_str=date_str,
             snapshot=snapshot,
@@ -663,8 +701,26 @@ async def _analyze_slot(
     if not review_text.strip():
         return _not_ready_slot(slot, report_type, report.get("id"))
 
-    slot_snapshot = build_slot_snapshot(slot, date_str, slot_text, review_text)
-    return _run_slot_analysis(
+    try:
+        slot_snapshot = await asyncio.to_thread(
+            build_slot_snapshot, slot, date_str, slot_text, review_text,
+        )
+    except Exception:
+        logger.warning("iterate_slot_evaluation_failed", slot=slot, date=date_str, exc_info=True)
+        slot_snapshot = {"error": "evaluation_failed"}
+    if "error" in slot_snapshot:
+        return {
+            **_not_ready_slot(slot, report_type, report.get("id")),
+            "error": "evaluation_failed", "llm_called": True,
+        }
+    observation = {
+        "mean_deviation": get_num(get_nested_dict(slot_snapshot, "dimension_2_direction"), "mean_deviation", 0.0),
+        "sentiment_bias": get_num(get_nested_dict(slot_snapshot, "dimension_4_sentiment"), "bias", 0.0),
+    }
+    if slot != "morning":
+        rolling = await asyncio.to_thread(_slot_rolling, slot, date_str, observation)
+    entry = await asyncio.to_thread(
+        _run_slot_analysis,
         slot=slot,
         date_str=date_str,
         snapshot=slot_snapshot,
@@ -676,6 +732,8 @@ async def _analyze_slot(
         # build_slot_snapshot 内已调用 llm_evaluate_dimensions 做四维评估
         llm_evaluated=True,
     )
+    entry["rolling_observation"] = observation
+    return entry
 
 
 def _scorecard_metric(entry: Mapping[str, object], dimension: str, metric: str) -> float | None:
@@ -756,13 +814,18 @@ async def analyze(date_str: str) -> dict[str, object]:
 
     by_slot: dict[str, dict[str, object]] = {}
     for slot in SLOTS:
-        by_slot[slot] = await _analyze_slot(slot, date_str, snapshot, rolling)
+        try:
+            by_slot[slot] = await _analyze_slot(slot, date_str, snapshot, rolling)
+        except Exception:
+            logger.warning("iterate_slot_failed", date=date_str, slot=slot, exc_info=True)
+            by_slot[slot] = {**_not_ready_slot(slot, SLOT_REPORT_TYPES[slot]), "error": "slot_failed"}
 
     ready = [slot for slot in SLOTS if by_slot[slot].get("status") in {"normal", "alert"}]
     if not ready:
         return {
             "date": date_str,
             "status": "skip",
+            **({"slot_errors": by_slot} if any("error" in v for v in by_slot.values()) else {}),
             "summary": f"未找到 {date_str} 的快照数据，跳过迭代分析",
         }
 

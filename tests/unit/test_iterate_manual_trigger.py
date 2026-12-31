@@ -93,6 +93,7 @@ async def test_auto_mode_consumer_writes_report_and_publishes_broadcast_without_
     payload = {"status": "normal", "summary": "今日无显著异常", "triggered_dimensions": []}
     with (
         patch.object(settings, "iterate_report_mode", "auto"),
+        patch("aistock_agent.domain.event.event_consumers.build_and_persist_brief", new=AsyncMock(return_value=True)),
         patch.object(jobs, "node_api", api),
         patch(
             "aistock_agent.agents.workers.iterate.run",
@@ -108,7 +109,7 @@ async def test_auto_mode_consumer_writes_report_and_publishes_broadcast_without_
     assert api.save_analysis_report.await_args.kwargs["report_type"] == "iterate"
     assert api.save_analysis_report.await_args.kwargs["data_source"] == "iterate_analyzer"
     notify_mail.assert_not_awaited()
-    bus.publish.assert_awaited_once_with(CHANNEL_BROADCAST, payload=BROADCAST_PAYLOAD)
+    bus.publish.assert_awaited_once_with(CHANNEL_BROADCAST, payload={**BROADCAST_PAYLOAD, "evening_brief_saved": True})
 
 
 @pytest.mark.asyncio
@@ -119,6 +120,7 @@ async def test_auto_mode_consumer_still_broadcasts_when_iterate_fails() -> None:
     api.save_analysis_report = AsyncMock(return_value=_traceable_report())
     with (
         patch.object(settings, "iterate_report_mode", "auto"),
+        patch("aistock_agent.domain.event.event_consumers.build_and_persist_brief", new=AsyncMock(return_value=True)),
         patch.object(jobs, "node_api", api),
         patch(
             "aistock_agent.agents.workers.iterate.run",
@@ -128,7 +130,7 @@ async def test_auto_mode_consumer_still_broadcasts_when_iterate_fails() -> None:
         await IterateConsumer(ctx).handle(_iterate_event())
 
     api.save_analysis_report.assert_not_awaited()
-    bus.publish.assert_awaited_once_with(CHANNEL_BROADCAST, payload=BROADCAST_PAYLOAD)
+    bus.publish.assert_awaited_once_with(CHANNEL_BROADCAST, payload={**BROADCAST_PAYLOAD, "evening_brief_saved": True})
 
 
 @pytest.mark.asyncio
@@ -405,3 +407,45 @@ def test_trigger_script_exit_codes(status: str, expected_code: int, capsys) -> N
 
     assert exit_code == expected_code
     assert json.loads(capsys.readouterr().out.strip())["status"] == status
+
+
+@pytest.mark.asyncio
+async def test_formal_evening_is_persisted_before_automatic_scoring_and_reused() -> None:
+    from aistock_agent.domain.event import event_consumers as consumers
+
+    ctx, bus, _ = _consumer_ctx()
+    actions = MagicMock()
+    save = AsyncMock(return_value=True)
+    score = AsyncMock(return_value={"status": "ok"})
+    actions.attach_mock(save, "save")
+    actions.attach_mock(score, "score")
+    with (
+        patch.object(settings, "iterate_report_mode", "auto"),
+        patch.object(consumers, "build_and_persist_brief", save),
+        patch.object(jobs, "run_iterate_report", score),
+        patch.object(consumers.broadcast_agent, "run", new_callable=AsyncMock) as speak,
+    ):
+        await IterateConsumer(ctx).handle(_iterate_event())
+        event = _iterate_event()
+        await consumers.BroadcastConsumer(ctx).handle(
+            Event(event_id="evening", channel=CHANNEL_BROADCAST, group=event.group,
+                  payload=bus.publish.await_args.kwargs["payload"])
+        )
+    assert [call[0] for call in actions.mock_calls] == ["save", "score"]
+    speak.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_failed_evening_save_stops_scoring_for_event_retry() -> None:
+    from aistock_agent.domain.event import event_consumers as consumers
+
+    ctx, bus, _ = _consumer_ctx()
+    with (
+        patch.object(settings, "iterate_report_mode", "auto"),
+        patch.object(consumers, "build_and_persist_brief", new=AsyncMock(return_value=False)),
+        patch.object(jobs, "run_iterate_report", new_callable=AsyncMock) as score,
+        pytest.raises(ValueError, match="persist failed"),
+    ):
+        await IterateConsumer(ctx).handle(_iterate_event())
+    score.assert_not_awaited()
+    bus.publish.assert_not_awaited()
