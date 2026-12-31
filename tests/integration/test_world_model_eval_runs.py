@@ -120,7 +120,8 @@ def _make_m4_archive(
 # ---------------- market_insight 五问对照 ----------------
 
 
-def test_market_insight_from_qualified_m4_archive_is_strict(tmp_path: Path) -> None:
+def test_market_insight_from_qualified_m4_archive_is_reconstructed_not_strict(tmp_path: Path) -> None:
+    """19:00 归档准入不等于 16:00 严格 PIT：合格归档默认按事后重建标注，不标严格 PIT。"""
     m4_root = tmp_path / "m4"
     _make_m4_archive(m4_root)
     runs_root = tmp_path / "runs"
@@ -138,19 +139,33 @@ def test_market_insight_from_qualified_m4_archive_is_strict(tmp_path: Path) -> N
     assert len(result["generated"]) == 1
     item = result["generated"][0]
     assert item["profile"] == "world_market_insight"
-    assert item["sample_kind"] == "strict"
+    assert item["sample_kind"] == "reconstructed_post_hoc"
     run_path = Path(item["path"])
     raw = json.loads(run_path.read_text(encoding="utf-8"))
     env = ShadowComparisonEnvelope.model_validate(raw)
     assert env.feature_id == "world_market_insight"
     assert env.slot is None
     comp = env.comparison or {}
-    assert comp["sample_kind"] == "strict"
-    assert comp["admission"] == "strict"
-    assert comp["strict_pair"] is True
+    assert comp["sample_kind"] == "reconstructed_post_hoc"
+    assert comp["admission"] == "reconstructed_post_hoc"
+    assert comp["strict_pair"] is False
     assert len(comp["rows"]) == 5
     assert comp["row_version_id"].startswith("state_daily_row:2026-12-09@v1#")
-    assert "严格 PIT" in (env.candidate.content or "")
+    assert "事后重建" in (env.candidate.content or "")
+    assert "严格 PIT" not in (env.candidate.content or "")
+    # 19:00 同版本可读凭证保留；16:00 严格 PIT 验收结果单独表达
+    assert comp["archive_entry_slot"] == "19:00"
+    assert comp["archive_admission"]["accepted_slot"] == "19:00"
+    assert comp["archive_admission"]["same_row_version"] is True
+    assert comp["archive_admission"]["valid"] is True
+    assert comp["readability_proof_1900"]["cutoff"] == "19:00"
+    assert comp["readability_proof_1900"]["valid"] is True
+    assert comp["readability_proof_1900"]["row_version_id"] == comp["row_version_id"]
+    assert comp["readability_proof_1900"]["readable_at"] == "2026-12-09T18:30:00.123456+08:00"
+    assert comp["strict_pit_1600"]["cutoff"] == "16:00"
+    assert comp["strict_pit_1600"]["status"] == "failed"
+    assert "archive_slot_is_1900" in comp["strict_pit_1600"]["reasons"]
+    assert "readable_credential_after_1600_cutoff" in comp["strict_pit_1600"]["reasons"]
 
     # 锁分前：可识别来源的对照写在私有区，公开 runs 根不落对照
     assert result["named_comparison_visible"] is False
@@ -167,6 +182,41 @@ def test_market_insight_from_qualified_m4_archive_is_strict(tmp_path: Path) -> N
     assert (priv_dirs[0] / "answers.json").is_file()
     assert not list(runs_root.rglob("ab_mapping.json"))
     assert not list(runs_root.rglob("answers.json"))
+
+
+def test_archive_strict_label_rejected_at_1900_cutoff(tmp_path: Path) -> None:
+    """19:00 归档样本不得被显式标成严格 PIT（严格 PIT 必须 16:00 截面）。"""
+    m4_root = tmp_path / "m4"
+    _make_m4_archive(m4_root)
+    manifest_path = next(m4_root.rglob("manifest.json"))
+    with pytest.raises(ValueError, match="strict_requires_1600_cutoff"):
+        eval_runs.build_market_insight_envelope(manifest_path, sample_kind="strict")
+
+
+def test_old_manifest_missing_times_reuses_admitted_row_times_for_1900_credential(
+    tmp_path: Path,
+) -> None:
+    """旧 manifest 缺 state/payload computed_at 时，凭证复用正式准入从原始行核定的时间。"""
+    m4_root = tmp_path / "m4"
+    archive_dir = _make_m4_archive(m4_root)
+    manifest_path = archive_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest.pop("state_computed_at", None)
+    manifest.pop("payload_computed_at", None)
+    manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+    env, answers = eval_runs.build_market_insight_envelope(manifest_path)
+    comp = env["comparison"]
+    assert comp["archive_entry_slot"] == "19:00"
+    assert comp["archive_admission"]["valid"] is True
+    assert comp["archive_admission"]["state_computed_at"] == "2026-12-09T15:55:00+08:00"
+    assert comp["archive_admission"]["payload_computed_at"] == "2026-12-09T15:56:00+08:00"
+    assert comp["readability_proof_1900"]["valid"] is True
+    assert comp["readability_proof_1900"]["readable_at"] == "2026-12-09T18:30:00.123456+08:00"
+    assert comp["strict_pit_1600"]["status"] == "failed"
+    assert answers["archive_admission"]["valid"] is True
 
 
 def test_qualified_manifest_but_tampered_files_are_skipped(tmp_path: Path) -> None:

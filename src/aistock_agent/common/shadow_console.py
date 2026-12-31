@@ -14,13 +14,12 @@ profile 的影子对比（review / morning / 后续接入的 agent）聚合到**
 
 from __future__ import annotations
 
-import hashlib
 import html
 import json
-import os
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, time
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from aistock_agent.common.m4_eval import (
     compute_m4_stats,
@@ -34,6 +33,13 @@ from aistock_agent.common.m4_eval import (
 )
 from aistock_agent.common.markdown_lite import render_markdown
 from aistock_agent.utils.paths import project_root
+
+# 世界模型相关条目（锁分前共享页一律不展示，含旧归档匿名标记）
+_WORLD_FEATURES = frozenset({"world_market_insight", "world_rhythm_morning"})
+_STRICT_PIT_LABEL = "样本口径：严格 PIT。"
+_RECONSTRUCTED_LABEL = "样本口径：事后重建。"
+_STRICT_PIT_CUTOFF = time(16, 0)
+_SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 # 默认归档根（相对仓库根）
 DEFAULT_RUNS_DIR = Path("docs/agent-outputs/runs")
@@ -129,8 +135,8 @@ pre{white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,SFMono-R
   <div class="stats" id="stats"></div>
   <div class="card m4-section">
     <div class="card-head" style="cursor:default">
-      <span class="name">M4 归档（采集 / 准入 / 正式打包）</span>
-      <span class="meta">formal 打包成功结果才计入正式样本；qualified 仅表示可进入正式打包</span>
+      <span class="name">M4 归档（采集 / 准入 / 进度）</span>
+      <span class="meta">formal 打包成功结果才计入正式样本；qualified 仅表示可进入正式打包；19:00 归档准入 ≠ 16:00 严格 PIT</span>
     </div>
     <div style="padding:12px 16px" id="m4"></div>
   </div>
@@ -165,9 +171,9 @@ function renderM4(){
   if(!el) return;
   let h = '';
   if(M4_LOCKED){
-    h += '<div class="meta" style="margin-bottom:8px">锁分前共享页仅展示正式样本的采集与准入状态与匿名 X/Y 报告对照；A/B 映射、答案与具名来源对照保存在私有区。</div>';
+    h += '<div class="meta" style="margin-bottom:8px">锁分前共享页仅展示本批采集、准入与进度；不展示 X/Y 正文、来源提示、内部 claim ID 或样本口径标签。19:00 归档准入仅表示可进入正式评审，不等同于 16:00 严格 PIT（16:00 严格 PIT 需状态行在该截面可读）。</div>';
     if(M4_DATA.length){
-      h += '<table class="m4-table"><thead><tr><th>交易日</th><th>采集状态</th><th>准入状态</th><th>读取时刻</th></tr></thead><tbody>';
+      h += '<table class="m4-table"><thead><tr><th>交易日</th><th>采集状态</th><th>准入状态</th><th>读取时刻（19:00 截点）</th></tr></thead><tbody>';
       for(const m of M4_DATA){
         h += '<tr><td>'+esc(m.trade_date||'—')+'</td><td>'+m4Badge(m.capture_status)+'</td><td>'+m4Badge(m.admission_status)+'</td><td>'+esc(m.read_at||'—')+'</td></tr>';
       }
@@ -257,23 +263,6 @@ function renderSide(side){
 }
 
 function renderCard(d){
-  if(d.anonymous){
-    return '<div class="card" data-q="'+esc((d.feature_id+' '+d.report_date+' '+d.run_id+' '+d.profile).toLowerCase())+'" data-feature="'+esc(d.feature_id)+'">'
-      + '<div class="card-head">'
-      +   '<span class="name">'+esc(d.feature_id)+'</span>'
-      +   '<span class="meta">'+esc(d.report_date)+'</span>'
-      +   '<span class="badge b-recon">匿名 A/B · 未揭盲</span>'
-      +   sampleKindBadge(d)
-      +   '<span class="meta">'+esc(d.profile)+'</span>'
-      +   '<span class="meta" style="margin-left:auto">'+esc(d.run_id)+'</span>'
-      + '</div>'
-      + '<div class="cols">'
-      +   '<div class="col"><h3>匿名输出 X</h3>'+renderSide(d.side_x)+'</div>'
-      +   '<div class="col"><h3>匿名输出 Y</h3>'+renderSide(d.side_y)+'</div>'
-      + '</div>'
-      + '<div class="diff"><h4>说明</h4><pre>盲测匿名对照：X/Y 顺序按样本随机；A/B 映射、答案与具名来源保存在私有区，不在共享页展示。</pre></div>'
-      + '</div>';
-  }
   return '<div class="card" data-q="'+esc((d.feature_id+' '+d.report_date+' '+d.run_id+' '+d.profile).toLowerCase())+'" data-feature="'+esc(d.feature_id)+'">'
     + '<div class="card-head">'
     +   '<span class="name">'+esc(d.feature_id)+'</span>'
@@ -304,8 +293,7 @@ function render(){
     document.getElementById('stats').innerHTML =
       '<div class="stat"><div class="k">正式样本数（独立交易日）</div><div class="v">'+(M4_STATS.formal_count||0)+'</div></div>'
       +'<div class="stat"><div class="k">锁分状态</div><div class="v" style="font-size:14px">锁分前</div></div>'
-      +'<div class="stat"><div class="k">匿名 A/B 对照</div><div class="v">'+DATA.filter(d=>d.anonymous).length+'</div></div>'
-      +'<div class="stat"><div class="k">对比总数</div><div class="v">'+DATA.length+'</div></div>';
+      +'<div class="stat"><div class="k">口径区分</div><div class="v" style="font-size:14px">19:00 归档准入 ≠ 16:00 严格 PIT</div></div>';
   } else {
   document.getElementById('stats').innerHTML =
     '<div class="stat"><div class="k">可准入样本数</div><div class="v">'+(M4_STATS.admissible_count||0)+'</div></div>'
@@ -315,7 +303,7 @@ function render(){
     +'<div class="stat"><div class="k">当前显示</div><div class="v">'+list.length+'</div></div>'
     +'<div class="stat"><div class="k">feature 数</div><div class="v">'+new Set(DATA.map(d=>d.feature_id)).size+'</div></div>';
   }
-  document.getElementById('list').innerHTML = list.length ? list.map(renderCard).join('') : '<div class="empty">无匹配（可能 runs 目录尚无影子归档）</div>';
+  document.getElementById('list').innerHTML = list.length ? list.map(renderCard).join('') : '<div class="empty">无匹配（可能 runs 目录尚无归档）</div>';
 }
 
 document.getElementById('q').addEventListener('input', render);
@@ -455,7 +443,14 @@ def _extract_side(raw: object) -> dict[str, object]:
     }
 
 
-def _extract_envelope(raw: object) -> dict[str, object] | None:
+def _is_world_model_profile(value: object) -> bool:
+    text = str(value or "")
+    return text in _WORLD_FEATURES or text.startswith("world_")
+
+
+def _extract_envelope(
+    raw: object, *, profile_hint: str = "", date_hint: str = ""
+) -> dict[str, object] | None:
     """宽松提取一个影子归档为对比条目；非 dict 或缺关键字段返回 None。"""
     if not isinstance(raw, dict):
         return None
@@ -463,17 +458,19 @@ def _extract_envelope(raw: object) -> dict[str, object] | None:
     candidate = raw.get("candidate")
     if not isinstance(baseline, dict) or not isinstance(candidate, dict):
         return None
-    feature_id = raw.get("feature_id") or raw.get("profile") or raw.get("report_type") or ""
+    feature_id = (
+        raw.get("feature_id") or raw.get("profile") or raw.get("report_type") or profile_hint or ""
+    )
     # rhythm_master 归档沿用卡片的 target_date（无 report_date），需兜底否则整类被丢弃。
-    report_date = raw.get("report_date") or raw.get("target_date") or ""
+    report_date = raw.get("report_date") or raw.get("target_date") or date_hint or ""
     if not feature_id or not report_date:
         return None
-    return {
+    entry: dict[str, object] = {
         "feature_id": str(feature_id),
         "report_date": str(report_date),
         "slot": raw.get("slot"),
         "run_id": str(raw.get("run_id", "")),
-        "profile": str(raw.get("profile", "")),
+        "profile": str(raw.get("profile") or profile_hint or ""),
         "as_of": raw.get("as_of"),
         "baseline": _extract_side(baseline),
         "candidate": _extract_side(candidate),
@@ -482,9 +479,231 @@ def _extract_envelope(raw: object) -> dict[str, object] | None:
         "evidence_count": raw.get("evidence_count"),
         "comparison": raw.get("comparison"),
     }
+    if profile_hint and _is_world_model_profile(profile_hint):
+        entry["archive_profile"] = profile_hint
+    return entry
 
 
-def _scan_runs(runs_dir: Path) -> list[dict[str, object]]:
+def _is_world_model_entry(
+    raw: object, *, directory_hints: tuple[str, ...] = ()
+) -> bool:
+    """判断条目是否属于世界模型批次（兼容旧归档匿名标记、世界模型字段与目录归属）。"""
+    if not isinstance(raw, dict):
+        return False
+    if raw.get("anonymous") is True or raw.get("is_anonymous") is True:
+        return True
+    for hint in directory_hints:
+        if _is_world_model_profile(hint):
+            return True
+    for key in ("feature_id", "profile", "report_type", "archive_profile"):
+        if _is_world_model_profile(raw.get(key)):
+            return True
+    for key in ("baseline", "candidate", "side_x", "side_y"):
+        side = raw.get(key)
+        if not isinstance(side, dict):
+            continue
+        if side.get("anonymous") is True:
+            return True
+        variant = str(side.get("variant") or "")
+        if "匿名输出" in variant:
+            return True
+    return False
+
+
+def _is_m4_market_insight_entry(entry: dict[str, object]) -> bool:
+    """仅 M4 市场洞见适用 16:00 严格 PIT 校正；节奏盘前回放等其他世界模型子类不动。"""
+    return any(
+        str(entry.get(key) or "") == "world_market_insight"
+        for key in ("feature_id", "profile", "archive_profile")
+    )
+
+
+def _parse_aware_datetime(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return None
+    return parsed
+
+
+def _m4_strict_pit_verified(entry: dict[str, object], comparison: dict[str, object]) -> bool:
+    """M4 市场洞见保留 strict 的条件。
+
+    需同时满足：验收未失败；data_cutoff 带时区且与交易日一致且不晚于 16:00；
+    同版本有效凭证；state/payload 两表均已算出（时间合法且同交易日），
+    随后实际读到（readable_at >= 两表 computed_at），且读取不晚于 16:00 截止。
+    """
+    for acceptance_key in ("strict_pit_1600", "strict_pit_acceptance", "strict_acceptance"):
+        acceptance = comparison.get(acceptance_key)
+        if isinstance(acceptance, dict):
+            status = str(acceptance.get("status") or "").strip().lower()
+            if status and status != "passed":
+                return False
+    report_date = str(entry.get("report_date") or "")
+    cutoff = _parse_aware_datetime(comparison.get("data_cutoff"))
+    if cutoff is None:
+        return False
+    cutoff_sh = cutoff.astimezone(_SHANGHAI)
+    if cutoff_sh.date().isoformat() != report_date:
+        return False
+    if cutoff_sh.time() > _STRICT_PIT_CUTOFF:
+        return False
+    archive_admission = comparison.get("archive_admission")
+    admission = archive_admission if isinstance(archive_admission, dict) else {}
+    row_version_id = str(
+        comparison.get("row_version_id") or admission.get("row_version_id") or ""
+    )
+    # 行版本的 # 后缀绑定实际计算时间，不能借用旧版本的可读凭证。
+    prefix, _, timestamp = row_version_id.rpartition("#")
+    expected = f"state_daily_row:{report_date}@"
+    version_at = _parse_aware_datetime(timestamp)
+    if not prefix.startswith(expected) or not prefix[len(expected):] or version_at is None:
+        return False
+    for record in (comparison, admission):
+        for key in ("row_version_id", "payload_row_version_id"):
+            if record.get(key) and record[key] != row_version_id:
+                return False
+        if record.get("same_row_version", True) is not True:
+            return False
+    payload_rv = str(
+        comparison.get("payload_row_version_id")
+        or admission.get("payload_row_version_id")
+        or ""
+    )
+    if payload_rv and payload_rv != row_version_id:
+        return False
+    same_version = bool(payload_rv and payload_rv == row_version_id)
+    if admission.get("same_row_version") is True:
+        admitted_rv = str(admission.get("row_version_id") or "")
+        if admitted_rv and admitted_rv != row_version_id:
+            return False
+        same_version = True
+    if not same_version:
+        return False
+
+    proof_candidates: list[dict[str, object]] = []
+    for key in ("readability_proof_1600", "readability_proof", "readability_proof_1900"):
+        proof = comparison.get(key)
+        if isinstance(proof, dict):
+            proof_candidates.append(proof)
+    for proof in proof_candidates:
+        if proof.get("valid", True) is not True:
+            continue
+        if str(proof.get("row_version_id") or "") != row_version_id:
+            continue
+        proof_cutoff = proof.get("cutoff")
+        if proof_cutoff is not None:
+            if not isinstance(proof_cutoff, str):
+                continue
+            try:
+                proof_cutoff_time = time.fromisoformat(proof_cutoff.strip())
+            except ValueError:
+                continue
+            if proof_cutoff_time.tzinfo is not None or proof_cutoff_time > _STRICT_PIT_CUTOFF:
+                continue
+        readable_at = _parse_aware_datetime(proof.get("readable_at"))
+        state_at = _parse_aware_datetime(
+            proof.get("state_computed_at")
+            or admission.get("state_computed_at")
+            or comparison.get("state_computed_at")
+        )
+        payload_at = _parse_aware_datetime(
+            proof.get("payload_computed_at")
+            or admission.get("payload_computed_at")
+            or comparison.get("payload_computed_at")
+        )
+        if readable_at is None or state_at is None or payload_at is None:
+            continue
+        if state_at != version_at or any(
+            key in source and _parse_aware_datetime(source[key]) != expected_at
+            for source in (comparison, admission)
+            for key, expected_at in (
+                ("state_computed_at", state_at), ("payload_computed_at", payload_at)
+            )
+        ):
+            continue
+        if proof_cutoff is not None and readable_at.astimezone(_SHANGHAI).time() > proof_cutoff_time:
+            continue
+        readable_sh = readable_at.astimezone(_SHANGHAI)
+        state_sh = state_at.astimezone(_SHANGHAI)
+        payload_sh = payload_at.astimezone(_SHANGHAI)
+        # 同交易日：读取日与两表算出日均须匹配报告交易日
+        if (
+            readable_sh.date().isoformat() != report_date
+            or state_sh.date().isoformat() != report_date
+            or payload_sh.date().isoformat() != report_date
+        ):
+            continue
+        # 两表均已算出 → 随后实际读到 → 读取不晚于 16:00 截止
+        if state_sh > readable_sh or payload_sh > readable_sh:
+            continue
+        if readable_sh > cutoff_sh:
+            continue
+        return True
+    return False
+
+
+def _sanitize_legacy_world_entry(entry: dict[str, object]) -> dict[str, object]:
+    """旧 19:00 归档误标 strict：仅显示层降级为事后重建，不改写冻结原件。"""
+    if not _is_world_model_entry(entry):
+        return entry
+    # 16:00 校正仅针对 M4 市场洞见；合法节奏盘前回放等其他世界模型条目保持原标签
+    if not _is_m4_market_insight_entry(entry):
+        return entry
+    comparison = entry.get("comparison")
+    if not isinstance(comparison, dict):
+        # 旧条目缺 comparison 时仍须清理正文旧标签并保证渲染不崩
+        comparison = {}
+        entry["comparison"] = comparison
+    sample_kind = str(comparison.get("sample_kind") or "")
+    verified_strict = sample_kind in ("strict", "strict_pit") and _m4_strict_pit_verified(
+        entry, comparison
+    )
+    side_keys = ("baseline", "candidate", "side_x", "side_y")
+    has_old_label = False
+    for key in side_keys:
+        side = entry.get(key)
+        if not isinstance(side, dict):
+            continue
+        content = side.get("content")
+        text = content if isinstance(content, str) else (
+            content.get("markdown") if isinstance(content, dict) else ""
+        )
+        if isinstance(text, str) and _STRICT_PIT_LABEL in text:
+            has_old_label = True
+        if isinstance(side.get("html"), str) and _STRICT_PIT_LABEL in side["html"]:
+            has_old_label = True
+    if verified_strict:
+        return entry
+    # 原始准入模式保留在归档专属字段，避免旧指标被理解成严格 PIT 结论。
+    if comparison.get("admission") in ("strict", "strict_pit"):
+        comparison["archive_admission_mode"] = comparison.pop("admission")
+    if sample_kind in ("strict", "strict_pit") or has_old_label or comparison.get("strict_pair") is True:
+        comparison["sample_kind"] = "reconstructed_post_hoc"
+        comparison["strict_pair"] = False
+    for key in side_keys:
+        side = entry.get(key)
+        if not isinstance(side, dict):
+            continue
+        content = side.get("content")
+        if isinstance(content, str):
+            side["content"] = content.replace(_STRICT_PIT_LABEL, _RECONSTRUCTED_LABEL)
+        elif isinstance(content, dict) and isinstance(content.get("markdown"), str):
+            content["markdown"] = content["markdown"].replace(
+                _STRICT_PIT_LABEL, _RECONSTRUCTED_LABEL
+            )
+        if isinstance(side.get("html"), str):
+            side["html"] = side["html"].replace(_STRICT_PIT_LABEL, _RECONSTRUCTED_LABEL)
+    return entry
+
+
+def _scan_runs(
+    runs_dir: Path, *, exclude_world: bool = False
+) -> list[dict[str, object]]:
     """扫描 ``<runs_dir>/<date>/<profile>/*.json``，按报告日 + 归档时间倒序。"""
     if not runs_dir.is_dir():
         return []
@@ -495,12 +714,18 @@ def _scan_runs(runs_dir: Path) -> list[dict[str, object]]:
         for profile_dir in sorted(date_dir.iterdir()):
             if not profile_dir.is_dir():
                 continue
+            directory_hints = (date_dir.name, profile_dir.name)
             for f in sorted(profile_dir.glob("*.json")):
                 try:
                     raw = json.loads(f.read_text(encoding="utf-8"))
                 except (json.JSONDecodeError, OSError):
                     continue
-                env = _extract_envelope(raw)
+                # 旧归档在提取前先检查匿名标记/世界模型归属/目录归属，避免双侧正文进入锁分前共享页
+                if exclude_world and _is_world_model_entry(raw, directory_hints=directory_hints):
+                    continue
+                env = _extract_envelope(
+                    raw, profile_hint=profile_dir.name, date_hint=date_dir.name
+                )
                 if env is not None:
                     try:
                         mtime = f.stat().st_mtime
@@ -512,115 +737,6 @@ def _scan_runs(runs_dir: Path) -> list[dict[str, object]]:
     # 用文件名排会把旧失败卡排到最前，容易被误读成「今天没报告」。
     items.sort(key=lambda kv: kv[0], reverse=True)
     return [env for _, env in items]
-
-
-def _resolve_m4_private_root(explicit: Path | None, archive_root: Path | None) -> Path | None:
-    """M4 私有区根：显式参数 > ``AISTOCK_M4_PRIVATE_ROOT`` > 归档根同级的 private/。"""
-    if explicit is not None:
-        return explicit
-    raw = os.environ.get("AISTOCK_M4_PRIVATE_ROOT")
-    if raw and raw.strip():
-        return Path(raw.strip())
-    if archive_root is not None:
-        return Path(archive_root).parent / "private"
-    return None
-
-
-def _anonymous_order(private_root: Path, report_date: str, artifact_id: str) -> list[str]:
-    """按私有 ab_mapping 还原匿名 X/Y 顺序；缺映射时按样本摘要伪随机排序（不固定旧链为 X）。"""
-    sample_id = f"{report_date}:{artifact_id}"
-    if artifact_id:
-        digest = hashlib.sha1(sample_id.encode()).hexdigest()[:12]
-        mapping_file = private_root / digest / "ab_mapping.json"
-        try:
-            mapping = json.loads(mapping_file.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            mapping = None
-        if isinstance(mapping, dict):
-            order = mapping.get("order")
-            if (
-                isinstance(order, list)
-                and len(order) == 2
-                and {str(x) for x in order} == {"baseline", "v1_shadow"}
-            ):
-                return [str(order[0]), str(order[1])]
-    seed = hashlib.sha1(sample_id.encode()).hexdigest()[:2]
-    return ["baseline", "v1_shadow"] if int(seed, 16) % 2 == 0 else ["v1_shadow", "baseline"]
-
-
-def _anonymous_world_entry(
-    raw: object,
-    *,
-    date_hint: str,
-    profile_hint: str,
-    private_root: Path,
-) -> dict[str, object] | None:
-    """把私有世界模型对照转成匿名 X/Y 条目：不带 baseline/candidate 键、不带映射与私有路径。"""
-    if not isinstance(raw, dict):
-        return None
-    baseline = raw.get("baseline")
-    candidate = raw.get("candidate")
-    if not isinstance(baseline, dict) or not isinstance(candidate, dict):
-        return None
-    feature_id = str(raw.get("feature_id") or profile_hint or "")
-    report_date = str(raw.get("report_date") or raw.get("target_date") or date_hint)
-    if not feature_id or not report_date:
-        return None
-    comp = raw.get("comparison")
-    comp_dict = comp if isinstance(comp, dict) else {}
-    order = _anonymous_order(
-        private_root, report_date, str(comp_dict.get("artifact_id") or "")
-    )
-    source_sides = {"baseline": baseline, "v1_shadow": candidate}
-    side_x = _extract_side(source_sides[order[0]])
-    side_y = _extract_side(source_sides[order[1]])
-    side_x["variant"] = "匿名输出 X"
-    side_y["variant"] = "匿名输出 Y"
-    comparison: dict[str, object] = {}
-    if comp_dict.get("sample_kind"):
-        comparison["sample_kind"] = comp_dict.get("sample_kind")
-    return {
-        "feature_id": feature_id,
-        "report_date": report_date,
-        "slot": raw.get("slot"),
-        "run_id": f"{feature_id}:{report_date}:blind",
-        "profile": str(raw.get("profile") or profile_hint or ""),
-        "anonymous": True,
-        "side_x": side_x,
-        "side_y": side_y,
-        "comparison": comparison,
-    }
-
-
-def _load_anonymous_world_comparisons(private_root: Path | None) -> list[dict[str, object]]:
-    """读取 M4 私有区 comparisons，生成可公开展示的匿名 X/Y 对照（不含映射/答案/路径）。"""
-    if private_root is None:
-        return []
-    base = Path(private_root) / "comparisons"
-    if not base.is_dir():
-        return []
-    items: list[tuple[str, str, dict[str, object]]] = []
-    for date_dir in sorted(base.iterdir()):
-        if not date_dir.is_dir():
-            continue
-        for profile_dir in sorted(date_dir.iterdir()):
-            if not profile_dir.is_dir():
-                continue
-            for f in sorted(profile_dir.glob("*.json")):
-                try:
-                    raw = json.loads(f.read_text(encoding="utf-8"))
-                except (OSError, json.JSONDecodeError):
-                    continue
-                entry = _anonymous_world_entry(
-                    raw,
-                    date_hint=date_dir.name,
-                    profile_hint=profile_dir.name,
-                    private_root=Path(private_root),
-                )
-                if entry is not None:
-                    items.append((str(entry["report_date"]), str(entry["run_id"]), entry))
-    items.sort(key=lambda kv: (kv[0], kv[1]), reverse=True)
-    return [entry for _, _, entry in items]
 
 
 def refresh_shadow_console(
@@ -640,18 +756,16 @@ def refresh_shadow_console(
         out_path: 输出文件；None 时输出到仓库根 ``docs/统一报告对比评测台.html``。
         m4_archive_root: M4 共享归档根；None 时读 ``AISTOCK_M4_ARCHIVE_ROOT``。
         formal_results_dirs: formal 打包结果目录；None 时读 ``AISTOCK_M4_FORMAL_ROOT``。
-        m4_private_root: M4 私有区根；None 时读 ``AISTOCK_M4_PRIVATE_ROOT`` 或归档根同级 private/。
+        m4_private_root: 兼容保留参数；锁分前共享页不再读取私有区或展示匿名 X/Y 正文。
 
     幂等；扫描到空目录或坏 manifest 时也生成页面（坏记录展示解析错误，不报错）。
     """
     root = runs_dir if runs_dir is not None else project_root() / DEFAULT_RUNS_DIR
     out = out_path if out_path is not None else project_root() / "docs" / CONSOLE_FILENAME
 
-    data = _scan_runs(root)
     label_json = json.dumps(CONTENT_LABEL, ensure_ascii=False)
 
     m4_root = resolve_m4_archive_root(m4_archive_root)
-    private_root = _resolve_m4_private_root(m4_private_root, m4_root)
     formal_roots = resolve_m4_formal_roots(formal_results_dirs)
     try:
         m4_data = scan_m4_manifests(m4_root)
@@ -681,10 +795,12 @@ def refresh_shadow_console(
     )
     named_visible = bool(stage["named_comparison_visible"])
     locked = not named_visible
+    data = _scan_runs(root, exclude_world=locked)
 
     if locked:
-        # 锁分前共享页：显示正式样本采集/准入状态 + 匿名 X/Y 对照；
-        # A/B 映射、答案与具名来源对照仍留私有区不公开
+        # 锁分前共享页：仅展示本批采集、准入与进度；
+        # X/Y 正文、来源提示、内部 claim ID 与样本口径标签一律不进入公开 HTML。
+        # 19:00 归档准入仅表示可归档进入评审，不等同于 16:00 严格 PIT。
         manifest_by_key: dict[tuple[str, str, str], dict[str, object]] = {}
         for m in m4_data:
             key = (
@@ -719,16 +835,7 @@ def refresh_shadow_console(
                 }
             )
         display_m4_data = locked_rows
-        public_data = [
-            item
-            for item in data
-            if str(item.get("feature_id") or "") not in
-            {"world_market_insight", "world_rhythm_morning"}
-            and not str(item.get("profile") or "").startswith("world_")
-        ]
-        # 世界金融模型盲测：锁分前仅发布匿名 X/Y 报告，不暴露 baseline/candidate 角色与 A/B 映射
-        public_data.extend(_load_anonymous_world_comparisons(private_root))
-        public_data.sort(key=lambda item: str(item.get("report_date") or ""), reverse=True)
+        public_data = [item for item in data if not _is_world_model_entry(item)]
         display_stats: dict[str, object] = {
             "locked": True,
             "formal_count": m4_stats["formal_count"],
@@ -738,7 +845,8 @@ def refresh_shadow_console(
         display_formal_data: list[dict[str, object]] = []
     else:
         display_m4_data = m4_data
-        public_data = data
+        # 发布门禁打开后仍对旧 19:00 误标 strict 的冻结条目做显示层降级（不改原文件）
+        public_data = [_sanitize_legacy_world_entry(item) for item in data]
         display_stats = {**m4_stats, "locked": False, **stage}
         display_formal_data = selected_formal
 

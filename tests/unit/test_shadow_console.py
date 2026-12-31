@@ -245,8 +245,8 @@ def test_console_js_keeps_newline_escape(tmp_path: Path) -> None:
     assert "join('\n')" not in script
 
 
-def test_locked_shows_anonymous_world_reports_without_mapping(tmp_path: Path) -> None:
-    """锁分前共享页展示世界模型匿名 X/Y 报告，但不暴露 baseline/candidate 角色与映射。"""
+def test_locked_hides_world_reports_and_only_shows_progress(tmp_path: Path) -> None:
+    """锁分前共享页只展示采集/准入/进度：不展示 X/Y 正文、来源提示、claim ID 或错误口径。"""
     import hashlib
 
     private = tmp_path / "private"
@@ -274,13 +274,13 @@ def test_locked_shows_anonymous_world_reports_without_mapping(tmp_path: Path) ->
                 "baseline": {
                     "variant": "匿名输出 A",
                     "content_type": "markdown",
-                    "content": "旧链正文内容",
+                    "content": "样本口径：严格 PIT。旧链正文 claim_20261218_shadow 影子",
                     "status": "valid",
                 },
                 "candidate": {
                     "variant": "匿名输出 B",
                     "content_type": "markdown",
-                    "content": "新链正文内容",
+                    "content": "样本口径：严格 PIT。新链正文 claim_20261218_pricing 现有洞察",
                     "status": "valid",
                 },
                 "comparison": {
@@ -308,30 +308,61 @@ def test_locked_shows_anonymous_world_reports_without_mapping(tmp_path: Path) ->
             "run_id": "named",
             "baseline": {"variant": "旧链 Baseline", "content_type": "markdown", "content": "旧链具名"},
             "candidate": {"variant": "新链 Candidate", "content_type": "markdown", "content": "新链具名"},
+            "comparison": {"sample_kind": "strict"},
         },
+    )
+    m4_root = tmp_path / "m4"
+    _write_m4_manifest(m4_root, date=date, tag="qualified")
+    formal_root = tmp_path / "formal"
+    _write_formal_success(
+        formal_root,
+        date=date,
+        state_rv="state_daily_row:2026-12-18@v1#2026-12-18T18:24:46.600990+08:00",
+        payload_at="2026-12-18T18:25:19.235463+08:00",
     )
 
     out = tmp_path / "c.html"
     shadow_console.refresh_shadow_console(
         runs_dir=runs,
         out_path=out,
-        m4_archive_root=tmp_path / "m4" / "archive",
+        m4_archive_root=m4_root,
+        formal_results_dirs=[formal_root],
         m4_private_root=private,
     )
     html = out.read_text(encoding="utf-8")
     data = _extract_json_const(html, "DATA")
-    blind = [d for d in data if isinstance(d, dict) and d.get("anonymous")]
-    assert len(blind) == 1
-    entry = blind[0]
-    assert "baseline" not in entry and "candidate" not in entry
-    assert entry["side_x"]["variant"] == "匿名输出 X"
-    assert entry["side_y"]["variant"] == "匿名输出 Y"
-    # order=[v1_shadow, baseline] → X=新链、Y=旧链
-    assert "新链正文内容" in entry["side_x"]["content"]
-    assert "旧链正文内容" in entry["side_y"]["content"]
-    # 公开 runs 里的具名世界模型对照仍被挡住
-    assert "旧链具名" not in html
+    assert isinstance(data, list)
+    assert all(
+        not (isinstance(d, dict) and (
+            d.get("anonymous")
+            or d.get("feature_id") == "world_market_insight"
+            or str(d.get("profile") or "").startswith("world_")
+        ))
+        for d in data
+    )
+    locked = _extract_json_const(html, "M4_LOCKED")
+    assert locked is True
+    m4_data = _extract_json_const(html, "M4_DATA")
+    assert isinstance(m4_data, list) and m4_data
+    assert set(m4_data[0]) == {"trade_date", "capture_status", "admission_status", "read_at"}
+
+    # 页面明确区分 19:00 归档准入与 16:00 严格 PIT，并说明仅展示采集/准入/进度
+    assert "仅展示本批采集、准入与进度" in html
+    assert "19:00 归档准入" in html and "16:00 严格 PIT" in html
+
+    # X/Y 正文、来源提示、内部 claim ID、错误口径及私有映射一律不得进入公开 HTML
+    data_json = json.dumps(data, ensure_ascii=False)
     for token in (
+        "旧链正文",
+        "新链正文",
+        "旧链具名",
+        "新链具名",
+        "claim_20261218",
+        "影子",
+        "现有洞察",
+        "样本口径：",
+        "匿名输出 X",
+        "匿名输出 Y",
         "v1_shadow",
         "ab_mapping",
         "answers.json",
@@ -340,23 +371,659 @@ def test_locked_shows_anonymous_world_reports_without_mapping(tmp_path: Path) ->
         str(private),
         "source_by_side",
     ):
-        assert token not in html
+        assert token not in html, token
+    for token in ("严格 PIT", "claim_", "影子", "现有洞察", "样本口径："):
+        assert token not in data_json, token
 
-    # 反向映射：X=旧链、Y=新链
-    (sample_dir / "ab_mapping.json").write_text(
-        json.dumps({"order": ["baseline", "v1_shadow"]}), encoding="utf-8"
+
+def test_locked_precheck_filters_legacy_world_archives_before_extraction(tmp_path: Path) -> None:
+    """旧归档的匿名标记/世界模型归属在提取前被检查，锁分前原始 HTML 与渲染源均无双侧正文。"""
+    runs = tmp_path / "runs"
+    # 旧格式 1：缺 feature_id，仅 profile 声明世界模型归属
+    _write(
+        runs,
+        "2026-12-15",
+        "world_market_insight",
+        "old_world",
+        {
+            "profile": "world_market_insight",
+            "report_date": "2026-12-15",
+            "run_id": "old_world",
+            "baseline": {"variant": "旧链 Baseline", "content_type": "markdown", "content": "OLD_A_SIDE_BODY"},
+            "candidate": {"variant": "新链 Candidate", "content_type": "markdown", "content": "OLD_B_SIDE_BODY"},
+        },
     )
-    out2 = tmp_path / "c2.html"
+    # 旧格式 2：顶层旧匿名标记
+    _write(
+        runs,
+        "2026-12-16",
+        "legacy",
+        "old_anon",
+        {
+            "feature_id": "legacy_insight",
+            "profile": "legacy_insight",
+            "report_date": "2026-12-16",
+            "run_id": "old_anon",
+            "anonymous": True,
+            "baseline": {"variant": "匿名输出 X", "content_type": "markdown", "content": "ANON_A_SIDE_BODY"},
+            "candidate": {"variant": "匿名输出 Y", "content_type": "markdown", "content": "ANON_B_SIDE_BODY"},
+        },
+    )
+    # 旧格式 3：仅侧边带匿名输出标记
+    _write(
+        runs,
+        "2026-12-17",
+        "legacy2",
+        "old_side_anon",
+        {
+            "feature_id": "legacy_insight",
+            "profile": "legacy_insight",
+            "report_date": "2026-12-17",
+            "run_id": "old_side_anon",
+            "baseline": {"variant": "匿名输出 X", "content_type": "markdown", "content": "SIDE_A_SIDE_BODY"},
+            "candidate": {"variant": "匿名输出 Y", "content_type": "markdown", "content": "SIDE_B_SIDE_BODY"},
+        },
+    )
+    # 普通非世界模型条目仍可展示
+    _write(
+        runs,
+        "2026-12-15",
+        "review",
+        "normal",
+        {
+            "feature_id": "review",
+            "profile": "review",
+            "report_date": "2026-12-15",
+            "run_id": "normal",
+            "baseline": {"variant": "legacy_review", "markdown": "NORMAL_A_BODY"},
+            "candidate": {"variant": "review_shadow_full", "markdown": "NORMAL_B_BODY"},
+        },
+    )
+
+    # 提取前过滤：exclude_world=True 只剩普通条目
+    scanned = shadow_console._scan_runs(runs, exclude_world=True)
+    assert [e["feature_id"] for e in scanned] == ["review"]
+
+    out = tmp_path / "locked.html"
     shadow_console.refresh_shadow_console(
         runs_dir=runs,
-        out_path=out2,
+        out_path=out,
         m4_archive_root=tmp_path / "m4" / "archive",
-        m4_private_root=private,
+        m4_private_root=tmp_path / "private",
     )
-    data2 = _extract_json_const(out2.read_text(encoding="utf-8"), "DATA")
-    blind2 = [d for d in data2 if isinstance(d, dict) and d.get("anonymous")][0]
-    assert "旧链正文内容" in blind2["side_x"]["content"]
-    assert "新链正文内容" in blind2["side_y"]["content"]
+    html = out.read_text(encoding="utf-8")
+    data = _extract_json_const(html, "DATA")
+    assert isinstance(data, list)
+    assert [d["feature_id"] for d in data] == ["review"]
+    for token in (
+        "OLD_A_SIDE_BODY",
+        "OLD_B_SIDE_BODY",
+        "ANON_A_SIDE_BODY",
+        "ANON_B_SIDE_BODY",
+        "SIDE_A_SIDE_BODY",
+        "SIDE_B_SIDE_BODY",
+        "匿名输出 X",
+        "匿名输出 Y",
+        "d.anonymous",
+        "side_x",
+        "side_y",
+    ):
+        assert token not in html, token
+    assert "NORMAL_A_BODY" in html
+
+
+def test_release_gate_does_not_restore_legacy_strict_labels_and_keeps_frozen_file(
+    tmp_path: Path,
+) -> None:
+    """发布门禁打开后旧 19:00 归档的 strict 徽标/正文标签不重现，冻结原件不被改写。"""
+    import hashlib
+
+    m4_root = tmp_path / "m4"
+    formal_root = tmp_path / "formal"
+    dates = [
+        "2026-12-15",
+        "2026-12-16",
+        "2026-12-17",
+        "2026-12-18",
+        "2026-12-21",
+        "2026-12-22",
+    ]
+    for date in dates:
+        _write_m4_manifest(m4_root, date=date, tag="qualified")
+        _write_formal_success(
+            formal_root,
+            date=date,
+            state_rv=f"state_daily_row:{date}@v1#{date}T18:24:46.600990+08:00",
+            payload_at=f"{date}T18:25:19.235463+08:00",
+        )
+
+    # 冻结旧私有区文件：误标 strict 的 19:00 对照（原件必须保持不变）
+    private = tmp_path / "private"
+    frozen = private / "comparisons" / "2026-12-15" / "world_market_insight" / "old.json"
+    frozen.parent.mkdir(parents=True)
+    frozen.write_text(
+        json.dumps(
+            {
+                "feature_id": "world_market_insight",
+                "report_date": "2026-12-15",
+                "profile": "world_market_insight",
+                "baseline": {"variant": "匿名输出 A", "content_type": "markdown", "content": "样本口径：严格 PIT。FROZEN_A_BODY"},
+                "candidate": {"variant": "匿名输出 B", "content_type": "markdown", "content": "样本口径：严格 PIT。FROZEN_B_BODY"},
+                "comparison": {"sample_kind": "strict", "data_cutoff": "2026-12-15T19:00:00+08:00"},
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    frozen_before = hashlib.sha256(frozen.read_bytes()).hexdigest()
+
+    # 旧格式公开发布条目也误标 strict（模拟历史错误产物）
+    runs = tmp_path / "runs"
+    _write(
+        runs,
+        "2026-12-15",
+        "world_market_insight",
+        "legacy_strict",
+        {
+            "feature_id": "world_market_insight",
+            "profile": "world_market_insight",
+            "report_date": "2026-12-15",
+            "run_id": "legacy_strict",
+            "baseline": {
+                "variant": "旧链 Baseline",
+                "content_type": "markdown",
+                "content": "样本口径：严格 PIT。OLD_STRICT_A_BODY",
+            },
+            "candidate": {
+                "variant": "新链 Candidate",
+                "content_type": "markdown",
+                "content": "样本口径：严格 PIT。OLD_STRICT_B_BODY",
+            },
+            "comparison": {
+                "sample_kind": "strict",
+                "strict_pair": True,
+                "data_cutoff": "2026-12-15T19:00:00+08:00",
+            },
+        },
+    )
+
+    out = tmp_path / "released.html"
+    shadow_console.refresh_shadow_console(
+        runs_dir=runs,
+        out_path=out,
+        m4_archive_root=m4_root,
+        formal_results_dirs=[formal_root],
+        m4_private_root=private,
+        scoring_locked=True,
+        unblind_confirmed=True,
+    )
+    html = out.read_text(encoding="utf-8")
+    stats = _extract_json_const(html, "M4_STATS")
+    assert isinstance(stats, dict)
+    assert stats["locked"] is False
+    assert stats["named_comparison_visible"] is True
+    data = _extract_json_const(html, "DATA")
+    assert isinstance(data, list)
+    world = [d for d in data if d["feature_id"] == "world_market_insight"]
+    assert len(world) == 1
+    comp = world[0]["comparison"]
+    assert comp["sample_kind"] == "reconstructed_post_hoc"
+    assert comp["strict_pair"] is False
+    for side_key in ("baseline", "candidate"):
+        content = world[0][side_key]["content"]
+        assert "样本口径：事后重建。" in content
+        assert "严格 PIT" not in content
+        assert "事后重建" in (world[0][side_key].get("html") or "")
+    assert "样本口径：严格 PIT。" not in html
+    assert "OLD_STRICT_A_BODY" in html and "OLD_STRICT_B_BODY" in html
+    # 私有冻结原件未被读取入页，也未被改写
+    assert "FROZEN_A_BODY" not in html and "FROZEN_B_BODY" not in html
+    assert hashlib.sha256(frozen.read_bytes()).hexdigest() == frozen_before
+
+
+def _write_six_formal_days(formal_root: Path) -> None:
+    dates = [
+        "2026-12-15",
+        "2026-12-16",
+        "2026-12-17",
+        "2026-12-18",
+        "2026-12-21",
+        "2026-12-22",
+    ]
+    for date in dates:
+        _write_formal_success(
+            formal_root,
+            date=date,
+            state_rv=f"state_daily_row:{date}@v1#{date}T18:24:46.600990+08:00",
+            payload_at=f"{date}T18:25:19.235463+08:00",
+        )
+
+
+def test_directory_only_legacy_world_archive_filtered_locked_and_corrected_unlocked(
+    tmp_path: Path,
+) -> None:
+    """仅靠归档目录归属识别的旧档：锁分前过滤，解锁后校正标签。"""
+    m4_root = tmp_path / "m4"
+    formal_root = tmp_path / "formal"
+    runs = tmp_path / "runs"
+    _write(
+        runs,
+        "2026-12-15",
+        "world_market_insight",
+        "dir_only",
+        {
+            "baseline": {
+                "variant": "旧链 Baseline",
+                "content_type": "markdown",
+                "content": "样本口径：严格 PIT。DIR_ONLY_A_BODY",
+            },
+            "candidate": {
+                "variant": "新链 Candidate",
+                "content_type": "markdown",
+                "content": "样本口径：严格 PIT。DIR_ONLY_B_BODY",
+            },
+            "comparison": {
+                "sample_kind": "strict",
+                "strict_pair": True,
+                "data_cutoff": "2026-12-15T19:00:00+08:00",
+            },
+        },
+    )
+    # 锁分前：目录归属在提取前命中，原始 HTML/DATA 无双侧正文
+    locked_out = tmp_path / "dir-locked.html"
+    shadow_console.refresh_shadow_console(
+        runs_dir=runs,
+        out_path=locked_out,
+        m4_archive_root=tmp_path / "m4-empty" / "archive",
+        m4_private_root=tmp_path / "private",
+    )
+    locked_html = locked_out.read_text(encoding="utf-8")
+    locked_data = _extract_json_const(locked_html, "DATA")
+    assert isinstance(locked_data, list) and locked_data == []
+    assert "DIR_ONLY_A_BODY" not in locked_html
+    assert "DIR_ONLY_B_BODY" not in locked_html
+
+    # 解锁后：目录归属补全 world_market_insight，旧 strict 降级为事后重建
+    _write_six_formal_days(formal_root)
+    for date in (
+        "2026-12-15",
+        "2026-12-16",
+        "2026-12-17",
+        "2026-12-18",
+        "2026-12-21",
+        "2026-12-22",
+    ):
+        _write_m4_manifest(m4_root, date=date, tag="qualified")
+    unlocked_out = tmp_path / "dir-unlocked.html"
+    shadow_console.refresh_shadow_console(
+        runs_dir=runs,
+        out_path=unlocked_out,
+        m4_archive_root=m4_root,
+        formal_results_dirs=[formal_root],
+        m4_private_root=tmp_path / "private",
+        scoring_locked=True,
+        unblind_confirmed=True,
+    )
+    html = unlocked_out.read_text(encoding="utf-8")
+    data = _extract_json_const(html, "DATA")
+    assert isinstance(data, list) and len(data) == 1
+    entry = data[0]
+    assert entry["feature_id"] == "world_market_insight"
+    assert entry["archive_profile"] == "world_market_insight"
+    assert entry["comparison"]["sample_kind"] == "reconstructed_post_hoc"
+    assert entry["comparison"]["strict_pair"] is False
+    assert "样本口径：事后重建。DIR_ONLY_A_BODY" in entry["baseline"]["content"]
+    assert "样本口径：事后重建。DIR_ONLY_B_BODY" in entry["candidate"]["content"]
+    assert "样本口径：严格 PIT。" not in html
+
+
+def test_release_gate_preserves_legit_rhythm_morning_strict_label(tmp_path: Path) -> None:
+    """合法节奏盘前回放 strict 标签不被 M4 市场洞见 16:00 校正误降级。"""
+    m4_root = tmp_path / "m4"
+    formal_root = tmp_path / "formal"
+    _write_six_formal_days(formal_root)
+    for date in (
+        "2026-12-15",
+        "2026-12-16",
+        "2026-12-17",
+        "2026-12-18",
+        "2026-12-21",
+        "2026-12-22",
+    ):
+        _write_m4_manifest(m4_root, date=date, tag="qualified")
+    runs = tmp_path / "runs"
+    _write(
+        runs,
+        "2026-12-15",
+        "world_rhythm_morning",
+        "rhythm-legit",
+        {
+            "feature_id": "world_rhythm_morning",
+            "profile": "world_rhythm_morning",
+            "report_date": "2026-12-15",
+            "slot": "pre",
+            "run_id": "rhythm-legit",
+            "baseline": {
+                "variant": "匿名输出 A",
+                "content_type": "markdown",
+                "content": "样本口径：严格 PIT。同输入无引用。",
+            },
+            "candidate": {
+                "variant": "匿名输出 B",
+                "content_type": "markdown",
+                "content": "样本口径：严格 PIT。同输入带引用。",
+            },
+            "comparison": {
+                "sample_kind": "strict",
+                "explanation_ref": {"schema": "rhythm.explanation_ref.v1", "judgment_id": "j1"},
+                "reference_status": {"status": "attached", "reason": "", "detail": ""},
+                "gaps": [],
+            },
+        },
+    )
+    out = tmp_path / "rhythm.html"
+    shadow_console.refresh_shadow_console(
+        runs_dir=runs,
+        out_path=out,
+        m4_archive_root=m4_root,
+        formal_results_dirs=[formal_root],
+        m4_private_root=tmp_path / "private",
+        scoring_locked=True,
+        unblind_confirmed=True,
+    )
+    html = out.read_text(encoding="utf-8")
+    data = _extract_json_const(html, "DATA")
+    assert isinstance(data, list) and len(data) == 1
+    entry = data[0]
+    assert entry["feature_id"] == "world_rhythm_morning"
+    assert entry["comparison"]["sample_kind"] == "strict"
+    assert "样本口径：严格 PIT。同输入带引用。" in entry["candidate"]["content"]
+    assert "事后重建" not in entry["candidate"]["content"]
+
+
+def test_m4_market_insight_strict_requires_same_date_tz_version_and_pre_cutoff_proof() -> None:
+    """M4 市场洞见仅在四项条件同时满足时保留 strict 标签。"""
+    rv = "state_daily_row:2026-12-15@v1#2026-12-15T15:50:00+08:00"
+    base: dict[str, object] = {
+        "feature_id": "world_market_insight",
+        "profile": "world_market_insight",
+        "report_date": "2026-12-15",
+        "baseline": {
+            "variant": "旧链 Baseline",
+            "content_type": "markdown",
+            "content": "样本口径：严格 PIT。A",
+        },
+        "candidate": {
+            "variant": "新链 Candidate",
+            "content_type": "markdown",
+            "content": "样本口径：严格 PIT。B",
+        },
+        "comparison": {
+            "sample_kind": "strict",
+            "strict_pair": True,
+            "data_cutoff": "2026-12-15T16:00:00+08:00",
+            "row_version_id": rv,
+            "payload_row_version_id": rv,
+            "state_computed_at": "2026-12-15T15:50:00+08:00",
+            "payload_computed_at": "2026-12-15T15:52:00+08:00",
+            "archive_admission": {"same_row_version": True, "row_version_id": rv},
+            "readability_proof_1600": {
+                "cutoff": "16:00",
+                "row_version_id": rv,
+                "readable_at": "2026-12-15T15:55:00+08:00",
+                "valid": True,
+            },
+        },
+    }
+    good = json.loads(json.dumps(base))
+    shadow_console._sanitize_legacy_world_entry(good)
+    assert good["comparison"]["sample_kind"] == "strict"
+    assert "样本口径：严格 PIT。" in good["candidate"]["content"]
+
+    bad_cases: list[tuple[str, dict[str, object]]] = []
+    c = json.loads(json.dumps(base))
+    c["report_date"] = "2026-12-16"
+    bad_cases.append(("other_day", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["data_cutoff"] = "2026-12-15T16:00:00"
+    bad_cases.append(("naive_no_tz", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["payload_row_version_id"] = "state_daily_row:2026-12-15@v1#other"
+    c["comparison"]["archive_admission"] = {"same_row_version": False}
+    bad_cases.append(("version_mismatch", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["readability_proof_1600"]["readable_at"] = "2026-12-15T16:01:00+08:00"
+    bad_cases.append(("proof_after_cutoff", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"].pop("readability_proof_1600")
+    bad_cases.append(("proof_missing", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["data_cutoff"] = "2026-12-15T19:00:00+08:00"
+    bad_cases.append(("cutoff_1900", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["strict_pit_1600"] = {
+        "cutoff": "16:00",
+        "status": "failed",
+        "reasons": ["acceptance_failed"],
+    }
+    bad_cases.append(("acceptance_failed", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["readability_proof_1600"]["readable_at"] = "2026-12-15T15:51:00+08:00"
+    bad_cases.append(("credential_before_payload_computed", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["readability_proof_1600"]["readable_at"] = "2026-12-16T15:55:00+08:00"
+    bad_cases.append(("credential_cross_day", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["data_cutoff"] = "not-a-time"
+    bad_cases.append(("invalid_cutoff_time", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["readability_proof_1600"]["readable_at"] = "2026-12-15T25:00:00+08:00"
+    bad_cases.append(("invalid_readable_time", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"].pop("payload_computed_at")
+    bad_cases.append(("missing_payload_computed", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["state_computed_at"] = "2026-12-16T15:50:00+08:00"
+    bad_cases.append(("computed_cross_day", c))
+    late_version = "state_daily_row:2026-12-15@v1#2026-12-15T18:24:39+08:00"
+    c = json.loads(json.dumps(base).replace(rv, late_version))
+    bad_cases.append(("late_recomputation_with_old_read_time", c))
+    for cutoff in ("16:00:01", "16:00:bad", "16:00:00.000001", 1600):
+        c = json.loads(json.dumps(base))
+        c["comparison"]["readability_proof_1600"]["cutoff"] = cutoff
+        bad_cases.append((f"bad_cutoff_{cutoff}", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["readability_proof_1600"]["valid"] = 0
+    bad_cases.append(("non_boolean_validity", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["archive_admission"]["payload_row_version_id"] = late_version
+    bad_cases.append(("nested_conflict", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["readability_proof_1600"]["state_computed_at"] = "2026-12-15T15:51:00+08:00"
+    bad_cases.append(("state_time_conflict", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["archive_admission"]["same_row_version"] = False
+    bad_cases.append(("explicit_version_conflict", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["readability_proof_1600"]["cutoff"] = "16:00:00"
+    assert shadow_console._m4_strict_pit_verified(c, c["comparison"])
+    for name, entry in bad_cases:
+        comparison = entry["comparison"]
+        candidate = entry["candidate"]
+        assert isinstance(comparison, dict) and isinstance(candidate, dict)
+        comparison["admission"] = "strict"
+        shadow_console._sanitize_legacy_world_entry(entry)
+        assert comparison["sample_kind"] == "reconstructed_post_hoc", name
+        assert comparison["strict_pair"] is False, name
+        assert "admission" not in comparison, name
+        assert comparison["archive_admission_mode"] == "strict", name
+        assert "样本口径：事后重建。" in candidate["content"], name
+
+
+def test_unlocked_legacy_m4_entry_without_comparison_strips_strict_labels_and_renders(
+    tmp_path: Path,
+) -> None:
+    """旧条目缺 comparison 时仍清理错误正文标签、补安全 comparison，页面继续渲染。"""
+    m4_root = tmp_path / "m4"
+    formal_root = tmp_path / "formal"
+    _write_six_formal_days(formal_root)
+    for date in (
+        "2026-12-15",
+        "2026-12-16",
+        "2026-12-17",
+        "2026-12-18",
+        "2026-12-21",
+        "2026-12-22",
+    ):
+        _write_m4_manifest(m4_root, date=date, tag="qualified")
+    runs = tmp_path / "runs"
+    _write(
+        runs,
+        "2026-12-15",
+        "world_market_insight",
+        "no-comparison",
+        {
+            "feature_id": "world_market_insight",
+            "profile": "world_market_insight",
+            "report_date": "2026-12-15",
+            "run_id": "no-comparison",
+            "baseline": {
+                "variant": "旧链 Baseline",
+                "content_type": "markdown",
+                "content": "样本口径：严格 PIT。NO_CMP_A_BODY",
+            },
+            "candidate": {
+                "variant": "新链 Candidate",
+                "content_type": "markdown",
+                "content": "样本口径：严格 PIT。NO_CMP_B_BODY",
+            },
+        },
+    )
+    _write(
+        runs,
+        "2026-12-15",
+        "review",
+        "normal-review",
+        {
+            "feature_id": "review",
+            "profile": "review",
+            "report_date": "2026-12-15",
+            "run_id": "normal-review",
+            "baseline": {"variant": "legacy_review", "markdown": "NORMAL_A_BODY"},
+            "candidate": {"variant": "review_shadow_full", "markdown": "NORMAL_B_BODY"},
+        },
+    )
+    out = tmp_path / "no-comparison.html"
+    shadow_console.refresh_shadow_console(
+        runs_dir=runs,
+        out_path=out,
+        m4_archive_root=m4_root,
+        formal_results_dirs=[formal_root],
+        m4_private_root=tmp_path / "private",
+        scoring_locked=True,
+        unblind_confirmed=True,
+    )
+    html = out.read_text(encoding="utf-8")
+    data = _extract_json_const(html, "DATA")
+    assert isinstance(data, list) and len(data) == 2
+    world = [d for d in data if d["feature_id"] == "world_market_insight"][0]
+    assert world["comparison"]["sample_kind"] == "reconstructed_post_hoc"
+    assert world["comparison"]["strict_pair"] is False
+    assert "样本口径：事后重建。NO_CMP_A_BODY" in world["baseline"]["content"]
+    assert "样本口径：事后重建。NO_CMP_B_BODY" in world["candidate"]["content"]
+    assert "样本口径：严格 PIT。" not in html
+    assert "NORMAL_A_BODY" in html and "NORMAL_B_BODY" in html
+
+
+def test_unlocked_m4_invalid_proof_cutoff_degrades_and_normal_card_renders(
+    tmp_path: Path,
+) -> None:
+    """proof.cutoff 越界（25:00）应进入异常分支：该卡降级清旧标签，普通卡继续渲染。"""
+    m4_root = tmp_path / "m4"
+    formal_root = tmp_path / "formal"
+    _write_six_formal_days(formal_root)
+    for date in (
+        "2026-12-15",
+        "2026-12-16",
+        "2026-12-17",
+        "2026-12-18",
+        "2026-12-21",
+        "2026-12-22",
+    ):
+        _write_m4_manifest(m4_root, date=date, tag="qualified")
+    rv = "state_daily_row:2026-12-15@v1#2026-12-15T15:50:00+08:00"
+    runs = tmp_path / "runs"
+    _write(
+        runs,
+        "2026-12-15",
+        "world_market_insight",
+        "bad-proof-cutoff",
+        {
+            "feature_id": "world_market_insight",
+            "profile": "world_market_insight",
+            "report_date": "2026-12-15",
+            "run_id": "bad-proof-cutoff",
+            "baseline": {
+                "variant": "旧链 Baseline",
+                "content_type": "markdown",
+                "content": "样本口径：严格 PIT。BAD_CUTOFF_A_BODY",
+            },
+            "candidate": {
+                "variant": "新链 Candidate",
+                "content_type": "markdown",
+                "content": "样本口径：严格 PIT。BAD_CUTOFF_B_BODY",
+            },
+            "comparison": {
+                "sample_kind": "strict",
+                "strict_pair": True,
+                "data_cutoff": "2026-12-15T16:00:00+08:00",
+                "row_version_id": rv,
+                "payload_row_version_id": rv,
+                "state_computed_at": "2026-12-15T15:50:00+08:00",
+                "payload_computed_at": "2026-12-15T15:52:00+08:00",
+                "readability_proof_1600": {
+                    "cutoff": "25:00",
+                    "row_version_id": rv,
+                    "readable_at": "2026-12-15T15:55:00+08:00",
+                    "valid": True,
+                },
+            },
+        },
+    )
+    _write(
+        runs,
+        "2026-12-15",
+        "review",
+        "normal-card",
+        {
+            "feature_id": "review",
+            "profile": "review",
+            "report_date": "2026-12-15",
+            "run_id": "normal-card",
+            "baseline": {"variant": "legacy_review", "markdown": "NORMAL_CARD_A_BODY"},
+            "candidate": {"variant": "review_shadow_full", "markdown": "NORMAL_CARD_B_BODY"},
+        },
+    )
+    out = tmp_path / "bad-proof-cutoff.html"
+    shadow_console.refresh_shadow_console(
+        runs_dir=runs,
+        out_path=out,
+        m4_archive_root=m4_root,
+        formal_results_dirs=[formal_root],
+        m4_private_root=tmp_path / "private",
+        scoring_locked=True,
+        unblind_confirmed=True,
+    )
+    html = out.read_text(encoding="utf-8")
+    data = _extract_json_const(html, "DATA")
+    assert isinstance(data, list) and len(data) == 2
+    world = [d for d in data if d["feature_id"] == "world_market_insight"][0]
+    assert world["comparison"]["sample_kind"] == "reconstructed_post_hoc"
+    assert world["comparison"]["strict_pair"] is False
+    assert "样本口径：事后重建。BAD_CUTOFF_A_BODY" in world["baseline"]["content"]
+    assert "样本口径：事后重建。BAD_CUTOFF_B_BODY" in world["candidate"]["content"]
+    assert "样本口径：严格 PIT。" not in html
+    assert "NORMAL_CARD_A_BODY" in html and "NORMAL_CARD_B_BODY" in html
 
 
 def test_refresh_aggregates_review_and_morning(tmp_path: Path) -> None:
@@ -733,6 +1400,7 @@ def _write_six_formal_days(formal_root: Path) -> None:
 
 def _write_world_model_runs(runs: Path) -> None:
     for idx, kind in enumerate(("strict", "reconstructed_post_hoc", "synthetic"), start=1):
+        version = f"state_daily_row:2026-12-0{idx}@v1#2026-12-0{idx}T15:50:00+08:00"
         _write(
             runs,
             f"2026-12-0{idx}",
@@ -748,6 +1416,23 @@ def _write_world_model_runs(runs: Path) -> None:
                 "candidate": {"variant": "匿名输出 B", "content_type": "markdown", "content": "B"},
                 "comparison": {
                     "sample_kind": kind,
+                    **(
+                        {
+                            "data_cutoff": f"2026-12-0{idx}T16:00:00+08:00",
+                            "row_version_id": version,
+                            "payload_row_version_id": version,
+                            "state_computed_at": f"2026-12-0{idx}T15:50:00+08:00",
+                            "payload_computed_at": f"2026-12-0{idx}T15:52:00+08:00",
+                            "readability_proof_1600": {
+                                "cutoff": "16:00",
+                                "row_version_id": version,
+                                "readable_at": f"2026-12-0{idx}T15:55:00+08:00",
+                                "valid": True,
+                            },
+                        }
+                        if kind == "strict"
+                        else {}
+                    ),
                     "rows": [
                         {
                             "question": "Q1",
