@@ -18,7 +18,10 @@ async def build_stock_trace_replay_case(archive: Path, data_dir: Path) -> dict[s
     if envelope.feature_id != "stock_trace" or envelope.comparison is None:
         raise ValueError("expected a Stock Trace shadow archive")
     frozen = StockTraceReplayCase.model_validate(envelope.comparison.get("stock_trace_context"))
-    artifact = frozen.build_artifact()
+    variant = envelope.candidate.variant
+    if variant not in {"stock_trace_attribution_v1", "stock_trace_attribution_v2"}:
+        raise ValueError("unknown Stock Trace attribution variant")
+    artifact = frozen.build_artifact(use_quote_time=variant == "stock_trace_attribution_v2")
     if (
         envelope.profile != "stock_trace"
         or envelope.run_id != frozen.run_id
@@ -27,6 +30,16 @@ async def build_stock_trace_replay_case(archive: Path, data_dir: Path) -> dict[s
         or envelope.candidate.content != artifact.model_dump(mode="json")
     ):
         raise ValueError("the frozen inputs do not reproduce the archived Stock Trace comparison")
+    # Keep the exact signed bytes beside the case for offline gate verification.
+    archive_dir = data_dir / "archives"
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    saved = archive_dir / f"{frozen.run_id}.json"
+    if saved.exists():
+        if saved.read_bytes() != raw:
+            raise ValueError("conflicting Stock Trace archive for the same run")
+    else:
+        with saved.open("xb") as stream:
+            stream.write(raw)
     return await build_case(
         get_adapter("stock_trace"),
         event_title=frozen.run_id,
