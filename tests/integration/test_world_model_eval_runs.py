@@ -153,6 +153,19 @@ def test_market_insight_from_qualified_m4_archive_is_reconstructed_not_strict(tm
     assert comp["row_version_id"].startswith("state_daily_row:2026-12-09@v1#")
     assert "事后重建" in (env.candidate.content or "")
     assert "严格 PIT" not in (env.candidate.content or "")
+    # 19:00 同版本可读凭证保留；16:00 严格 PIT 验收结果单独表达
+    assert comp["archive_entry_slot"] == "19:00"
+    assert comp["archive_admission"]["accepted_slot"] == "19:00"
+    assert comp["archive_admission"]["same_row_version"] is True
+    assert comp["archive_admission"]["valid"] is True
+    assert comp["readability_proof_1900"]["cutoff"] == "19:00"
+    assert comp["readability_proof_1900"]["valid"] is True
+    assert comp["readability_proof_1900"]["row_version_id"] == comp["row_version_id"]
+    assert comp["readability_proof_1900"]["readable_at"] == "2026-12-09T18:30:00.123456+08:00"
+    assert comp["strict_pit_1600"]["cutoff"] == "16:00"
+    assert comp["strict_pit_1600"]["status"] == "failed"
+    assert "archive_slot_is_1900" in comp["strict_pit_1600"]["reasons"]
+    assert "readable_credential_after_1600_cutoff" in comp["strict_pit_1600"]["reasons"]
 
     # 锁分前：可识别来源的对照写在私有区，公开 runs 根不落对照
     assert result["named_comparison_visible"] is False

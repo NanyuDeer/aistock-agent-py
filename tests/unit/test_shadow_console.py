@@ -376,6 +376,211 @@ def test_locked_hides_world_reports_and_only_shows_progress(tmp_path: Path) -> N
         assert token not in data_json, token
 
 
+def test_locked_precheck_filters_legacy_world_archives_before_extraction(tmp_path: Path) -> None:
+    """旧归档的匿名标记/世界模型归属在提取前被检查，锁分前原始 HTML 与渲染源均无双侧正文。"""
+    runs = tmp_path / "runs"
+    # 旧格式 1：缺 feature_id，仅 profile 声明世界模型归属
+    _write(
+        runs,
+        "2026-12-15",
+        "world_market_insight",
+        "old_world",
+        {
+            "profile": "world_market_insight",
+            "report_date": "2026-12-15",
+            "run_id": "old_world",
+            "baseline": {"variant": "旧链 Baseline", "content_type": "markdown", "content": "OLD_A_SIDE_BODY"},
+            "candidate": {"variant": "新链 Candidate", "content_type": "markdown", "content": "OLD_B_SIDE_BODY"},
+        },
+    )
+    # 旧格式 2：顶层旧匿名标记
+    _write(
+        runs,
+        "2026-12-16",
+        "legacy",
+        "old_anon",
+        {
+            "feature_id": "legacy_insight",
+            "profile": "legacy_insight",
+            "report_date": "2026-12-16",
+            "run_id": "old_anon",
+            "anonymous": True,
+            "baseline": {"variant": "匿名输出 X", "content_type": "markdown", "content": "ANON_A_SIDE_BODY"},
+            "candidate": {"variant": "匿名输出 Y", "content_type": "markdown", "content": "ANON_B_SIDE_BODY"},
+        },
+    )
+    # 旧格式 3：仅侧边带匿名输出标记
+    _write(
+        runs,
+        "2026-12-17",
+        "legacy2",
+        "old_side_anon",
+        {
+            "feature_id": "legacy_insight",
+            "profile": "legacy_insight",
+            "report_date": "2026-12-17",
+            "run_id": "old_side_anon",
+            "baseline": {"variant": "匿名输出 X", "content_type": "markdown", "content": "SIDE_A_SIDE_BODY"},
+            "candidate": {"variant": "匿名输出 Y", "content_type": "markdown", "content": "SIDE_B_SIDE_BODY"},
+        },
+    )
+    # 普通非世界模型条目仍可展示
+    _write(
+        runs,
+        "2026-12-15",
+        "review",
+        "normal",
+        {
+            "feature_id": "review",
+            "profile": "review",
+            "report_date": "2026-12-15",
+            "run_id": "normal",
+            "baseline": {"variant": "legacy_review", "markdown": "NORMAL_A_BODY"},
+            "candidate": {"variant": "review_shadow_full", "markdown": "NORMAL_B_BODY"},
+        },
+    )
+
+    # 提取前过滤：exclude_world=True 只剩普通条目
+    scanned = shadow_console._scan_runs(runs, exclude_world=True)
+    assert [e["feature_id"] for e in scanned] == ["review"]
+
+    out = tmp_path / "locked.html"
+    shadow_console.refresh_shadow_console(
+        runs_dir=runs,
+        out_path=out,
+        m4_archive_root=tmp_path / "m4" / "archive",
+        m4_private_root=tmp_path / "private",
+    )
+    html = out.read_text(encoding="utf-8")
+    data = _extract_json_const(html, "DATA")
+    assert isinstance(data, list)
+    assert [d["feature_id"] for d in data] == ["review"]
+    for token in (
+        "OLD_A_SIDE_BODY",
+        "OLD_B_SIDE_BODY",
+        "ANON_A_SIDE_BODY",
+        "ANON_B_SIDE_BODY",
+        "SIDE_A_SIDE_BODY",
+        "SIDE_B_SIDE_BODY",
+        "匿名输出 X",
+        "匿名输出 Y",
+        "d.anonymous",
+        "side_x",
+        "side_y",
+    ):
+        assert token not in html, token
+    assert "NORMAL_A_BODY" in html
+
+
+def test_release_gate_does_not_restore_legacy_strict_labels_and_keeps_frozen_file(
+    tmp_path: Path,
+) -> None:
+    """发布门禁打开后旧 19:00 归档的 strict 徽标/正文标签不重现，冻结原件不被改写。"""
+    import hashlib
+
+    m4_root = tmp_path / "m4"
+    formal_root = tmp_path / "formal"
+    dates = [
+        "2026-12-15",
+        "2026-12-16",
+        "2026-12-17",
+        "2026-12-18",
+        "2026-12-21",
+        "2026-12-22",
+    ]
+    for date in dates:
+        _write_m4_manifest(m4_root, date=date, tag="qualified")
+        _write_formal_success(
+            formal_root,
+            date=date,
+            state_rv=f"state_daily_row:{date}@v1#{date}T18:24:46.600990+08:00",
+            payload_at=f"{date}T18:25:19.235463+08:00",
+        )
+
+    # 冻结旧私有区文件：误标 strict 的 19:00 对照（原件必须保持不变）
+    private = tmp_path / "private"
+    frozen = private / "comparisons" / "2026-12-15" / "world_market_insight" / "old.json"
+    frozen.parent.mkdir(parents=True)
+    frozen.write_text(
+        json.dumps(
+            {
+                "feature_id": "world_market_insight",
+                "report_date": "2026-12-15",
+                "profile": "world_market_insight",
+                "baseline": {"variant": "匿名输出 A", "content_type": "markdown", "content": "样本口径：严格 PIT。FROZEN_A_BODY"},
+                "candidate": {"variant": "匿名输出 B", "content_type": "markdown", "content": "样本口径：严格 PIT。FROZEN_B_BODY"},
+                "comparison": {"sample_kind": "strict", "data_cutoff": "2026-12-15T19:00:00+08:00"},
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    frozen_before = hashlib.sha256(frozen.read_bytes()).hexdigest()
+
+    # 旧格式公开发布条目也误标 strict（模拟历史错误产物）
+    runs = tmp_path / "runs"
+    _write(
+        runs,
+        "2026-12-15",
+        "world_market_insight",
+        "legacy_strict",
+        {
+            "feature_id": "world_market_insight",
+            "profile": "world_market_insight",
+            "report_date": "2026-12-15",
+            "run_id": "legacy_strict",
+            "baseline": {
+                "variant": "旧链 Baseline",
+                "content_type": "markdown",
+                "content": "样本口径：严格 PIT。OLD_STRICT_A_BODY",
+            },
+            "candidate": {
+                "variant": "新链 Candidate",
+                "content_type": "markdown",
+                "content": "样本口径：严格 PIT。OLD_STRICT_B_BODY",
+            },
+            "comparison": {
+                "sample_kind": "strict",
+                "strict_pair": True,
+                "data_cutoff": "2026-12-15T19:00:00+08:00",
+            },
+        },
+    )
+
+    out = tmp_path / "released.html"
+    shadow_console.refresh_shadow_console(
+        runs_dir=runs,
+        out_path=out,
+        m4_archive_root=m4_root,
+        formal_results_dirs=[formal_root],
+        m4_private_root=private,
+        scoring_locked=True,
+        unblind_confirmed=True,
+    )
+    html = out.read_text(encoding="utf-8")
+    stats = _extract_json_const(html, "M4_STATS")
+    assert isinstance(stats, dict)
+    assert stats["locked"] is False
+    assert stats["named_comparison_visible"] is True
+    data = _extract_json_const(html, "DATA")
+    assert isinstance(data, list)
+    world = [d for d in data if d["feature_id"] == "world_market_insight"]
+    assert len(world) == 1
+    comp = world[0]["comparison"]
+    assert comp["sample_kind"] == "reconstructed_post_hoc"
+    assert comp["strict_pair"] is False
+    for side_key in ("baseline", "candidate"):
+        content = world[0][side_key]["content"]
+        assert "样本口径：事后重建。" in content
+        assert "严格 PIT" not in content
+        assert "事后重建" in (world[0][side_key].get("html") or "")
+    assert "样本口径：严格 PIT。" not in html
+    assert "OLD_STRICT_A_BODY" in html and "OLD_STRICT_B_BODY" in html
+    # 私有冻结原件未被读取入页，也未被改写
+    assert "FROZEN_A_BODY" not in html and "FROZEN_B_BODY" not in html
+    assert hashlib.sha256(frozen.read_bytes()).hexdigest() == frozen_before
+
+
 def test_refresh_aggregates_review_and_morning(tmp_path: Path) -> None:
     runs = tmp_path / "runs"
     _write(
@@ -765,6 +970,11 @@ def _write_world_model_runs(runs: Path) -> None:
                 "candidate": {"variant": "匿名输出 B", "content_type": "markdown", "content": "B"},
                 "comparison": {
                     "sample_kind": kind,
+                    **(
+                        {"data_cutoff": f"2026-12-0{idx}T16:00:00+08:00"}
+                        if kind == "strict"
+                        else {}
+                    ),
                     "rows": [
                         {
                             "question": "Q1",

@@ -17,8 +17,9 @@ from __future__ import annotations
 import html
 import json
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, time
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from aistock_agent.common.m4_eval import (
     compute_m4_stats,
@@ -32,6 +33,13 @@ from aistock_agent.common.m4_eval import (
 )
 from aistock_agent.common.markdown_lite import render_markdown
 from aistock_agent.utils.paths import project_root
+
+# 世界模型相关条目（锁分前共享页一律不展示，含旧归档匿名标记）
+_WORLD_FEATURES = frozenset({"world_market_insight", "world_rhythm_morning"})
+_STRICT_PIT_LABEL = "样本口径：严格 PIT。"
+_RECONSTRUCTED_LABEL = "样本口径：事后重建。"
+_STRICT_PIT_CUTOFF = time(16, 0)
+_SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 # 默认归档根（相对仓库根）
 DEFAULT_RUNS_DIR = Path("docs/agent-outputs/runs")
@@ -464,7 +472,89 @@ def _extract_envelope(raw: object) -> dict[str, object] | None:
     }
 
 
-def _scan_runs(runs_dir: Path) -> list[dict[str, object]]:
+def _is_world_model_entry(raw: object) -> bool:
+    """判断条目是否属于世界模型批次（兼容旧归档的匿名标记 / 世界模型归属字段）。"""
+    if not isinstance(raw, dict):
+        return False
+    if raw.get("anonymous") is True or raw.get("is_anonymous") is True:
+        return True
+    for key in ("feature_id", "profile", "report_type"):
+        value = str(raw.get(key) or "")
+        if value in _WORLD_FEATURES or value.startswith("world_"):
+            return True
+    for key in ("baseline", "candidate", "side_x", "side_y"):
+        side = raw.get(key)
+        if not isinstance(side, dict):
+            continue
+        if side.get("anonymous") is True:
+            return True
+        variant = str(side.get("variant") or "")
+        if "匿名输出" in variant:
+            return True
+    return False
+
+
+def _strict_cutoff_is_1600(comparison: dict[str, object]) -> bool:
+    """仅当 data_cutoff 明确为 16:00 或更早截面时才承认 strict。"""
+    raw = comparison.get("data_cutoff")
+    if not isinstance(raw, str) or not raw.strip():
+        return False
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return parsed.astimezone(_SHANGHAI).time() <= _STRICT_PIT_CUTOFF
+
+
+def _sanitize_legacy_world_entry(entry: dict[str, object]) -> dict[str, object]:
+    """旧 19:00 归档误标 strict：仅显示层降级为事后重建，不改写冻结原件。"""
+    if not _is_world_model_entry(entry):
+        return entry
+    comparison = entry.get("comparison")
+    if not isinstance(comparison, dict):
+        return entry
+    sample_kind = str(comparison.get("sample_kind") or "")
+    verified_strict = sample_kind in ("strict", "strict_pit") and _strict_cutoff_is_1600(
+        comparison
+    )
+    side_keys = ("baseline", "candidate", "side_x", "side_y")
+    has_old_label = False
+    for key in side_keys:
+        side = entry.get(key)
+        if not isinstance(side, dict):
+            continue
+        content = side.get("content")
+        text = content if isinstance(content, str) else (
+            content.get("markdown") if isinstance(content, dict) else ""
+        )
+        if isinstance(text, str) and _STRICT_PIT_LABEL in text:
+            has_old_label = True
+        if isinstance(side.get("html"), str) and _STRICT_PIT_LABEL in side["html"]:
+            has_old_label = True
+    if verified_strict:
+        return entry
+    if sample_kind in ("strict", "strict_pit") or has_old_label:
+        comparison["sample_kind"] = "reconstructed_post_hoc"
+        comparison["strict_pair"] = False
+    for key in side_keys:
+        side = entry.get(key)
+        if not isinstance(side, dict):
+            continue
+        content = side.get("content")
+        if isinstance(content, str):
+            side["content"] = content.replace(_STRICT_PIT_LABEL, _RECONSTRUCTED_LABEL)
+        elif isinstance(content, dict) and isinstance(content.get("markdown"), str):
+            content["markdown"] = content["markdown"].replace(
+                _STRICT_PIT_LABEL, _RECONSTRUCTED_LABEL
+            )
+        if isinstance(side.get("html"), str):
+            side["html"] = side["html"].replace(_STRICT_PIT_LABEL, _RECONSTRUCTED_LABEL)
+    return entry
+
+
+def _scan_runs(
+    runs_dir: Path, *, exclude_world: bool = False
+) -> list[dict[str, object]]:
     """扫描 ``<runs_dir>/<date>/<profile>/*.json``，按报告日 + 归档时间倒序。"""
     if not runs_dir.is_dir():
         return []
@@ -479,6 +569,9 @@ def _scan_runs(runs_dir: Path) -> list[dict[str, object]]:
                 try:
                     raw = json.loads(f.read_text(encoding="utf-8"))
                 except (json.JSONDecodeError, OSError):
+                    continue
+                # 旧归档在提取前先检查匿名标记与世界模型归属，避免双侧正文进入锁分前共享页
+                if exclude_world and _is_world_model_entry(raw):
                     continue
                 env = _extract_envelope(raw)
                 if env is not None:
@@ -518,7 +611,6 @@ def refresh_shadow_console(
     root = runs_dir if runs_dir is not None else project_root() / DEFAULT_RUNS_DIR
     out = out_path if out_path is not None else project_root() / "docs" / CONSOLE_FILENAME
 
-    data = _scan_runs(root)
     label_json = json.dumps(CONTENT_LABEL, ensure_ascii=False)
 
     m4_root = resolve_m4_archive_root(m4_archive_root)
@@ -551,6 +643,7 @@ def refresh_shadow_console(
     )
     named_visible = bool(stage["named_comparison_visible"])
     locked = not named_visible
+    data = _scan_runs(root, exclude_world=locked)
 
     if locked:
         # 锁分前共享页：仅展示本批采集、准入与进度；
@@ -590,14 +683,7 @@ def refresh_shadow_console(
                 }
             )
         display_m4_data = locked_rows
-        public_data = [
-            item
-            for item in data
-            if not item.get("anonymous")
-            and str(item.get("feature_id") or "") not in
-            {"world_market_insight", "world_rhythm_morning"}
-            and not str(item.get("profile") or "").startswith("world_")
-        ]
+        public_data = [item for item in data if not _is_world_model_entry(item)]
         display_stats: dict[str, object] = {
             "locked": True,
             "formal_count": m4_stats["formal_count"],
@@ -607,7 +693,8 @@ def refresh_shadow_console(
         display_formal_data: list[dict[str, object]] = []
     else:
         display_m4_data = m4_data
-        public_data = data
+        # 发布门禁打开后仍对旧 19:00 误标 strict 的冻结条目做显示层降级（不改原文件）
+        public_data = [_sanitize_legacy_world_entry(item) for item in data]
         display_stats = {**m4_stats, "locked": False, **stage}
         display_formal_data = selected_formal
 
