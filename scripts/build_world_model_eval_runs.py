@@ -37,6 +37,7 @@ from aistock_agent.common.run_archive import write_run_archive
 from aistock_agent.domain.rhythm.judgment_ref import REFUSAL_TEXT
 from aistock_agent.domain.top_level.m4_admission import verify_archive_dir
 from aistock_agent.domain.top_level.market_insight_shadow import (
+    CANONICAL_DAILY_CHAIN_CUTOFF,
     ReadabilityProof,
     StateFacts,
     compare_with_market_insight,
@@ -133,6 +134,8 @@ def load_verified_m4_sample(manifest_path: Path) -> dict[str, Any]:
         "slot": admission.slot,
         "state_row_version": admission.state_row_version,
         "payload_row_version": admission.payload_row_version,
+        "state_computed_at": admission.state_computed_at,
+        "payload_computed_at": admission.payload_computed_at,
         "read_at": admission.read_at,
         "trade_date": trade_date,
     }
@@ -177,6 +180,63 @@ def _q4_gate(run: Any) -> dict[str, str]:
     }
 
 
+def _archive_readability_credential_1900(sample: dict[str, Any]) -> dict[str, Any]:
+    """保留 M4 归档入口接受的 19:00 时槽同版本可读凭证（不改写原始时间戳）。"""
+    # 复用正式准入 verify_archive_dir 已核定的两表时间（旧 manifest 缺字段时由原始行回读）
+    manifest = sample["manifest"]
+    state_at = sample.get("state_computed_at") or _dt(manifest.get("state_computed_at"))
+    payload_at = sample.get("payload_computed_at") or _dt(manifest.get("payload_computed_at"))
+    read_at = sample["read_at"]
+    cutoff_1900 = datetime.fromisoformat(f"{sample['trade_date']}T19:00:00+08:00")
+    same_row_version = sample["state_row_version"] == sample["payload_row_version"]
+    valid = bool(
+        same_row_version
+        and state_at is not None
+        and payload_at is not None
+        and state_at <= read_at <= cutoff_1900
+        and payload_at <= read_at
+    )
+    return {
+        "accepted_slot": "19:00",
+        "nominal_cutoff": str(manifest.get("nominal_cutoff") or "19:00"),
+        "cutoff": "19:00",
+        "row_version_id": sample["state_row_version"],
+        "payload_row_version_id": sample["payload_row_version"],
+        "same_row_version": same_row_version,
+        "readable_at": read_at.isoformat(),
+        "state_computed_at": state_at.isoformat() if state_at is not None else "",
+        "payload_computed_at": payload_at.isoformat() if payload_at is not None else "",
+        "source": f"m4_archive:{sample['manifest_path'].parent.name}",
+        "valid": valid,
+    }
+
+
+def _strict_pit_1600_acceptance(sample: dict[str, Any]) -> dict[str, Any]:
+    """单独表达 16:00 严格 PIT 验收结果，不与 19:00 归档准入混为一个标签。"""
+    manifest = sample["manifest"]
+    cutoff_1600 = datetime.fromisoformat(f"{sample['trade_date']}T16:00:00+08:00")
+    state_at = sample.get("state_computed_at") or _dt(manifest.get("state_computed_at"))
+    payload_at = sample.get("payload_computed_at") or _dt(manifest.get("payload_computed_at"))
+    read_at = sample["read_at"].astimezone(SH)
+    reasons: list[str] = []
+    slot_cutoff = sample["slot"].data_cutoff.astimezone(SH)
+    if slot_cutoff.time() != CANONICAL_DAILY_CHAIN_CUTOFF:
+        reasons.append(f"archive_slot_is_{slot_cutoff:%H%M}")
+    if state_at is None or state_at > cutoff_1600:
+        reasons.append("state_computed_after_1600_cutoff")
+    if payload_at is None or payload_at > cutoff_1600:
+        reasons.append("payload_computed_after_1600_cutoff")
+    if read_at > cutoff_1600:
+        reasons.append("readable_credential_after_1600_cutoff")
+    if sample["state_row_version"] != sample["payload_row_version"]:
+        reasons.append("row_version_mismatch")
+    return {
+        "cutoff": "16:00",
+        "status": "passed" if not reasons else "failed",
+        "reasons": reasons,
+    }
+
+
 def build_market_insight_envelope(
     manifest_path: Path,
     *,
@@ -185,28 +245,51 @@ def build_market_insight_envelope(
     """从合格 M4 归档生成五问对照 envelope（返回 envelope dict 与私有答案）。"""
     sample = load_verified_m4_sample(manifest_path)
     manifest = sample["manifest"]
+    # M4 合格归档只证明「19:00 归档准入」，不证明「16:00 严格 PIT」；
+    # 默认按事后重建（reconstructed_post_hoc）标注，禁止把 19:00 样本误标为严格 PIT。
     kind = sample_kind or (
-        "synthetic" if manifest.get("fixture_kind") == "synthetic" else "strict"
+        "synthetic"
+        if manifest.get("fixture_kind") == "synthetic"
+        else "reconstructed_post_hoc"
     )
     if kind not in SAMPLE_KIND_LABEL:
         raise ValueError(f"unknown sample_kind: {kind}")
+    if (
+        kind == "strict"
+        and sample["slot"].data_cutoff.astimezone(SH).time() > CANONICAL_DAILY_CHAIN_CUTOFF
+    ):
+        raise ValueError("strict_requires_1600_cutoff")
     label = SAMPLE_KIND_LABEL[kind]
+    readability_proof = None
+    if kind == "strict":
+        readability_proof = ReadabilityProof(
+            row_version_id=sample["state_row_version"],
+            readable_at=sample["read_at"],
+            source=f"m4_archive:{sample['manifest_path'].parent.name}",
+        )
     run = run_shadow(
         sample["state"],
         case=sample["case"],
         slot=sample["slot"],
         exported_at=sample["read_at"],
-        readability_proof=ReadabilityProof(
-            row_version_id=sample["state_row_version"],
-            readable_at=sample["read_at"],
-            source=f"m4_archive:{sample['manifest_path'].parent.name}",
-        ),
+        readability_proof=readability_proof,
         fixture_kind="synthetic" if kind == "synthetic" else "real",
     )
     if kind == "strict" and (run.mode != "strict" or not run.admitted):
         raise ValueError(f"strict_run_not_admitted:{run.mode}")
+    if kind == "reconstructed_post_hoc" and run.mode != "reconstructed_post_hoc":
+        raise ValueError(f"reconstructed_run_mode_mismatch:{run.mode}")
     comparison = compare_with_market_insight(run, sample["payload"])
     rows = comparison.to_rows()
+    readability_credential_1900 = _archive_readability_credential_1900(sample)
+    readability_proof_1900 = {
+        "cutoff": "19:00",
+        "row_version_id": readability_credential_1900["row_version_id"],
+        "readable_at": readability_credential_1900["readable_at"],
+        "source": readability_credential_1900["source"],
+        "valid": readability_credential_1900["valid"],
+    }
+    strict_pit_1600 = _strict_pit_1600_acceptance(sample)
     envelope = ShadowComparisonEnvelope(
         feature_id="world_market_insight",
         report_date=sample["trade_date"],
@@ -235,6 +318,10 @@ def build_market_insight_envelope(
             "row_version_id": sample["state_row_version"],
             "payload_aligned": comparison.payload_aligned,
             "data_cutoff": sample["slot"].data_cutoff.isoformat(),
+            "archive_entry_slot": "19:00",
+            "archive_admission": readability_credential_1900,
+            "readability_proof_1900": readability_proof_1900,
+            "strict_pit_1600": strict_pit_1600,
             "rows": rows,
             "missing_fields": list(comparison.missing_fields),
             "manifest_path": str(sample["manifest_path"]),
@@ -246,6 +333,10 @@ def build_market_insight_envelope(
         "row_version_id": sample["state_row_version"],
         "payload_row_version_id": sample["payload_row_version"],
         "rows": rows,
+        "archive_entry_slot": "19:00",
+        "archive_admission": readability_credential_1900,
+        "readability_proof_1900": readability_proof_1900,
+        "strict_pit_1600": strict_pit_1600,
         "gates": {
             "G-Q3": run.replay.snapshot.questions["expectation"].status,
             "G-Q4": _q4_gate(run),

@@ -22,9 +22,42 @@ _CHINA_TIME = timezone(timedelta(hours=8))
 _PRICE_FACTS = {"trigger_fact", "quote_fact"}
 
 
-def _visible_at(source: StockSourceRecord, cutoff: datetime) -> bool:
+def _visible_at(
+    source: StockSourceRecord, cutoff: datetime, *, use_quote_time: bool = True,
+) -> bool:
     observed = source.payload.get("first_observed_at")
-    if observed is None:
+    if (
+        use_quote_time
+        and source.kind == "market_fact" and source.provider == "tencent_index"
+    ):
+        # 腾讯指数的 observed_at 是行情报文时间，captured_at 是快照采集时间。
+        # 报文必须新鲜，显式首次可见时间还须独立满足截止要求。
+        quote_time = source.payload.get("observed_at")
+        if not isinstance(quote_time, str):
+            return False
+        try:
+            visible_at = datetime.fromisoformat(quote_time)
+        except ValueError:
+            return False
+        if (
+            visible_at.utcoffset() is None
+            or visible_at != source.occurred_at
+            or source.captured_at.utcoffset() is None
+            or visible_at > source.captured_at
+            or cutoff - visible_at > timedelta(minutes=5)
+        ):
+            return False
+        if observed is not None:
+            if not isinstance(observed, str):
+                return False
+            try:
+                first = datetime.fromisoformat(observed)
+            except ValueError:
+                return False
+            if first.utcoffset() is None or not visible_at <= first <= source.captured_at:
+                return False
+            visible_at = first
+    elif observed is None:
         visible_at = source.captured_at
     elif isinstance(observed, str):
         try:
@@ -93,7 +126,7 @@ class StockTraceReplayCase(BaseModel):
         )
         return f"stock_trace-{hashlib.sha256(identity.encode()).hexdigest()}"
 
-    def build_artifact(self) -> AttributionArtifact:
+    def build_artifact(self, *, use_quote_time: bool = True) -> AttributionArtifact:
         artifact = AttributionArtifact(
             artifact_id=self.run_id,
             run_id=self.run_id,
@@ -120,7 +153,7 @@ class StockTraceReplayCase(BaseModel):
         eligible = {
             source_id: source
             for source_id, source in source_by_id.items()
-            if _visible_at(source, self.data_cutoff)
+            if _visible_at(source, self.data_cutoff, use_quote_time=use_quote_time)
         }
         primary_ids = {
             source_id

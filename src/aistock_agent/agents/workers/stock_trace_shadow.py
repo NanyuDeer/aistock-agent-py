@@ -55,7 +55,7 @@ def _build_comparison(
         as_of=frozen.data_cutoff.isoformat(),
         baseline=ShadowSide(variant="legacy_stock_trace", content_type="json", content=frozen.baseline),
         candidate=ShadowSide(
-            variant="stock_trace_attribution_v1",
+            variant="stock_trace_attribution_v2",
             content_type="json",
             content=artifact.model_dump(mode="json"),
             status="insufficient" if artifact.status == "insufficient" else "valid",

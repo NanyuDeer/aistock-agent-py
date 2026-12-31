@@ -695,6 +695,10 @@ def _build_replay_env(src_dir: str) -> dict[str, str]:
         if k in _SUBPROCESS_ENV_EXACT_ALLOW
         or k.startswith(_SUBPROCESS_ENV_PREFIX_ALLOW)
     }
+    # Windows needs SystemRoot to initialize Winsock. The parent decodes JSON as UTF-8.
+    if sys.platform == "win32":
+        allowed["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+        allowed["PYTHONIOENCODING"] = "utf-8"
     allowed["PYTHONPATH"] = src_dir
     return allowed
 
