@@ -89,6 +89,47 @@ def test_single_gate_watch_point_is_sufficient_alone() -> None:
     assert points[0].sufficient_alone is True
     assert "5 日均线回到 10 日均线上方" in points[0].condition
     assert "差" in points[0].current_text
+    # 文案口径：判定是「收盘低于 20 日线 且 均线空头排列」同时成立才否决，
+    # 解除二者满足其一即可；且解除后仍要看主线/事件等其他条件。
+    assert "满足其一" in points[0].condition
+    assert "，且 5 日均线回到 10 日均线上方" not in points[0].condition
+    assert "主线" in points[0].condition
+
+
+# ============ 2b. 指数否决解除的边界：只在「收盘低于 20 日线 且 空头排列」同时成立时否决 ============
+
+# 收盘仍低于 20 日均线（3460 < 3470.8），但反弹使 5 日均线回到 10 日均线上方
+# （3443.2 > 3441.6）→ 空头排列已解除 → 指数否决不成立
+BEAR_ALIGN_BROKEN_BELOW_MA20 = [3600 - 8 * i for i in range(24)] + [3436.0, 3448.0, 3456.0, 3460.0]
+
+
+def test_gate_released_when_close_below_ma20_but_bear_alignment_broken() -> None:
+    closes = BEAR_ALIGN_BROKEN_BELOW_MA20
+    assert closes[-1] < sum(closes[-20:]) / 20          # 收盘仍低于 20 日均线
+    assert not (sum(closes[-5:]) / 5 < sum(closes[-10:]) / 10 < sum(closes[-20:]) / 20)
+    ledger = _ledger(closes, STRONG)
+    assert ledger.gate_hit is False
+    assert ledger.gate_blocked is False
+    assert ledger.final_index == 3
+    assert ledger.items[0].effect != "一票否决：直接压到空仓"
+    assert _points(ledger, mainline_facts=STRONG, event_d=None, closes=closes) == []
+
+
+def test_gate_released_but_other_conditions_still_cap_position() -> None:
+    """指数否决解除后仍受其他条件压制：无主线仍空仓；事件当天未落档封顶轻仓。"""
+    closes = BEAR_ALIGN_BROKEN_BELOW_MA20
+    ledger_none = _ledger(closes, NONE)
+    assert ledger_none.gate_hit is False and ledger_none.gate_blocked is False
+    assert ledger_none.final_index == 0
+    points = _points(ledger_none, mainline_facts=NONE, event_d=None, closes=closes)
+    assert [p.key for p in points] == ["mainline"]
+    assert points[0].sufficient_alone is True
+
+    idx_event, ledger_event = derive_position_index(
+        index_closes=closes, mainline=STRONG, event_d=0, event_result=None,
+    )
+    assert idx_event == 1
+    assert "封顶" in render_causality(ledger_event).lines[0]
 
 
 # ============ 3. 主线破位：gate_hit=False 仍须产出 gate 观察点 ============
