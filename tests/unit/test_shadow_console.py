@@ -245,8 +245,8 @@ def test_console_js_keeps_newline_escape(tmp_path: Path) -> None:
     assert "join('\n')" not in script
 
 
-def test_locked_shows_anonymous_world_reports_without_mapping(tmp_path: Path) -> None:
-    """锁分前共享页展示世界模型匿名 X/Y 报告，但不暴露 baseline/candidate 角色与映射。"""
+def test_locked_hides_world_reports_and_only_shows_progress(tmp_path: Path) -> None:
+    """锁分前共享页只展示采集/准入/进度：不展示 X/Y 正文、来源提示、claim ID 或错误口径。"""
     import hashlib
 
     private = tmp_path / "private"
@@ -274,13 +274,13 @@ def test_locked_shows_anonymous_world_reports_without_mapping(tmp_path: Path) ->
                 "baseline": {
                     "variant": "匿名输出 A",
                     "content_type": "markdown",
-                    "content": "旧链正文内容",
+                    "content": "样本口径：严格 PIT。旧链正文 claim_20261218_shadow 影子",
                     "status": "valid",
                 },
                 "candidate": {
                     "variant": "匿名输出 B",
                     "content_type": "markdown",
-                    "content": "新链正文内容",
+                    "content": "样本口径：严格 PIT。新链正文 claim_20261218_pricing 现有洞察",
                     "status": "valid",
                 },
                 "comparison": {
@@ -308,30 +308,61 @@ def test_locked_shows_anonymous_world_reports_without_mapping(tmp_path: Path) ->
             "run_id": "named",
             "baseline": {"variant": "旧链 Baseline", "content_type": "markdown", "content": "旧链具名"},
             "candidate": {"variant": "新链 Candidate", "content_type": "markdown", "content": "新链具名"},
+            "comparison": {"sample_kind": "strict"},
         },
+    )
+    m4_root = tmp_path / "m4"
+    _write_m4_manifest(m4_root, date=date, tag="qualified")
+    formal_root = tmp_path / "formal"
+    _write_formal_success(
+        formal_root,
+        date=date,
+        state_rv="state_daily_row:2026-12-18@v1#2026-12-18T18:24:46.600990+08:00",
+        payload_at="2026-12-18T18:25:19.235463+08:00",
     )
 
     out = tmp_path / "c.html"
     shadow_console.refresh_shadow_console(
         runs_dir=runs,
         out_path=out,
-        m4_archive_root=tmp_path / "m4" / "archive",
+        m4_archive_root=m4_root,
+        formal_results_dirs=[formal_root],
         m4_private_root=private,
     )
     html = out.read_text(encoding="utf-8")
     data = _extract_json_const(html, "DATA")
-    blind = [d for d in data if isinstance(d, dict) and d.get("anonymous")]
-    assert len(blind) == 1
-    entry = blind[0]
-    assert "baseline" not in entry and "candidate" not in entry
-    assert entry["side_x"]["variant"] == "匿名输出 X"
-    assert entry["side_y"]["variant"] == "匿名输出 Y"
-    # order=[v1_shadow, baseline] → X=新链、Y=旧链
-    assert "新链正文内容" in entry["side_x"]["content"]
-    assert "旧链正文内容" in entry["side_y"]["content"]
-    # 公开 runs 里的具名世界模型对照仍被挡住
-    assert "旧链具名" not in html
+    assert isinstance(data, list)
+    assert all(
+        not (isinstance(d, dict) and (
+            d.get("anonymous")
+            or d.get("feature_id") == "world_market_insight"
+            or str(d.get("profile") or "").startswith("world_")
+        ))
+        for d in data
+    )
+    locked = _extract_json_const(html, "M4_LOCKED")
+    assert locked is True
+    m4_data = _extract_json_const(html, "M4_DATA")
+    assert isinstance(m4_data, list) and m4_data
+    assert set(m4_data[0]) == {"trade_date", "capture_status", "admission_status", "read_at"}
+
+    # 页面明确区分 19:00 归档准入与 16:00 严格 PIT，并说明仅展示采集/准入/进度
+    assert "仅展示本批采集、准入与进度" in html
+    assert "19:00 归档准入" in html and "16:00 严格 PIT" in html
+
+    # X/Y 正文、来源提示、内部 claim ID、错误口径及私有映射一律不得进入公开 HTML
+    data_json = json.dumps(data, ensure_ascii=False)
     for token in (
+        "旧链正文",
+        "新链正文",
+        "旧链具名",
+        "新链具名",
+        "claim_20261218",
+        "影子",
+        "现有洞察",
+        "样本口径：",
+        "匿名输出 X",
+        "匿名输出 Y",
         "v1_shadow",
         "ab_mapping",
         "answers.json",
@@ -340,23 +371,9 @@ def test_locked_shows_anonymous_world_reports_without_mapping(tmp_path: Path) ->
         str(private),
         "source_by_side",
     ):
-        assert token not in html
-
-    # 反向映射：X=旧链、Y=新链
-    (sample_dir / "ab_mapping.json").write_text(
-        json.dumps({"order": ["baseline", "v1_shadow"]}), encoding="utf-8"
-    )
-    out2 = tmp_path / "c2.html"
-    shadow_console.refresh_shadow_console(
-        runs_dir=runs,
-        out_path=out2,
-        m4_archive_root=tmp_path / "m4" / "archive",
-        m4_private_root=private,
-    )
-    data2 = _extract_json_const(out2.read_text(encoding="utf-8"), "DATA")
-    blind2 = [d for d in data2 if isinstance(d, dict) and d.get("anonymous")][0]
-    assert "旧链正文内容" in blind2["side_x"]["content"]
-    assert "新链正文内容" in blind2["side_y"]["content"]
+        assert token not in html, token
+    for token in ("严格 PIT", "claim_", "影子", "现有洞察", "样本口径："):
+        assert token not in data_json, token
 
 
 def test_refresh_aggregates_review_and_morning(tmp_path: Path) -> None:

@@ -37,6 +37,7 @@ from aistock_agent.common.run_archive import write_run_archive
 from aistock_agent.domain.rhythm.judgment_ref import REFUSAL_TEXT
 from aistock_agent.domain.top_level.m4_admission import verify_archive_dir
 from aistock_agent.domain.top_level.market_insight_shadow import (
+    CANONICAL_DAILY_CHAIN_CUTOFF,
     ReadabilityProof,
     StateFacts,
     compare_with_market_insight,
@@ -185,26 +186,40 @@ def build_market_insight_envelope(
     """从合格 M4 归档生成五问对照 envelope（返回 envelope dict 与私有答案）。"""
     sample = load_verified_m4_sample(manifest_path)
     manifest = sample["manifest"]
+    # M4 合格归档只证明「19:00 归档准入」，不证明「16:00 严格 PIT」；
+    # 默认按事后重建（reconstructed_post_hoc）标注，禁止把 19:00 样本误标为严格 PIT。
     kind = sample_kind or (
-        "synthetic" if manifest.get("fixture_kind") == "synthetic" else "strict"
+        "synthetic"
+        if manifest.get("fixture_kind") == "synthetic"
+        else "reconstructed_post_hoc"
     )
     if kind not in SAMPLE_KIND_LABEL:
         raise ValueError(f"unknown sample_kind: {kind}")
+    if (
+        kind == "strict"
+        and sample["slot"].data_cutoff.astimezone(SH).time() > CANONICAL_DAILY_CHAIN_CUTOFF
+    ):
+        raise ValueError("strict_requires_1600_cutoff")
     label = SAMPLE_KIND_LABEL[kind]
+    readability_proof = None
+    if kind == "strict":
+        readability_proof = ReadabilityProof(
+            row_version_id=sample["state_row_version"],
+            readable_at=sample["read_at"],
+            source=f"m4_archive:{sample['manifest_path'].parent.name}",
+        )
     run = run_shadow(
         sample["state"],
         case=sample["case"],
         slot=sample["slot"],
         exported_at=sample["read_at"],
-        readability_proof=ReadabilityProof(
-            row_version_id=sample["state_row_version"],
-            readable_at=sample["read_at"],
-            source=f"m4_archive:{sample['manifest_path'].parent.name}",
-        ),
+        readability_proof=readability_proof,
         fixture_kind="synthetic" if kind == "synthetic" else "real",
     )
     if kind == "strict" and (run.mode != "strict" or not run.admitted):
         raise ValueError(f"strict_run_not_admitted:{run.mode}")
+    if kind == "reconstructed_post_hoc" and run.mode != "reconstructed_post_hoc":
+        raise ValueError(f"reconstructed_run_mode_mismatch:{run.mode}")
     comparison = compare_with_market_insight(run, sample["payload"])
     rows = comparison.to_rows()
     envelope = ShadowComparisonEnvelope(

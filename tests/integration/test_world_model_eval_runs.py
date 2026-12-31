@@ -120,7 +120,8 @@ def _make_m4_archive(
 # ---------------- market_insight 五问对照 ----------------
 
 
-def test_market_insight_from_qualified_m4_archive_is_strict(tmp_path: Path) -> None:
+def test_market_insight_from_qualified_m4_archive_is_reconstructed_not_strict(tmp_path: Path) -> None:
+    """19:00 归档准入不等于 16:00 严格 PIT：合格归档默认按事后重建标注，不标严格 PIT。"""
     m4_root = tmp_path / "m4"
     _make_m4_archive(m4_root)
     runs_root = tmp_path / "runs"
@@ -138,19 +139,20 @@ def test_market_insight_from_qualified_m4_archive_is_strict(tmp_path: Path) -> N
     assert len(result["generated"]) == 1
     item = result["generated"][0]
     assert item["profile"] == "world_market_insight"
-    assert item["sample_kind"] == "strict"
+    assert item["sample_kind"] == "reconstructed_post_hoc"
     run_path = Path(item["path"])
     raw = json.loads(run_path.read_text(encoding="utf-8"))
     env = ShadowComparisonEnvelope.model_validate(raw)
     assert env.feature_id == "world_market_insight"
     assert env.slot is None
     comp = env.comparison or {}
-    assert comp["sample_kind"] == "strict"
-    assert comp["admission"] == "strict"
-    assert comp["strict_pair"] is True
+    assert comp["sample_kind"] == "reconstructed_post_hoc"
+    assert comp["admission"] == "reconstructed_post_hoc"
+    assert comp["strict_pair"] is False
     assert len(comp["rows"]) == 5
     assert comp["row_version_id"].startswith("state_daily_row:2026-12-09@v1#")
-    assert "严格 PIT" in (env.candidate.content or "")
+    assert "事后重建" in (env.candidate.content or "")
+    assert "严格 PIT" not in (env.candidate.content or "")
 
     # 锁分前：可识别来源的对照写在私有区，公开 runs 根不落对照
     assert result["named_comparison_visible"] is False
@@ -167,6 +169,15 @@ def test_market_insight_from_qualified_m4_archive_is_strict(tmp_path: Path) -> N
     assert (priv_dirs[0] / "answers.json").is_file()
     assert not list(runs_root.rglob("ab_mapping.json"))
     assert not list(runs_root.rglob("answers.json"))
+
+
+def test_archive_strict_label_rejected_at_1900_cutoff(tmp_path: Path) -> None:
+    """19:00 归档样本不得被显式标成严格 PIT（严格 PIT 必须 16:00 截面）。"""
+    m4_root = tmp_path / "m4"
+    _make_m4_archive(m4_root)
+    manifest_path = next(m4_root.rglob("manifest.json"))
+    with pytest.raises(ValueError, match="strict_requires_1600_cutoff"):
+        eval_runs.build_market_insight_envelope(manifest_path, sample_kind="strict")
 
 
 def test_qualified_manifest_but_tampered_files_are_skipped(tmp_path: Path) -> None:

@@ -52,7 +52,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--m4-private-root",
         type=Path,
         default=None,
-        help="M4 私有区根（默认读 AISTOCK_M4_PRIVATE_ROOT，或归档根同级 private/）；锁分前只从其中读取匿名 X/Y 对照",
+        help="兼容保留参数：锁分前共享页不读取私有区，也不展示匿名 X/Y 正文",
     )
     parser.add_argument(
         "--leak-check-private-dir",
