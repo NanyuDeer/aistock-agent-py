@@ -743,7 +743,7 @@ def test_release_gate_preserves_legit_rhythm_morning_strict_label(tmp_path: Path
 
 def test_m4_market_insight_strict_requires_same_date_tz_version_and_pre_cutoff_proof() -> None:
     """M4 市场洞见仅在四项条件同时满足时保留 strict 标签。"""
-    rv = "state_daily_row:2026-12-15@v1#2026-12-15T18:24:39+08:00"
+    rv = "state_daily_row:2026-12-15@v1#2026-12-15T15:50:00+08:00"
     base: dict[str, object] = {
         "feature_id": "world_market_insight",
         "profile": "world_market_insight",
@@ -825,11 +825,39 @@ def test_m4_market_insight_strict_requires_same_date_tz_version_and_pre_cutoff_p
     c = json.loads(json.dumps(base))
     c["comparison"]["state_computed_at"] = "2026-12-16T15:50:00+08:00"
     bad_cases.append(("computed_cross_day", c))
+    late_version = "state_daily_row:2026-12-15@v1#2026-12-15T18:24:39+08:00"
+    c = json.loads(json.dumps(base).replace(rv, late_version))
+    bad_cases.append(("late_recomputation_with_old_read_time", c))
+    for cutoff in ("16:00:01", "16:00:bad", "16:00:00.000001", 1600):
+        c = json.loads(json.dumps(base))
+        c["comparison"]["readability_proof_1600"]["cutoff"] = cutoff
+        bad_cases.append((f"bad_cutoff_{cutoff}", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["readability_proof_1600"]["valid"] = 0
+    bad_cases.append(("non_boolean_validity", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["archive_admission"]["payload_row_version_id"] = late_version
+    bad_cases.append(("nested_conflict", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["readability_proof_1600"]["state_computed_at"] = "2026-12-15T15:51:00+08:00"
+    bad_cases.append(("state_time_conflict", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["archive_admission"]["same_row_version"] = False
+    bad_cases.append(("explicit_version_conflict", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["readability_proof_1600"]["cutoff"] = "16:00:00"
+    assert shadow_console._m4_strict_pit_verified(c, c["comparison"])
     for name, entry in bad_cases:
+        comparison = entry["comparison"]
+        candidate = entry["candidate"]
+        assert isinstance(comparison, dict) and isinstance(candidate, dict)
+        comparison["admission"] = "strict"
         shadow_console._sanitize_legacy_world_entry(entry)
-        assert entry["comparison"]["sample_kind"] == "reconstructed_post_hoc", name
-        assert entry["comparison"]["strict_pair"] is False, name
-        assert "样本口径：事后重建。" in entry["candidate"]["content"], name
+        assert comparison["sample_kind"] == "reconstructed_post_hoc", name
+        assert comparison["strict_pair"] is False, name
+        assert "admission" not in comparison, name
+        assert comparison["archive_admission_mode"] == "strict", name
+        assert "样本口径：事后重建。" in candidate["content"], name
 
 
 def test_unlocked_legacy_m4_entry_without_comparison_strips_strict_labels_and_renders(
@@ -1372,6 +1400,7 @@ def _write_six_formal_days(formal_root: Path) -> None:
 
 def _write_world_model_runs(runs: Path) -> None:
     for idx, kind in enumerate(("strict", "reconstructed_post_hoc", "synthetic"), start=1):
+        version = f"state_daily_row:2026-12-0{idx}@v1#2026-12-0{idx}T15:50:00+08:00"
         _write(
             runs,
             f"2026-12-0{idx}",
@@ -1390,13 +1419,13 @@ def _write_world_model_runs(runs: Path) -> None:
                     **(
                         {
                             "data_cutoff": f"2026-12-0{idx}T16:00:00+08:00",
-                            "row_version_id": f"state_daily_row:2026-12-0{idx}@v1",
-                            "payload_row_version_id": f"state_daily_row:2026-12-0{idx}@v1",
+                            "row_version_id": version,
+                            "payload_row_version_id": version,
                             "state_computed_at": f"2026-12-0{idx}T15:50:00+08:00",
                             "payload_computed_at": f"2026-12-0{idx}T15:52:00+08:00",
                             "readability_proof_1600": {
                                 "cutoff": "16:00",
-                                "row_version_id": f"state_daily_row:2026-12-0{idx}@v1",
+                                "row_version_id": version,
                                 "readable_at": f"2026-12-0{idx}T15:55:00+08:00",
                                 "valid": True,
                             },

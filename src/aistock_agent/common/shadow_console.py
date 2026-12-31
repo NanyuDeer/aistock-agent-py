@@ -557,8 +557,18 @@ def _m4_strict_pit_verified(entry: dict[str, object], comparison: dict[str, obje
     row_version_id = str(
         comparison.get("row_version_id") or admission.get("row_version_id") or ""
     )
-    if not row_version_id:
+    # 行版本的 # 后缀绑定实际计算时间，不能借用旧版本的可读凭证。
+    prefix, _, timestamp = row_version_id.rpartition("#")
+    expected = f"state_daily_row:{report_date}@"
+    version_at = _parse_aware_datetime(timestamp)
+    if not prefix.startswith(expected) or not prefix[len(expected):] or version_at is None:
         return False
+    for record in (comparison, admission):
+        for key in ("row_version_id", "payload_row_version_id"):
+            if record.get(key) and record[key] != row_version_id:
+                return False
+        if record.get("same_row_version", True) is not True:
+            return False
     payload_rv = str(
         comparison.get("payload_row_version_id")
         or admission.get("payload_row_version_id")
@@ -581,18 +591,19 @@ def _m4_strict_pit_verified(entry: dict[str, object], comparison: dict[str, obje
         if isinstance(proof, dict):
             proof_candidates.append(proof)
     for proof in proof_candidates:
-        if proof.get("valid") is False:
+        if proof.get("valid", True) is not True:
             continue
         if str(proof.get("row_version_id") or "") != row_version_id:
             continue
         proof_cutoff = proof.get("cutoff")
-        if isinstance(proof_cutoff, str) and proof_cutoff.strip():
+        if proof_cutoff is not None:
+            if not isinstance(proof_cutoff, str):
+                continue
             try:
-                hour, minute = (int(part) for part in proof_cutoff.strip().split(":")[:2])
-                proof_cutoff_time = time(hour, minute)
+                proof_cutoff_time = time.fromisoformat(proof_cutoff.strip())
             except ValueError:
                 continue
-            if proof_cutoff_time > _STRICT_PIT_CUTOFF:
+            if proof_cutoff_time.tzinfo is not None or proof_cutoff_time > _STRICT_PIT_CUTOFF:
                 continue
         readable_at = _parse_aware_datetime(proof.get("readable_at"))
         state_at = _parse_aware_datetime(
@@ -606,6 +617,16 @@ def _m4_strict_pit_verified(entry: dict[str, object], comparison: dict[str, obje
             or comparison.get("payload_computed_at")
         )
         if readable_at is None or state_at is None or payload_at is None:
+            continue
+        if state_at != version_at or any(
+            key in source and _parse_aware_datetime(source[key]) != expected_at
+            for source in (comparison, admission)
+            for key, expected_at in (
+                ("state_computed_at", state_at), ("payload_computed_at", payload_at)
+            )
+        ):
+            continue
+        if proof_cutoff is not None and readable_at.astimezone(_SHANGHAI).time() > proof_cutoff_time:
             continue
         readable_sh = readable_at.astimezone(_SHANGHAI)
         state_sh = state_at.astimezone(_SHANGHAI)
@@ -658,7 +679,10 @@ def _sanitize_legacy_world_entry(entry: dict[str, object]) -> dict[str, object]:
             has_old_label = True
     if verified_strict:
         return entry
-    if sample_kind in ("strict", "strict_pit") or has_old_label:
+    # 原始准入模式保留在归档专属字段，避免旧指标被理解成严格 PIT 结论。
+    if comparison.get("admission") in ("strict", "strict_pit"):
+        comparison["archive_admission_mode"] = comparison.pop("admission")
+    if sample_kind in ("strict", "strict_pit") or has_old_label or comparison.get("strict_pair") is True:
         comparison["sample_kind"] = "reconstructed_post_hoc"
         comparison["strict_pair"] = False
     for key in side_keys:
