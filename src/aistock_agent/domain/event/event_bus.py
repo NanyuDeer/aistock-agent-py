@@ -68,6 +68,7 @@ class ReportPayload(TypedDict):
     report_date: str
     snapshot_kind: NotRequired[str]
     review_status: NotRequired[str]
+    evening_brief_saved: NotRequired[bool]
 
 
 class ReviewDonePayload(TypedDict):

@@ -742,7 +742,17 @@ async def run_iterate_report(
             return _failed_iterate_result(report_date)
 
         summary = brief_summary.get("summary") if isinstance(brief_summary, dict) else ""
+        # llm_called = 本次是否调用过 LLM（四维评估 / 偏差分析）。
+        # 三时段：午/晚报现算快照的四维评估即已调 LLM（未触发也会调），按 by_slot
+        # 各时段实际 llm_called 聚合；旧格式 payload（无 by_slot）回退到 alert 判定。
         llm_called = payload_status == "alert"
+        if not llm_called:
+            by_slot = payload.get("by_slot")
+            if isinstance(by_slot, dict):
+                llm_called = any(
+                    isinstance(entry, dict) and entry.get("llm_called") is True
+                    for entry in by_slot.values()
+                )
         logger.info(
             "iterate_report_done",
             report_date=report_date,
@@ -837,16 +847,19 @@ async def _run_evening_chain_task(report_date: str | None = None) -> dict[str, o
         logger.error("scheduler_evening_snapshot_failed", error=str(exc), exc_info=True)
         return {"status": "failed", "stage": "market_snapshot", "error": str(exc)}
 
+    brief_saved = False
+    try:
+        brief_saved = await build_and_persist_brief("evening", report_date)
+    except Exception as exc:
+        logger.error("scheduler_evening_brief_failed", error=str(exc), exc_info=True)
+
     if settings.iterate_report_mode == "manual":
-        # 手动模式下服务器不自动调 LLM、不写 iterate 报告、不发邮件；
-        # 晚报/播报仍要继续，否则会因 A 链路跳过而断链。
         iterate_stage = "skipped_manual"
-        logger.info(
-            "iterate_auto_report_skipped",
-            report_date=report_date,
-            chain="evening_chain",
-        )
+        logger.info("iterate_auto_report_skipped", report_date=report_date, chain="evening_chain")
+    elif not brief_saved:
+        iterate_stage = "not_ready"
     else:
+        # 正式晚报已落库，串行任务仍要求评估产物可追溯后才播报。
         try:
             iterate_result = await run_iterate_report(report_date, force=True)
             if iterate_result.get("status") != "ok":
@@ -864,12 +877,6 @@ async def _run_evening_chain_task(report_date: str | None = None) -> dict[str, o
         except Exception as exc:
             logger.error("scheduler_evening_iterate_failed", error=str(exc), exc_info=True)
             return {"status": "failed", "stage": "iterate", "error": str(exc)}
-
-    brief_saved = False
-    try:
-        brief_saved = await build_and_persist_brief("evening", report_date)
-    except Exception as exc:
-        logger.error("scheduler_evening_brief_failed", error=str(exc), exc_info=True)
 
     broadcast_ok = False
     if brief_saved:

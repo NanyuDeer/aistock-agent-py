@@ -10,7 +10,7 @@
 """
 
 ITERATE_PROMPT = """你是 AiStock 迭代分析助手。\
-你的职责是分析晨报预测与复盘结果的偏差，产出优化建议。
+你的职责是分析{slot_label}预测与复盘结果的偏差，产出优化建议。
 
 ## 输入数据
 
@@ -24,8 +24,8 @@ ITERATE_PROMPT = """你是 AiStock 迭代分析助手。\
 {rolling_stats_json}
 
 ### 原始报告摘录
-晨报摘录：
-{morning_excerpt}
+{slot_label}摘录：
+{slot_excerpt}
 
 复盘摘录：
 {review_excerpt}
@@ -57,7 +57,7 @@ ITERATE_PROMPT = """你是 AiStock 迭代分析助手。\
   }},
   "optimization_suggestions": [
     {{
-      "target": "morning_prompt",
+      "target": "{slot_target}",
       "suggestion": "<具体建议>",
       "priority": "high|medium|low",
       "evidence": "<支撑证据>",

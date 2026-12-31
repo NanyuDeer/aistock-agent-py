@@ -171,15 +171,16 @@ graph TB
         HB2 --> BC2[broadcast_agent<br/>读DB→双人语音播报]
     end
 
-    subgraph 复盘流水线["复盘流水线（15:30/15:35/15:40 定时触发）"]
-        T3["⏰ 15:30"] --> RV[review_agent<br/>deep_think<br/>缓存+归档+写DB]
-        T4["⏰ 15:35"] --> SB[快照生成器<br/>代码+LLM 4维评估]
-        T5["⏰ 15:40"] --> IA[iterate_agent<br/>阈值判断+偏差分析]
+    subgraph 复盘流水线["复盘流水线（完整复盘，自动模式）"]
+        T3["full"] --> RV[review_agent<br/>缓存+归档+写DB]
+        RV --> SB[快照生成器<br/>代码+LLM 4维评估]
+        SB --> EB[正式晚报落库]
+        EB --> IA[iterate_agent<br/>三时段阈值判断+偏差分析]
     end
 
     M2 -.->|晨报文件| SB
     RV -.->|复盘文件| SB
-    SB -->|snapshot| IA
+    SB -.->|晨报评估快照| IA
     IA -.->|优化建议<br/>人工审核| M2
 
     style BC2 fill:#e8d5f5,stroke:#6f42c1
@@ -195,7 +196,7 @@ graph TB
 > - **用户对话路由**：用户对话（`trigger_source="user"`）中未匹配 specialist 意图时由 general_agent（quick_think）兜底；深度推理由 ChatAgent 子图（qa_router → escalate/skill_executor → synth_answer）承担
 > - **晨报链路**：08:50 定时触发 morning_agent → 提取 major_events → 并行 fire-and-forget 触发 event_analyst
 > - **播报链路**：09:00 串行执行 morning→wind_leader→hot_burst→broadcast，各 Agent 写 DB，broadcast 从 DB 读取报告生成双人语音播报（9:10 前端可见）
-> - **复盘流水线**：15:30 review→15:35 snapshot→15:40 iterate，通过文件 I/O 传递数据，间隔 5 分钟顺序执行
+> - **复盘流水线**：quick 仅生成临时晚报。完整复盘及快照就绪后，自动模式先保存正式晚报，再评估三时段。手动模式由脚本触发评估。
 
 ### 双模型策略
 
@@ -293,7 +294,7 @@ content = {
 | 12:30 | 节奏大师午间 | `rhythm_master_midday` | 当日节奏 midday 档（事件驱动增量，主档位沿用收盘基准） |
 | 15:30 | 复盘生成 | `review_report` | 收盘后 5 步归因分析，写 Redis 缓存 + 归档到 `docs/agent-outputs/review/` + 写数据库（证据源读统一事件库优先、缺库降级直采，2026-08-12 起） |
 | 15:35 | 快照生成 | `snapshot_build` | 晨报 × 复盘 4 维度偏差评估，归档到 `docs/agent-outputs/snapshots/` |
-| 15:40 | 迭代分析 | `iterate_analysis` | 阈值判断 + 偏差分析报告 + 优化建议，归档到 `docs/agent-outputs/iterate/` |
+| 正式晚报落库后 | 迭代分析 | `iterate_analysis` | 一次触发评晨报/午报/晚报三份简报（晨报沿用既有快照；午报 `midday` / 晚报 `brief_evening` 读库成品现算，同一套四维阈值判据）+ 按需偏差分析与优化建议，输出 `by_slot` + `cross_slot`，未就绪时段标 `not_ready`（不给 0 分）；归档到 `docs/agent-outputs/iterate/` |
 | 16:05 | 节奏大师收盘基准 | `rhythm_master_after_close` | 收盘基准档：生成次日节奏基准（事件驱动；错峰晚于 sentiment_temp 15:45） |
 | 16:10 | 溯源弱反馈观测 | `attribution_feedback` | 聚合链上溯源信号 × 预判验证结果 → 建议降权/提级/观望 → 上报审计表（`attribution_feedback_signals`）。**默认 `observe`：只落建议、不改写溯源判定与预判、不应用权重**；`ATTRIBUTION_FEEDBACK_MODE=off` 可关闭（不读不写） |
 
@@ -301,7 +302,7 @@ content = {
 >
 > **外围资讯标记与传导收口（2026-10-16）**：`event_scope`（主体层级）由 `{STOCK, UNKNOWN}` 扩为 `{STOCK, MARKET, UNKNOWN}`（`STOCK > MARKET > UNKNOWN` 单一裁决，只在 `normalize_event` 一处写入），并新增正交字段 `event_origin`（地域：`domestic/peripheral/unknown`，单一真源 `derive_event_origin`）；**「外围资讯」= `event_scope == "MARKET"` 且 `event_origin == "peripheral"`**。外围资讯在传导入口即被跳过（不进 event_agent/GI，日志 `EVENT_CONDUCTION_FILTER reason="peripheral_event"`），但**完整保留在事件库**（路由而非删除，写路径不变），并经大盘归因链 `root.peripheral_events` 纯持久化通道透出（供后续外围传导分析）。**已知边界**：晨报兜底重放与手动触发两条旁路当前未做外围门控（列入下批待办）。
 
-复盘流水线（review → snapshot → iterate）三个任务间隔 5 分钟顺序执行，通过文件 I/O 传递数据：复盘 agent 生成复盘报告文件 → 快照生成器读取晨报 + 复盘文件生成快照 JSON → 迭代 agent 读取快照 + rolling_stats 判断阈值。每个任务独立 try/except，前一步失败不阻塞后一步（后一步检测到文件缺失会降级）。开发/测试环境可设 `SCHEDULER_ENABLED=false` 关闭调度。
+自动评估读取晨报快照与当日复盘，午报和晚报分别读取 `midday`、`brief_evening` 成品。未就绪时段标记为 `not_ready`。午晚报分别从相同日期之前各自的有效观测和当次结果计算滚动指标。评估失败不计零分，不触发该时段的二次分析。手动模式保留脚本触发。开发与测试环境可设 `SCHEDULER_ENABLED=false` 关闭调度。
 
 ### 统一事件抓取中台（2026-08-12）
 
@@ -496,7 +497,7 @@ src/aistock_agent/
 - C9 provenance：`SourceRecord` 增加加性 `quality` 字段（high/medium/low/None，旧缓存缺省 None 兼容），快照构建时按 `source_level + captured_at 距 snapshot.captured_at 新鲜度` 确定性标注；A2 检索证据登记表同步标注，全程不调 LLM
 - 播客音频由 Node.js 写入 `AGENT_AUDIO_DIR`，报告仅保存公开的 `audio_path`
 - 快照 JSON 归档到 `docs/agent-outputs/snapshots/YYYY-MM-DD.json`（scheduler 15:35 触发，含 4 维度偏差评估）
-- 迭代分析报告归档到 `docs/agent-outputs/iterate/YYYY-MM-DD.json`（scheduler 15:40 触发，JSON 格式）
+- 迭代分析报告归档到 `docs/agent-outputs/iterate/YYYY-MM-DD.json`（自动模式在正式晚报落库后触发，JSON 格式；含 `by_slot` 三时段 + `cross_slot` 跨时段对比）
 - 滚动统计归档到 `docs/agent-outputs/rolling_stats.json`（快照生成器维护，MA5/MA10/MA20）
 - 历史记录清单归档到 `docs/agent-outputs/manifest.json`（快照生成器维护，每日追加一条记录）
 

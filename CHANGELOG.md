@@ -1,5 +1,43 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [feat/iterate-three-slots] 2026-12-31 — PR #278 联调
+
+- 自动模式先保存正式晚报，事件播报复用已落库的同一版。保留手动模式和 quick 临时播报。
+- 评估跳过临时、未完成与空报告。时段间滚动记录独立，评估失败不当零分，单时段故障不抹去其他结果。
+
+## [feat/iterate-three-slots] 2026-12-26 — iterate 迭代扩到晨报/午报/晚报三时段（任务 3）
+
+**开发者**: 林晓研
+
+### 新增
+
+- `verification/iterate_analyzer.py`：`analyze(date_str)` 改为三时段编排——一次触发评晨报（`morning`）/午报（`midday`）/晚报（`brief_evening`）三份**简报**（不评播报稿，避免同一内容重复计分）；新增 `SLOTS` / `SLOT_REPORT_TYPES` / `SLOT_LABELS` / `SLOT_PROMPT_TARGETS`、`render_report_text`（双层报告 / brief.v1 / review 三类成品渲染）、`scan_sectors_in_text`（午/晚报无 SECTOR_LIST 块时的板块词表包含扫描，长名优先）、`build_slot_snapshot`（复用 snapshot_builder 的板块匹配 + 四维 LLM 评估）、`build_cross_slot`（`hit_rate_trend` / `new_coverage_rate_trend` / `mean_deviation_trend` + 确定性中文摘要）。
+- 报告结构：`iterate_payload` 顶层由单份（analysis/optimization_suggestions/scorecard）改为 `{date, status, triggered_dimensions, by_slot, cross_slot}`；`by_slot[slot]` 含 `status`（alert/normal/not_ready）/`report_type`/`report_id`/`target`/`triggered_dimensions`/`scorecard`/`analysis`/`suggestions`/`llm_called`（是否对该时段调用过 LLM：四维评估或偏差分析）；未就绪时段仅 `{status:"not_ready", report_type, target}`（报告行存在但内容为空时附 `report_id`），**不给 0 分评分卡**。
+- `by_slot[*].suggestions` 的 `target` 由代码归位到该时段 prompt（`morning_prompt` / `midday_prompt` / `evening_prompt`），LLM 错标会被改写，时段建议不混用。
+
+### 改进
+
+- 晨报复用既有 snapshot（板块匹配与 LLM 评估建快照时已完成）→ 评分口径与改前完全一致（TF-7：12-10 hit_rate 0.25 / new_coverage_rate 0.9 不变）；无 snapshot 时回退读 DB 晨报 + 复盘成品现算。
+- 午报/晚报：读 DB 成品（`get_analysis_report_quiet`），复盘基准优先用快照里的复盘归档文本（与晨报同源），缺失再读 DB `review`；复用的四维阈值判据/评分卡/LLM 清洗逻辑零改动。
+- 顶层 `status`（任一 alert→alert，否则就绪→normal，全未就绪→skip）与 `triggered_dimensions`（并集规范序）保留，兼容 `build_iterate_brief_summary` 受控 brief 契约与 `jobs.run_iterate_report` 落库路径（jobs 的 `llm_called` 按 by_slot 聚合：午/晚报现算快照的四维评估也计入；旧格式 payload 回退 alert 判定）。
+- `prompts/workers/iterate.py`：`ITERATE_PROMPT` 参数化 `{slot_label}` / `{slot_excerpt}` / `{slot_target}`，其余文字与输出 schema 不变。
+- `domain/attribution/snapshot_builder.py`：`llm_evaluate_dimensions` 新增可选 `report_label` / `learn_aliases`（午/晚报评估传 False，不回写共享别名字典）；新增公开入口 `load_sector_aliases` / `extract_sectors_from_text`。
+- `scripts/trigger_iterate.py`：新增 `ROOT` + `load_env_files()`（`.env` / `.env.production`，`override=False`），仅在 CLI 直跑（`__main__`）时于 import `aistock_agent` 之前调用（被 import 时不污染进程环境变量，避免单测读到 `.env.production` 的配置），修复直接跑报 `Missing credentials`；CLI 参数/退出码/JSON 输出不变。
+- `verification/iterate_analyzer.py::_run_slot_analysis`：LLM 输出 JSON 解析改用 `json.loads(..., strict=False)` —— 2026-12-25 午报实测 LLM 在 JSON 字符串内输出裸换行，严格模式整段失败、analysis/suggestions 丢失（降级 raw_text）；容错解析后恢复。
+
+### 测试
+
+- 新增 `tests/unit/test_iterate_slots.py`（11 例）：三时段就绪 / 某时段未就绪其余照常 / 全未就绪 skip / 无快照回退 DB / `render_report_text` / 词表扫描长名优先 / `_sanitize_llm_output` target 归位 / 真实 analyze→jobs 落库 / 全 normal 但评估调 LLM 时 `llm_called` 聚合 / LLM JSON 裸换行容错 / `trigger_iterate.load_env_files`。
+- 更新 `tests/integration/test_iterate_agent.py` 断言到 `by_slot` 结构（7 passed）。
+- 本地验证：`test_iterate_slots.py + test_iterate_threshold.py + test_iterate_agent.py + test_iterate_config.py + test_brief_contract.py + test_briefing.py + test_snapshot_builder.py` → **98 passed**；`ruff check` 改动文件通过；`mypy` 改动模块零错误。
+- 服务器 venv 复验：`test_iterate_slots.py + test_iterate_threshold.py + test_iterate_agent.py + test_iterate_config.py + test_iterate_manual_trigger.py + test_brief_contract.py + test_snapshot_builder.py` → **95 passed**（含本机缺 `langchain` 无法收集的 `test_iterate_manual_trigger.py`）。
+- 服务器实跑（2026-12-26，临时 patch 应用后已 `git checkout` 还原）：
+  - **12-25**（三份成品均在库）：`scripts/trigger_iterate.py --date 2026-12-25 --force` → `status ok / llm_called true`，耗时 128–141s（<3 分钟，TF-5）；`by_slot` 三时段均 alert 且 `analysis`/`suggestions` 齐全（建议 target 分别为 `morning_prompt` / `midday_prompt` / `evening_prompt`），`cross_slot.hit_rate_trend = {morning: 0.25, midday: 0.2143, evening: 1.0}`（TF-1/3/4）。
+  - **12-10**（午/晚报 DB 已过 7 天保留期）：`--date 2026-12-10 --force` → `status ok`，18s；`by_slot.morning` 仍 alert 且 `hit_rate=0.25 / new_coverage_rate=0.9`（**TF-7 晨报口径不变**），`midday`/`evening` 为 `not_ready` 不带 scorecard（**TF-2**），落库 id 8815、`brief_summary = 检测到异常维度：dimension_1、dimension_4`（TF-4）。
+  - 已知遗留（既有口径，不在本次范围）：LLM 偶发仍用 `dimension_1_coverage` 这类非规范维度键，`_sanitize_llm_output` 会丢弃这类 `analysis` 键（`suggestions` 保留，因非法 dimension 值按既有规则保留）；不影响阈值/评分卡。
+
+---
+
 ## [docs/t21-owner-filter-t15-status] 2026-12-26 — 工作台建议与 T15 进度
 
 - 在团队任务表登记李俊良的 T21 建议，按负责人集中展示 Worker 和其他功能的任务。
