@@ -17,7 +17,10 @@ from aistock_agent.domain.market.mainline_engine import (
     RET_WINDOW,
     rank_candidates,
 )
-from aistock_agent.domain.rhythm.rhythm_engine import derive_position_index
+from aistock_agent.domain.rhythm.rhythm_engine import (
+    build_technical_branches,
+    derive_position_index,
+)
 from aistock_agent.domain.rhythm.rhythm_position_ledger import (
     build_watch_points,
     render_causality,
@@ -87,8 +90,107 @@ def test_single_gate_watch_point_is_sufficient_alone() -> None:
     points = _points(ledger, mainline_facts=STRONG, event_d=None, closes=BEAR)
     assert [p.key for p in points] == ["gate"]
     assert points[0].sufficient_alone is True
-    assert "5 日均线回到 10 日均线上方" in points[0].condition
     assert "差" in points[0].current_text
+    # 文案口径：判定是「收盘低于 20 日线 且 均线空头排列」同时成立才否决，
+    # 解除时任一项满足即可；且解除后最终仓位仍要看其他条件。
+    assert points[0].condition.startswith("收盘不低于 ")
+    assert "或均线不再呈空头排列" in points[0].condition
+    assert "满足任一项即可解除指数否决" in points[0].condition
+    assert "最终仓位仍要看其他条件" in points[0].condition
+    assert "，且 5 日均线回到 10 日均线上方" not in points[0].condition
+
+
+# ============ 2b. 指数否决解除的边界：只在「收盘低于 20 日线 且 空头排列」同时成立时否决 ============
+
+# 收盘仍低于 20 日均线（3460 < 3470.8），但反弹使 5 日均线回到 10 日均线上方
+# （3443.2 > 3441.6）→ 空头排列已解除 → 指数否决不成立
+BEAR_ALIGN_BROKEN_BELOW_MA20 = [3600 - 8 * i for i in range(24)] + [3436.0, 3448.0, 3456.0, 3460.0]
+
+
+def test_gate_released_when_close_below_ma20_but_bear_alignment_broken() -> None:
+    closes = BEAR_ALIGN_BROKEN_BELOW_MA20
+    assert closes[-1] < sum(closes[-20:]) / 20          # 收盘仍低于 20 日均线
+    assert not (sum(closes[-5:]) / 5 < sum(closes[-10:]) / 10 < sum(closes[-20:]) / 20)
+    ledger = _ledger(closes, STRONG)
+    assert ledger.gate_hit is False
+    assert ledger.gate_blocked is False
+    assert ledger.final_index == 3
+    assert ledger.items[0].effect != "一票否决：直接压到空仓"
+    assert _points(ledger, mainline_facts=STRONG, event_d=None, closes=closes) == []
+
+
+def test_gate_released_but_other_conditions_still_cap_position() -> None:
+    """指数否决解除后仍受其他条件压制：无主线仍空仓；事件当天未落档封顶轻仓。"""
+    closes = BEAR_ALIGN_BROKEN_BELOW_MA20
+    ledger_none = _ledger(closes, NONE)
+    assert ledger_none.gate_hit is False and ledger_none.gate_blocked is False
+    assert ledger_none.final_index == 0
+    points = _points(ledger_none, mainline_facts=NONE, event_d=None, closes=closes)
+    assert [p.key for p in points] == ["mainline"]
+    assert points[0].sufficient_alone is True
+
+    idx_event, ledger_event = derive_position_index(
+        index_closes=closes, mainline=STRONG, event_d=0, event_result=None,
+    )
+    assert idx_event == 1
+    assert "封顶" in render_causality(ledger_event).lines[0]
+
+
+# ============ 2c. 三个等号边界：严格不等号均不触发指数否决 ============
+
+# 收盘 == 20 日均线（3500），且 5/10/20 日均线仍为空头排列（3200 < 3400 < 3500）
+EQUAL_CLOSE_AT_MA20 = [3700.0] * 5 + [3600.0] * 15 + [3125.0] * 4 + [3500.0]
+# 5 日均线 == 10 日均线（3380 < 20 日均线 3440），收盘 3300 < 20 日均线
+EQUAL_MA5_AT_MA10 = [3500.0] * 15 + [
+    3400.0, 3390.0, 3380.0, 3370.0, 3360.0,
+    3400.0, 3400.0, 3400.0, 3400.0, 3300.0,
+]
+# 10 日均线 == 20 日均线（3410），5 日均线 3360 < 3410，收盘 3320 < 20 日均线
+EQUAL_MA10_AT_MA20 = [3600.0] * 5 + [3410.0] * 10 + [
+    3500.0, 3480.0, 3460.0, 3440.0, 3420.0,
+    3400.0, 3380.0, 3360.0, 3340.0, 3320.0,
+]
+
+
+def _ma(closes: list[float], n: int) -> float:
+    return sum(closes[-n:]) / n
+
+
+@pytest.mark.parametrize(
+    ("name", "closes"),
+    [
+        ("收盘等于20日均线", EQUAL_CLOSE_AT_MA20),
+        ("5日均线等于10日均线", EQUAL_MA5_AT_MA10),
+        ("10日均线等于20日均线", EQUAL_MA10_AT_MA20),
+    ],
+)
+def test_gate_released_on_each_equality_boundary(name: str, closes: list[float]) -> None:
+    """gate_hit 用严格不等号：三个等号边界任一处取等号都不再触发指数否决。"""
+    ma5, ma10, ma20 = _ma(closes, 5), _ma(closes, 10), _ma(closes, 20)
+    if name == "收盘等于20日均线":
+        assert closes[-1] == ma20 and ma5 < ma10 < ma20
+    elif name == "5日均线等于10日均线":
+        assert ma5 == ma10 < ma20 and closes[-1] < ma20
+    else:
+        assert ma10 == ma20 and ma5 < ma10 and closes[-1] < ma20
+
+    idx, ledger = derive_position_index(
+        index_closes=closes, mainline=STRONG, event_d=None, event_result=None,
+    )
+    assert idx == 3
+    assert ledger.gate_hit is False
+    assert ledger.gate_blocked is False
+    assert ledger.final_index == 3
+    assert _points(ledger, mainline_facts=STRONG, event_d=None, closes=closes) == []
+
+    branches = build_technical_branches(
+        closes=closes, highs=closes, lows=closes,
+        amounts=[1.0] * len(closes), from_index=idx, gate_blocked=False,
+    )
+    assert branches
+    assert all(b["position_action"]["blocked_by_gate"] is False for b in branches)
+    flat = next(b for b in branches if b["condition"]["label"] == "平量")
+    assert flat["position_action"]["to_index"] == idx
 
 
 # ============ 3. 主线破位：gate_hit=False 仍须产出 gate 观察点 ============
