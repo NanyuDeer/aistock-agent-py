@@ -589,9 +589,10 @@ def _m4_strict_pit_verified(entry: dict[str, object], comparison: dict[str, obje
         if isinstance(proof_cutoff, str) and proof_cutoff.strip():
             try:
                 hour, minute = (int(part) for part in proof_cutoff.strip().split(":")[:2])
+                proof_cutoff_time = time(hour, minute)
             except ValueError:
                 continue
-            if time(hour, minute) > _STRICT_PIT_CUTOFF:
+            if proof_cutoff_time > _STRICT_PIT_CUTOFF:
                 continue
         readable_at = _parse_aware_datetime(proof.get("readable_at"))
         state_at = _parse_aware_datetime(

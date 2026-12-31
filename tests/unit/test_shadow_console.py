@@ -907,6 +907,97 @@ def test_unlocked_legacy_m4_entry_without_comparison_strips_strict_labels_and_re
     assert "NORMAL_A_BODY" in html and "NORMAL_B_BODY" in html
 
 
+def test_unlocked_m4_invalid_proof_cutoff_degrades_and_normal_card_renders(
+    tmp_path: Path,
+) -> None:
+    """proof.cutoff 越界（25:00）应进入异常分支：该卡降级清旧标签，普通卡继续渲染。"""
+    m4_root = tmp_path / "m4"
+    formal_root = tmp_path / "formal"
+    _write_six_formal_days(formal_root)
+    for date in (
+        "2026-12-15",
+        "2026-12-16",
+        "2026-12-17",
+        "2026-12-18",
+        "2026-12-21",
+        "2026-12-22",
+    ):
+        _write_m4_manifest(m4_root, date=date, tag="qualified")
+    rv = "state_daily_row:2026-12-15@v1#2026-12-15T15:50:00+08:00"
+    runs = tmp_path / "runs"
+    _write(
+        runs,
+        "2026-12-15",
+        "world_market_insight",
+        "bad-proof-cutoff",
+        {
+            "feature_id": "world_market_insight",
+            "profile": "world_market_insight",
+            "report_date": "2026-12-15",
+            "run_id": "bad-proof-cutoff",
+            "baseline": {
+                "variant": "旧链 Baseline",
+                "content_type": "markdown",
+                "content": "样本口径：严格 PIT。BAD_CUTOFF_A_BODY",
+            },
+            "candidate": {
+                "variant": "新链 Candidate",
+                "content_type": "markdown",
+                "content": "样本口径：严格 PIT。BAD_CUTOFF_B_BODY",
+            },
+            "comparison": {
+                "sample_kind": "strict",
+                "strict_pair": True,
+                "data_cutoff": "2026-12-15T16:00:00+08:00",
+                "row_version_id": rv,
+                "payload_row_version_id": rv,
+                "state_computed_at": "2026-12-15T15:50:00+08:00",
+                "payload_computed_at": "2026-12-15T15:52:00+08:00",
+                "readability_proof_1600": {
+                    "cutoff": "25:00",
+                    "row_version_id": rv,
+                    "readable_at": "2026-12-15T15:55:00+08:00",
+                    "valid": True,
+                },
+            },
+        },
+    )
+    _write(
+        runs,
+        "2026-12-15",
+        "review",
+        "normal-card",
+        {
+            "feature_id": "review",
+            "profile": "review",
+            "report_date": "2026-12-15",
+            "run_id": "normal-card",
+            "baseline": {"variant": "legacy_review", "markdown": "NORMAL_CARD_A_BODY"},
+            "candidate": {"variant": "review_shadow_full", "markdown": "NORMAL_CARD_B_BODY"},
+        },
+    )
+    out = tmp_path / "bad-proof-cutoff.html"
+    shadow_console.refresh_shadow_console(
+        runs_dir=runs,
+        out_path=out,
+        m4_archive_root=m4_root,
+        formal_results_dirs=[formal_root],
+        m4_private_root=tmp_path / "private",
+        scoring_locked=True,
+        unblind_confirmed=True,
+    )
+    html = out.read_text(encoding="utf-8")
+    data = _extract_json_const(html, "DATA")
+    assert isinstance(data, list) and len(data) == 2
+    world = [d for d in data if d["feature_id"] == "world_market_insight"][0]
+    assert world["comparison"]["sample_kind"] == "reconstructed_post_hoc"
+    assert world["comparison"]["strict_pair"] is False
+    assert "样本口径：事后重建。BAD_CUTOFF_A_BODY" in world["baseline"]["content"]
+    assert "样本口径：事后重建。BAD_CUTOFF_B_BODY" in world["candidate"]["content"]
+    assert "样本口径：严格 PIT。" not in html
+    assert "NORMAL_CARD_A_BODY" in html and "NORMAL_CARD_B_BODY" in html
+
+
 def test_refresh_aggregates_review_and_morning(tmp_path: Path) -> None:
     runs = tmp_path / "runs"
     _write(
