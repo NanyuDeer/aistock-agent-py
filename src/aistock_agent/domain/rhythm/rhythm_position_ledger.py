@@ -99,16 +99,18 @@ def _gate_watch_point(
         close, ma20 = _close_and_ma20(ledger, closes)
         # 指数否决的判定是「收盘低于 20 日线 且 均线空头排列」同时成立
         # （rhythm_engine.derive_position_index: gate_hit = c < ma20 and ma5 < ma10 < ma20），
-        # 故解除条件是二者满足其一，不是两个都要满足；且解除后仍受主线/事件等条件约束。
+        # 均为严格不等号：三个等号边界（收盘 == 20 日线、5 日线 == 10 日线、
+        # 10 日线 == 20 日线）都不触发否决。故解除条件是任一项不成立即可，
+        # 不是两个都要满足；且解除后仍受主线/事件等其他条件约束。
         release = (
-            "或均线空头排列解除（5 日均线回到 10 日均线上方，或 10 日均线回到 20 日均线上方），"
-            "满足其一即解除指数否决；解除后仍要看主线、事件等条件才定仓位"
+            "或均线不再呈空头排列，满足任一项即可解除指数否决。"
+            "最终仓位仍要看其他条件。"
         )
         if ma20 is None:
             # 数据不足时退化到不带点位的条件（仍如实描述需满足的形态）
-            condition = f"收盘站上 20 日均线，{release}"
+            condition = f"收盘不低于 20 日均线，{release}"
         else:
-            condition = f"收盘站上 {ma20:.2f} 点，{release}"
+            condition = f"收盘不低于 {ma20:.2f} 点，{release}"
         if close is None or ma20 is None:
             current_text = "收盘价不可用"
         else:
