@@ -764,6 +764,8 @@ def test_m4_market_insight_strict_requires_same_date_tz_version_and_pre_cutoff_p
             "data_cutoff": "2026-12-15T16:00:00+08:00",
             "row_version_id": rv,
             "payload_row_version_id": rv,
+            "state_computed_at": "2026-12-15T15:50:00+08:00",
+            "payload_computed_at": "2026-12-15T15:52:00+08:00",
             "archive_admission": {"same_row_version": True, "row_version_id": rv},
             "readability_proof_1600": {
                 "cutoff": "16:00",
@@ -798,11 +800,111 @@ def test_m4_market_insight_strict_requires_same_date_tz_version_and_pre_cutoff_p
     c = json.loads(json.dumps(base))
     c["comparison"]["data_cutoff"] = "2026-12-15T19:00:00+08:00"
     bad_cases.append(("cutoff_1900", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["strict_pit_1600"] = {
+        "cutoff": "16:00",
+        "status": "failed",
+        "reasons": ["acceptance_failed"],
+    }
+    bad_cases.append(("acceptance_failed", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["readability_proof_1600"]["readable_at"] = "2026-12-15T15:51:00+08:00"
+    bad_cases.append(("credential_before_payload_computed", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["readability_proof_1600"]["readable_at"] = "2026-12-16T15:55:00+08:00"
+    bad_cases.append(("credential_cross_day", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["data_cutoff"] = "not-a-time"
+    bad_cases.append(("invalid_cutoff_time", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["readability_proof_1600"]["readable_at"] = "2026-12-15T25:00:00+08:00"
+    bad_cases.append(("invalid_readable_time", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"].pop("payload_computed_at")
+    bad_cases.append(("missing_payload_computed", c))
+    c = json.loads(json.dumps(base))
+    c["comparison"]["state_computed_at"] = "2026-12-16T15:50:00+08:00"
+    bad_cases.append(("computed_cross_day", c))
     for name, entry in bad_cases:
         shadow_console._sanitize_legacy_world_entry(entry)
         assert entry["comparison"]["sample_kind"] == "reconstructed_post_hoc", name
         assert entry["comparison"]["strict_pair"] is False, name
         assert "样本口径：事后重建。" in entry["candidate"]["content"], name
+
+
+def test_unlocked_legacy_m4_entry_without_comparison_strips_strict_labels_and_renders(
+    tmp_path: Path,
+) -> None:
+    """旧条目缺 comparison 时仍清理错误正文标签、补安全 comparison，页面继续渲染。"""
+    m4_root = tmp_path / "m4"
+    formal_root = tmp_path / "formal"
+    _write_six_formal_days(formal_root)
+    for date in (
+        "2026-12-15",
+        "2026-12-16",
+        "2026-12-17",
+        "2026-12-18",
+        "2026-12-21",
+        "2026-12-22",
+    ):
+        _write_m4_manifest(m4_root, date=date, tag="qualified")
+    runs = tmp_path / "runs"
+    _write(
+        runs,
+        "2026-12-15",
+        "world_market_insight",
+        "no-comparison",
+        {
+            "feature_id": "world_market_insight",
+            "profile": "world_market_insight",
+            "report_date": "2026-12-15",
+            "run_id": "no-comparison",
+            "baseline": {
+                "variant": "旧链 Baseline",
+                "content_type": "markdown",
+                "content": "样本口径：严格 PIT。NO_CMP_A_BODY",
+            },
+            "candidate": {
+                "variant": "新链 Candidate",
+                "content_type": "markdown",
+                "content": "样本口径：严格 PIT。NO_CMP_B_BODY",
+            },
+        },
+    )
+    _write(
+        runs,
+        "2026-12-15",
+        "review",
+        "normal-review",
+        {
+            "feature_id": "review",
+            "profile": "review",
+            "report_date": "2026-12-15",
+            "run_id": "normal-review",
+            "baseline": {"variant": "legacy_review", "markdown": "NORMAL_A_BODY"},
+            "candidate": {"variant": "review_shadow_full", "markdown": "NORMAL_B_BODY"},
+        },
+    )
+    out = tmp_path / "no-comparison.html"
+    shadow_console.refresh_shadow_console(
+        runs_dir=runs,
+        out_path=out,
+        m4_archive_root=m4_root,
+        formal_results_dirs=[formal_root],
+        m4_private_root=tmp_path / "private",
+        scoring_locked=True,
+        unblind_confirmed=True,
+    )
+    html = out.read_text(encoding="utf-8")
+    data = _extract_json_const(html, "DATA")
+    assert isinstance(data, list) and len(data) == 2
+    world = [d for d in data if d["feature_id"] == "world_market_insight"][0]
+    assert world["comparison"]["sample_kind"] == "reconstructed_post_hoc"
+    assert world["comparison"]["strict_pair"] is False
+    assert "样本口径：事后重建。NO_CMP_A_BODY" in world["baseline"]["content"]
+    assert "样本口径：事后重建。NO_CMP_B_BODY" in world["candidate"]["content"]
+    assert "样本口径：严格 PIT。" not in html
+    assert "NORMAL_A_BODY" in html and "NORMAL_B_BODY" in html
 
 
 def test_refresh_aggregates_review_and_morning(tmp_path: Path) -> None:
@@ -1199,6 +1301,8 @@ def _write_world_model_runs(runs: Path) -> None:
                             "data_cutoff": f"2026-12-0{idx}T16:00:00+08:00",
                             "row_version_id": f"state_daily_row:2026-12-0{idx}@v1",
                             "payload_row_version_id": f"state_daily_row:2026-12-0{idx}@v1",
+                            "state_computed_at": f"2026-12-0{idx}T15:50:00+08:00",
+                            "payload_computed_at": f"2026-12-0{idx}T15:52:00+08:00",
                             "readability_proof_1600": {
                                 "cutoff": "16:00",
                                 "row_version_id": f"state_daily_row:2026-12-0{idx}@v1",

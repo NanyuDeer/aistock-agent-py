@@ -531,40 +531,56 @@ def _parse_aware_datetime(value: object) -> datetime | None:
 
 
 def _m4_strict_pit_verified(entry: dict[str, object], comparison: dict[str, object]) -> bool:
-    """M4 市场洞见保留 strict 的四项条件：同交易日、带时区、同版本、截止前可读凭证。"""
+    """M4 市场洞见保留 strict 的条件。
+
+    需同时满足：验收未失败；data_cutoff 带时区且与交易日一致且不晚于 16:00；
+    同版本有效凭证；state/payload 两表均已算出（时间合法且同交易日），
+    随后实际读到（readable_at >= 两表 computed_at），且读取不晚于 16:00 截止。
+    """
+    for acceptance_key in ("strict_pit_1600", "strict_pit_acceptance", "strict_acceptance"):
+        acceptance = comparison.get(acceptance_key)
+        if isinstance(acceptance, dict):
+            status = str(acceptance.get("status") or "").strip().lower()
+            if status and status != "passed":
+                return False
+    report_date = str(entry.get("report_date") or "")
     cutoff = _parse_aware_datetime(comparison.get("data_cutoff"))
     if cutoff is None:
         return False
     cutoff_sh = cutoff.astimezone(_SHANGHAI)
-    if cutoff_sh.date().isoformat() != str(entry.get("report_date") or ""):
+    if cutoff_sh.date().isoformat() != report_date:
         return False
     if cutoff_sh.time() > _STRICT_PIT_CUTOFF:
         return False
-    row_version_id = str(comparison.get("row_version_id") or "")
+    archive_admission = comparison.get("archive_admission")
+    admission = archive_admission if isinstance(archive_admission, dict) else {}
+    row_version_id = str(
+        comparison.get("row_version_id") or admission.get("row_version_id") or ""
+    )
     if not row_version_id:
         return False
-    archive_admission = comparison.get("archive_admission")
-    admitted_payload_rv = (
-        archive_admission.get("payload_row_version_id")
-        if isinstance(archive_admission, dict)
-        else ""
+    payload_rv = str(
+        comparison.get("payload_row_version_id")
+        or admission.get("payload_row_version_id")
+        or ""
     )
-    payload_rv = str(comparison.get("payload_row_version_id") or admitted_payload_rv or "")
     if payload_rv and payload_rv != row_version_id:
         return False
     same_version = bool(payload_rv and payload_rv == row_version_id)
-    if isinstance(archive_admission, dict):
-        if archive_admission.get("same_row_version") is True:
-            same_version = True
-        admitted_rv = str(archive_admission.get("row_version_id") or "")
+    if admission.get("same_row_version") is True:
+        admitted_rv = str(admission.get("row_version_id") or "")
         if admitted_rv and admitted_rv != row_version_id:
             return False
+        same_version = True
     if not same_version:
         return False
+
+    proof_candidates: list[dict[str, object]] = []
     for key in ("readability_proof_1600", "readability_proof", "readability_proof_1900"):
         proof = comparison.get(key)
-        if not isinstance(proof, dict):
-            continue
+        if isinstance(proof, dict):
+            proof_candidates.append(proof)
+    for proof in proof_candidates:
         if proof.get("valid") is False:
             continue
         if str(proof.get("row_version_id") or "") != row_version_id:
@@ -578,10 +594,34 @@ def _m4_strict_pit_verified(entry: dict[str, object], comparison: dict[str, obje
             if time(hour, minute) > _STRICT_PIT_CUTOFF:
                 continue
         readable_at = _parse_aware_datetime(proof.get("readable_at"))
-        if readable_at is None:
+        state_at = _parse_aware_datetime(
+            proof.get("state_computed_at")
+            or admission.get("state_computed_at")
+            or comparison.get("state_computed_at")
+        )
+        payload_at = _parse_aware_datetime(
+            proof.get("payload_computed_at")
+            or admission.get("payload_computed_at")
+            or comparison.get("payload_computed_at")
+        )
+        if readable_at is None or state_at is None or payload_at is None:
             continue
-        if readable_at.astimezone(_SHANGHAI) <= cutoff_sh:
-            return True
+        readable_sh = readable_at.astimezone(_SHANGHAI)
+        state_sh = state_at.astimezone(_SHANGHAI)
+        payload_sh = payload_at.astimezone(_SHANGHAI)
+        # 同交易日：读取日与两表算出日均须匹配报告交易日
+        if (
+            readable_sh.date().isoformat() != report_date
+            or state_sh.date().isoformat() != report_date
+            or payload_sh.date().isoformat() != report_date
+        ):
+            continue
+        # 两表均已算出 → 随后实际读到 → 读取不晚于 16:00 截止
+        if state_sh > readable_sh or payload_sh > readable_sh:
+            continue
+        if readable_sh > cutoff_sh:
+            continue
+        return True
     return False
 
 
@@ -594,7 +634,9 @@ def _sanitize_legacy_world_entry(entry: dict[str, object]) -> dict[str, object]:
         return entry
     comparison = entry.get("comparison")
     if not isinstance(comparison, dict):
-        return entry
+        # 旧条目缺 comparison 时仍须清理正文旧标签并保证渲染不崩
+        comparison = {}
+        entry["comparison"] = comparison
     sample_kind = str(comparison.get("sample_kind") or "")
     verified_strict = sample_kind in ("strict", "strict_pit") and _m4_strict_pit_verified(
         entry, comparison
