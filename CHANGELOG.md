@@ -1,5 +1,10 @@
 # CHANGELOG.md — aistock-agent-py 变更记录
 
+## [docs/t21-owner-filter-t15-status] 2026-12-26 — 工作台建议与 T15 进度
+
+- 在团队任务表登记李俊良的 T21 建议，按负责人集中展示 Worker 和其他功能的任务。
+- 更新 T15 生产影子核验、三例签核和本地门禁结果，记录 PR #279 部署后待核验事项。
+
 ## [changer] 2026-12-19 — 退役 Langfuse 观测接入
 
 **开发者**: changer-collab

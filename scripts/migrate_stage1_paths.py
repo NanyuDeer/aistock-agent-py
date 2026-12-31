@@ -25,7 +25,6 @@ TARGETS = [
     "tools/data/sector_resolver.py",
     "services/causal_graph.py",
     "services/forward_events.py",
-    "services/insight_candidate.py",
     "services/mainline_engine.py",
     "services/sector_scope.py",
 ]

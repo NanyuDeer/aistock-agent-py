@@ -364,7 +364,7 @@ src/aistock_agent/
 ├── domain/           # 业务域（event / prediction / attribution / rhythm / stock / insight / briefing）
 ├── tools/            # 工具（data/、search、stock、sector...）
 ├── common/           # scheduler、run_archive、archiver、http_client
-├── consumers/        # Redis Stream 消费者（insight / stock_trace）
+├── consumers/        # Redis Stream 消费者（stock_trace）
 ├── api/              # REST 路由
 ├── schemas/          # Pydantic / TypedDict
 ├── prompts/          # 提示词（supervisor / workers / general / chat）
