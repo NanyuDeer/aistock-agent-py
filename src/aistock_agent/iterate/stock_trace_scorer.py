@@ -41,6 +41,10 @@ class StockTraceEvaluation:
                 result.attribution_status, result.attribution_status,
             )
             ids = set()
+            if status == "insufficient" and (
+                result.primary_chain_id is not None or any(c.role == "primary" for c in result.chains)
+            ):
+                return 0.0
             if status in {"partial", "ok"}:
                 primary = next((c for c in result.chains if c.chain_id == result.primary_chain_id), None)
                 if primary is None:

@@ -27,11 +27,11 @@ def _visible_at(
 ) -> bool:
     observed = source.payload.get("first_observed_at")
     if (
-        observed is None and use_quote_time
+        use_quote_time
         and source.kind == "market_fact" and source.provider == "tencent_index"
     ):
         # 腾讯指数的 observed_at 是行情报文时间，captured_at 是快照采集时间。
-        # 与采集端保持相同的五分钟窗口，显式首次可见时间始终优先。
+        # 报文必须新鲜，显式首次可见时间还须独立满足截止要求。
         quote_time = source.payload.get("observed_at")
         if not isinstance(quote_time, str):
             return False
@@ -47,6 +47,16 @@ def _visible_at(
             or cutoff - visible_at > timedelta(minutes=5)
         ):
             return False
+        if observed is not None:
+            if not isinstance(observed, str):
+                return False
+            try:
+                first = datetime.fromisoformat(observed)
+            except ValueError:
+                return False
+            if first.utcoffset() is None or not visible_at <= first <= source.captured_at:
+                return False
+            visible_at = first
     elif observed is None:
         visible_at = source.captured_at
     elif isinstance(observed, str):

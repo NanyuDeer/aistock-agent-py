@@ -259,3 +259,85 @@ async def test_stock_trace_gate_binds_signed_evidence_and_rejects_tampering(tmp_
     (tmp_path / "archives" / f"{frozen.run_id}.json").write_bytes(b"{}")
     with pytest.raises(ValueError, match="archive_mismatch"):
         prepare_stock_trace_evaluation(case, gt, tmp_path)
+
+
+@pytest.mark.asyncio
+async def test_first_seen_does_not_override_quote_freshness() -> None:
+    from aistock_agent.agents.workers.stock_trace_attribution import _visible_at
+
+    case = await make_case()
+    cutoff = case.data_cutoff
+    source = case.snapshot.source_records[0]
+    source.kind = "market_fact"
+    source.provider = "tencent_index"
+    source.captured_at = cutoff
+    source.payload = {"first_observed_at": cutoff.isoformat()}
+    for seconds in (301, 300):
+        source.occurred_at = cutoff - timedelta(seconds=seconds)
+        source.payload["observed_at"] = source.occurred_at.isoformat()
+        assert _visible_at(source, cutoff) == (seconds == 300)
+    source.payload["observed_at"] = cutoff.isoformat()
+    assert not _visible_at(source, cutoff)
+    source.occurred_at = cutoff
+    source.payload["first_observed_at"] = (cutoff - timedelta(seconds=1)).isoformat()
+    assert not _visible_at(source, cutoff)
+
+
+@pytest.mark.asyncio
+async def test_insufficient_cannot_claim_a_primary_chain() -> None:
+    from aistock_agent.iterate.stock_trace_scorer import StockTraceEvaluation
+
+    frozen = await make_case()
+    frozen.result.attribution_status = "insufficient"
+    frozen.baseline = frozen.result.model_dump(mode="json")
+    rubric = StockTraceEvaluation(frozen, "insufficient", frozenset(), frozenset())
+    out = {"final_response": frozen.result.primary_phrase, "structured": frozen.baseline}
+    assert rubric.score(out, candidate=False) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("has_supported_case", [False, True])
+async def test_signed_gate_requires_some_attribution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, has_supported_case: bool,
+) -> None:
+    from collections.abc import Mapping
+
+    from aistock_agent.agents.workers.stock_trace_replay import replay
+    from aistock_agent.iterate import flag_gate, stock_trace_scorer
+    from aistock_agent.iterate.stock_trace_scorer import StockTraceEvaluation
+
+    evaluations = {}
+    for key in ("a", "b", "c"):
+        frozen = await make_case()
+        frozen.event_id = key
+        if key == "a" and has_supported_case:
+            rubric = StockTraceEvaluation(
+                frozen, "ok", frozenset([frozen.result.primary_phrase]), frozenset(["announcement-1"]),
+            )
+        else:
+            frozen.result.attribution_status = "insufficient"
+            frozen.result.primary_phrase = "证据不足"
+            frozen.result.primary_chain_id = None
+            frozen.result.chains = []
+            rubric = StockTraceEvaluation(frozen, "insufficient", frozenset(), frozenset())
+        frozen.baseline = frozen.result.model_dump(mode="json")
+        evaluations[key] = rubric
+
+    monkeypatch.setattr(flag_gate, "_load_gate_case",
+                        lambda k, *a, **kw: flag_gate.GateCase(k, {"case_id": k}, {}))
+    monkeypatch.setattr(flag_gate, "d2_ground_truth_blockers", lambda gt: [])
+    monkeypatch.setattr(stock_trace_scorer, "prepare_stock_trace_evaluation",
+                        lambda case, *a: evaluations[case["case_id"]])
+
+    async def run(agent: str, key: str, variant: str, env: Mapping[str, str]) -> dict[str, object]:
+        return await replay({"stock_trace_context": evaluations[key].frozen,
+                             "stock_trace_mode": next(iter(env.values()))})
+
+    result = await flag_gate.run_flag_gate(
+        agent_id="stock_trace", flag="attribution_mode", case_ids=list(evaluations),
+        data_dir=tmp_path, replay=run,
+    )
+    assert result.off_scores == result.on_scores == dict.fromkeys(evaluations, 1.0)
+    assert result.safe_to_enable is has_supported_case
+    if not has_supported_case:
+        assert result.skipped_reason == "degenerate_evidence"

@@ -339,6 +339,7 @@ async def run_flag_gate(
     off_scores: dict[str, float] = {}
     on_scores: dict[str, float] = {}
     events: set[str] = set()
+    has_supported_attribution = False
     check_length = not (alert_card or stock_trace)
     for case_id in case_list:
         try:
@@ -436,6 +437,9 @@ async def run_flag_gate(
                 )
             if stock_evaluation is not None:
                 bucket[case_id] = stock_evaluation.score(output, candidate=arm == "on")
+                # 正确弃答按单例得分，但整组都弃答不能证明影子归因可用。
+                if arm == "on" and bucket[case_id] > 0 and stock_evaluation.status in {"ok", "partial"}:
+                    has_supported_attribution = True
                 if bucket[case_id] == 0 and (
                     arm == "on"
                     or output.get("structured") != stock_evaluation.frozen.baseline
@@ -464,7 +468,7 @@ async def run_flag_gate(
         for case_id in case_list
         if off_scores.get(case_id, 0.0) <= 0 and on_scores.get(case_id, 0.0) <= 0
     ]
-    if len(degenerate) == len(case_list):
+    if len(degenerate) == len(case_list) or (stock_trace and not has_supported_attribution):
         logger.warning("flag_gate_degenerate_evidence", flag=flag, agent_id=agent_id)
         return FlagGateRun(
             flag=flag,
