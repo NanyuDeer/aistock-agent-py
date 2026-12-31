@@ -443,7 +443,14 @@ def _extract_side(raw: object) -> dict[str, object]:
     }
 
 
-def _extract_envelope(raw: object) -> dict[str, object] | None:
+def _is_world_model_profile(value: object) -> bool:
+    text = str(value or "")
+    return text in _WORLD_FEATURES or text.startswith("world_")
+
+
+def _extract_envelope(
+    raw: object, *, profile_hint: str = "", date_hint: str = ""
+) -> dict[str, object] | None:
     """宽松提取一个影子归档为对比条目；非 dict 或缺关键字段返回 None。"""
     if not isinstance(raw, dict):
         return None
@@ -451,17 +458,19 @@ def _extract_envelope(raw: object) -> dict[str, object] | None:
     candidate = raw.get("candidate")
     if not isinstance(baseline, dict) or not isinstance(candidate, dict):
         return None
-    feature_id = raw.get("feature_id") or raw.get("profile") or raw.get("report_type") or ""
+    feature_id = (
+        raw.get("feature_id") or raw.get("profile") or raw.get("report_type") or profile_hint or ""
+    )
     # rhythm_master 归档沿用卡片的 target_date（无 report_date），需兜底否则整类被丢弃。
-    report_date = raw.get("report_date") or raw.get("target_date") or ""
+    report_date = raw.get("report_date") or raw.get("target_date") or date_hint or ""
     if not feature_id or not report_date:
         return None
-    return {
+    entry: dict[str, object] = {
         "feature_id": str(feature_id),
         "report_date": str(report_date),
         "slot": raw.get("slot"),
         "run_id": str(raw.get("run_id", "")),
-        "profile": str(raw.get("profile", "")),
+        "profile": str(raw.get("profile") or profile_hint or ""),
         "as_of": raw.get("as_of"),
         "baseline": _extract_side(baseline),
         "candidate": _extract_side(candidate),
@@ -470,17 +479,24 @@ def _extract_envelope(raw: object) -> dict[str, object] | None:
         "evidence_count": raw.get("evidence_count"),
         "comparison": raw.get("comparison"),
     }
+    if profile_hint and _is_world_model_profile(profile_hint):
+        entry["archive_profile"] = profile_hint
+    return entry
 
 
-def _is_world_model_entry(raw: object) -> bool:
-    """判断条目是否属于世界模型批次（兼容旧归档的匿名标记 / 世界模型归属字段）。"""
+def _is_world_model_entry(
+    raw: object, *, directory_hints: tuple[str, ...] = ()
+) -> bool:
+    """判断条目是否属于世界模型批次（兼容旧归档匿名标记、世界模型字段与目录归属）。"""
     if not isinstance(raw, dict):
         return False
     if raw.get("anonymous") is True or raw.get("is_anonymous") is True:
         return True
-    for key in ("feature_id", "profile", "report_type"):
-        value = str(raw.get(key) or "")
-        if value in _WORLD_FEATURES or value.startswith("world_"):
+    for hint in directory_hints:
+        if _is_world_model_profile(hint):
+            return True
+    for key in ("feature_id", "profile", "report_type", "archive_profile"):
+        if _is_world_model_profile(raw.get(key)):
             return True
     for key in ("baseline", "candidate", "side_x", "side_y"):
         side = raw.get(key)
@@ -494,28 +510,94 @@ def _is_world_model_entry(raw: object) -> bool:
     return False
 
 
-def _strict_cutoff_is_1600(comparison: dict[str, object]) -> bool:
-    """仅当 data_cutoff 明确为 16:00 或更早截面时才承认 strict。"""
-    raw = comparison.get("data_cutoff")
-    if not isinstance(raw, str) or not raw.strip():
-        return False
+def _is_m4_market_insight_entry(entry: dict[str, object]) -> bool:
+    """仅 M4 市场洞见适用 16:00 严格 PIT 校正；节奏盘前回放等其他世界模型子类不动。"""
+    return any(
+        str(entry.get(key) or "") == "world_market_insight"
+        for key in ("feature_id", "profile", "archive_profile")
+    )
+
+
+def _parse_aware_datetime(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
     try:
-        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
     except ValueError:
+        return None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return None
+    return parsed
+
+
+def _m4_strict_pit_verified(entry: dict[str, object], comparison: dict[str, object]) -> bool:
+    """M4 市场洞见保留 strict 的四项条件：同交易日、带时区、同版本、截止前可读凭证。"""
+    cutoff = _parse_aware_datetime(comparison.get("data_cutoff"))
+    if cutoff is None:
         return False
-    return parsed.astimezone(_SHANGHAI).time() <= _STRICT_PIT_CUTOFF
+    cutoff_sh = cutoff.astimezone(_SHANGHAI)
+    if cutoff_sh.date().isoformat() != str(entry.get("report_date") or ""):
+        return False
+    if cutoff_sh.time() > _STRICT_PIT_CUTOFF:
+        return False
+    row_version_id = str(comparison.get("row_version_id") or "")
+    if not row_version_id:
+        return False
+    archive_admission = comparison.get("archive_admission")
+    admitted_payload_rv = (
+        archive_admission.get("payload_row_version_id")
+        if isinstance(archive_admission, dict)
+        else ""
+    )
+    payload_rv = str(comparison.get("payload_row_version_id") or admitted_payload_rv or "")
+    if payload_rv and payload_rv != row_version_id:
+        return False
+    same_version = bool(payload_rv and payload_rv == row_version_id)
+    if isinstance(archive_admission, dict):
+        if archive_admission.get("same_row_version") is True:
+            same_version = True
+        admitted_rv = str(archive_admission.get("row_version_id") or "")
+        if admitted_rv and admitted_rv != row_version_id:
+            return False
+    if not same_version:
+        return False
+    for key in ("readability_proof_1600", "readability_proof", "readability_proof_1900"):
+        proof = comparison.get(key)
+        if not isinstance(proof, dict):
+            continue
+        if proof.get("valid") is False:
+            continue
+        if str(proof.get("row_version_id") or "") != row_version_id:
+            continue
+        proof_cutoff = proof.get("cutoff")
+        if isinstance(proof_cutoff, str) and proof_cutoff.strip():
+            try:
+                hour, minute = (int(part) for part in proof_cutoff.strip().split(":")[:2])
+            except ValueError:
+                continue
+            if time(hour, minute) > _STRICT_PIT_CUTOFF:
+                continue
+        readable_at = _parse_aware_datetime(proof.get("readable_at"))
+        if readable_at is None:
+            continue
+        if readable_at.astimezone(_SHANGHAI) <= cutoff_sh:
+            return True
+    return False
 
 
 def _sanitize_legacy_world_entry(entry: dict[str, object]) -> dict[str, object]:
     """旧 19:00 归档误标 strict：仅显示层降级为事后重建，不改写冻结原件。"""
     if not _is_world_model_entry(entry):
         return entry
+    # 16:00 校正仅针对 M4 市场洞见；合法节奏盘前回放等其他世界模型条目保持原标签
+    if not _is_m4_market_insight_entry(entry):
+        return entry
     comparison = entry.get("comparison")
     if not isinstance(comparison, dict):
         return entry
     sample_kind = str(comparison.get("sample_kind") or "")
-    verified_strict = sample_kind in ("strict", "strict_pit") and _strict_cutoff_is_1600(
-        comparison
+    verified_strict = sample_kind in ("strict", "strict_pit") and _m4_strict_pit_verified(
+        entry, comparison
     )
     side_keys = ("baseline", "candidate", "side_x", "side_y")
     has_old_label = False
@@ -565,15 +647,18 @@ def _scan_runs(
         for profile_dir in sorted(date_dir.iterdir()):
             if not profile_dir.is_dir():
                 continue
+            directory_hints = (date_dir.name, profile_dir.name)
             for f in sorted(profile_dir.glob("*.json")):
                 try:
                     raw = json.loads(f.read_text(encoding="utf-8"))
                 except (json.JSONDecodeError, OSError):
                     continue
-                # 旧归档在提取前先检查匿名标记与世界模型归属，避免双侧正文进入锁分前共享页
-                if exclude_world and _is_world_model_entry(raw):
+                # 旧归档在提取前先检查匿名标记/世界模型归属/目录归属，避免双侧正文进入锁分前共享页
+                if exclude_world and _is_world_model_entry(raw, directory_hints=directory_hints):
                     continue
-                env = _extract_envelope(raw)
+                env = _extract_envelope(
+                    raw, profile_hint=profile_dir.name, date_hint=date_dir.name
+                )
                 if env is not None:
                     try:
                         mtime = f.stat().st_mtime

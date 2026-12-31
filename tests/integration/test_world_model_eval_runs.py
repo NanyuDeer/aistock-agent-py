@@ -193,6 +193,32 @@ def test_archive_strict_label_rejected_at_1900_cutoff(tmp_path: Path) -> None:
         eval_runs.build_market_insight_envelope(manifest_path, sample_kind="strict")
 
 
+def test_old_manifest_missing_times_reuses_admitted_row_times_for_1900_credential(
+    tmp_path: Path,
+) -> None:
+    """旧 manifest 缺 state/payload computed_at 时，凭证复用正式准入从原始行核定的时间。"""
+    m4_root = tmp_path / "m4"
+    archive_dir = _make_m4_archive(m4_root)
+    manifest_path = archive_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest.pop("state_computed_at", None)
+    manifest.pop("payload_computed_at", None)
+    manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+    env, answers = eval_runs.build_market_insight_envelope(manifest_path)
+    comp = env["comparison"]
+    assert comp["archive_entry_slot"] == "19:00"
+    assert comp["archive_admission"]["valid"] is True
+    assert comp["archive_admission"]["state_computed_at"] == "2026-12-09T15:55:00+08:00"
+    assert comp["archive_admission"]["payload_computed_at"] == "2026-12-09T15:56:00+08:00"
+    assert comp["readability_proof_1900"]["valid"] is True
+    assert comp["readability_proof_1900"]["readable_at"] == "2026-12-09T18:30:00.123456+08:00"
+    assert comp["strict_pit_1600"]["status"] == "failed"
+    assert answers["archive_admission"]["valid"] is True
+
+
 def test_qualified_manifest_but_tampered_files_are_skipped(tmp_path: Path) -> None:
     m4_root = tmp_path / "m4"
     archive_dir = _make_m4_archive(m4_root)

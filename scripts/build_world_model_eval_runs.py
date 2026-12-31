@@ -134,6 +134,8 @@ def load_verified_m4_sample(manifest_path: Path) -> dict[str, Any]:
         "slot": admission.slot,
         "state_row_version": admission.state_row_version,
         "payload_row_version": admission.payload_row_version,
+        "state_computed_at": admission.state_computed_at,
+        "payload_computed_at": admission.payload_computed_at,
         "read_at": admission.read_at,
         "trade_date": trade_date,
     }
@@ -180,9 +182,10 @@ def _q4_gate(run: Any) -> dict[str, str]:
 
 def _archive_readability_credential_1900(sample: dict[str, Any]) -> dict[str, Any]:
     """保留 M4 归档入口接受的 19:00 时槽同版本可读凭证（不改写原始时间戳）。"""
+    # 复用正式准入 verify_archive_dir 已核定的两表时间（旧 manifest 缺字段时由原始行回读）
     manifest = sample["manifest"]
-    state_at = _dt(manifest.get("state_computed_at"))
-    payload_at = _dt(manifest.get("payload_computed_at"))
+    state_at = sample.get("state_computed_at") or _dt(manifest.get("state_computed_at"))
+    payload_at = sample.get("payload_computed_at") or _dt(manifest.get("payload_computed_at"))
     read_at = sample["read_at"]
     cutoff_1900 = datetime.fromisoformat(f"{sample['trade_date']}T19:00:00+08:00")
     same_row_version = sample["state_row_version"] == sample["payload_row_version"]
@@ -212,8 +215,8 @@ def _strict_pit_1600_acceptance(sample: dict[str, Any]) -> dict[str, Any]:
     """单独表达 16:00 严格 PIT 验收结果，不与 19:00 归档准入混为一个标签。"""
     manifest = sample["manifest"]
     cutoff_1600 = datetime.fromisoformat(f"{sample['trade_date']}T16:00:00+08:00")
-    state_at = _dt(manifest.get("state_computed_at"))
-    payload_at = _dt(manifest.get("payload_computed_at"))
+    state_at = sample.get("state_computed_at") or _dt(manifest.get("state_computed_at"))
+    payload_at = sample.get("payload_computed_at") or _dt(manifest.get("payload_computed_at"))
     read_at = sample["read_at"].astimezone(SH)
     reasons: list[str] = []
     slot_cutoff = sample["slot"].data_cutoff.astimezone(SH)
